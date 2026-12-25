@@ -16,7 +16,9 @@ A run test may have a FILE.in, which is given to the program as its input.
 A test in tests/test runs `cstar test FILE`. Its output must be FILE.out, and the exit code
 1 when a line starts with FAIL, else 0.
 A test in tests/ends holds several programs, each after a line '//==== NAME'. FILE.out has the same lines, and below each one
-what `cstar run` writes on both outputs, in the order in which it comes, and then `exit CODE`.
+what `cstar run` writes on both outputs, in the order in which it comes, and then `exit CODE` (`exit stopped` when the program
+stopped itself, which has another number on each system).
+A test in tests/release is a run test for a release build: `cstar run --release FILE`.
 --goals also runs tests/goals, the real programs that each slice works towards.
 --core-only runs the compiler with its flag `--core-only` (every std name is unknown), runs tests/core_only too, and
 sorts every failure of the other tests: STD when the program names a std word (the failure comes from std, so it
@@ -28,7 +30,7 @@ import pathlib, re, subprocess, sys, tempfile
 here = pathlib.Path(__file__).parent
 arguments = [a for a in sys.argv[1:] if a != "--goals"]
 compiler = arguments or sys.exit(__doc__)
-kinds = ("run", "panic", "fail", "test", "ends") + (("goals",) if "--goals" in sys.argv else ())
+kinds = ("run", "panic", "fail", "test", "ends", "release") + (("goals",) if "--goals" in sys.argv else ())
 failed = []
 core_only = "--core-only" in sys.argv
 STD_WORDS = re.compile(r"\b(Heap|SortedBag|List|Pool|Spot|Rng|Rng64|Regex|RegexMatch)\b|std\.random")
@@ -54,7 +56,8 @@ def check_ends(test):
             copy.write_text(text, encoding="utf-8", newline="\n")
             done = subprocess.run([*compiler, "run", str(copy)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
             shown = done.stdout.decode("utf-8", "replace").replace("\r\n", "\n").replace(str(copy), test.name)
-            got += f"//==== {name}\n{shown}exit {done.returncode}\n"
+            code = "stopped" if done.returncode in (0xC0000409, -6) else done.returncode
+            got += f"//==== {name}\n{shown}exit {code}\n"
     if got == want:
         return None
     line = next((n for n, (a, b) in enumerate(zip(want.splitlines(), got.splitlines()), 1) if a != b), 0)
@@ -82,7 +85,8 @@ def check_one(test):
     command = "test" if test.parent.name == "test" else "run"
     # tests/native counts as a std file: `native` is allowed in it (docs/primitives.md, P7).
     flags = ["--allow-native"] if test.parent.parent.name == "native" else []
-    done = subprocess.run([*compiler, *flags, command, str(test)], capture_output=True, input=(test.with_suffix('.in').read_text(encoding='utf-8') if test.with_suffix('.in').exists() else ''),
+    release = ["--release"] if test.parent.name == "release" else []
+    done = subprocess.run([*compiler, *flags, command, *release, str(test)], capture_output=True, input=(test.with_suffix('.in').read_text(encoding='utf-8') if test.with_suffix('.in').exists() else ''),
                           text=True, encoding="utf-8", timeout=120)
     if test.parent.name == "test":
         want = test.with_suffix(".out").read_text(encoding="utf-8")
@@ -90,7 +94,7 @@ def check_one(test):
         if done.stdout != want:
             return f"wanted {want!r}, got {done.stdout!r} {done.stderr.strip()[:300]!r}"
         return None if done.returncode == code else f"exit {done.returncode}, wanted {code}"
-    if test.parent.name in ("run", "goals"):
+    if test.parent.name in ("run", "goals", "release"):
         want = test.with_suffix(".out").read_text(encoding="utf-8")
         if done.returncode != 0:
             return f"exit {done.returncode}: {done.stderr.strip()[:300]}"

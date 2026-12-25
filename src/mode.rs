@@ -4,6 +4,8 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 static CORE_ONLY: AtomicBool = AtomicBool::new(false);
+/// `--release`: an overflow wraps, and nothing checks for it (spec section 1, "Overflow").
+static RELEASE: AtomicBool = AtomicBool::new(false);
 static ALLOW_NATIVE: AtomicBool = AtomicBool::new(false);
 /// How many lines the program has. Everything below them is `std` text that the compiler added (`stdc.rs`).
 static USER_LINES: AtomicUsize = AtomicUsize::new(usize::MAX);
@@ -18,6 +20,19 @@ pub fn set_core_only() {
 /// `--allow-native`: the whole file counts as a `std` file, so a test can write `native fn` (docs/primitives.md, P7).
 pub fn set_allow_native() {
     ALLOW_NATIVE.store(true, Ordering::Relaxed);
+}
+
+pub fn set_release() {
+    RELEASE.store(true, Ordering::Relaxed);
+}
+
+pub fn release() -> bool {
+    RELEASE.load(Ordering::Relaxed)
+}
+
+/// The flag of `rustc` for this build. The program, the helper for the constants and the runtime crate all take it.
+pub fn overflow_checks() -> &'static str {
+    if release() { "overflow-checks=off" } else { "overflow-checks=on" }
 }
 
 pub fn set_user_lines(lines: usize) {

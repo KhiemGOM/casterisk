@@ -64,6 +64,16 @@ fn case_division_check_not_name() {
     print(f5(4, (1, 2)));
 }
 
+// case: division_by_a_number_that_wraps
+// The divisor does not fit in an `i32`, so it is not what it looks like: in a release build it is 0.
+fn division_by_a_number_that_wraps(a: i32) -> i32 => a / (65536 * 65536);    //~ can-panic
+fn division_by_a_small_number(a: i32) -> i32 => a / (2 * 3);
+fn array_loop_that_wraps(a: [i32; 2]) -> i32 {
+    mut sum = 0;
+    for i in 0usize..(0usize - 1) { sum += a[i]; }    //~ can-panic
+    sum
+}
+
 // case: division_check_or
 fn f6(a: i32, b: i32) -> bool => b != 0 || a % b == 0;    //~ can-panic
 

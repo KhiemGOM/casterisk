@@ -127,3 +127,31 @@ fn main!() {
     mut h: Heap<i32> = Heap();
     print(h.pop!());    //~ panic
 }
+
+//==== segtree_place_past_the_end
+import std.ds.*;
+fn main() {
+    var t = SegTree.with(&[1, 2, 3], 0, fn(a, b) => a + b);
+    print(t.get(3));    //~ panic
+}
+
+//==== segtree_huge_place
+import std.ds.*;
+fn main() {
+    var t = SegTree.with(&[1, 2, 3], 0, fn(a, b) => a + b);
+    print(t.query(0, usize.MAX));    //~ panic
+}
+
+//==== sparse_table_empty_range
+import std.ds.*;
+fn main() {
+    var t = SparseTable.with(&[1, 2, 3], fn(a, b) => a + b);
+    print(t.query(1, 1));    //~ panic
+}
+
+//==== sparse_table_backwards
+import std.ds.*;
+fn main() {
+    var t = SparseTable.with(&[1, 2, 3], fn(a, b) => a + b);
+    print(t.query(2, 1));    //~ panic
+}

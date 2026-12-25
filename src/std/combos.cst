@@ -8,6 +8,8 @@ class CCombos<T impl Copy> {
 
     pub const fn CCombos.of(items: Vec<T>, k: usize) -> CCombos<T> {
         mut at: Vec<usize> = Vec[];
+        // More than there are: nothing to give, and no list of `k` places.
+        if k > items.len() { return CCombos { items: items, at: at, first: true, done: true }; }
         for q in 0..k { at.push(q); }
         return CCombos { items: items, at: at, first: true, done: false };
     }
@@ -17,10 +19,6 @@ class CCombos<T impl Copy> {
         var k = self.at.len();
         if self.first {
             self.first = false;
-            if k > n {
-                self.done = true;
-                return None;
-            }
         } else {
             mut i = k;
             while true {

@@ -107,7 +107,7 @@ pub class Rng impl Draw {
     // `None` for an empty range, which draws nothing.
     pub fn int_in(&mut self, low: i64, high: i64) -> Option<i64> {
         if high < low { return None; }
-        return Some(low + as<i64>(.urange(as<u64>(high - low))));
+        return Some(low.add.wrapping(as<i64>(.urange(as<u64>(high.sub.wrapping(low))))));
     }
     // generate_canonical<double, 53>: two numbers.
     fn canonical(&mut self) -> f64 {
@@ -257,7 +257,7 @@ pub class Rng64 impl Draw {
     // `None` for an empty range, which draws nothing.
     pub fn int_in(&mut self, low: i64, high: i64) -> Option<i64> {
         if high < low { return None; }
-        return Some(low + as<i64>(.urange(as<u64>(high - low))));
+        return Some(low.add.wrapping(as<i64>(.urange(as<u64>(high.sub.wrapping(low))))));
     }
     // generate_canonical<double, 53>: one number, as it is 64 bits wide.
     fn canonical(&mut self) -> f64 {

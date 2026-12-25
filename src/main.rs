@@ -34,6 +34,9 @@ const USAGE: &str = "usage:
   cstar test FILE    run every `test fn` of a C* program
   cstar rust FILE    show the Rust code it turns into
 
+`cstar run --release FILE` makes a release build: `+`, `-` and `*` on whole numbers wrap around. Without it the program stops on an
+overflow and shows the line. `test` and `rust` take the flag too.
+
 A flag in front of the command, `--core-only`, hides every std name that the compiler builds in (see docs/primitives.md).";
 
 /// The memory for code inside code: the parser, the checker and the writer call themselves for each level.
@@ -60,6 +63,11 @@ fn start() {
             _ => break,
         }
         words.remove(0);
+    }
+    // It may stand on both sides of the command.
+    if words.contains(&"--release") {
+        mode::set_release();
+        words.retain(|word| *word != "--release");
     }
     match words[..] {
         ["run", file] => exit(run(file, &compile(file, false), false)),
@@ -218,7 +226,7 @@ fn build(file: &str, code: &RustCode, source: &Path, program: &Path) -> Result<(
     let mut command = Command::new("rustc");
     // `rustc` works in threads of its own, which need the memory for deep code too.
     command.env("RUST_MIN_STACK", (STACK / 4).to_string());
-    command.args(["--edition", "2024", "-O", "-C", "overflow-checks=on", "--error-format", "short"]);
+    command.args(["--edition", "2024", "-O", "-C", mode::overflow_checks(), "--error-format", "short"]);
     if runtime::used_by(&code.text) {
         let fallback = program.parent().unwrap_or(Path::new("."));
         match runtime::rlib(fallback) {

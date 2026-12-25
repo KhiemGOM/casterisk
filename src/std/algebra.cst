@@ -228,20 +228,65 @@ impl VecSpace<F>, Dot<F> syn InnerSpace<F>;
 
 // The library functions and classes of spec section 5, "Algebra".
 
-// `prime?(p)`: the divisor `d` starts at 2 and only grows, so the `%` cannot panic.
+// `prime?(n)`: first the small divisors, then the test of Miller and Rabin. With these twelve bases it is never wrong below 2^64.
 const fn prime?(n: i64) -> bool {
     if n < 2 { return false; }
-    mut d = 2;
-    while d * d <= n {
-        // d starts at 2 and only grows, so it is never 0
-        var rest = trust { n % d };
-        if rest == 0 { return false; }
-        d += 1;
+    var m = n as u64;
+    mut small = 2u64;
+    while small <= 37 {
+        // `small` starts at 2 and only grows, up to 37
+        if trust { m % small } == 0 { return m == small; }
+        small += 1;
     }
-    true
+    if m < 1369 { return true; }
+    mut odd = m - 1;
+    mut twos = 0;
+    while odd % 2 == 0 { odd = odd / 2; twos += 1; }
+    prime_for(2, m, odd, twos) && prime_for(3, m, odd, twos) && prime_for(5, m, odd, twos) && prime_for(7, m, odd, twos)
+        && prime_for(11, m, odd, twos) && prime_for(13, m, odd, twos) && prime_for(17, m, odd, twos) && prime_for(19, m, odd, twos)
+        && prime_for(23, m, odd, twos) && prime_for(29, m, odd, twos) && prime_for(31, m, odd, twos) && prime_for(37, m, odd, twos)
+}
+// Does `m`, where `m - 1` is `odd` times 2 `twos` times, look like a prime for this base?
+const fn prime_for(base: u64, m: u64, odd: u64, twos: i32) -> bool {
+    mut x = power_mod(base, odd, m);
+    if x == 1 || x == m - 1 { return true; }
+    mut left = twos - 1;
+    while left > 0 {
+        x = times_mod(x, x, m);
+        if x == m - 1 { return true; }
+        left -= 1;
+    }
+    false
+}
+// `a * b % m`, for `a` and `b` below `m`, and `m` from 1 up to 2^63. No step leaves a `u64`.
+const fn times_mod(a: u64, b: u64, m: u64) -> u64 {
+    // m is not 0
+    if m <= 4294967296 { return trust { a * b % m }; }
+    mut sum = 0u64;
+    mut part = a;
+    mut left = b;
+    while left > 0 {
+        if left % 2 == 1 { sum += part; if sum >= m { sum -= m; } }
+        part += part;
+        if part >= m { part -= m; }
+        left = left / 2;
+    }
+    sum
+}
+const fn power_mod(base: u64, exponent: u64, m: u64) -> u64 {
+    mut result = 1u64;
+    mut square = base;
+    mut left = exponent;
+    while left > 0 {
+        if left % 2 == 1 { result = times_mod(result, square, m); }
+        square = times_mod(square, square, m);
+        left = left / 2;
+    }
+    result
 }
 
-// `gcd` and `lcm` for every whole number type. A signed number is worked out as its size without a sign.
+// `gcd` and `lcm` for every whole number type. A signed `gcd` is worked out as its size without a sign. The one that does not fit, the
+// size of the smallest number, is an overflow of `abs`.
 const fn gcd(a: u8, b: u8) -> u8 {
     mut x = a;
     mut y = b;
@@ -254,8 +299,8 @@ const fn gcd(a: u8, b: u8) -> u8 {
 }
 const fn lcm(a: u8, b: u8) -> u8 {
     if a == 0 || b == 0 { return 0; }
-    var g = gcd(a, b);
-    trust { a / g * b }
+    // the gcd is not 0, because a is not 0
+    trust { a / gcd(a, b) * b }
 }
 const fn gcd(a: u16, b: u16) -> u16 {
     mut x = a;
@@ -269,8 +314,8 @@ const fn gcd(a: u16, b: u16) -> u16 {
 }
 const fn lcm(a: u16, b: u16) -> u16 {
     if a == 0 || b == 0 { return 0; }
-    var g = gcd(a, b);
-    trust { a / g * b }
+    // the gcd is not 0, because a is not 0
+    trust { a / gcd(a, b) * b }
 }
 const fn gcd(a: u32, b: u32) -> u32 {
     mut x = a;
@@ -284,8 +329,8 @@ const fn gcd(a: u32, b: u32) -> u32 {
 }
 const fn lcm(a: u32, b: u32) -> u32 {
     if a == 0 || b == 0 { return 0; }
-    var g = gcd(a, b);
-    trust { a / g * b }
+    // the gcd is not 0, because a is not 0
+    trust { a / gcd(a, b) * b }
 }
 const fn gcd(a: u64, b: u64) -> u64 {
     mut x = a;
@@ -299,8 +344,8 @@ const fn gcd(a: u64, b: u64) -> u64 {
 }
 const fn lcm(a: u64, b: u64) -> u64 {
     if a == 0 || b == 0 { return 0; }
-    var g = gcd(a, b);
-    trust { a / g * b }
+    // the gcd is not 0, because a is not 0
+    trust { a / gcd(a, b) * b }
 }
 const fn gcd(a: usize, b: usize) -> usize {
     mut x = a;
@@ -314,19 +359,39 @@ const fn gcd(a: usize, b: usize) -> usize {
 }
 const fn lcm(a: usize, b: usize) -> usize {
     if a == 0 || b == 0 { return 0; }
-    var g = gcd(a, b);
-    trust { a / g * b }
+    // the gcd is not 0, because a is not 0
+    trust { a / gcd(a, b) * b }
 }
-const fn gcd(a: i8, b: i8) -> i8 => gcd(a.abs.diff(0), b.abs.diff(0)) as i8;
-const fn lcm(a: i8, b: i8) -> i8 => lcm(a.abs.diff(0), b.abs.diff(0)) as i8;
-const fn gcd(a: i16, b: i16) -> i16 => gcd(a.abs.diff(0), b.abs.diff(0)) as i16;
-const fn lcm(a: i16, b: i16) -> i16 => lcm(a.abs.diff(0), b.abs.diff(0)) as i16;
-const fn gcd(a: i32, b: i32) -> i32 => gcd(a.abs.diff(0), b.abs.diff(0)) as i32;
-const fn lcm(a: i32, b: i32) -> i32 => lcm(a.abs.diff(0), b.abs.diff(0)) as i32;
-const fn gcd(a: i64, b: i64) -> i64 => gcd(a.abs.diff(0), b.abs.diff(0)) as i64;
-const fn lcm(a: i64, b: i64) -> i64 => lcm(a.abs.diff(0), b.abs.diff(0)) as i64;
-const fn gcd(a: isize, b: isize) -> isize => gcd(a.abs.diff(0), b.abs.diff(0)) as isize;
-const fn lcm(a: isize, b: isize) -> isize => lcm(a.abs.diff(0), b.abs.diff(0)) as isize;
+const fn gcd(a: i8, b: i8) -> i8 => (gcd(a.abs.diff(0), b.abs.diff(0)) as i8).abs();
+const fn lcm(a: i8, b: i8) -> i8 {
+    if a == 0 || b == 0 { return 0; }
+    // the gcd is not 0, because a is not 0
+    trust { (a / gcd(a, b) * b).abs() }
+}
+const fn gcd(a: i16, b: i16) -> i16 => (gcd(a.abs.diff(0), b.abs.diff(0)) as i16).abs();
+const fn lcm(a: i16, b: i16) -> i16 {
+    if a == 0 || b == 0 { return 0; }
+    // the gcd is not 0, because a is not 0
+    trust { (a / gcd(a, b) * b).abs() }
+}
+const fn gcd(a: i32, b: i32) -> i32 => (gcd(a.abs.diff(0), b.abs.diff(0)) as i32).abs();
+const fn lcm(a: i32, b: i32) -> i32 {
+    if a == 0 || b == 0 { return 0; }
+    // the gcd is not 0, because a is not 0
+    trust { (a / gcd(a, b) * b).abs() }
+}
+const fn gcd(a: i64, b: i64) -> i64 => (gcd(a.abs.diff(0), b.abs.diff(0)) as i64).abs();
+const fn lcm(a: i64, b: i64) -> i64 {
+    if a == 0 || b == 0 { return 0; }
+    // the gcd is not 0, because a is not 0
+    trust { (a / gcd(a, b) * b).abs() }
+}
+const fn gcd(a: isize, b: isize) -> isize => (gcd(a.abs.diff(0), b.abs.diff(0)) as isize).abs();
+const fn lcm(a: isize, b: isize) -> isize {
+    if a == 0 || b == 0 { return 0; }
+    // the gcd is not 0, because a is not 0
+    trust { (a / gcd(a, b) * b).abs() }
+}
 
 // The value at `t` between `a` and `b`: `a` at 0, `b` at 1.
 const fn lerp<F impl Field, V impl VecSpace<F>>(a: V, b: V, t: F) -> V => a + (b - a) * t;
@@ -365,8 +430,9 @@ const fn power<T impl MulMonoid>(@base: T, exponent: u64) -> T {
     mut left = exponent;
     while left > 0 {
         if left % 2 == 1 { result = result * square; }
-        square = square * square;
         left = left / 2;
+        // One square more than needed could overflow.
+        if left > 0 { square = square * square; }
     }
     result
 }
@@ -443,7 +509,8 @@ const fn solve<F impl Field impl Copy impl Equatable>(rows: &[Vec<F>]) -> Option
     }
 }
 
-// `Fraction<T>`.
+// `Fraction<T>`: always reduced, and the bottom is above zero. `+`, `-` and `*` divide out what both sides share before they
+// multiply, so an overflow comes only where the result, or the top of a sum before it is reduced, has no room.
 class Fraction<T impl Euclidean impl Copy impl Equatable impl Comparable impl As<str>> impl Copy, Zero, One, Inverse, MulComm, NonzeroInverse {
     top: T;
     bottom: T;
@@ -451,32 +518,88 @@ class Fraction<T impl Euclidean impl Copy impl Equatable impl Comparable impl As
         if bottom == T.zero() { return None; }
         Some(reduced(top, bottom))
     }
+    // The biggest that divides both, above zero. It is zero only when both are.
+    const fn shared(a: T, b: T) -> T {
+        mut x = a;
+        mut y = b;
+        while y != T.zero() {
+            // y was compared with zero
+            var rest = trust { x % y };
+            x = y;
+            y = rest;
+        }
+        if x < T.zero() { T.zero() - x } else { x }
+    }
     const fn reduced(top: T, bottom: T) -> Fraction<T> {
+        // A bottom that wrapped to zero, in a release build. The value is wrong already, and it must stay a fraction.
+        if bottom == T.zero() { return Fraction { top: top, bottom: T.one() }; }
         mut a = top;
         mut b = bottom;
         if b < T.zero() { a = T.zero() - a; b = T.zero() - b; }
-        mut x = if a < T.zero() { T.zero() - a } else { a };
-        mut y = b;
+        // the bottom is not zero, so what they share is not zero
         trust {
-            while y != T.zero() {
-                var rest = x % y;
-                x = y;
-                y = rest;
-            }
-            Fraction { top: a / x, bottom: b / x }
+            var by = shared(a, b);
+            Fraction { top: a / by, bottom: b / by }
         }
     }
-    const fn zero() => reduced(T.zero(), T.one());
-    const fn one() => reduced(T.one(), T.one());
-    const fn +(&self, other: &Self) -> Self => reduced(.top * other.bottom + other.top * .bottom, .bottom * other.bottom);
-    const fn -(&self, other: &Self) -> Self => reduced(.top * other.bottom - other.top * .bottom, .bottom * other.bottom);
-    const fn *(&self, other: &Self) -> Self => reduced(.top * other.top, .bottom * other.bottom);
+    const fn zero() => Fraction { top: T.zero(), bottom: T.one() };
+    const fn one() => Fraction { top: T.one(), bottom: T.one() };
+    const fn +(&self, other: &Self) -> Self {
+        // no bottom is zero, so what they share is not zero
+        trust {
+            var by = shared(.bottom, other.bottom);
+            var mine = .bottom / by;
+            reduced(.top * (other.bottom / by) + other.top * mine, mine * other.bottom)
+        }
+    }
+    const fn -(&self, other: &Self) -> Self {
+        // no bottom is zero, so what they share is not zero
+        trust {
+            var by = shared(.bottom, other.bottom);
+            var mine = .bottom / by;
+            reduced(.top * (other.bottom / by) - other.top * mine, mine * other.bottom)
+        }
+    }
+    const fn *(&self, other: &Self) -> Self {
+        // no bottom is zero, so what they share is not zero
+        trust {
+            var left = shared(.top, other.bottom);
+            var right = shared(other.top, .bottom);
+            reduced((.top / left) * (other.top / right), (.bottom / right) * (other.bottom / left))
+        }
+    }
     const fn inverse(&self) -> Option<Self> {
         if .top == T.zero() { return None; }
         Some(reduced(.bottom, .top))
     }
-    const fn ==(&self, other: &Self) -> bool => .top * other.bottom == other.top * .bottom;
-    const fn <(&self, other: &Self) -> bool => .top * other.bottom < other.top * .bottom;
+    // Both are reduced, so equal values have equal parts.
+    const fn ==(&self, other: &Self) -> bool => .top == other.top && .bottom == other.bottom;
+    const fn <(&self, other: &Self) -> bool {
+        // Without a `*`: first the whole parts, and when they are equal, the rests turned around.
+        mut a = .top;
+        mut b = .bottom;
+        mut c = other.top;
+        mut d = other.bottom;
+        while true {
+            // no bottom is zero, and a rest that is zero ends the loop
+            trust {
+                mut mine = a / b;
+                mut rest = a % b;
+                if rest < T.zero() { mine = mine - T.one(); rest = rest + b; }
+                mut its = c / d;
+                mut its_rest = c % d;
+                if its_rest < T.zero() { its = its - T.one(); its_rest = its_rest + d; }
+                if mine != its { return mine < its; }
+                if its_rest == T.zero() { return false; }
+                if rest == T.zero() { return true; }
+                a = d;
+                c = b;
+                b = its_rest;
+                d = rest;
+            }
+        }
+        false
+    }
     const fn as<str>(&self) -> str => if .bottom == T.one() { f"{.top}" } else { f"{.top}/{.bottom}" };
 }
 

@@ -253,7 +253,8 @@ fn prepare(program: &mut Program, round: &[String], reached: Option<&HashSet<Str
     for function in &mut program.functions {
         let owner = function.scope.last().map(|owner| last(owner)).filter(|owner| types.contains(*owner));
         let needed = function.name != "main" && reached.is_none_or(|words| words.contains(last(&function.name)) || owner.is_some_and(|owner| words.contains(owner)));
-        if needed || crate::mode::std_line(function.line) || function.native || function.no_body || function.default_body || function.chooses.is_some() {
+        // A `const fn` may run while the helper itself is compiled, for another constant or a size.
+        if needed || function.constant || crate::mode::std_line(function.line) || function.native || function.no_body || function.default_body || function.chooses.is_some() {
             continue;
         }
         // Nobody calls it, so the type that its body would give does not matter.
@@ -517,7 +518,7 @@ fn add_main(code: &mut RustCode, wanted: &[Wanted], types: &Types) {
 
 /// The values, from the cache or from the running helper.
 fn values(file: &str, code: &RustCode, wanted: &[Wanted]) -> Result<Known, Vec<Error>> {
-    let kept = crate::runtime::kept("consts", &code.text);
+    let kept = crate::runtime::kept(if crate::mode::release() { "consts-release" } else { "consts" }, &code.text);
     if let Some(known) = std::fs::read(&kept).ok().and_then(|bytes| read_all(&bytes, code, wanted).ok()) {
         return Ok(known);
     }

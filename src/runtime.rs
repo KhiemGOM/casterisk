@@ -11,8 +11,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const SOURCE: &str = include_str!("../rt/src/lib.rs");
-/// The same flags as the program, so the two agree about overflow checks.
-const FLAGS: [&str; 6] = ["--edition", "2024", "-O", "-C", "overflow-checks=on", "--cap-lints=allow"];
+/// The same flags as the program, so the two agree about overflow checks. They are in the key, so each kind of build has its own file.
+fn flags() -> [&'static str; 6] {
+    ["--edition", "2024", "-O", "-C", crate::mode::overflow_checks(), "--cap-lints=allow"]
+}
 const NAME: &str = "libcstar_rt.rlib";
 
 /// Does the generated Rust use the crate?
@@ -48,7 +50,7 @@ fn cache_root() -> PathBuf {
 /// The error is one line of text.
 pub fn rlib(fallback: &Path) -> Result<PathBuf, String> {
     let version = Command::new("rustc").arg("-vV").output().map_err(|error| format!("cannot run rustc ({error}). Install Rust from https://rustup.rs"))?;
-    let key = format!("{:016x}", hash(&[SOURCE.as_bytes(), &version.stdout, FLAGS.join(" ").as_bytes()]));
+    let key = format!("{:016x}", hash(&[SOURCE.as_bytes(), &version.stdout, flags().join(" ").as_bytes()]));
     let root = cache_root();
     let folder = root.join(&key);
     let wanted = folder.join(NAME);
@@ -79,7 +81,7 @@ fn build_work(base: &Path, key: &str, work: &Path) -> Result<PathBuf, String> {
     let built = work.join(NAME);
     std::fs::write(&source, SOURCE).map_err(|error| format!("cannot write {}: {error}", source.display()))?;
     let output = Command::new("rustc")
-        .args(FLAGS)
+        .args(flags())
         .args(["--crate-type", "rlib", "--crate-name", "cstar_rt", "--error-format", "short", "-o"])
         .args([&built, &source])
         .output()

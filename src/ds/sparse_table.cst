@@ -26,6 +26,7 @@
         }
         pub fn query(&self, a: usize, b: usize) -> T {
             trust {
+                if a >= b || b > self.len { self.levels[self.levels.len()].len(); }
                 var width = b - a;
                 mut k = 0usize;
                 mut power = 1usize;

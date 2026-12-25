@@ -341,7 +341,13 @@ fn list_look_methods_case!() {
     print(head, tail.len());
 }
 
+// case: combinations_of_too_many
+fn combinations_of_too_many_case() {
+    print([1, 2, 3].combinations(3000000000).count(), [1, 2, 3].combinations(usize.MAX).collect());
+}
+
 fn main!() {
+    combinations_of_too_many_case();
     list_rotate_unique_case!();
     list_pick_case!();
     array_borrow_case();

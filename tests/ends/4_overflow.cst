@@ -1,0 +1,66 @@
+// A development build stops on an overflow and shows the line of the program (spec section 1, "Overflow").
+//==== in_the_program
+fn main() {
+    var big = i32.MAX;
+    print(big + 1);
+}
+//==== minus_the_smallest
+fn main() {
+    var small = i32.MIN;
+    print(-small);
+}
+//==== smallest_by_minus_one
+// This is no overflow that stops: the result is the smallest number again, and the rest is 0.
+fn main() {
+    var small = i32.MIN;
+    var minus = -1;
+    if minus != 0 { print(small / minus, small % minus); }
+}
+//==== power
+fn main() {
+    var n = 65536;
+    print(n.power(2));
+}
+//==== inside_the_library
+// The library has no line to show, so it is the line of the call.
+fn main() {
+    var a = 2147483647;
+    var b = 2147483646;
+    print(lcm(a, b));
+}
+//==== operator_of_the_library
+fn main() {
+    if var Some(a) = Fraction(1, 65536) {
+        print(a - a);
+        print(a * a);
+    }
+}
+//==== type_argument
+fn twice<T impl Add>(a: T) -> T {
+    a + a
+}
+fn main() {
+    print(twice(i32.MAX));
+}
+//==== function_from_the_library
+fn main() {
+    var rows = Vec[Vec[65536, 0], Vec[0, 65536]];
+    print(rows.map(fn(row) => row.sum()).collect().product());
+}
+//==== constant
+const NEXT = i32.MAX + 1;
+fn main() { print(NEXT); }
+//==== grid_too_big
+fn main() {
+    var n: usize = 4294967296;
+    print("start");
+    var g = Grid[0; n; n];
+    print(g.rows());
+}
+//==== segments_too_big
+import std.ds.*;
+fn main() {
+    print("start");
+    var t: Fenwick<i32> = Fenwick(usize.MAX);
+    print("end");
+}

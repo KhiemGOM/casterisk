@@ -68,6 +68,8 @@ class Grid<T> {
     // The positions around one that are inside the grid, row by row, also when the place itself is outside.
     const fn around(&self, r: usize, c: usize, diagonal: bool) -> Vec<(usize, usize)> {
         mut out: Vec<(usize, usize)> = Vec[];
+        // Nothing is near. It also keeps the numbers below small enough for an `i64`.
+        if r > self.nrows || c > self.ncols { return out; }
         for dr in -1i64..=1i64 {
             for dc in -1i64..=1i64 {
                 if dr == 0 && dc == 0 { continue; }
@@ -123,7 +125,9 @@ Grid<T impl Clone> {
     const fn clone => default;
     // `Grid[value; rows; cols]`. The value is cloned as in `Vec[x; n]`, also when its class wrote no `fn clone`.
     pub const fn [;](value: T, rows: usize, cols: usize) -> Grid<T> {
-        trust { return Grid { nrows: rows, ncols: cols, cells: Vec[value; rows * cols] }; }
+        // More cells than a `usize` can count are more than any memory holds, and so is a `Vec` of `usize.MAX`.
+        var count = rows.mul(cols).unwrap.or(usize.MAX);
+        return Grid { nrows: rows, ncols: cols, cells: Vec[value; count] };
     }
 }
 

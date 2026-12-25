@@ -321,7 +321,58 @@ fn generic_numbers_case() {
     print(sum_of(2, 3));
 }
 
+// case: library_numbers_near_the_ends
+// What fits is worked out without an overflow on the way.
+class Counted impl Copy, One, Mul {
+    v: i32;
+    fn one() => Counted(1);
+    fn *(&self, o: &Self) -> Self => Counted(.v * o.v);
+}
+fn library_numbers_near_the_ends_case() {
+    if var Some(a) = Fraction(1, 65536) {
+        print(a - a, a + a, a == a, a < a, a * a.inverse().unwrap.or(a));
+        var rows = Vec[Vec[a, a], Vec[a, a]];
+        print(determinant(&rows));
+        if var Some(b) = Fraction(65536, 3) { print(a * b, b * a, a < b, b < a); }
+    }
+    if var Some(a) = Fraction(i32.MIN, 6) { print(a, a < Fraction.zero(), a.inverse()); }
+    if var Some(a) = Fraction(2147483647, 2) { if var Some(b) = Fraction(2147483645, 2) { print(a == b, b < a, a - b); } }
+    print(prime?(9223372036854775783), prime?(9223372036854775807), prime?(4611686014132420609), prime?(2), prime?(1), prime?(-7));
+    print((0i64..60).filter(fn(n) => prime?(n)).collect(), (0i64..100000).filter(fn(n) => prime?(n)).count());
+    print(prime?(3215031751), prime?(3825123056546413051), prime?(4294967291), prime?(4294967311));
+    print(lcm(-4, 6), lcm(-128i8, 0), gcd(-128i8, 64), lcm(i32.MAX, i32.MAX), lcm(-8i8, 12));
+    print(Counted(300).power(2).v, Counted(7).power(0).v, Counted(7).power(5).v);
+    print((0..=u64.MAX - 1).find.binary.split(fn(x) => false) == usize.MAX);
+}
+
+// case: small_fractions_and_numbers
+// Every small fraction against the decimals, and every small pair for `lcm`.
+fn small_fractions_and_numbers_case() {
+    mut wrong = 0;
+    mut tried = 0;
+    for a in -4..=4 { for b in -4..=4 { for c in -4..=4 { for d in -4..=4 {
+        if var Some(p) = Fraction(a, b) { if var Some(q) = Fraction(c, d) {
+            var x = a as f64 / b as f64;
+            var y = c as f64 / d as f64;
+            tried += 1;
+            if (p < q) != (x < y) || (p == q) != (x == y) { wrong += 1; }
+            if p + q - q != p || p - q + q != p || p * q != q * p { wrong += 1; }
+            if var Some(turned) = q.inverse() { if p * q * turned != p { wrong += 1; } }
+        } }
+    } } } }
+    print(tried, wrong);
+    for a in -12..=12 { for b in -12..=12 {
+        var m = lcm(a, b);
+        mut least = 0;
+        if a != 0 && b != 0 { least = 1; while least % a != 0 || least % b != 0 { least += 1; } }
+        if m != least { wrong += 1; }
+    } }
+    print(wrong);
+}
+
 fn main!() {
+    small_fractions_and_numbers_case();
+    library_numbers_near_the_ends_case();
     neg_from_sub_case();
     algebra_expressions_case!();
     named_ops_on_bound_case();

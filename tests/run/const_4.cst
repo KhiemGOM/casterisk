@@ -201,7 +201,16 @@ fn const_objects_case() {
     print(by.sum(), TITLE.len(), TITLE.to.upper());
 }
 
+// case: const_fn_beside_a_helper_constant
+// `CUBE` runs while compiling, and `GROWN` needs the helper program, which does not call `cube_of`.
+const fn cube_of(n: i32) -> i32 => n * n * n;
+const CUBE = cube_of(3);
+const fn multiplied(v: Vec<i32>) -> i32 { mut n = 1; for x in v { n *= x; } n }
+const GROWN = multiplied(Vec[7, 5]);
+fn const_fn_beside_a_helper_constant_case() { print(CUBE, GROWN, [0; cube_of(2)].len()); }
+
 fn main() {
+    const_fn_beside_a_helper_constant_case();
     print("== const_kinds");
     const_kinds_case();
     print("== const_exact");

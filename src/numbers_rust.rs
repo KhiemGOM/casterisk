@@ -305,10 +305,16 @@ macro_rules! cwhole {
             }
             fn c_far(self, far: u64) -> Self { (self as i128 + far as i128) as Self }
             fn c_width(self) -> i32 { (<$t>::BITS - self.leading_zeros()) as i32 }
-            /// Stops on overflow, as `*` does, and the panic shows the C* line (spec issue 51).
+            /// `*` again and again, so an overflow does what it does there (spec section 1). No `*` more than needed.
             #[track_caller]
             fn c_pow(self, power: u64) -> Self {
-                match self.c_pow_checked(power) { Some(value) => value, None => panic!("attempt to raise to a power with overflow") }
+                let (mut base, mut power, mut result): (Self, u64, Self) = (self, power, 1);
+                loop {
+                    if power & 1 == 1 { result = result * base; }
+                    power >>= 1;
+                    if power == 0 { return result; }
+                    base = base * base;
+                }
             }
             // The exponent is a `u64` (spec issue 51), so these square and multiply themselves; Rust's take a `u32`.
             fn c_pow_checked(self, power: u64) -> Option<Self> {

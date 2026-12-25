@@ -6,7 +6,7 @@
         len: usize;
 
         pub fn Fenwick(n: usize) -> Fenwick<T> {
-            return Fenwick { tree: (0..n + 1).map(fn(i) => T.zero()).collect(), len: n };
+            return Fenwick { tree: (0..=n).map(fn(i) => T.zero()).collect(), len: n };
         }
         pub fn Fenwick.from(items: &[T]) -> Fenwick<T> {
             var n = items.len();
@@ -24,8 +24,8 @@
         }
         pub fn add(&mut self, i: usize, x: T) {
             trust {
+                if i >= self.len { self.tree[self.len + 1]; }
                 mut p = i + 1;
-                if i >= self.len { self.tree[0 + self.len + 1]; }
                 while p <= self.len {
                     self.tree[p] = self.tree[p] + x;
                     mut low = 1usize;

@@ -1,3 +1,4 @@
+27 35 8
 == const_kinds
 Some(3) None (1, "two", 3.5) ["a", "b"] [1, 2, 3] Green Rect(w: 3, h: 4) Err("bad") Less Some(Some(-4))
 12 3 9 2 2

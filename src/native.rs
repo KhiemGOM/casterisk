@@ -290,7 +290,7 @@ const BODIES: &[(&str, &str)] = &[
     ("$Iter.group.by_key", "rust!(Map.op_pairs)(cgroup(v_it, owned_f, |__x| own!(__x)).into_iter())"),
     ("$Iter.find.binary.first", "{ let mut __yes = typed_f; let __high = v_high; let __at = crange_split(v_low, __high, |__m| __yes(__m as t_T)); if __at < __high { Some(__at as t_T) } else { None } }"),
     ("$Iter.find.binary.last", "{ let mut __yes = typed_f; let __low = v_low; let __at = crange_split(__low, v_high, |__m| !__yes(__m as t_T)); if __at > __low { Some((__at - 1) as t_T) } else { None } }"),
-    ("$Iter.find.binary.split", "{ let mut __yes = typed_f; let __low = v_low; (crange_split(__low, v_high, |__m| __yes(__m as t_T)) - __low) as usize }"),
+    ("$Iter.find.binary.split", "{ let mut __yes = typed_f; let __low = v_low; ccount(crange_split(__low, v_high, |__m| __yes(__m as t_T)) - __low) }"),
     ("$Iter.zip", "v_it.zip(v_other)"),
     ("$Iter.chain", "v_it.chain(v_other)"),
     ("$Iter.rev", "v_back.rev()"),

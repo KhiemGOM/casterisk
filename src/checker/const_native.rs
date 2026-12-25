@@ -73,6 +73,8 @@ macro_rules! whole {
                 // The running program stops there, and the compiler is built without that check.
                 "abs" if a == <$t>::MIN && a.c_negative() => return Err(true),
                 "abs" => Out::Same(a.c_abs()),
+                // Only the smallest number gets here, and it stays as it is.
+                "abs.wrapping" => Out::Same(a),
                 "sign" => Out::Same(a.c_sign()),
                 "positive?" => Out::Bool(a.c_positive()),
                 "negative?" => Out::Bool(a.c_negative()),
@@ -195,6 +197,11 @@ pub(super) fn call(name: &str, prim: Option<Prim>, args: &[Known]) -> Answer {
                         Ok(Out::Unsigned(v)) => known(Value::Int(v), prim.map(super::numbers::unsigned_of)),
                         Ok(Out::Count(v)) => known(Value::Int(v as i128), Some(Prim::I32)),
                         Ok(Out::Bool(v)) => known(Value::Bool(v), None),
+                        // In a release build it wraps. A number without a type has no size to wrap at.
+                        Err(true) if prim.is_some() && crate::mode::release() => match $run(&format!("{word}.wrapping"), *a as $t, &rest) {
+                            Ok(Out::Same(v)) => known(Value::Int(v as i128), prim),
+                            _ => Answer::TooBig,
+                        },
                         Err(true) => Answer::TooBig,
                         Err(false) => Answer::Missing,
                     }

@@ -1,0 +1,36 @@
+//==== in_the_program
+4_overflow.cst:5: panic: attempt to add with overflow
+exit 101
+//==== minus_the_smallest
+4_overflow.cst:10: panic: attempt to negate with overflow
+exit 101
+//==== smallest_by_minus_one
+-2147483648 0
+exit 0
+//==== power
+4_overflow.cst:22: panic: attempt to multiply with overflow
+exit 101
+//==== inside_the_library
+4_overflow.cst:29: panic: attempt to multiply with overflow
+exit 101
+//==== operator_of_the_library
+0
+4_overflow.cst:35: panic: attempt to multiply with overflow
+exit 101
+//==== type_argument
+4_overflow.cst:40: panic: attempt to add with overflow
+exit 101
+//==== function_from_the_library
+4_overflow.cst:48: panic: attempt to multiply with overflow
+exit 101
+//==== constant
+4_overflow.cst:51: error[literal-too-big]: `2147483648` does not fit in `i32`
+exit 1
+//==== grid_too_big
+start
+the program ran out of memory
+exit stopped
+//==== segments_too_big
+start
+the program ran out of memory
+exit stopped

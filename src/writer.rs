@@ -775,7 +775,7 @@ impl<T> CSortBy<T> for [T] {
         }
     }
 }
-/// `sum()`: whole numbers panic on overflow at the C* line, like `+`.
+/// `sum()`: `+` for every item. An overflow does what it does there, and shows the C* line.
 trait CAdd: Copy {
     fn czero() -> Self;
     fn cadd(self, other: Self) -> Self;
@@ -788,12 +788,12 @@ macro_rules! cadd_int {
             fn czero() -> Self { 0 }
             #[track_caller]
             fn cadd(self, other: Self) -> Self {
-                match self.checked_add(other) { Some(total) => total, None => panic!("attempt to add with overflow") }
+                self + other
             }
             fn cone() -> Self { 1 }
             #[track_caller]
             fn cmul(self, other: Self) -> Self {
-                match self.checked_mul(other) { Some(total) => total, None => panic!("attempt to multiply with overflow") }
+                self * other
             }
         }
     )*};
@@ -801,7 +801,7 @@ macro_rules! cadd_int {
 cadd_int!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
 impl CAdd for f32 { fn czero() -> Self { 0.0 } fn cadd(self, other: Self) -> Self { self + other } fn cone() -> Self { 1.0 } fn cmul(self, other: Self) -> Self { self * other } }
 impl CAdd for f64 { fn czero() -> Self { 0.0 } fn cadd(self, other: Self) -> Self { self + other } fn cone() -> Self { 1.0 } fn cmul(self, other: Self) -> Self { self * other } }
-/// `product()` stops on overflow at the C* line, as `sum()` does.
+/// `product()`: `*` for every item, as `sum()`.
 #[track_caller]
 fn cproduct<T: CAdd, I: Iterator<Item = T>>(items: I) -> T {
     let mut total = T::cone();
@@ -876,6 +876,9 @@ fn crange_split(low: i128, high: i128, mut yes: impl FnMut(i128) -> bool) -> i12
     }
     a
 }
+/// How many numbers that is. More than a `usize` holds is an overflow, as in a sum.
+#[track_caller]
+fn ccount(count: i128) -> usize { if count > 0 { (count - 1) as usize + 1 } else { 0 } }
 /// `step(n)`: every n-th item. `step(0)` gives nothing, where Rust's `step_by(0)` panics.
 fn cstep<I: Iterator>(items: I, n: usize) -> std::iter::Take<std::iter::StepBy<I>> {
     items.step_by(n.max(1)).take(if n == 0 { 0 } else { usize::MAX })
@@ -1100,6 +1103,8 @@ fn cstart() {
             Some(text) => text.to_string(),
             None => info.payload().downcast_ref::<String>().cloned().unwrap_or_default(),
         };
+        // Rust panics when a list would be bigger than any memory. That is out of memory (spec section 8).
+        if at.is_none() && message == "capacity overflow" { cout_of_memory() }
         match at {
             Some(line) => eprintln!("{file}:{line}: panic: {message}"),
             None => eprintln!("{file}: panic: {message}"),
@@ -1625,9 +1630,10 @@ impl Writer<'_> {
             let sized = if method.self_kind.is_none() || ret.contains("<Self") { " where Self: Sized" } else { "" };
             format!("fn {}({}){ret}{sized}", method.rust, parts.join(", "))
         };
+        // The function that is called may be one of std, which shows the line of its caller.
         for item in self.types.traits.iter() {
             let supers = if item.supers.is_empty() { String::new() } else { format!(": {}", item.supers.iter().map(|name| crate::types::for_each_life(name)).collect::<Vec<_>>().join(" + ")) };
-            let methods: Vec<String> = item.methods.iter().map(|method| format!("    {};\n", header(method, false))).collect();
+            let methods: Vec<String> = item.methods.iter().map(|method| format!("    #[track_caller]\n    {};\n", header(method, false))).collect();
             let params = if item.params.is_empty() { String::new() } else { format!("<{}>", item.params.join(", ")) };
             text.push_str(&format!("#[allow(dead_code)]\ntrait {}{params}{supers} {{\n{}}}\n", item.rust, methods.concat()));
         }
@@ -2110,8 +2116,8 @@ impl Writer<'_> {
         if generic {
             *self.gen_self.borrow_mut() = None;
         }
-        // A `!` function of the std text panics at the line of its caller, as the built-in ones do (`m[5]` of a `CMap`).
-        let track = if function.panics && crate::mode::std_line(function.line) { "#[track_caller] " } else { "" };
+        // What stops in the std text, a `!` or an overflow, shows the line of its caller, as the built-in functions do.
+        let track = if crate::mode::std_line(function.line) { "#[track_caller] " } else { "" };
         format!("{}{track}fn {}{}({}){} {}\n", marker(function.line), name, generics, params.join(", "), ret, body)
     }
 

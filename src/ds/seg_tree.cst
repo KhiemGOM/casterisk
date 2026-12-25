@@ -23,13 +23,19 @@
             }
             return SegTree { nodes: nodes, zero: zero, join: join, size: size, len: n };
         }
+        // Panics when `i` is not below `end`: a big `i` added to `size` could wrap to a place that is there.
+        fn inside(&self, i: usize, end: usize) {
+            trust { if i >= end { self.nodes[self.nodes.len()]; } }
+        }
         pub fn get(&self, i: usize) -> T {
+            .inside(i, self.len);
             trust { return self.nodes[self.size + i]; }
         }
         pub fn all(&self) -> T {
             trust { return self.nodes[1]; }
         }
         pub fn set(&mut self, i: usize, x: T) {
+            .inside(i, self.len);
             trust {
                 mut p = self.size + i;
                 self.nodes[p] = x;
@@ -40,6 +46,8 @@
             }
         }
         pub fn query(&self, a: usize, b: usize) -> T {
+            .inside(a, self.len + 1);
+            .inside(b, self.len + 1);
             trust {
                 mut left = self.zero;
                 mut right = self.zero;
@@ -83,6 +91,7 @@
         cat fn last {
         pub fn where(&self, b: usize, test: fn(T) -> bool) -> Option<usize> {
             if b == 0 { return None; }
+            .inside(b, self.len + 1);
             trust {
                 mut r = b + self.size;
                 mut acc = self.zero;

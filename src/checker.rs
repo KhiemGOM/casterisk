@@ -4898,6 +4898,19 @@ impl Checker {
         }
     }
 
+    /// `known_int`, when no step of it leaves its type. In a release build such a step wraps: `65536 * 65536` is 0 in an `i32`.
+    fn known_fits(&self, expr: &Expr) -> Option<i128> {
+        let value = Self::known_int(expr)?;
+        let steps = match &expr.kind {
+            ExprKind::Binary(_, left, right) => self.known_fits(left).is_some() && self.known_fits(right).is_some(),
+            ExprKind::Unary(_, inner) => matches!(inner.kind, ExprKind::Int(_)) || self.known_fits(inner).is_some(),
+            _ => return Some(value),
+        };
+        let prim = match self.types.resolved(expr.ty) { Ty::Prim(prim) if prim.is_int() => prim, _ => Prim::I32 };
+        let (low, high) = prim.range();
+        (steps && low <= value && value <= high).then_some(value)
+    }
+
     /// `/` and `%` on whole numbers: zero is an error, and a divisor we cannot see can panic.
     fn divisor(&mut self, divisor: &Expr, line: usize, symbol: &str) -> Result<()> {
         // A `const` argument is never 0: the type is not made with 0 (spec section 6).
@@ -4910,7 +4923,7 @@ impl Checker {
                 return Ok(());
             }
         }
-        match Self::known_int(divisor) {
+        match self.known_fits(divisor) {
             Some(0) => Err(Error::new(line, "divide-by-zero", "dividing by zero always panics")),
             Some(_) => Ok(()),
             None => {
@@ -7905,7 +7918,7 @@ impl Checker {
             Some((Head::Array(size), _)) => Some(size),
             _ => None,
         };
-        if let (Some(size), Some(position)) = (array_size, Self::known_int(index)) {
+        if let (Some(size), Some(position)) = (array_size, self.known_fits(index)) {
             return position >= 0 && (position as usize) < size;
         }
         let ExprKind::Name(var) = &index.kind else { return false };
@@ -7942,10 +7955,10 @@ impl Checker {
 
     /// For `for i in 0..n`: when is every `i` a good position?
     fn safe_kind(&self, from: &Expr, to: &Expr, inclusive: bool, body: &Block) -> Option<SafeKind> {
-        if Self::known_int(from) != Some(0) {
+        if self.known_fits(from) != Some(0) {
             return None;
         }
-        if let Some(end) = Self::known_int(to) {
+        if let Some(end) = self.known_fits(to) {
             return Some(SafeKind::Upto(if inclusive { end + 1 } else { end }));
         }
         if inclusive {
