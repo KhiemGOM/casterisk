@@ -146,6 +146,9 @@ char {
     pub const native fn hex?(self) -> bool;
     // `None` for a base that is not 2 to 36.
     pub const native fn digit(self, base: u32 = 10) -> Option<i32>;
+    // One letter gives one letter. A letter whose other form is more than one (`'ß'`, "SS") stays as it is; a text changes it.
+    pub const native fn to.upper(self) -> char;
+    pub const native fn to.lower(self) -> char;
 }
 
 achar {
@@ -160,4 +163,6 @@ achar {
     pub const fn punctuation?(self) -> bool => $letter(self).punctuation?();
     pub const fn hex?(self) -> bool => $letter(self).hex?();
     pub const fn digit(self, base: u32 = 10) -> Option<i32> => $letter(self).digit(base);
+    pub const native fn to.upper(self) -> achar;
+    pub const native fn to.lower(self) -> achar;
 }

@@ -141,7 +141,20 @@ fn text_to_number_case() {
     }
 }
 
+// Letters make a text again, and one letter has an upper and a lower form.
+fn from_letters_to_a_text() {
+    print("hello".rev().join(""), "abc".join("-"), Vec['a', 'b'].join(", "));
+    print("ab cd".split.words().map(fn(w) => w.rev().join("")).join(" "), "abc".iter().filter(fn(c) => c != 'b').join(""));
+    print(a"abc".rev().join(a""), Vec[a'a', a'b'].join(a"-"), Vec["a", "b"].iter().join("+"), a"a b".split(a" ").join(a"."));
+    print("hello".iter().map(fn => it.to.upper()).join(""), 'B'.to.lower(), '1'.to.upper(), a'a'.to.upper(), a'Z'.to.lower());
+    // The upper form of this letter is two letters, so it stays; the text changes it.
+    print('ß'.to.upper() == 'ß', "ß".to.upper(), 'é'.to.upper() == 'É');
+    var none: Vec<char> = Vec[];
+    print(none.join(",").empty?(), "".rev().join("").len());
+}
+
 fn main!() {
+    from_letters_to_a_text();
     formats_case();
     text_compare_case();
     text_order_borrows_case!();

@@ -1,0 +1,22 @@
+// What a `memo fn` may not do (section 3).
+memo fn part(v: &[i32], n: i32) -> i32 { if n == 0 { return 0; } part(&v[1..], n - 1) }    //~ memo-argument
+memo fn changes(v: &mut Vec<i32>, n: i32) -> i32 { n }    //~ memo-argument
+memo fn moved_on(mut v: &[i32], n: i32) -> i32 { if n == 0 { return 0; } moved_on(v, n - 1) }    //~ memo-argument
+memo fn decimal(x: f64) -> f64 => x;    //~ missing-trait
+memo fn with_function(f: fn(i32) -> i32, n: i32) -> i32 => f(n);    //~ not-supported
+memo fn nothing(n: i32) { }    //~ memo-result
+memo fn unknown(n: i32) => n;    //~ memo-result
+memo fn lent(v: &[i32], n: i32) -> &i32 { trust { &v[0] } }    //~ not-supported
+class Once { pub n: i32; pub fn Once(n: i32) => default; fn clone => delete; }
+memo fn once(n: i32) -> Once => Once(n);    //~ missing-trait
+memo fn many(n: i32...) -> i32 => 1;    //~ not-supported
+
+// It would not happen every time.
+memo fn prints(n: i32) -> i32 { print(n); n }    //~ memo-output
+memo fn prints_far(n: i32) -> i32 { show_it(n); n }    //~ memo-output
+fn show_it(n: i32) { print(n); }
+memo fn reads(n: i32) -> i32 { var line = read.line(); n }    //~ memo-output
+
+memo fn can(n: i32) -> i32 { trust { } var v = Vec[1]; v[0] }    //~ can-panic
+memo var X = 1;    //~ syntax
+fn main() { }

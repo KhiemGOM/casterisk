@@ -59,7 +59,19 @@ pub fn joined_name(names: &[String], at: usize) -> String {
 }
 
 pub fn var_name(name: &str) -> String {
+    // A global: a `LazyLock`, whose value is behind a `*`.
+    if let Some(global) = name.strip_prefix("glob.") {
+        return format!("(*{})", global_name(global));
+    }
     format!("v_{}", word(name))
+}
+
+/// The mark in front of the key of a function that gives the value of a global.
+pub const GLOBAL: &str = "var:";
+
+/// The Rust `static` of a global. The function that gives its value has `f_` in front of the same name.
+pub fn global_name(name: &str) -> String {
+    format!("G_{}", path(name))
 }
 
 /// `f_area` for a function, and `f1_area`, `f2_area` for its other versions (`area#1`, `area#2`).
@@ -67,6 +79,9 @@ pub fn var_name(name: &str) -> String {
 /// so it never meets a global function (section 4).
 pub fn fn_name(name: &str) -> String {
     let name = name.strip_prefix("glob.").unwrap_or(name);
+    if let Some(global) = name.strip_prefix(GLOBAL) {
+        return format!("f_{}", global_name(global));
+    }
     match name.split_once('#') {
         Some((base, version)) => format!("f{version}_{}", path(base)),
         None => format!("f_{}", path(name)),

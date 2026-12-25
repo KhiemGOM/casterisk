@@ -1,0 +1,38 @@
+// What a `var` outside every function may not do (section 2, "Globals").
+var LIST = Vec[1, 2];
+var COUNT = 3;
+
+fn change() { COUNT = 4; }    //~ not-mutable
+fn change_inside() { LIST.push(3); }    //~ not-mutable
+fn borrow_to_change() { var a = &mut LIST; }    //~ not-mutable
+fn move_out() -> Vec<i32> => LIST;    //~ not-owned
+fn move_into_variable() { var a = LIST; }    //~ not-owned
+
+// Nobody could see the mark where it is used first.
+var FIRST = LIST[0];    //~ can-panic
+fn risky!() -> i32 => LIST[0];
+var RISKY = risky!();    //~ can-panic
+
+// Every thread sees it.
+var SHARED = Shared(1);    //~ missing-trait
+var FUNCTION = fn(x: i32) => x + 1;    //~ missing-trait
+
+var SELF = SELF + 1;    //~ cycle
+var PING: i32 = pong();    //~ cycle
+fn pong() -> i32 => PONG + 1;
+var PONG: i32 = PING;
+
+var NOTHING = None;    //~ type-unknown
+var WRONG: i32 = "a";    //~ type-mismatch
+fn uses_wrong() -> i32 => WRONG + 1;
+var twin = 1;
+var twin = 5;    //~ name-taken
+fn twice() -> i32 => 1;
+var twice = 2;    //~ name-taken
+var (a, b) = (1, 2);    //~ not-supported
+mut CHANGING = 1;    //~ mut-global
+const FIXED = COUNT + 1;    //~ not-const
+fn call_it() -> i32 => COUNT();    //~ type-mismatch
+cat hidden { var INSIDE = 1; }
+fn peek() -> i32 => hidden.INSIDE;    //~ not-visible
+fn main() { }

@@ -1,0 +1,17 @@
+start
+sieve
+10 [2, 3, 5, 7, 11, 13, 17, 19, 23, 29] 10
+["ape", "bee"] ["ape", "bee"] Some("bee")
+2
+3
+5
+[4, 6, 10] 5 bo up to 30 up to 30! 42
+2 1 3 Some(9) true
+42 10 11
+39 15
+2
+80 2 ["a", "b"] 70 80
+mine
+10
+10 ["ape", "bee"] true
+yes

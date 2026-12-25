@@ -294,6 +294,7 @@ impl Checker {
             names: info.fields.iter().enumerate().map(|(at, (name, _))| name.clone().unwrap_or_else(|| at.to_string())).collect(),
             defaults: vec![false; info.fields.len()],
             dots: vec![false; info.fields.len()],
+            many: None,
             threads: Vec::new(),
             asks: Vec::new(),
             ret: VOID,

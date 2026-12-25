@@ -168,4 +168,27 @@ struct Point10 {
 
 fn case_s_unknown_type() { }
 
+// case: `fn C => default;` and its arguments
+class LateName { hp: i32 = 60; name: str; pub fn LateName => default; }
+class TakesNone { hp: i32; pub fn TakesNone() => default; }
+class TakesAll { hp: i32; pub fn TakesAll => default; }
+class Twice {
+    a: str;
+    c: i32 = 1;
+    pub fn Twice => default;
+    pub fn Twice(a: str) => Twice { a, c: 5 };    //~ overlap
+}
+fn stops!(x: i32) -> i32 { if x > 5 { panic!("no"); } x }
+struct Risky { a: i32 = stops!(1); }    //~ can-panic
+fn case_default_and_its_arguments() {
+    var a = LateName("Rex");    //~ missing-argument
+    var b = TakesNone(1);    //~ wrong-argument-count
+    var c = TakesAll();    //~ missing-argument
+}
+
+// case: `@` on the other value only for `+` and `*`
+class Minus { x: f64; pub fn Minus => default; pub fn -(&self, @k: f64) -> f64 => .x - k; }    //~ wrong-place
+class OneWay { x: f64; pub fn OneWay => default; pub fn *(&self, k: f64) -> f64 => .x * k; }
+fn case_only_one_way() { print(2.0 * OneWay(1.0)); }    //~ type-mismatch
+
 fn main() { }

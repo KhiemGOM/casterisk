@@ -8,8 +8,10 @@ mod builtins;
 mod checker;
 mod error;
 mod helper;
+mod hints;
 mod lexer;
 mod matching;
+mod memo;
 mod native;
 mod mode;
 mod names;
@@ -139,7 +141,9 @@ fn report(file: &str, mut errors: Vec<error::Error>) -> ! {
         exit(2)
     }
     for error in errors.iter().take(MOST_ERRORS) {
-        eprintln!("{file}:{}: error[{}]: {}", error.line, error.code, own::shown(&error.message));
+        let message = own::shown(&error.message);
+        let hint = hints::hint(&message).map_or_else(String::new, |hint| format!("; {hint}"));
+        eprintln!("{file}:{}: error[{}]: {message}{hint}", error.line, error.code);
     }
     if errors.len() > MOST_ERRORS {
         eprintln!("{file}: {} more errors are not shown", errors.len() - MOST_ERRORS);
@@ -295,6 +299,9 @@ fn borrow_message(message: &str) -> Option<String> {
     // These two have no code or speak of lifetimes, which C* does not have.
     if first.contains("lifetime may not live long enough") || first.contains("error[E0621]") {
         return Some(format!("the result may borrow from {}, and the header does not say so; write `from` with every argument that it can come from", or("another argument")));
+    }
+    if first.contains("error[E0507]") && first.contains("dereference of `LazyLock") {
+        return Some("this would take the value of a global away, and everybody uses that; borrow it with `&` (a loop over a list takes `.iter.&()`), or write `.clone()`".to_string());
     }
     if first.contains("error[E0515]") {
         let what = if text.contains("temporary value") { "a value that is made here".to_string() } else { or("a value of this function") };

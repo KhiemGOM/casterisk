@@ -329,7 +329,109 @@ cat chain_of_any_name {
     }
 }
 
+// `fn C => default;` takes an argument for every field, in the order of the fields, and a written value may be left out.
+class Foe {
+    name: str;
+    hp: i32 = 60;
+    phase: i32 = 1;
+    pub fn Foe => default;
+    fn show(&self) { print(&.name, .hp, .phase); }
+}
+class Late { hp: i32 = 60; name: str; pub fn Late => default; }
+class AllGiven { hp: i32 = 60; pub fn AllGiven => default; }
+class NoneTaken { hp: i32; name: str; pub fn NoneTaken() => default; }
+class SomeTaken { x: f64; y: f64 = 2.0; pub fn SomeTaken(x: f64) => default; }
+open class Base { a: i32; b: i32 = 2; pub fn Base => default; }
+class Child inher Base { c: i32 = 3; d: str; pub fn Child => default; }
+class Holds<T> { value: T; count: i32 = 4; pub fn Holds => default; }
+class Warm { cat heat: f64 = 3.0 { fn get => heat * 2.0; fn set(v) => heat = v; } n: i32; pub fn Warm => default; }
+cat zoo {
+    pub class Safe { secret: i32; key: i32 = 2; pub fn Safe => default; pub fn sum(&self) -> i32 => .secret * 10 + .key; }
+}
+fn default_with_every_field() {
+    Foe("Rex").show();
+    Foe("Rex", hp: 30).show();
+    Foe("Rex", 5, 6).show();
+    // `hp` stands before `name`, so leaving it out needs the name.
+    print(Late(name: "Ann").hp, Late(5, "Ann").hp);
+    print(AllGiven().hp, AllGiven(7).hp, NoneTaken().hp, SomeTaken(1.0).y);
+    var child = Child(1, d: "x");
+    print(child.a, child.b, child.c, &child.d, Child(1, 5, 6, "y").b);
+    print(Holds("a").count, Holds(1, 2).count, Holds(true, count: 9).count);
+    print(Warm(n: 1).heat, Warm(5.0, 1).heat, zoo.Safe(4).sum(), zoo.Safe(4, key: 8).sum());
+}
+
+// A property and a method of a parent, changed with a value that is read from the same object.
+open class Item {
+    cat price: f64 { fn get => price; fn set(v) { price = max(v, 0.0); } }
+    pub n: i32;
+    pub fn Item(p: f64) => Item { price: p, n: 2 };
+    fn add(&mut self, x: i32) { .n += x; }
+    fn count(&self) -> i32 => .n;
+}
+open class Food inher Item {
+    pub fn Food() => Food { Item(10.0)... };
+    fn half(&mut self) { .price = .price / 2.0; .price /= 2.0; }
+}
+class Cake inher Food { pub fn Cake() => Cake { Food()... }; }
+class CakeShelf { cake: Cake; fn fill(&mut self) { .cake.add(.cake.count()); .cake.price = .cake.price + 1.0; } }
+fn grow_item(item: &mut any Item) { item.add(item.count()); item.add(item.n); }
+fn change_with_its_own_value!() {
+    mut food = Food();
+    food.price = food.price / 2.0;
+    food.half();
+    food.add(food.count());
+    print(food.price, food.n);
+    mut cakes = Vec[Cake()];
+    for cake in &mut cakes { cake.price = cake.price * 2.0; cake.half(); }
+    print(cakes[0].price);
+    mut boxed: Box<any Item> = Box(Cake());
+    boxed.price = boxed.price / 2.0;
+    boxed.add(boxed.count());
+    grow_item(&mut boxed);
+    if var cake: &mut Cake = &mut boxed { cake.price = cake.price / 5.0; cake.half(); cake.add(cake.count()); }
+    print(boxed.price, boxed.n);
+    mut shelf = CakeShelf(Cake());
+    shelf.fill();
+    shelf.cake.add(shelf.cake.count());
+    print(shelf.cake.n, shelf.cake.price);
+}
+
+// The value of a field may call a function of the program, and use a global.
+var START = Vec[1, 2];
+fn plus_one(x: i32) -> i32 => x + 1;
+struct Slot { at: i32 = plus_one(2); }
+class Desk { slot: Slot = Slot { }; first: i32 = Desk.usual(); list: Vec<i32> = START.clone(); fn usual() -> i32 => 7; }
+fn a_field_value_calls_a_function() {
+    var desk = Desk { };
+    print(desk.slot.at, desk.first, &desk.list);
+}
+
+// A value that is used where it is made, or where it is kept.
+open class Drawn { pub open fn area(&self) -> i32 => 1; }
+class Square inher Drawn { side: i32; pub fn Square(side: i32) => Square { side }; over fn area(&self) -> i32 => .side * .side; }
+fn make_drawn() -> Box<any Drawn> => Box(Square(3));
+fn used_in_place!() {
+    mut kept: Map<str, Box<any Drawn>> = Map();
+    kept.insert("c", make_drawn());
+    var steps = [fn(x: i32) => x + 1, fn(x: i32) => x + 2];
+    var lists: Map<str, Vec<i32>> = ["x": [1]];
+    print(make_drawn().area(), kept["c"].area(), steps[1](3), &lists);
+}
+
+// A class with a type argument that no field uses.
+class Marker<T> { fn five(&self) -> i32 => 5; fn == => default; fn clone => default; }
+fn class_without_fields() {
+    var one: Marker<i32> = Marker { };
+    print(one.five(), one.clone() == one);
+}
+
 fn main!() {
+    used_in_place!();
+    class_without_fields();
+    default_with_every_field();
+    change_with_its_own_value!();
+    a_field_value_calls_a_function();
     property_borrow_views_case();
     default_message_any_class_case();
     class_default_case!();

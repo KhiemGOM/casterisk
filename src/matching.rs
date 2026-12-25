@@ -141,9 +141,9 @@ impl Rows {
         runs
     }
 
-    /// True when the arms so far take every value.
-    pub fn complete(&self, _types: &Types) -> bool {
-        !useful(&self.rows, &[Sp::Any])
+    /// Some patterns for values that no arm takes. None when the arms so far take every value.
+    pub fn missing(&self, types: &Types) -> Option<Vec<String>> {
+        useful(&self.rows, &[Sp::Any]).then(|| gaps(&self.rows, 1, types).into_iter().map(|row| row.concat()).collect())
     }
 }
 
@@ -168,6 +168,52 @@ pub fn irrefutable(pat: &Pattern, types: &Types) -> bool {
         }
     }
     !useful(&[vec![convert(pat, types)]], &[Sp::Any])
+}
+
+/// The most gaps that are looked for.
+const MOST_GAPS: usize = 4;
+
+/// Rows of patterns, as text, that none of the `rows` takes. `_` is every value, or every value that has no name here.
+fn gaps(rows: &[Vec<Sp>], width: usize, types: &Types) -> Vec<Vec<String>> {
+    if width == 0 {
+        return if rows.is_empty() { vec![Vec::new()] } else { Vec::new() };
+    }
+    let mut flat: Vec<Vec<Sp>> = Vec::new();
+    rows.iter().for_each(|row| expand(row, &mut flat));
+    let heads: Vec<&Ctor> = flat.iter().filter_map(|row| if let Sp::Ctor(ctor, _) = &row[0] { Some(ctor) } else { None }).collect();
+    let mut found = Vec::new();
+    let Some(all) = complete_signature(&heads) else {
+        let rest: Vec<Vec<Sp>> = flat.iter().filter(|row| matches!(row[0], Sp::Any)).map(|row| row[1..].to_vec()).collect();
+        return gaps(&rest, width - 1, types).into_iter().map(|row| std::iter::once("_".to_string()).chain(row).collect()).collect();
+    };
+    let longest = all.iter().filter_map(|ctor| if let Ctor::Slice(length) = ctor { Some(*length) } else { None }).max();
+    for ctor in &all {
+        for mut row in gaps(&specialize(&flat, ctor), ctor.arity() + width - 1, types) {
+            let rest = row.split_off(ctor.arity());
+            let inside = row.join(", ");
+            let text = match ctor {
+                Ctor::Bool(value) => value.to_string(),
+                Ctor::Some => format!("Some({inside})"),
+                Ctor::None => "None".to_string(),
+                Ctor::Ok => format!("Ok({inside})"),
+                Ctor::Err => format!("Err({inside})"),
+                Ctor::Tuple(_) => format!("({inside})"),
+                // The longest one stands for all the longer ones.
+                Ctor::Slice(length) if Some(*length) == longest => format!("[{inside}, _...]"),
+                Ctor::Slice(_) => format!("[{inside}]"),
+                Ctor::Case(union, case, _) => {
+                    let name = &types.unions[*union].cases[*case].name;
+                    if row.is_empty() { name.clone() } else { format!("{name}({inside})") }
+                }
+                Ctor::Range(..) | Ctor::Text(_) | Ctor::Rest(..) => "_".to_string(),
+            };
+            found.push(std::iter::once(text).chain(rest).collect());
+            if found.len() == MOST_GAPS {
+                return found;
+            }
+        }
+    }
+    found
 }
 
 /// Can a value match `v` and match none of the `rows`?

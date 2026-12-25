@@ -850,6 +850,12 @@ fn corder_of<T: PartialOrd>(a: impl Iterator<Item = T>, b: impl Iterator<Item = 
 fn clast<T>(items: impl Iterator<Item = T>, mut fits: impl FnMut(&T) -> bool) -> Option<T> { items.collect::<Vec<T>>().into_iter().rfind(|item| fits(item)) }
 fn clast_index<T>(items: impl Iterator<Item = T>, fits: impl FnMut(T) -> bool) -> Option<usize> { items.collect::<Vec<T>>().into_iter().rposition(fits) }
 fn csplit<T>(items: impl Iterator<Item = T>, fits: impl FnMut(&T) -> bool) -> (Vec<T>, Vec<T>) { items.partition::<Vec<T>, _>(fits) }
+/// `v.has?(x)` and `v.has?(&x)`: an item, a borrow of one, or a text for a `str`.
+trait CSought<T> { fn within(&self, items: &[T]) -> bool; }
+impl<T: PartialEq> CSought<T> for T { fn within(&self, items: &[T]) -> bool { items.contains(self) } }
+impl<T: PartialEq> CSought<T> for &T { fn within(&self, items: &[T]) -> bool { items.contains(self) } }
+impl CSought<CAscii> for CARef<'_> { fn within(&self, items: &[CAscii]) -> bool { items.iter().any(|item| item.r() == *self) } }
+impl CSought<String> for &str { fn within(&self, items: &[String]) -> bool { items.iter().any(|item| item == self) } }
 fn cbin_first<T>(items: &[T], mut yes: impl FnMut(&T) -> bool) -> Option<&T> {
     let at = items.partition_point(|item| !yes(item));
     items.get(at)
@@ -1217,6 +1223,20 @@ pub fn write(program: &Program, types: &Types, tests: bool) -> RustCode {
         }
     }
     code
+}
+
+/// The type with every borrow as one that lives as long as the program.
+fn for_ever(ty: &str) -> String {
+    let mut out = String::new();
+    let ty = ty.replace("'_", "'static").replace("CARef", "CARef<'static>");
+    let mut rest = ty.chars().peekable();
+    while let Some(c) = rest.next() {
+        out.push(c);
+        if c == '&' && rest.peek() != Some(&'\'') {
+            out.push_str("'static ");
+        }
+    }
+    out
 }
 
 /// The methods of an `open class` that need the real object: they call an `open` method on `self`, or such a
@@ -1858,6 +1878,18 @@ impl Writer<'_> {
     }
 
     fn function_text(&self, function: &Function) -> String {
+        let text = self.function_code(function);
+        if !function.global {
+            return text;
+        }
+        // Worked out on first use. What it borrows, such as a fixed text, lives as long as the program.
+        let ty = for_ever(&self.types.rust_type(function.ret_ty));
+        let header = format!("{}() -> ", fn_name(&function.key));
+        let text = text.replacen(&format!("{header}{}", self.types.rust_type(function.ret_ty)), &format!("{header}{ty}"), 1);
+        format!("static {}: std::sync::LazyLock<{ty}> = std::sync::LazyLock::new({});\n{text}", crate::names::global_name(&function.name), fn_name(&function.key))
+    }
+
+    fn function_code(&self, function: &Function) -> String {
         let params: Vec<String> = function
             .params
             .iter()
@@ -3408,9 +3440,9 @@ impl Writer<'_> {
         let each = |f: &dyn Fn(usize) -> String, glue: &str| (0..n).map(f).collect::<Vec<_>>().join(glue);
         let mut text = String::new();
         if clone {
-            let fields = each(&|i| format!("self.{i}.clone()"), ", ");
+            let fields = each(&|i| format!("self.{i}.clone(), "), "");
             let more = if self.types.tables.contains_key(&id) { format!(", self.{}.clone()", n + 1) } else { String::new() };
-            text.push_str(&format!("{} Clone for {rust}{args} {{ fn clone(&self) -> Self {{ {rust}({fields}, std::marker::PhantomData{more}) }} }}\n", head("Clone")));
+            text.push_str(&format!("{} Clone for {rust}{args} {{ fn clone(&self) -> Self {{ {rust}({fields}std::marker::PhantomData{more}) }} }}\n", head("Clone")));
         }
         if copy {
             text.push_str(&format!("{} Copy for {rust}{args} {{}}\n", head("Copy")));
@@ -3883,7 +3915,7 @@ impl Writer<'_> {
         let (Some(declared), Some(types)) = (self.defaults.get(name), self.params.get(name)) else { unreachable!("std declares `{name}`") };
         let mut with = Vec::new();
         for (at, (param, _)) in declared.iter().enumerate() {
-            let arg = args.iter().enumerate().find(|(index, arg)| arg.name.as_deref().map_or(*index == at, |given| given == param)).map(|(_, arg)| &arg.value);
+            let arg = args.iter().enumerate().find(|(index, arg)| arg.place().map_or(*index == at, |given| given == param)).map(|(_, arg)| &arg.value);
             let arg = arg.expect("such a line has no defaults");
             let function = matches!(self.types.parts(types[at]), Some((Head::Fn { .. }, _)));
             with.push((format!("v_{param}"), if function { self.callable(arg) } else { self.passed(arg, types[at]) }));
@@ -3932,7 +3964,7 @@ impl Writer<'_> {
         let slots: Vec<usize> = args
             .iter()
             .enumerate()
-            .map(|(index, arg)| match &arg.name {
+            .map(|(index, arg)| match arg.place() {
                 Some(wanted) => names.iter().position(|param| param == wanted).expect("the checker found the name"),
                 None => index,
             })
@@ -3979,9 +4011,15 @@ impl Writer<'_> {
 
     fn finish_call(&self, name: &str, args: &[Arg], texts: Vec<String>) -> String {
         if let Some(first) = args.first() {
-            if let ExprKind::Unary(UnOp::BorrowMut, place) = &first.value.kind {
-                let mut root = place;
-                while let ExprKind::Field(inner, _) | ExprKind::Dot(inner, _) | ExprKind::Index(inner, _) = &root.kind {
+            let written = matches!(first.value.kind, ExprKind::Unary(UnOp::BorrowMut, _));
+            let changes = matches!(self.types.parts(first.value.ty), Some((Head::RefMut, _)));
+            // A name that holds a `&mut` is lent again with two phases, so it needs nothing.
+            if written || (changes && !matches!(first.value.kind, ExprKind::Name(_))) {
+                let mut root = &first.value;
+                // The part of a parent, and what is behind a `Box`, are places in the same value.
+                while let ExprKind::Field(inner, _) | ExprKind::Dot(inner, _) | ExprKind::Index(inner, _) | ExprKind::Unary(UnOp::BorrowMut | UnOp::Deref, inner)
+                    | ExprKind::Upcast(inner, _) | ExprKind::Super(inner, _) | ExprKind::Unbox(inner) | ExprKind::AnyUp(inner) = &root.kind
+                {
                     root = inner;
                 }
                 if let ExprKind::Name(root) = &root.kind {

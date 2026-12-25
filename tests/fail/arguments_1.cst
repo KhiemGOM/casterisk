@@ -1,0 +1,64 @@
+// Mistakes with many arguments (`T...`), a spread into a call and `mut` arguments. Every marked line is an error, and no other line is.
+
+fn sum(numbers: i32...) -> i32 => numbers.iter().sum();
+fn largest(first: i32, rest: i32...) -> i32 => max(first, rest.iter().sum());
+fn minus(x: i32, y: i32) -> i32 => x - y;
+
+// case: many_needs_one
+fn case_many_needs_one() -> i32 => sum();    //~ missing-argument
+
+// case: many_wrong_type
+fn case_many_wrong_type() -> i32 => sum(1, "a");    //~ type-mismatch
+
+// case: vec_into_first
+fn case_vec_into_first() -> i32 {
+    var v = Vec[1];
+    largest(v...)    //~ bad-spread
+}
+
+// case: vec_by_position
+fn case_vec_by_position() -> i32 {
+    var v = Vec[1, 2];
+    minus(v...)    //~ bad-spread
+}
+
+// case: tuple_too_long
+fn case_tuple_too_long() -> i32 => minus((1, 2, 3)...);    //~ wrong-argument-count
+
+// case: range_into_call
+fn case_range_into_call() -> i32 => sum((1..3)...);    //~ bad-spread
+
+// case: map_into_call
+fn case_map_into_call() -> i32 => minus(Map["x": 1]...);    //~ bad-spread
+
+// case: class_without_that_argument
+struct Other { x: i32; z: i32; }
+fn case_class_without_that_argument() -> i32 => minus(Other { x: 1, z: 2 }...);    //~ unknown-name
+
+// case: many_not_last
+fn many_not_last(a: i32..., b: i32) -> i32 => b;    //~ many-not-last
+
+// case: many_twice
+fn many_twice(a: i32..., b: i32...) -> i32 => 1;    //~ many-not-last
+
+// case: many_overlaps
+fn over(a: i32, b: i32) -> i32 => a;
+fn over(a: i32...) -> i32 => 1;    //~ overlap
+
+// case: many_does_not_overlap
+fn beside() -> i32 => 0;
+fn beside(a: str) -> i32 => 0;
+fn beside(a: i32...) -> i32 => 1;
+
+// case: many_default
+fn many_default(a: i32... = 3) -> i32 => 1;    //~ syntax
+
+// case: mut_without_body
+trait Grower { fn grow(&self, mut n: i32); }    //~ wrong-place
+
+// case: mut_twice
+fn case_mut_twice() {
+    mut (a, mut b) = (1, 2);    //~ already-var
+}
+
+fn main() { }

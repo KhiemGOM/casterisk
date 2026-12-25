@@ -1,0 +1,30 @@
+//==== names_of_other_languages
+3_help_in_messages.cst:5: error[not-supported]: the method `is_some` on `Option<i32>` is not supported yet; a name that asks something ends with `?`: `.some?()`
+3_help_in_messages.cst:6: error[not-supported]: `Vec<i32>` has no method `contains`, it is not supported yet; `x in list` asks that, and `.has?(..)` is the same as a method
+3_help_in_messages.cst:7: error[no-method]: `&str` has no method `get`, it is for `FixedMap`; a text has no position by number, because a letter can be more than one byte: `s.at.letter(i)` counts the letters, and `s.find(..)` gives a position
+3_help_in_messages.cst:8: error[unknown-name]: there is no function called `println`; `print(..)` writes a line
+3_help_in_messages.cst:9: error[unknown-name]: there is no function called `sqrt`; it comes with `import std.math.sqrt;`
+3_help_in_messages.cst:10: error[unknown-name]: there is no variable called `null`; C* writes `None`
+exit 1
+//==== signs_of_other_languages
+3_help_in_messages.cst:13: error[syntax]: there is no `let` in C*; write `var x = ...`
+3_help_in_messages.cst:14: error[syntax]: there is no `let` in C*; write `mut x = ...`
+3_help_in_messages.cst:15: error[syntax]: there is no `++` in C*; write `x += 1`
+3_help_in_messages.cst:16: error[syntax]: there is no `--` in C*; write `x -= 1`
+3_help_in_messages.cst:17: error[syntax]: `struct` cannot stand inside a function; write it outside, beside the function
+3_help_in_messages.cst:18: error[type-mismatch]: the last line of `f` gives its value away: remove the `;` after it, and it is the result
+exit 1
+//==== missing_cases
+3_help_in_messages.cst:22: error[not-covered]: this `match` does not cover every case; `B(_)`, `C` are missing: add them or `else`
+3_help_in_messages.cst:23: error[not-covered]: this `match` does not cover every case; `Some(false)` is missing: add it or `else`
+3_help_in_messages.cst:24: error[not-covered]: this `match` does not cover every value; add an `else`
+3_help_in_messages.cst:25: error[not-covered]: this `match` does not cover every case; `[_]`, `[_, _, _, _...]` are missing: add them or `else`
+3_help_in_messages.cst:26: error[not-covered]: this `match` does not cover every case; `(B(_), false)`, `(C, false)` are missing: add them or `else`
+exit 1
+//==== functions_by_the_name_of_the_call
+3_help_in_messages.cst:31: error[missing-argument]: `Grid.get` needs the argument `c`, which has no default
+3_help_in_messages.cst:33: error[wrong-argument-count]: `[ ]` takes 1 here, but got 2
+exit 1
+//==== a_moved_name
+3_help_in_messages.cst:37: error[moved]: `v` is used here, but its value was moved earlier; use `.clone()` there to copy it
+exit 1

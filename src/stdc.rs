@@ -10,7 +10,7 @@ use crate::own;
 
 /// The parts that are global names (no `import`): the names that load a part, and its text. A name with a dot in it
 /// (`group.by_key`) loads the part only where the program writes those words together.
-const PARTS: &[(&[&str], &str)] = &[(&["Error"], include_str!("std/error.cst")), (&["Heap"], include_str!("std/heap.cst")), (&["HTable", "Set", "Map", "counts", "group.by_key"], include_str!("std/htable.cst")), (&["List", "Pool", "Spot"], include_str!("std/list.cst")), (&["BTree", "SortedBag"], include_str!("std/btree.cst")), (&["SortedBag"], include_str!("std/bag.cst")), (&["SortedMap", "SortedSet"], include_str!("std/sorted.cst")), (&["Deque"], include_str!("std/deque.cst")), (&["Grid"], include_str!("std/grid.cst")), (&["Regex", "RegexMatch", "CRegex"], include_str!("std/regex.cst")), (&["combinations", "permutations", "pairs"], include_str!("std/combos.cst")), (&["scan"], include_str!("std/scan.cst")), (&["pick"], include_str!("std/pick.cst"))];
+const PARTS: &[(&[&str], &str)] = &[(&["Error"], include_str!("std/error.cst")), (&["Heap"], include_str!("std/heap.cst")), (&["HTable", "Set", "Map", "counts", "group.by_key"], include_str!("std/htable.cst")), (&["List", "Pool", "Spot"], include_str!("std/list.cst")), (&["BTree", "SortedBag"], include_str!("std/btree.cst")), (&["SortedBag"], include_str!("std/bag.cst")), (&["SortedMap", "SortedSet"], include_str!("std/sorted.cst")), (&["Deque"], include_str!("std/deque.cst")), (&["Grid"], include_str!("std/grid.cst")), (&["Regex", "RegexMatch", "CRegex"], include_str!("std/regex.cst")), (&["combinations", "permutations", "pairs"], include_str!("std/combos.cst")), (&["scan"], include_str!("std/scan.cst")), (&["pick"], include_str!("std/pick.cst")), (&["memo"], include_str!("std/memo.cst"))];
 
 /// The contest structures of `std.ds` (docs/ds_plan.md). Every one is a `pub class` that goes into `cat std.ds`.
 const STRUCTURES: &[(&str, &str)] = &[
@@ -46,10 +46,34 @@ const TEXT_TRAITS: &str = include_str!("std/traits.cst");
 const ALGEBRA: &str = include_str!("std/algebra.cst");
 
 /// Parts for std only: a user program does not see them (spec issue 118) unless `--allow-native` is given.
-const INTERNAL: &[&str] = &["HTable", "CRegex", "CCombos", "CPerms", "CScan", "CPick"];
+const INTERNAL: &[&str] = &["HTable", "CRegex", "CCombos", "CPerms", "CScan", "CPick", "CMemo"];
 
 pub fn is_text(part: &str) -> bool {
     TEXT_PARTS.contains(&part)
+}
+
+/// The part of std, with an `import`, that has a function of this name: `math` for `sqrt`.
+pub fn part_with(name: &str) -> Option<&'static str> {
+    IMPORTED.iter().find(|(part, text)| {
+        let tokens = std_tokens(text);
+        // `pub cat std.math {`: the functions of that `cat` itself.
+        let mut depth = 0usize;
+        let mut inside = false;
+        tokens.iter().enumerate().any(|(at, token)| {
+            let next = |step: usize| tokens.get(at + step).map(|token| &token.kind);
+            match &token.kind {
+                TokenKind::Symbol("{") => depth += 1,
+                TokenKind::Symbol("}") => {
+                    depth = depth.saturating_sub(1);
+                    inside &= depth > 0;
+                }
+                TokenKind::Name(word) if word == "cat" && depth == 0 => inside = matches!(next(3), Some(TokenKind::Name(owner)) if owner == part),
+                TokenKind::Name(word) if word == "fn" && depth == 1 && inside => return matches!(next(1), Some(TokenKind::Name(found)) if bare(found) == name),
+                _ => {}
+            }
+            false
+        })
+    }).map(|(part, _)| *part)
 }
 
 /// The names in some tokens.
@@ -169,7 +193,7 @@ struct Library<'a> {
 }
 
 fn std_tokens(text: &str) -> Vec<Token> {
-    lexer::lex_at(text, crate::mode::user_lines().saturating_add(1)).expect("std text is right")
+    lexer::lex_own_at(text, crate::mode::user_lines().saturating_add(1)).expect("std text is right")
 }
 
 impl Library<'_> {

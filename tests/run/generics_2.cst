@@ -148,7 +148,26 @@ fn types_always_visible_case() {
     }
 }
 
+// `zeros<3>()`: the number of a `const` type argument is written at the call, also by the name of a constant.
+const WIDTH = 4;
+fn zeros<const N: usize>() -> [i32; N] => [0; N];
+fn size<const N: usize>(a: [i32; N]) -> usize => N;
+fn filled<T impl Copy, const N: usize>(x: T) -> [T; N] => [x; N];
+fn passed_on<const N: usize>() -> [i32; N] => zeros<N>();
+class Maker {
+    pub fn Maker() => default;
+    pub fn row<const N: usize>(&self) -> [i32; N] => [1; N];
+    pub fn square<const N: usize>() -> usize => N * N;
+}
+fn numbers_at_the_call_case() {
+    print(zeros<3>(), zeros<WIDTH>().len(), size<2>([1, 2]), size([1, 2, 3]));
+    // The number may be left out when the arguments or the place tell it.
+    var two: [bool; 2] = filled<bool>(true);
+    print(filled<char, 2>('x'), two, passed_on<2>(), Maker().row<2>(), Maker.square<5>());
+}
+
 fn main() {
+    numbers_at_the_call_case();
     syn_with_args_case();
     generic_methods_case();
     generic_alias_case();

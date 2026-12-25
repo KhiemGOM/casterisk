@@ -1,0 +1,77 @@
+// A `var` outside every function (section 2, "Globals"): worked out once, on first use, seen everywhere, and it never changes.
+import std.thread.*;
+
+const LIMIT = 30;
+var PRIMES = sieve(LIMIT);
+var SCALE: f64 = 2.5;
+var NAMES = ["ann", "bo"];
+var TITLE = f"up to {LIMIT}";
+var COUNT = PRIMES.len();    // another one, also when that one stands below
+var LATER = EARLY + 1;
+var EARLY = 41;
+var NEXT_ID = Atomic(10);
+var LOG: Lock<Vec<str>> = Lock(Vec[]);
+var SQUARES: Map<i32, i32> = Map[(1..=4).map(fn(x) => (x, x * x))...];
+var ORIGIN = Point(1, 2);
+var FIRST = trust { PRIMES[0] };
+
+class Point {
+    pub x: i32;
+    pub y: i32;
+    pub fn Point(x: i32, y: i32) => default;
+    pub fn sum(&self) -> i32 => .x + .y;
+}
+
+fn sieve(limit: i32) -> Vec<i32> {
+    print("sieve");
+    (2..=limit).filter(fn(n) => !(2..n).any?(fn(d) => n.multiple_of?(d))).collect()
+}
+
+fn next_id() -> i32 => NEXT_ID.add(1);
+
+// A name of a catalog, with and without the path.
+pub cat settings {
+    pub var WIDTH = 80;
+    var MARGIN = 5;
+    pub var KEYS = Vec["a", "b"];
+    pub fn inner() -> i32 => WIDTH - 2 * MARGIN;
+}
+
+fn with_default(n: i32 = settings.WIDTH) -> i32 => n;
+
+// A global of a catalog comes with an import.
+cat zoo {
+    pub cat inner { pub var CAGES = 5; }
+    pub var ANIMALS = Vec["ape", "bee"];
+}
+import zoo.inner.*;
+import zoo.ANIMALS;
+
+fn main() {
+    print("start");
+    print(PRIMES.len(), &PRIMES, COUNT);
+    var names: Vec<str> = zoo.ANIMALS.iter().collect();
+    print(&names, ANIMALS.sorted(), ANIMALS.iter().rev().next());
+    for p in &PRIMES { if p > 5 { break; } print(p); }
+    var doubled: Vec<i32> = PRIMES.iter().map(fn(p) => p * 2).take(3).collect();
+    print(&doubled, SCALE * 2.0, NAMES[1], &TITLE, f"{TITLE}!", LATER);
+    print(FIRST, ORIGIN.x, ORIGIN.sum(), SQUARES.get(&3), 3 in SQUARES);
+    // A lambda needs no list for it, also a thread.
+    var shift = fn(x: i32) => x + EARLY;
+    print(shift(1), next_id(), next_id());
+    var jobs = (0..3).map(fn(_) => thread.spawn(fn() => next_id())).collect();
+    mut sum = 0;
+    for job in jobs { sum += trust { job.join().unwrap!() }; }
+    print(sum, NEXT_ID.get());
+    LOG.edit().push("one");
+    LOG.edit().push("two");
+    print(LOG.edit().len());
+    print(settings.WIDTH, settings.KEYS.len(), &settings.KEYS, settings.inner(), with_default());
+    // A nearer name wins.
+    var EARLY = "mine";
+    print(&EARLY);
+    var copy = PRIMES.clone();
+    print(copy.len());
+    print(CAGES + zoo.inner.CAGES, &ANIMALS, ANIMALS == glob.zoo.ANIMALS);
+    match LATER { 42 => print("yes"), _ => print("no") }
+}

@@ -259,11 +259,14 @@ impl Checker {
     fn own_types(&mut self, ty: Ty, line: usize) -> Result<Ty> {
         let Some((head, parts)) = self.types.parts(ty) else { return Ok(ty) };
         if head == Head::Own {
-            let own = match self.types.parts(parts[0]) {
-                _ if self.kind(parts[0]) == K::RefStr => return Ok(STR),
-                Some((Head::Ref, inner)) => inner[0],
-                _ => return Ok(parts[0]),
-            };
+            // `$Own<&&str>` is a `str`, too: a loop over a borrowed list of `&str` gives a `&&str`.
+            let own = self.peel(parts[0]).0;
+            if self.kind(own) == K::RefStr {
+                return Ok(STR);
+            }
+            if !matches!(self.types.parts(parts[0]), Some((Head::Ref, _))) {
+                return Ok(parts[0]);
+            }
             // The value behind the borrow is cloned.
             self.cloned(own, line)?;
             return Ok(own);

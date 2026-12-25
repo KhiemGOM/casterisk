@@ -67,7 +67,7 @@ impl Checker {
         let field = decl.fields[0].name.clone();
         let short = decl.name.rsplit('.').next().unwrap_or_default().to_string();
         let ty = |borrowed: bool| TypeName { name: short.clone(), borrowed, mutable: false, args: Vec::new(), size: None, line };
-        let param = |name: &str, dot: bool| Param { name: name.to_string(), ty: ty(true), line, default: None, dot, resolved: Ty::Prim(Prim::Void) };
+        let param = |name: &str, dot: bool| Param { name: name.to_string(), ty: ty(true), line, default: None, dot, resolved: Ty::Prim(Prim::Void), many: false };
         let part = |name: &str| Expr::new(ExprKind::Dot(Box::new(Expr::new(ExprKind::Name(name.to_string()), line)), field.clone()), line);
         let value = match op {
             "op_neg" => Expr::new(ExprKind::Unary(UnOp::Neg, Box::new(part("self"))), line),
@@ -693,7 +693,12 @@ impl Checker {
         }
         // A loop over borrows: `has?` takes `&T` there, so the left side is borrowed too.
         let takes_borrow = self.peek_type(target).is_some_and(|ty| {
-            matches!(self.types.parts(self.peel(ty).0), Some((Head::Iter | Head::DynIter, items)) if matches!(self.types.parts(items[0]), Some((Head::Ref, _))))
+            match self.types.parts(self.peel(ty).0) {
+                Some((Head::Iter | Head::DynIter, items)) => matches!(self.types.parts(items[0]), Some((Head::Ref, _))),
+                // A list of borrows: `word in names` for a `Vec<&str>`.
+                Some((Head::Vec | Head::Array(_) | Head::Slice, items)) => matches!(self.types.parts(items[0]), Some((Head::Ref, _))) || matches!(self.kind(items[0]), K::RefStr | K::RefAscii),
+                _ => false,
+            }
         });
         if takes_borrow {
             if !self.is_borrow_value(&args[0].value) {
@@ -878,6 +883,10 @@ impl Checker {
         let wrong = |message: String| Err(Error::new(sig.line, "type-mismatch", message));
         let self_kind = sig.params.first().and_then(|ty| self.types.parts(*ty)).map(|(head, _)| head);
         let other_is_class = sig.params.get(1).is_some_and(|ty| self.types.describe(self.peel(*ty).0) == class_name);
+        if sig.dots.get(1) == Some(&true) && !matches!(short, "op_add" | "op_mul") && !short.starts_with("op_as_") && !short.starts_with("op_cast_") {
+            let message = format!("`@` on the other value lets it stand first, and `{symbol}` would then give a wrong answer; only `+` and `*` can have it (section 5, \"Operators\")");
+            return Err(Error::new(sig.line, "wrong-place", message));
+        }
         match short {
             "op_eq" | "op_lt" | "op_gt" | "op_le" | "op_ge" => {
                 if sig.params.len() != 2 || !other_is_class || self.types.describe(sig.ret) != self.types.describe(BOOL) {
@@ -1009,6 +1018,10 @@ impl Checker {
                     expr.kind = ExprKind::Method { target: left, path: vec![arith_name(op).to_string()], marked, args, opens: false };
                     return Ok(());
                 }
+                if self.turned_operator(expr) {
+                    return Ok(());
+                }
+                let ExprKind::Binary(_, left, _) = &expr.kind else { unreachable!() };
                 let Some(class) = self.method_class(left) else { return Ok(()) };
                 let Some(&id) = self.struct_ids.get(&class) else { return Ok(()) };
                 if !self.types.structs[id].class {
@@ -1141,6 +1154,66 @@ impl Checker {
         Ok(())
     }
 
+    /// `2.0 * velocity` with `fn *(&self, @scale: f64)`: the `@` lets the other value stand first (section 5, "Operators"). The left
+    /// side is worked out first, as it is written.
+    fn turned_operator(&mut self, expr: &mut Expr) -> bool {
+        let line = expr.line;
+        // The value on the right is checked once, as the left one is (`once.rs`).
+        if let ExprKind::Binary(BinOp::Add | BinOp::Mul, _, right) = &mut expr.kind {
+            let mut settled = right.clone();
+            if settled.kept || self.settle_value(&mut settled, false).is_ok() {
+                *right = settled;
+            }
+        }
+        let ExprKind::Binary(op @ (BinOp::Add | BinOp::Mul), left, right) = &expr.kind else { return false };
+        let name = arith_name(*op);
+        let Some(class) = self.method_class(right) else { return false };
+        let Some((full, _)) = self.op_method(&class, name) else { return false };
+        // The left side is checked for its type, and nothing of that check stays.
+        let mut probe = (**left).clone();
+        let start = self.snapshot();
+        let Ok(found) = self.expr(&mut probe, None) else {
+            self.restore(start);
+            return false;
+        };
+        let given = self.peel(found).0;
+        let lent = self.kind(found) == K::RefStr || matches!(self.types.parts(found), Some((Head::Ref | Head::RefMut, _)));
+        let turned = self.versions[&full].clone().into_iter().any(|key| {
+            let sig = &self.fns[&key];
+            if sig.dots.get(1) != Some(&true) {
+                return false;
+            }
+            let wanted = self.peel(sig.params[1]).0;
+            let text = |ty: Ty| matches!(self.kind(ty), K::Str | K::RefStr);
+            if text(wanted) && text(given) || self.fits_shape(wanted, given, &sig.generics.clone(), &mut HashMap::new()) {
+                return true;
+            }
+            // `2.0`: a number that is written takes the type that is asked for.
+            let snapshot = self.snapshot();
+            let fits = self.types.unify(wanted, given, line).is_ok();
+            self.restore(snapshot);
+            fits
+        });
+        self.restore(start);
+        // An operator that the left side has itself comes first.
+        if !turned || self.method_class(left).is_some_and(|class| self.struct_ids.get(&class).is_some_and(|id| self.types.structs[*id].class) && self.op_method(&class, name).is_some()) {
+            return false;
+        }
+        let ExprKind::Binary(_, left, right) = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+        let plain = |side: &Expr| matches!(side.kind, ExprKind::Name(_) | ExprKind::Int(_) | ExprKind::Float(..) | ExprKind::Str(_)) || matches!(&side.kind, ExprKind::Unary(UnOp::Neg, inner) if matches!(inner.kind, ExprKind::Int(_) | ExprKind::Float(..)));
+        // A borrow may look into a value that lives only as long as this expression, so it gets no name.
+        if lent || plain(&left) || matches!(right.kind, ExprKind::Name(_)) {
+            expr.kind = self.op_expr(*right, &full, name, Some(*left), line).kind;
+            return true;
+        }
+        let first = "__first".to_string();
+        let value = Expr::new(ExprKind::Name(first.clone()), line);
+        let call = self.op_expr(*right, &full, name, Some(value), line);
+        let stmt = Stmt::Let { mutable: false, constant: false, name: first, ty: None, init: *left, line, var_ty: Ty::Prim(Prim::Void) };
+        expr.kind = ExprKind::Block(Block { stmts: vec![stmt], tail: Some(Box::new(call)), line });
+        true
+    }
+
     /// Does the class (or the type argument) of this value have all of these? `inverse` and `op_mul` are looked up as
     /// methods of a class, and as the traits `Inverse` and `Mul` of a type argument.
     fn has_operators(&mut self, value: &Expr, names: &[&str]) -> bool {
@@ -1223,7 +1296,7 @@ impl Checker {
     }
 
     /// Is this value already a borrow, so `+` need not borrow it again?
-    fn is_borrow_value(&self, value: &Expr) -> bool {
+    pub(super) fn is_borrow_value(&self, value: &Expr) -> bool {
         matches!(value.kind, ExprKind::Unary(UnOp::Borrow | UnOp::BorrowMut, _))
             || self.peek_type(value).is_some_and(|ty| matches!(self.types.parts(ty), Some((Head::Ref | Head::RefMut, _))))
     }

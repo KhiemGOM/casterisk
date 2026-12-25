@@ -1,0 +1,89 @@
+// Arguments that change inside the function (`mut n`), many arguments (`T...`) and a spread into a call (section 3).
+
+fn last_digit(mut n: i32) -> i32 {
+    while n > 9 { n -= 10; }
+    n
+}
+
+fn grown(mut list: Vec<i32>, extra: i32 = 7) -> Vec<i32> {
+    list.push(extra);
+    list
+}
+
+// The argument is the function's own, also when it is a borrow: the caller's variable stays.
+fn last_trimmed(mut text: &str) -> &str {
+    text = text.trim();
+    text = text.trim.end('b');
+    text
+}
+
+fn joined((mut a, b): (i32, i32), mut times: i32) -> i32 {
+    while times > 0 { a += b; times -= 1; }
+    a
+}
+
+class Bag {
+    n: i32;
+    fn Bag(mut n: i32) { if n < 0 { n = 0; } return Bag { n: n }; }
+    pub fn add(&mut self, xs: i32...) -> &mut Bag { for x in xs { .n += x; } self }
+    pub fn total(&self) -> i32 => .n;
+}
+
+fn sum(numbers: i32...) -> i32 {
+    mut total = 0;
+    for n in numbers { total += n; }
+    total
+}
+
+fn largest(first: i32, rest: i32...) -> i32 {
+    mut most = first;
+    for r in rest { most = max(most, r); }
+    most
+}
+
+fn joining(words: &str..., sep: str = ",") -> str => words.join(&sep);
+
+fn count<T>(things: T...) -> usize => things.len();
+
+fn size(one: str) -> str => "one text";
+fn size(many: i32...) -> str => f"{many.len()} numbers";
+
+trait Drawable { fn draw(&self) -> str; }
+class Circle impl Drawable { r: i32; fn Circle(r: i32) => default; fn draw(&self) -> str => f"circle {.r}"; }
+class Square impl Drawable { fn Square() => default; fn draw(&self) -> str => "square"; }
+fn draw_all(shapes: &any Drawable...) -> Vec<str> => shapes.iter.&().map(fn(s) => s.draw()).collect();
+
+fn minus(x: i32, y: i32) -> i32 => x - y;
+struct Pair { y: i32; x: i32; }
+
+fn main() {
+    print(last_digit(25), last_digit(3));
+    var mine = Vec[1];
+    print(grown(mine.clone()), grown(mine.clone(), extra: 2), &mine);
+    print(last_trimmed(" aabb "));
+    print(joined((1, 2), 3));
+    var step = fn(mut x: i32) { x += 1; x };
+    print(step(4));
+    var (p, mut q) = (1, 2);
+    q += p;
+    print(p, q);
+
+    print(sum(1), sum(1, 2, 3));
+    var some = Vec[4, 5];
+    print(sum(&some...), sum(1, &some..., 2), sum(some...));
+    var none: Vec<i32> = Vec[];
+    print(sum(&none...));
+    print(sum([1, 2]...), largest([1, 9, 3]...), largest(4, 2));
+    print(joining("a", "b"), joining("a", "b", sep: "-"));
+    print(count("x", "y"), count(1.5), count(&Vec[1, 2, 3]...));
+    print(size("x"), size(1, 2));
+    print(draw_all(&Circle(2), &Square()));
+    mut bag = Bag(-3);
+    bag.add(1, 2).add(3);
+    print(bag.total());
+
+    var pair = (5, 2);
+    print(minus(pair...), minus([7, 1]...), minus(1, (4,)...));
+    var named = Pair { x: 9, y: 4 };
+    print(minus(named...));
+}

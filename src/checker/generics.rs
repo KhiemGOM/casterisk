@@ -873,6 +873,53 @@ impl Checker {
         }
     }
 
+    /// What a call writes between `<` and `>`: a type, or a number for a `const N`, also by the name of a constant.
+    pub(super) fn written_argument(&mut self, arg: &TypeName) -> Result<Ty> {
+        let number = match arg.name.strip_prefix("#const:") {
+            Some(text) => text.parse().unwrap_or(i128::MAX),
+            None => {
+                let word = arg.name.split('.').next().unwrap_or(&arg.name);
+                let constant = !arg.borrowed && arg.args.is_empty() && !self.type_params.iter().any(|map| map.contains_key(word)) && !self.declared_type(&self.full_of(&arg.name)) && Prim::from_name(&arg.name).is_none()
+                    && (self.const_at(&arg.name).is_some() || self.const_index.contains_key(arg.name.strip_prefix("glob.").unwrap_or(&arg.name)));
+                if !constant {
+                    return self.resolve_type(arg);
+                }
+                self.const_called(&arg.name, Prim::I64, arg.line)?
+            }
+        };
+        match i64::try_from(number) {
+            Ok(number) => Ok(self.types.con(Head::ConstArg(number), Vec::new())),
+            Err(_) => Err(Error::new(arg.line, "literal-too-big", format!("{number} is too big for a `const` argument"))),
+        }
+    }
+
+    /// The written types, by the places of `asks`. The numbers of `const` arguments may be left out: the other arguments tell them.
+    pub(super) fn given_places(&self, sig: &Sig, types: &[Ty]) -> Option<Vec<Option<Ty>>> {
+        if types.len() == sig.asks.len() {
+            return Some(types.iter().copied().map(Some).collect());
+        }
+        let mut left = types.iter().copied();
+        let found: Vec<Option<Ty>> = sig.asks.iter().map(|id| if self.types.params[*id].fn_const { None } else { left.next() }).collect();
+        (left.next().is_none() && found.iter().flatten().count() == types.len() && sig.asks.iter().filter(|id| !self.types.params[**id].fn_const).count() == types.len()).then_some(found)
+    }
+
+    /// A number for each `const`, and a type for each of the others.
+    pub(super) fn given_kinds(&mut self, sig: &Sig, given: &[Option<Ty>], line: usize) -> Result<()> {
+        for (id, ty) in sig.asks.iter().zip(given).filter_map(|(id, ty)| Some((*id, (*ty)?))) {
+            let info = &self.types.params[id];
+            match (info.fn_const, self.types.parts(ty)) {
+                (true, Some((Head::ConstArg(number), _))) => {
+                    self.const_argument(number as i128, id, line)?;
+                }
+                (true, Some((Head::Param(other), _))) if self.types.params[other].const_ty.is_some() => {}
+                (true, _) => return Err(Error::new(line, "type-mismatch", format!("`{}` is a number (`const`), but this is {}", info.name, self.types.describe(ty)))),
+                (false, Some((Head::ConstArg(number), _))) => return Err(Error::new(line, "type-mismatch", format!("`{}` is a type argument, but {number} is a number", info.name))),
+                (false, _) => {}
+            }
+        }
+        Ok(())
+    }
+
     /// A number that is given for a `const` argument.
     fn const_argument(&mut self, value: i128, param: usize, line: usize) -> Result<Ty> {
         let info = &mut self.types.params[param];
@@ -980,17 +1027,23 @@ impl Checker {
     pub(super) fn instantiate(&mut self, sig: Sig, line: usize) -> Sig {
         if let Some(types) = &self.given_types {
             // What the writer puts between `<` and `>`. With a wrong number of types nothing is given, and `Typed` says so.
-            let mut left = types.iter().copied().filter(|_| types.len() == sig.asks.len());
-            self.given_all = sig.generics.iter().filter(|id| sig.asks.contains(id)).map(|_| left.next()).collect();
+            self.given_all = self.given_places(&sig, types).unwrap_or_else(|| vec![None; sig.asks.len()]);
         }
+        let mut given: HashMap<usize, Ty> = match self.given_types.take().and_then(|types| self.given_places(&sig, &types)) {
+            Some(found) => sig.asks.iter().copied().zip(found).filter_map(|(id, ty)| Some((id, ty?))).collect(),
+            None => HashMap::new(),
+        };
         self.last_fills.clear();
         if sig.generics.is_empty() {
-            self.given_types = None;
             return sig;
         }
         let mut map = HashMap::new();
         for id in &sig.generics {
             // A `const n` of the function is a new `n` for each call; the arrays that are passed give its size.
+            if let Some(number) = given.get(id).copied().filter(|_| self.types.params[*id].fn_const) {
+                map.insert(*id, number);
+                continue;
+            }
             if self.types.params[*id].fn_const {
                 let mut copy = self.types.params[*id].clone();
                 copy.call_copy = true;
@@ -1000,8 +1053,7 @@ impl Checker {
                 continue;
             }
             // `make<i32>()` says the type itself.
-            let given = self.given_types.as_mut().filter(|types| !types.is_empty() && sig.asks.contains(id)).map(|types| types.remove(0));
-            let fresh = given.unwrap_or_else(|| self.unknown(line));
+            let fresh = given.remove(id).unwrap_or_else(|| self.unknown(line));
             map.insert(*id, fresh);
             self.checks.push(Check::Bound { ty: fresh, param: *id, line });
         }
@@ -2308,7 +2360,7 @@ impl Checker {
             let count = params.len();
             let names = (0..count).map(|at| format!("#{at}")).collect();
             let params = params.iter().map(|param| self.lent_text(*param).unwrap_or(*param)).collect();
-            let sig = Sig { key: key.clone(), line, params, names, defaults: vec![false; count], dots: vec![false; count], threads: vec![None; count], ret: *ret, panics: way.method.panics && way.marked, generics: Vec::new(), asks: Vec::new() };
+            let sig = Sig { key: key.clone(), line, params, names, defaults: vec![false; count], dots: vec![false; count], many: None, threads: vec![None; count], ret: *ret, panics: way.method.panics && way.marked, generics: Vec::new(), asks: Vec::new() };
             self.fns.insert(key.clone(), sig);
             keys.push(key);
         }

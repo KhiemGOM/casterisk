@@ -1133,7 +1133,11 @@ impl Run<'_> {
         for at in versions {
             let names: Vec<String> = functions[*at].params.iter().map(|param| param.name.clone()).collect();
             let defaults: Vec<bool> = functions[*at].params.iter().map(|param| param.default.is_some()).collect();
-            match Checker::fill_places(name, &names, &defaults, args, line) {
+            // A list of arguments is no value of this evaluator, so the helper program runs such a call.
+            if functions[*at].params.iter().any(|param| param.many) {
+                return Err(self.beyond(Error::new(line, "not-const", format!("`{name}` takes a list of arguments (`...`), so it cannot run while compiling"))));
+            }
+            match Checker::fill_places(name, &names, &defaults, None, args, line) {
                 Ok(slots) => good.push((*at, slots)),
                 Err(error) => wrong = Some(error),
             }

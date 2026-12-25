@@ -1,0 +1,12 @@
+// The answers of a `memo fn` (section 3): made at the first call from outside, and gone after it. The parser writes the calls.
+class CMemo<K impl Key, R impl Clone> {
+    kept: Shared<Map<K, R>>;
+    pub fn CMemo() -> CMemo<K, R> { return CMemo { kept: Shared(Map[]) }; }
+    pub fn find(&self, key: &K) -> Option<R> {
+        // Nothing holds the map while the function runs.
+        trust { var kept = .kept.look!(); return kept.get(key).map(fn(answer) => answer.clone()); }
+    }
+    pub fn keep(&self, key: K, answer: &R) {
+        trust { var kept = .kept.edit!(); kept.insert(key, answer.clone()); }
+    }
+}

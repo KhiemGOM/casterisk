@@ -124,6 +124,8 @@ impl Checker {
     /// because each try checks the arguments that take something from their place again.
     pub(super) fn forms_fit(&self, name: &str, key: &str, args: &[Arg], line: usize) -> bool {
         let sig = &self.fns[key];
+        let gathered = self.gather(name, sig, args, &[], line).ok().flatten().map(|(args, _)| args);
+        let args = gathered.as_deref().unwrap_or(args);
         let Ok(slots) = Self::fill_arguments(name, sig, args, line) else { return false };
         args.iter().zip(slots).all(|(arg, at)| self.form_fits(&arg.value, sig.params[at]))
     }

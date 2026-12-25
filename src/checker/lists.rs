@@ -69,6 +69,16 @@ impl Checker {
                 return Ok(last);
             }
         }
+        // Two lines that differ in `T` and `&T`: the call gives an item, or a borrow of one.
+        if lines.len() > 1 && args.len() + 1 == lines[0].params.len() {
+            let elem = self.types.parts(inner).filter(|(head, _)| matches!(head, Head::Vec | Head::Array(_) | Head::Slice)).map(|(_, parts)| parts[0]);
+            let item_is_borrow = elem.is_some_and(|elem| matches!(self.types.parts(elem), Some((Head::Ref, _))) || matches!(self.kind(elem), K::RefStr | K::RefAscii));
+            let gives: Vec<bool> = args.iter().map(|arg| !item_is_borrow && self.is_borrow_value(&arg.value)).collect();
+            let fits = |sig: &Sig| gives.iter().zip(&sig.params[1..]).all(|(lent, wanted)| *lent == matches!(self.types.parts(*wanted), Some((Head::Ref, _))));
+            if let Some(at) = lines.iter().position(fits) {
+                return Ok(lines.swap_remove(at));
+            }
+        }
         Ok(lines.swap_remove(0))
     }
 

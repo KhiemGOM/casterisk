@@ -294,6 +294,8 @@ pub struct Param {
     pub default: Option<Expr>,
     /// `@value: i32`: the argument can go before the dot at the call (section 3, "Calling with a dot").
     pub dot: bool,
+    /// `numbers: i32...`: takes every argument from here on. `ty` is the `&[i32]` that the function gets (section 3).
+    pub many: bool,
     /// The type the checker found for `ty`.
     pub resolved: Ty,
 }
@@ -326,6 +328,10 @@ pub struct Function {
     pub no_body: bool,
     /// `const fn`: it may run while compiling (section 6).
     pub constant: bool,
+    /// `var PRIMES = sieve(100);` outside every function (section 2, "Globals"): its value is the body, and `ret` is its type.
+    pub global: bool,
+    /// The work of a `memo fn` (`memo.rs`): the function that looks the answer up first.
+    pub memo: Option<String>,
     /// `native fn f(a: i32) -> i32;`: Rust supplies the body, from `native.rs`. Only std may write it (P7).
     pub native: bool,
     /// `fn show => Loud.show;`: the body of the trait `Loud` is taken (section 6).
@@ -350,6 +356,25 @@ pub struct Function {
     /// A block `Matrix<T impl Ring, const size: usize> impl Sub { ... }` (step N6): the type arguments with the bounds that
     /// only this function asks for, in the order of the class. Empty for every other function.
     pub cond: Vec<Generic>,
+}
+
+impl Param {
+    /// A name with nothing else yet.
+    pub fn plain(name: &str, line: usize) -> Param {
+        let ty = TypeName { name: "void".to_string(), borrowed: false, mutable: false, args: Vec::new(), size: None, line };
+        Param { name: name.to_string(), ty, line, default: None, dot: false, many: false, resolved: Ty::Prim(Prim::Void) }
+    }
+}
+
+impl Function {
+    /// A function with nothing in it yet.
+    pub fn empty() -> Function {
+        Function {
+            name: String::new(), panics: false, params: Vec::new(), ret: None, body: Block { stmts: Vec::new(), tail: None, line: 0 }, line: 0, ret_ty: Ty::Prim(Prim::Void), test: false,
+            key: String::new(), scope: Vec::new(), public: false, default_body: false, all_fields: false, no_body: false, constant: false, global: false, memo: None, native: false, chooses: None,
+            generics: Vec::new(), generic_ids: Vec::new(), fills: Vec::new(), prot: false, open: false, over: false, passes_on: false, from: Vec::new(), arg_from: Vec::new(), cond: Vec::new(),
+        }
+    }
 }
 
 /// A type argument: `T impl Drawable impl Named`. Each bound with its `!`.
@@ -615,6 +640,8 @@ pub enum UnOp {
 
 /// The start of the name that an argument has when it is a pattern: `fn((a, b)) => a` is `fn($arg1) { var (a, b) = $arg1; a }`.
 pub const PATTERN_ARG: &str = "$arg";
+/// The hidden names of the parts of what a call spreads, `f(pair...)`.
+pub const SPREAD_PART: &str = "$part";
 
 /// An argument of a lambda. Its type may be left out, and then comes from where the lambda is used.
 #[derive(Debug, Clone)]
@@ -639,8 +666,20 @@ pub struct Capture {
 
 #[derive(Debug, Clone)]
 pub struct Arg {
+    /// With `...` at its end: all the arguments that a `T...` took, as one slice (`Checker::gather`).
     pub name: Option<String>,
     pub value: Expr,
+}
+
+impl Arg {
+    /// The name of the argument of the function that this one says.
+    pub fn place(&self) -> Option<&str> {
+        self.name.as_deref().map(|name| name.trim_end_matches("..."))
+    }
+
+    pub fn gathered(&self) -> bool {
+        self.name.as_ref().is_some_and(|name| name.ends_with("..."))
+    }
 }
 
 #[derive(Debug, Clone)]

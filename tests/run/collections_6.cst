@@ -95,7 +95,55 @@ fn letter_of_an_ascii!() {
     print(&rows);
 }
 
+// A tuple spreads into a list as the array of its items.
+fn tuple_into_a_list() {
+    var pair = (1, 2);
+    print(&Vec[0, pair..., 3], &Vec[&pair...], Set[pair..., 2].len(), [pair..., 9]);
+    var words = ("a".clone(), "b".clone());
+    print(&Vec[words...]);
+}
+
+// `group.by_key` and `counts` on a list of `&str` keep texts of their own, so a key is asked for as in every map of texts.
+fn groups_of_borrowed_texts() {
+    var words = "ab cd ax".split.words().collect();
+    mut groups = words.group.by_key(fn => it.first()).iter().collect();
+    groups.sort.by_key(fn(pair) => pair.0);
+    print(&groups);
+    var counts = "a b a".split.words().collect().counts();
+    print(counts.get("a"), counts.get("z"), "b" in counts);
+}
+
+// `has?` of a list takes an item or a borrow of one, as `has?` of a set does, and `in` borrows by itself.
+class Coin { n: i32; pub fn Coin => default; fn == => default; }
+fn coin_there(coins: &[Coin], coin: &Coin) -> bool => coins.has?(coin) && coin in coins;
+fn has_takes_a_borrow() {
+    var coins = Vec[Coin(1), Coin(2)];
+    var coin = Coin(2);
+    print(coins.has?(&Coin(2)), coins.has?(&coin), coins.has?(Coin(3)), Coin(1) in coins, coin in coins, coin_there(&coins, &coin));
+    var texts = Vec["a".clone()];
+    var word = "a".clone();
+    print(texts.has?("a"), texts.has?(&word), word in texts, Vec[Vec[1]].has?(&Vec[1]), Vec[1.5].has?(&1.5));
+    var pair = [1, 2];
+    print(Vec[[1, 2]].has?(&pair), Vec[(1, 2)].has?(&(1, 2)), [1, 2].has?(2));
+    var plain = a"x".clone();
+    print(Vec[plain.clone()].has?(&plain), plain in Vec[plain.clone()], Vec[plain.clone()].has?(a"y"), Vec[Some(1)].has?(&Some(2)));
+    var names = Vec["a", "b"];
+    print(word in names, "b" in names, &word in names, "a".to.upper() in names);
+}
+
+// A borrow of an array or a tuple that can be copied stands for its value, as a borrow of a number does.
+fn sum_of(pair: [i32; 2], other: (i32, i32)) -> i32 => pair[0] + pair[1] + other.0;
+fn borrowed_pairs_are_copied() {
+    var pair = [1, 2];
+    var other = (3, 4);
+    print(sum_of(&pair, &other), sum_of(pair, other));
+}
+
 fn main!() {
+    has_takes_a_borrow();
+    borrowed_pairs_are_copied();
+    groups_of_borrowed_texts();
+    tuple_into_a_list();
     in_a_collection();
     in_a_kept_range();
     items_in_brackets();

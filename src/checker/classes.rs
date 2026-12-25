@@ -1126,7 +1126,7 @@ pub(super) fn free_constructors(program: &mut Program) {
             }));
         }
         let fields = chain.iter().rev().flat_map(|class| &class.fields);
-        function.params = fields.map(|field| Param { name: field.name.trim_start_matches('#').to_string(), ty: field.ty.clone(), line: function.line, default: field.default.clone(), dot: false, resolved: Ty::Never }).collect();
+        function.params = fields.map(|field| Param { name: field.name.trim_start_matches('#').to_string(), ty: field.ty.clone(), line: function.line, default: field.default.clone(), dot: false, resolved: Ty::Never, many: false }).collect();
     }
 }
 

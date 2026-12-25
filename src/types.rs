@@ -818,6 +818,16 @@ impl Types {
         }
     }
 
+    /// The numbers in this type that nothing decided yet get their usual type, as in a function that is checked to its end.
+    pub fn settle_numbers(&mut self, ty: Ty) {
+        if let Some((_, parts)) = self.parts(ty) {
+            parts.into_iter().for_each(|part| self.settle_numbers(part));
+        } else if matches!(self.resolved(ty), Ty::Var(_)) && !self.is_unbound_any(ty) {
+            let usual = Ty::Prim(self.prim(ty));
+            let _ = self.unify(ty, usual, 0);
+        }
+    }
+
     /// The head and arguments of a type with arguments.
     pub fn parts(&self, ty: Ty) -> Option<(Head, Vec<Ty>)> {
         match self.resolved(ty) {

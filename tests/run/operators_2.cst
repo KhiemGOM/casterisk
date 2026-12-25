@@ -113,7 +113,39 @@ cat neg_is_a_real_method {
     pub fn run() { print((-V(3)).x, flip(V(4)).x, V(5).neg().x, flip(6)); }
 }
 
+// `@` on the other value of `+` and `*`: it may stand first (section 5, "Operators").
+class Speed impl Copy {
+    x: f64;
+    pub fn Speed => default;
+    pub fn *(&self, @scale: f64) -> Speed => Speed(.x * scale);
+    pub fn *(&self, other: &Speed) -> f64 => .x * other.x;
+}
+class Shift<T impl Float> {
+    by: T;
+    pub fn Shift => default;
+    pub fn +(&self, @more: T) -> Shift<T> => Shift(more);
+}
+class Line {
+    text: str;
+    pub fn Line => default;
+    pub fn +(&self, @part: &str) -> Line => Line(f"{&.text}{part}");
+}
+fn two() -> f64 { print("left"); 2.0 }
+fn made() -> Speed { print("right"); Speed(4.0) }
+fn other_value_first() {
+    var v = Speed(1.5);
+    var k = 3.0;
+    print((v * 2.0).x, (2.0 * v).x, (k * v).x, v * v, (k * v * 2.0).x, (-2.0 * v).x, (2.0 * 3.0 * v).x);
+    // The left side is still worked out first.
+    print((two() * made()).x);
+    print((2.0 + Shift(1.0)).by);
+    var line = Line("a");
+    var word = " w ".clone();
+    print(&(line + "b").text, &("b" + line).text, &(word.trim() + line).text);
+}
+
 fn main!() {
+    other_value_first();
     own_function_of_an_operator.run();
     div_and_rem_on_a_bound.run();
     div_on_a_bound.run!();

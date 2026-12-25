@@ -1,0 +1,75 @@
+// A `memo fn` remembers its answers (section 3): with the same arguments it is worked out once in each call from outside.
+memo fn fib(n: i32) -> i64 => if n < 2 { n as i64 } else { fib(n - 1) + fib(n - 2) };
+
+// A borrow is no part of the key: it goes on unchanged.
+memo fn best(items: &[(i32, i32)], i: usize, room: i32) -> i32 {
+    var Some(item) = items.get(i) else { return 0; };
+    var skip = best(items, i + 1, room);
+    if item.0 > room { return skip; }
+    max(skip, item.1 + best(items, i + 1, room - item.0))
+}
+
+// The work is counted through a borrow, so that the number of runs is seen.
+memo fn count_runs(runs: &Shared<i32>, a: i32, b: i32) -> i32 {
+    trust { *runs.edit!() += 1; }
+    if a == 0 || b == 0 { return 1; }
+    count_runs(runs, a - 1, b) + count_runs(runs, a, b - 1)
+}
+
+// A text as a key, a list as the answer, and a call in the middle of another one.
+memo fn splits(word: str, words: &[&str]) -> Vec<str> {
+    if word.empty?() { return Vec[""]; }
+    mut all = Vec[];
+    for start in words {
+        var Some(rest) = word.cut.prefix(start) else { continue; };
+        var ends: Vec<str> = splits(rest.clone(), words).iter().map(fn(more) => f"{start} {more}").collect();
+        all = Vec[all..., ends...];
+    }
+    all
+}
+
+// With a mark, with a `mut` argument, and with an argument that has a default.
+memo fn steps!(mut n: i64, limit: i32 = 1000) -> i32 {
+    if limit == 0 { panic!("too long"); }
+    if n == 1 { return 0; }
+    n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 };
+    1 + steps!(n, limit: limit - 1)
+}
+
+// Another version with the same name is another function.
+memo fn ways(n: i32) -> i64 => if n < 0 { 0 } else if n == 0 { 1 } else { ways(n - 1) + ways(n - 2) + ways("a") };
+fn ways(text: &str) -> i64 => 0;
+
+class Board {
+    width: i32;
+    pub fn Board(width: i32) => default;
+    pub memo fn paths(&self, row: i32, col: i32) -> i64 {
+        if row == 0 || col == 0 { return 1; }
+        if col > .width { return 0; }
+        .paths(row - 1, col) + self.paths(row, col - 1)
+    }
+}
+
+cat game {
+    pub memo fn grow(n: i32) -> i32 => if n == 0 { 1 } else { grow(n - 1) + game.grow(n / 2) };
+}
+
+memo fn no_key() -> i32 => 7;
+
+// Any type that can be a key.
+memo fn depth<T impl Key impl Clone>(x: T, n: i32) -> i32 => if n == 0 { 0 } else { max(depth(x.clone(), n - 1), depth(x, n - 1)) + 1 };
+
+fn main!() {
+    print(fib(80), fib(0));
+    print(best(&[(3, 4), (4, 5), (5, 7), (1, 1)], 0, 9));
+    var runs = Shared(0);
+    print(count_runs(&runs, 12, 12), trust { *runs.look!() });
+    // The next call from outside starts with nothing.
+    print(count_runs(&runs, 12, 12), trust { *runs.look!() });
+    print(&splits("aab", &["a", "aa", "ab", "b"]));
+    print(steps!(27), steps!(1));
+    print(ways(50), ways("x"));
+    print(Board(20).paths(16, 16), game.grow(10), no_key(), depth("a", 60));
+    var list: Vec<i64> = (1..=5).map(fn(n) => fib(n)).collect();
+    print(&list);
+}

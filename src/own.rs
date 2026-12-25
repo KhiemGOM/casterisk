@@ -53,11 +53,16 @@ pub fn case(name: &str) -> &str {
 
 /// A message as the user reads it.
 pub fn shown(text: &str) -> String {
-    let mut text = text.replace([OWN, STD], "");
+    let mut text = crate::memo::written(&text.replace([OWN, STD], ""));
     // The `get` or `set` of a property is a function `Person.$set$age` (`checker/props.rs`), and of a view `$get$celsius$kelvin`.
     while let Some(at) = ["$get$", "$set$"].iter().filter_map(|mark| text.find(mark)).min() {
         let name = text[at + 5..].split('`').next().unwrap_or_default().replace('$', ".");
         text.replace_range(at..at + 5 + name.len(), &name);
+    }
+    // `Grid.get.get` is the default of a catalog: it is called as `Grid.get`. One of std for values that are copied is `$get_copy`.
+    if !text.contains('"') {
+        let parts: Vec<String> = text.split('`').enumerate().map(|(at, part)| if at % 2 == 1 { called(part) } else { part.to_string() }).collect();
+        text = parts.join("`");
     }
     // An argument that is a pattern has no name of its own.
     while let Some(at) = text.find(&format!("`{PATTERN_ARG}")) {
@@ -66,6 +71,23 @@ pub fn shown(text: &str) -> String {
         text.replace_range(from..at + 2 + PATTERN_ARG.len() + number.len(), &format!("argument {number}"));
     }
     text
+}
+
+/// The path of a function as a call writes it.
+fn called(path: &str) -> String {
+    let word = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '$' | '?' | '!'));
+    let mut parts: Vec<&str> = path.split('.').collect();
+    if parts.len() < 2 || !parts.iter().all(|part| word(part)) {
+        return path.to_string();
+    }
+    let last = parts.len() - 1;
+    if let Some(name) = parts[last].strip_prefix('$').and_then(|name| name.strip_suffix("_copy")) {
+        parts[last] = name;
+    }
+    if parts[last].trim_end_matches('!') == parts[last - 1] {
+        parts.remove(last - 1);
+    }
+    parts.join(".")
 }
 
 /// The full path of a name in a scope. Inside a `cat` or a class the path tells the names apart, so there the mark goes. Only

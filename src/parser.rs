@@ -119,6 +119,12 @@ enum Names {
     Bind { mutable: bool },
 }
 
+/// `mut n = n;`, first in the body: the argument as a variable that the function can change.
+fn own_argument(name: &str, line: usize) -> Stmt {
+    let init = Expr::new(ExprKind::Name(name.to_string()), line);
+    Stmt::Let { mutable: true, constant: false, name: name.to_string(), ty: None, init, line, var_ty: Ty::Prim(Prim::Void) }
+}
+
 struct Parser {
     /// The names after `class`, anywhere in the text.
     classes: std::collections::HashSet<String>,
@@ -426,6 +432,12 @@ impl Parser {
     }
 
     fn unexpected(&self, wanted: &str) -> Error {
+        // `x++` and `--x`: two signs next to each other on one line.
+        let sign = |at: usize| self.tokens.get(at).filter(|token| token.line == self.line()).and_then(|token| ["+", "-"].into_iter().find(|sign| token.kind == TokenKind::Symbol(sign)));
+        let twice = [self.position.wrapping_sub(2), self.position.wrapping_sub(1)].into_iter().find_map(|at| sign(at).filter(|first| sign(at.wrapping_add(1)) == Some(first)));
+        if let Some(sign) = twice {
+            return Error::syntax(self.line(), format!("there is no `{sign}{sign}` in C*; write `x {sign}= 1`"));
+        }
         Error::syntax(self.line(), format!("expected {wanted}, found {}", self.describe_current()))
     }
 
@@ -559,7 +571,9 @@ impl Parser {
                 TokenKind::Symbol("}") if depth == 0 => return,
                 TokenKind::Symbol("}") => depth -= 1,
                 TokenKind::Name(word) if depth == 0 && matches!(word.as_str(), "fn" | "const" | "cat" | "import" | "pub" | "test" | "class" | "struct" | "union" | "enum" | "trait")
-                    && !(self.position > 0 && matches!(&self.tokens[self.position - 1].kind, TokenKind::Name(before) if before == "native" || before == "open")) => return,
+                    && !(self.position > 0 && matches!(&self.tokens[self.position - 1].kind, TokenKind::Name(before) if before == "native" || before == "open" || before == "memo")) => return,
+                // These words also stand inside an item, so only the start of a line of its own counts.
+                TokenKind::Name(word) if depth == 0 && matches!(word.as_str(), "var" | "mut" | "memo") && matches!(&self.tokens[self.position - 1].kind, TokenKind::Symbol(";" | "}")) => return,
                 _ => {}
             }
             self.advance();
@@ -724,6 +738,14 @@ impl Parser {
             function.scope = self.scope.clone();
             function.public = public;
             program.functions.push(function);
+        } else if self.at_word("memo") && matches!(self.peek_kind(1), TokenKind::Name(next) if next == "fn") {
+            let line = self.advance().line;
+            self.kind_allows("fn", line)?;
+            let mut function = self.function()?;
+            function.name = self.full_name(&function.name);
+            function.scope = self.scope.clone();
+            function.public = public;
+            program.functions.extend(crate::memo::split(function, program.functions.len())?);
         } else if self.at_word("fn") {
             self.kind_allows("fn", self.line())?;
             let mut function = self.function()?;
@@ -757,7 +779,16 @@ impl Parser {
             let message = "a global cannot be `mut`, pass the value as an argument";
             return Err(Error::new(self.line(), "mut-global", message));
         } else if self.at_word("var") {
-            return Err(Error::not_supported(self.line(), "global `var` is"));
+            // A global is a function that runs once: its body gives the value (section 2, "Globals").
+            self.kind_allows("var", self.line())?;
+            if !matches!(self.peek_kind(1), TokenKind::Name(_)) {
+                return Err(Error::not_supported(self.line(), "a pattern in a global `var` is"));
+            }
+            let Const { name, ty, value, line, .. } = self.const_item()?;
+            let ret = ty.or_else(|| Some(TypeName { name: "#infer".to_string(), borrowed: false, mutable: false, args: Vec::new(), size: None, line }));
+            let name = self.full_name(&name);
+            let body = Block { stmts: Vec::new(), tail: Some(Box::new(value)), line };
+            program.functions.push(Function { key: name.clone(), name, ret, body, line, global: true, scope: self.scope.clone(), public, ..Function::empty() });
         } else {
             self.reject_keyword()?;
             if let TokenKind::Name(name) = &self.current().kind {
@@ -1357,6 +1388,10 @@ impl Parser {
             }
             // `over const fn size(..)`: the word is read there.
             if !prot && self.at_word("over") && self.fn_after(1) {
+                self.item(program, public)?;
+                continue;
+            }
+            if !(prot || open || over) && self.at_word("memo") && self.fn_after(1) {
                 self.item(program, public)?;
                 continue;
             }
@@ -2100,6 +2135,7 @@ impl Parser {
                     default: None,
                     dot: true,
                     resolved: Ty::Prim(Prim::Void),
+                    many: false,
                 };
                 let field = Expr::new(ExprKind::Dot(Box::new(Expr::new(ExprKind::Name("self".to_string()), fn_line)), hidden.clone()), fn_line);
                 let (params, ret, body) = if is_get {
@@ -2132,7 +2168,7 @@ impl Parser {
                     };
                     (vec![this(false)], Some(ret), body)
                 } else {
-                    let value_param = Param { name: arg.clone(), ty: ty.clone(), line: fn_line, default: None, dot: false, resolved: Ty::Prim(Prim::Void) };
+                    let value_param = Param { name: arg.clone(), ty: ty.clone(), line: fn_line, default: None, dot: false, resolved: Ty::Prim(Prim::Void), many: false };
                     let body = if self.accept("=>") {
                         let expr = if self.at_word("default") && matches!(self.peek_kind(1), TokenKind::Symbol(";")) {
                             self.advance();
@@ -2162,7 +2198,7 @@ impl Parser {
                 let short = if by_ref { format!("$get${suffix}$&") } else { format!("${which}${suffix}") };
                 let mut function = Function {
                     name: short.clone(), panics, params, ret, body, line: fn_line, ret_ty: Ty::Prim(Prim::Void), test: false, key: short.clone(),
-                    scope: Vec::new(), public: false, default_body: false, all_fields: false, no_body: false, constant: false, native: false, chooses: None, generics: Vec::new(), generic_ids: Vec::new(), fills: Vec::new(),
+                    scope: Vec::new(), public: false, default_body: false, all_fields: false, no_body: false, constant: false, global: false, memo: None, native: false, chooses: None, generics: Vec::new(), generic_ids: Vec::new(), fills: Vec::new(),
                     prot: false, open: false, over: false, passes_on: false, from: Vec::new(), arg_from: Vec::new(), cond: Vec::new(),
                 };
                 function.name = self.full_name(&short);
@@ -2325,6 +2361,7 @@ impl Parser {
         let mut arg_from: Vec<(String, String)> = Vec::new();
         let mut params: Vec<Param> = Vec::new();
         let mut opened: Vec<Stmt> = Vec::new();
+        let mut changed: Vec<Stmt> = Vec::new();
         self.size_decls = Some(Vec::new());
         while !bare && !self.accept(")") {
             // `self`, `&self` and `&mut self` first: a method of the class (section 5). It works like `@`.
@@ -2337,16 +2374,17 @@ impl Parser {
                     return Err(Error::syntax(self_line, "`self` is only for the functions of a class"));
                 };
                 let ty = TypeName { name: class, borrowed, mutable, args: Vec::new(), size: None, line: self_line };
-                params.push(Param { name: "self".to_string(), ty, line: self_line, resolved: Ty::Prim(Prim::Void), default: None, dot: true });
+                params.push(Param { name: "self".to_string(), ty, line: self_line, resolved: Ty::Prim(Prim::Void), many: false, default: None, dot: true });
                 if !self.accept(",") && !self.at(")") {
                     return Err(self.unexpected("`,` or `)`"));
                 }
                 continue;
             }
             self.position = self_at;
-            if self.at_word("mut") {
-                return Err(Error::not_supported(self.line(), "`mut` arguments are"));
+            if self.at_word("mut") && matches!(self.peek_kind(1), TokenKind::Name(next) if next == "self") {
+                return Err(Error::not_supported(self.line(), "`mut self` is; write `mut` and another name in the body, such as `mut grown = self;`, and that"));
             }
+            let changes = self.mut_argument();
             // `const sides: i32`: a value the caller gives while compiling (spec section 6).
             if self.at_word("const") && matches!(self.peek_kind(1), TokenKind::Name(_)) && matches!(self.peek_kind(2), TokenKind::Symbol(":")) {
                 let const_line = self.advance().line;
@@ -2360,7 +2398,7 @@ impl Parser {
                     return Err(Error::not_supported(const_line, "a default for a `const` argument is"));
                 }
                 generics.push(Generic { name: param.clone(), bounds: Vec::new(), line: const_line, const_ty: Some(ty) });
-                params.push(Param { name: param, ty: ty_name, line: const_line, resolved: Ty::Prim(Prim::Void), default: None, dot: false });
+                params.push(Param { name: param, ty: ty_name, line: const_line, resolved: Ty::Prim(Prim::Void), many: false, default: None, dot: false });
                 if !self.accept(",") && !self.at(")") {
                     return Err(self.unexpected("`,` or `)`"));
                 }
@@ -2372,6 +2410,9 @@ impl Parser {
                 Some(name) => (name, pat_line),
                 None => self.plain_name("an argument")?,
             };
+            if changes {
+                changed.push(own_argument(&param, param_line));
+            }
             self.expect(":")?;
             // `shape: &impl Drawable` is a type argument with that bound (section 6).
             let type_at = self.position;
@@ -2389,6 +2430,9 @@ impl Parser {
                 self.position = type_at;
                 self.type_name()?
             };
+            // `numbers: i32...`: every argument from here on, as a `&[i32]` (section 3).
+            let many = self.accept("...");
+            let ty = if many { TypeName { name: "[".to_string(), borrowed: true, mutable: false, args: vec![ty], size: None, line: param_line } } else { ty };
             // `word: &str from .words`: the argument is kept in that field, so it lives as long as what the field borrows (section 13).
             if self.at_word("from") {
                 self.advance();
@@ -2399,8 +2443,15 @@ impl Parser {
                     arg_from.push((param.clone(), format!("={}", self.plain_name("an argument")?.0)));
                 }
             }
+            if many && self.at("=") {
+                return Err(Error::syntax(param_line, format!("`{param}` takes at least one argument, so it has no default")));
+            }
             let default = if self.accept("=") { Some(self.expr()?) } else { None };
-            params.push(Param { name: param, ty, line: param_line, resolved: Ty::Prim(Prim::Void), default, dot });
+            if let Some(before) = params.iter().find(|before| before.many && default.is_none()) {
+                let message = format!("`{}` takes every argument that is left, so it comes last; only an argument with a default can stand after it, and a call gives it by its name", before.name);
+                return Err(Error::new(param_line, "many-not-last", message));
+            }
+            params.push(Param { name: param, ty, line: param_line, resolved: Ty::Prim(Prim::Void), default, dot, many });
             if !self.accept(",") && !self.at(")") {
                 return Err(self.unexpected("`,` or `)`"));
             }
@@ -2513,6 +2564,12 @@ impl Parser {
         };
         Self::argument_names(&opened, params.iter().map(|param| param.name.clone()))?;
         let mut body = body;
+        if let Some(Stmt::Let { line, name, .. }) = changed.first() {
+            if no_body || native || default_body || chooses.is_some() {
+                return Err(Error::new(*line, "wrong-place", format!("this function has no body here, so nothing can change `{name}`; leave out the `mut`, and write it where the body is")));
+            }
+            body.stmts.splice(0..0, changed);
+        }
         if let Some(Stmt::LetPat { line, .. }) = opened.first() {
             if no_body || native || default_body || chooses.is_some() {
                 return Err(Error::syntax(*line, "this function has no body here, so an argument cannot be taken apart; give it a name"));
@@ -2530,7 +2587,7 @@ impl Parser {
         } else {
             body
         };
-        Ok(Function { name, panics, params, ret, body, line, ret_ty: Ty::Prim(Prim::Void), test: false, key, scope: Vec::new(), public: false, default_body, all_fields: default_body && constructor && bare, no_body, constant: false, native, chooses, generics, generic_ids: Vec::new(), fills: Vec::new(), prot: false, open: false, over: false, passes_on: false, from, arg_from, cond: Vec::new() })
+        Ok(Function { name, panics, params, ret, body, line, key, default_body, all_fields: default_body && constructor && bare, no_body, native, chooses, generics, from, arg_from, ..Function::empty() })
     }
 
     // -- Statements ------------------------------------------------------------------------------
@@ -2656,6 +2713,13 @@ impl Parser {
                 }
                 let item = self.const_item()?;
                 stmts.push(Stmt::Let { mutable: false, constant: true, name: item.name, ty: item.ty, init: item.value, line: item.line, var_ty: Ty::Prim(Prim::Void) });
+            } else if self.at_word("let") && matches!(self.peek_kind(1), TokenKind::Name(_)) {
+                let changes = matches!(self.peek_kind(1), TokenKind::Name(next) if next == "mut");
+                let message = format!("there is no `let` in C*; write `{} x = ...`", if changes { "mut" } else { "var" });
+                return Err(Error::syntax(self.line(), message));
+            } else if self.item_ahead() {
+                let what = self.describe_current();
+                return Err(Error::syntax(self.line(), format!("{what} cannot stand inside a function; write it outside, beside the function")));
             } else if self.block_like_start() {
                 let expr = self.primary()?;
                 if self.accept("}") {
@@ -2676,6 +2740,13 @@ impl Parser {
             }
         }
         Ok(None)
+    }
+
+    /// `struct P {`, `fn helper(`, `cat tools {`: something that has a place of its own in the file.
+    fn item_ahead(&self) -> bool {
+        let TokenKind::Name(word) = &self.current().kind else { return false };
+        let named = matches!(self.peek_kind(1), TokenKind::Name(next) if !KEYWORDS.contains(&next.as_str()));
+        named && matches!(word.as_str(), "struct" | "class" | "union" | "enum" | "trait" | "fn" | "cat") && matches!(self.peek_kind(2), TokenKind::Symbol("{" | "(" | "<") | TokenKind::Name(_))
     }
 
     fn let_statement(&mut self) -> Result<Stmt> {
@@ -3225,7 +3296,11 @@ impl Parser {
                 let message = "after the first argument with a name, all the others need names";
                 return Err(Error::syntax(self.line(), message));
             }
-            let value = self.expr()?;
+            // `f(pair...)` spreads (section 3).
+            let value = self.list_item()?;
+            if name.is_some() && matches!(value.kind, ExprKind::Spread { .. }) {
+                return Err(Error::syntax(value.line, "a spread fills arguments by itself, so it has no name"));
+            }
             args.push(Arg { name, value });
             if !self.accept(",") && !self.at(")") {
                 return Err(self.unexpected("`,` or `)`"));
@@ -3503,20 +3578,22 @@ impl Parser {
         self.expect("(")?;
         let mut params: Vec<LambdaParam> = Vec::new();
         let mut opened = Vec::new();
+        let mut changed = Vec::new();
         let mut captures = None;
         while !self.accept(")") {
             if self.accept(";") {
                 captures = Some(self.captures()?);
                 break;
             }
-            if self.at_word("mut") {
-                return Err(Error::not_supported(self.line(), "`mut` arguments are"));
-            }
+            let changes = self.mut_argument();
             let pat_line = self.line();
             let (name, param_line) = match self.pattern_argument(params.len() + 1, &mut opened)? {
                 Some(name) => (name, pat_line),
                 None => self.plain_name("an argument")?,
             };
+            if changes {
+                changed.push(own_argument(&name, param_line));
+            }
             let ty = if self.accept(":") { Some(self.type_name()?) } else { None };
             params.push(LambdaParam { name, ty, line: param_line });
             if !self.accept(",") && !self.at(")") && !self.at(";") {
@@ -3537,6 +3614,7 @@ impl Parser {
         let mut body = body?;
         Self::argument_names(&opened, params.iter().map(|param| param.name.clone()))?;
         body.stmts.splice(0..0, opened);
+        body.stmts.splice(0..0, changed);
         Ok(Expr::new(ExprKind::Lambda { params, captures, panics, mutable, body }, line))
     }
 
@@ -3978,6 +4056,11 @@ impl Parser {
             if self.at("(") {
                 return self.pattern(Names::Bind { mutable: false });
             }
+            // The same for a list and for a text: `var &[a, r...]`, `var Vec[a]` and `var f"{a}-{b}"`.
+            let list = self.at("[") || self.at("&") || self.at_word("Vec") && matches!(self.peek_kind(1), TokenKind::Symbol("["));
+            if list || matches!(self.current().kind, TokenKind::FText(_) | TokenKind::AFText(_)) {
+                return self.pattern(Names::Bind { mutable: false });
+            }
             // `var Some(x)` and `var Hit(target, damage)`: `var` covers every name inside (section 7).
             if ["Some", "Ok", "Err"].iter().any(|word| self.at_word(word)) && matches!(self.peek_kind(1), TokenKind::Symbol("(")) {
                 return self.pattern(Names::Bind { mutable: false });
@@ -4026,7 +4109,13 @@ impl Parser {
             return Ok(make(PatKind::List { kind, items }));
         }
         if self.at_word("mut") {
-            return Err(Error::not_supported(line, "`mut` inside a pattern is"));
+            if matches!(names, Names::Bind { mutable: true }) {
+                let message = "a name here can change already, `mut` is not needed inside a pattern after `mut`";
+                return Err(Error::new(line, "already-var", message));
+            }
+            self.advance();
+            // `mut` covers every name inside, as `var` does.
+            return self.pattern(Names::Bind { mutable: true });
         }
         if self.at("(") {
             self.advance();
@@ -4169,7 +4258,8 @@ impl Parser {
         let starts = match &self.current().kind {
             TokenKind::Symbol("(" | "[") => true,
             TokenKind::Symbol("&") => next(&["["]),
-            TokenKind::Name(_) => next(&["(", "[", "."]),
+            // `mut` before one plain name is `mut_argument`; here it covers the names of a pattern.
+            TokenKind::Name(word) => word == "mut" || next(&["(", "[", "."]),
             TokenKind::FText(_) | TokenKind::AFText(_) => true,
             _ => false,
         };
@@ -4181,6 +4271,12 @@ impl Parser {
         let name = format!("{PATTERN_ARG}{at}");
         opened.push(Stmt::LetPat { pat, init: Expr::new(ExprKind::Name(name.clone()), line), otherwise: None, line });
         Ok(Some(name))
+    }
+
+    /// The `mut` of `mut n: i32`: the function may change its own `n` (`own_argument`).
+    fn mut_argument(&mut self) -> bool {
+        let plain = matches!(self.peek_kind(1), TokenKind::Name(_)) && !matches!(self.peek_kind(2), TokenKind::Symbol("(" | "[" | "."));
+        self.at_word("mut") && plain && self.accept_word("mut")
     }
 
     /// Two arguments cannot have one name, also when one is inside a pattern: the second would hide the first.

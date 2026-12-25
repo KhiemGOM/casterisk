@@ -186,6 +186,13 @@ $Utf8Error { pub native fn valid_up_to(self) -> usize; }
 [&str] {
     pub const native fn join(&self, sep: &str) -> str;
 }
+// Letters make a text again: `word.rev().join("")`.
+[char] {
+    pub const native fn join(&self, sep: &str) -> str;
+}
+[achar] {
+    pub const native fn join(&self, sep: &ascii) -> ascii;
+}
 [ascii] {
     pub const native fn join(&self, sep: &ascii) -> ascii;
 }
@@ -203,7 +210,9 @@ cat Vec {
 }
 // What a method asks of the items is a bound of its block. A call on a list of other items is `missing-trait`.
 [T impl Equatable] {
+    // A borrowed item works as it is (the trait `Has<T>` takes one), and an item of its own does too.
     pub const native fn has?(&self, item: T) -> bool;
+    pub const native fn has?(&self, item: &T) -> bool;
     pub const native fn starts?(&self, part: &[T]) -> bool;
     pub const native fn ends?(&self, part: &[T]) -> bool;
     pub const native fn cut.prefix(&self, part: &[T]) -> Option<&[T]>;
@@ -326,6 +335,25 @@ $Iter<&bool> {
     pub const native fn collect(self) -> Vec<bool>;
     pub const native fn max(self) -> Option<bool>;
     pub const native fn min(self) -> Option<bool>;
+}
+// On a lazy list, `join` collects by itself, as `sorted` does.
+$Iter<&str> {
+    pub const native fn join(self, sep: &str) -> str;
+}
+$Iter<str> {
+    pub const native fn join(self, sep: &str) -> str;
+}
+$Iter<char> {
+    pub const native fn join(self, sep: &str) -> str;
+}
+$Iter<&ascii> {
+    pub const native fn join(self, sep: &ascii) -> ascii;
+}
+$Iter<ascii> {
+    pub const native fn join(self, sep: &ascii) -> ascii;
+}
+$Iter<achar> {
+    pub const native fn join(self, sep: &ascii) -> ascii;
 }
 $Iter<&T impl Copy> {
     pub const native fn copied(self) -> impl $Iter<T>;

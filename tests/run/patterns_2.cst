@@ -110,7 +110,24 @@ fn case_ft_leaf_refutable() {
     }
 }
 
+// `var` in front of a list or a text covers every name in it.
+fn listed(x: &[i32]) -> i32 {
+    match x {
+        var &[a] => a,
+        var &[a, rest...] if a > 5 => rest.len() as i32,
+        &[var a, var b] => a * b,
+        var &[_, rest...] => -(rest.len() as i32),
+        &[] => 0,
+    }
+}
+fn var_before_a_list() {
+    print(listed(&[7]), listed(&[7, 1, 2]), listed(&[2, 3]), listed(&[1, 2, 3, 4]), listed(&[]));
+    match "12-ab" { var f"{a: i32}-{b}" => print(a + 1, b), _ => print("no") }
+    match Vec[1, 2] { mut Vec[a, b] => { a += b; print(a); }, _ => print("no") }
+}
+
 fn main() {
+    var_before_a_list();
     patterns_in_a_row.run();
     for_skips.run();
     functions_in_a_literal.run();

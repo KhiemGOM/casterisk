@@ -33,6 +33,8 @@ mod chain;
 mod copies;
 mod once;
 mod endless;
+mod globals;
+mod memo;
 use std::collections::{HashMap, HashSet};
 
 /// True when `as` loses nothing.
@@ -101,13 +103,15 @@ struct Sig {
     defaults: Vec<bool>,
     /// Which arguments have `@`, so that they can go before the dot (section 3).
     dots: Vec<bool>,
+    /// The place of the `T...` argument, which takes every argument from there on.
+    many: Option<usize>,
     /// Which arguments are functions that a thread runs, once: `$sent fn` (`Some(true)`) or `$shared fn`.
     threads: Vec<Option<bool>>,
     ret: Ty,
     panics: bool,
     /// The type arguments of a generic function, by their place in `Types::params` (section 6).
     generics: Vec<usize>,
-    /// The ones that a call can write (`make<i32>()`): not those of the class around, and no `const`.
+    /// The ones that a call can write (`make<i32>()`, `zeros<3>()`): not those of the class around, and no `const` argument.
     asks: Vec<usize>,
 }
 
@@ -192,7 +196,9 @@ struct Place {
 impl Place {
     fn not_mutable(&self, line: usize) -> Error {
         let name = &self.name;
-        let message = if self.shared {
+        let message = if let Some(name) = name.strip_prefix(GLOBAL_PLACE) {
+            format!("`{name}` is a global, so it never changes; pass the value as an argument, or use a type with a lock, such as `Atomic(0)` or `Lock(..)`")
+        } else if self.shared {
             format!("`{name}` is reached through a shared borrow `&`, so it cannot be changed; borrow with `&mut` instead")
         } else if self.pointer {
             format!("`{name}` holds a borrow, so `{name} = ...` would point it somewhere else; write `*{name} = ...` to change what it points to")
@@ -202,6 +208,9 @@ impl Place {
         Error::new(line, "not-mutable", message)
     }
 }
+
+/// The name of a `Place` that is a global starts with this.
+const GLOBAL_PLACE: &str = "glob.";
 
 /// What the checker knows about the lambda it is inside.
 #[derive(Clone)]
@@ -255,6 +264,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         const_decls: program.consts.clone(),
         const_defs: Checker::const_defs_from(program),
         const_index: HashMap::new(),
+        globals: HashMap::new(),
         const_imports: HashSet::new(),
         const_state: program.consts.iter().map(|item| if program.plan.compute.contains(&item.name) { ConstState::Computed } else if program.plan.wait.contains(&item.name) { ConstState::Failed } else { ConstState::Todo }).collect(),
         plan: std::mem::take(&mut program.plan),
@@ -292,6 +302,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         safe_grids: Vec::new(),
         lambdas: Vec::new(),
         param_ids: HashSet::new(),
+        memo: None,
         picked: HashMap::new(),
         fixed_locals: HashMap::new(),
         peekable_locals: HashSet::new(),
@@ -324,6 +335,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         struct_ids: HashMap::new(),
         struct_decls: program.structs.clone(),
         struct_defaults: Vec::new(),
+        late_values: Vec::new(),
         parents: Vec::new(),
         prot_items: HashSet::new(),
         spread_base: false,
@@ -418,6 +430,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         checker.poisoned_items.insert(function.name.clone());
         false
     });
+    checker.global_names();
     checker.const_defs_keys(program);
     // `C.sort.sort`, the default of a catalog, is also the `sort` that a trait asks for.
     let asked: HashSet<String> = checker.trait_decls.values().flat_map(|decl| decl.functions.iter().map(|method| method.name.clone())).collect();
@@ -449,8 +462,12 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
             checker.errors.push(Error::new(cat.line, "name-taken", message));
         }
     }
+    checker.struct_values(false);
     checker.types.asked.settled.set(true);
-    for function in &mut program.functions {
+    checker.memo_headers(program);
+    checker.global_bodies(program);
+    checker.struct_values(true);
+    for function in program.functions.iter_mut().filter(|function| !function.global) {
         checker.scope = function.scope.clone();
         if let Err(error) = checker.function(function) {
             checker.errors.push(error);
@@ -494,6 +511,8 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     if checker.errors.is_empty() {
         checker.copies(program);
     }
+    checker.global_circles(program);
+    checker.memo_output(program);
     if checker.errors.is_empty() {
         checker.growing_calls(program);
         checker.lent_texts_inside(program);
@@ -626,6 +645,8 @@ struct Checker {
     struct_ids: HashMap<String, usize>,
     struct_decls: Vec<StructDecl>,
     struct_defaults: Vec<Vec<Option<Expr>>>,
+    /// The types with a field value that uses a global.
+    late_values: Vec<usize>,
     /// The parent of each class, by its place in `types.structs` (step I).
     parents: Vec<Option<usize>>,
     /// The full names of the `prot` fields and functions.
@@ -689,6 +710,8 @@ struct Checker {
     const_defs: constfn::ConstDefs,
     const_decls: Vec<Const>,
     const_index: HashMap<String, usize>,
+    /// `var PRIMES = sieve(100);` outside every function, by its full path and by the names of its imports.
+    globals: HashMap<String, globals::Global>,
     /// The names that an `import` gave to a constant, before `path_aliases` has checked the line.
     const_imports: HashSet<String>,
     const_state: Vec<ConstState>,
@@ -741,6 +764,8 @@ struct Checker {
     /// The lambdas around the code being checked, the innermost last.
     lambdas: Vec<LambdaCtx>,
     /// The ids of the arguments of the function being checked.
+    /// Inside a `memo fn`: the function as it is called from outside, and the one that looks the answer up first.
+    memo: Option<(String, String)>,
     param_ids: HashSet<usize>,
 }
 
@@ -953,6 +978,7 @@ impl Checker {
     /// A variable and the number of the scope it is in.
     fn lookup_depth(&self, name: &str) -> Option<(Local, usize)> {
         self.scopes.iter().enumerate().rev().find_map(|(depth, scope)| scope.get(name).map(|local| (*local, depth))).filter(|(local, _)| local.constant.is_none())
+            .or_else(|| self.global_local(name).map(|local| (local, usize::MAX)))
     }
 
     /// A lambda with a list after `;` may use only what the list names from outside (section 3).
@@ -1578,9 +1604,13 @@ impl Checker {
 
     fn declare(&mut self, function: &mut Function) -> Result<()> {
         // What a call can write between `<` and `>`: the type arguments of the function itself, not those of the block or class.
-        let written: Vec<String> = function.generics.iter().filter(|generic| generic.const_ty.is_none() && !generic.name.starts_with("impl#")).map(|generic| generic.name.clone()).collect();
+        // A `const` that is an argument stands between the brackets of the call.
+        let written: Vec<String> = function.generics.iter().filter(|generic| !(generic.const_ty.is_some() && function.params.iter().any(|param| param.name == generic.name)) && !generic.name.starts_with("impl#")).map(|generic| generic.name.clone()).collect();
         if function.test {
             return self.declare_test(function);
+        }
+        if function.global {
+            return self.declare_global(function);
         }
         if function.name == "print" {
             return Err(Error::new(function.line, "name-taken", "`print` is built in"));
@@ -1800,7 +1830,7 @@ impl Checker {
             }
         }
         let asks = function.generic_ids.iter().copied().filter(|id| written.contains(&self.types.params[*id].name)).collect();
-        let mut sig = Sig { key: String::new(), line: function.line, params, names, defaults, dots, threads: function.params.iter().map(|param| kept::for_thread(&param.ty.name)).collect(), ret, panics: function.panics, generics: function.generic_ids.clone(), asks };
+        let mut sig = Sig { key: String::new(), line: function.line, params, names, defaults, dots, many: function.params.iter().position(|param| param.many), threads: function.params.iter().map(|param| kept::for_thread(&param.ty.name)).collect(), ret, panics: function.panics, generics: function.generic_ids.clone(), asks };
         let mut earlier = self.versions.get(&function.name).cloned().unwrap_or_default();
         if function.name == "main" && !earlier.is_empty() {
             return Err(Error::new(function.line, "name-taken", "a program has one `main`, so it has no versions"));
@@ -1862,9 +1892,15 @@ impl Checker {
 
     /// Can one call fit both versions? Some number of arguments fits both, and every place overlaps.
     fn overlaps(&self, a: &Sig, b: &Sig) -> bool {
-        let takes = |sig: &Sig| (sig.defaults.iter().filter(|default| !**default).count(), sig.params.len());
+        // A `T...` takes any number from its place on. One more than the other one can name is enough to compare.
+        let most = a.params.len().max(b.params.len()) + 1;
+        let takes = |sig: &Sig| (sig.defaults.iter().filter(|default| !**default).count(), if sig.many.is_some() { most } else { sig.params.len() });
         let ((a_low, a_high), (b_low, b_high)) = (takes(a), takes(b));
-        if (a_low.max(b_low)..=a_high.min(b_high)).any(|count| (0..count).all(|at| self.place_overlaps(a.params[at], b.params[at]))) {
+        let place = |sig: &Sig, at: usize| match sig.many {
+            Some(from) if at >= from => self.many_item(sig),
+            _ => sig.params[at],
+        };
+        if (a_low.max(b_low)..=a_high.min(b_high)).any(|count| (0..count).all(|at| self.place_overlaps(place(a, at), place(b, at)))) {
             return true;
         }
         // A call with only names: the names that one of them needs must exist in both, with types that overlap.
@@ -1876,9 +1912,15 @@ impl Checker {
         })
     }
 
+    /// The `i32` of `numbers: i32...`.
+    fn many_item(&self, sig: &Sig) -> Ty {
+        let list = self.types.parts(sig.params[sig.many.expect("asked for a `T...`")]).expect("a borrowed list").1[0];
+        self.types.parts(list).expect("a list").1[0]
+    }
+
     /// The same for the method of a child and one of its parent: `self` fits both.
     fn overlaps_after_self(&self, a: &Sig, b: &Sig) -> bool {
-        let rest = |sig: &Sig| Sig { params: sig.params[1..].to_vec(), names: sig.names[1..].to_vec(), defaults: sig.defaults[1..].to_vec(), ..sig.clone() };
+        let rest = |sig: &Sig| Sig { params: sig.params[1..].to_vec(), names: sig.names[1..].to_vec(), defaults: sig.defaults[1..].to_vec(), many: sig.many.map(|at| at - 1), ..sig.clone() };
         self.overlaps(&rest(a), &rest(b))
     }
 
@@ -1925,7 +1967,8 @@ impl Checker {
 
     /// How a version is shown in a message: `describe(i32, bool)`.
     fn version_text(&self, name: &str, key: &str) -> String {
-        let params: Vec<String> = self.fns[key].params.iter().map(|ty| self.types.type_text(*ty)).collect();
+        let sig = &self.fns[key];
+        let params: Vec<String> = sig.params.iter().enumerate().map(|(at, ty)| if sig.many == Some(at) { format!("{}...", self.types.type_text(self.many_item(sig))) } else { self.types.type_text(*ty) }).collect();
         format!("{name}({})", params.join(", "))
     }
 
@@ -2214,9 +2257,17 @@ impl Checker {
                 self.types.structs[id].fields = Vec::new();
             }
         }
-        // The values of the fields are checked like a small function without arguments.
+    }
+
+    /// The values of the fields are checked like a small function without arguments. They may call functions, so the headers are
+    /// known first. One that uses a global waits until the types of the globals are known (`late`).
+    fn struct_values(&mut self, late: bool) {
+        let waiting = std::mem::take(&mut self.late_values);
         for decl in self.struct_decls.clone() {
             let Some(&id) = self.struct_ids.get(&decl.name) else { continue };
+            if late && !waiting.contains(&id) {
+                continue;
+            }
             let mut values = Vec::new();
             if self.parent_of(id).is_some() {
                 values.push(None);
@@ -2233,6 +2284,10 @@ impl Checker {
                 self.scope = decl.scope.clone();
                 match self.field_value(&mut value, ty) {
                     Ok(()) => values.push(Some(value)),
+                    Err(error) if !late && error.code == "cycle" => {
+                        self.late_values.push(id);
+                        values.push(None);
+                    }
                     Err(error) => {
                         self.errors.push(error);
                         values.push(None);
@@ -2320,6 +2375,7 @@ impl Checker {
                     names: flat.iter().map(|field| field.name.clone()).collect(),
                     defaults: flat.iter().map(|field| self.flat_default(field).is_some()).collect(),
                     dots: vec![false; flat.len()],
+                    many: None,
                     threads: Vec::new(),
                     asks: Vec::new(),
                     ret: VOID,
@@ -2955,6 +3011,7 @@ impl Checker {
                 .keys()
                 .chain(self.versions.keys())
                 .chain(self.const_index.keys())
+                .chain(self.globals.keys())
                 .filter(|full| full.strip_prefix(&prefix).is_some_and(|rest| !rest.contains('.')))
                 .cloned()
                 .collect();
@@ -3016,6 +3073,13 @@ impl Checker {
                 self.versions.insert(full.clone(), keys);
                 *self.item_pub.entry(full).or_insert(false) |= alias.public;
             }
+            Found::Const if self.globals.contains_key(target) => {
+                if self.found_at(&full).is_some() || self.type_aliases.contains_key(&full) {
+                    return taken();
+                }
+                self.globals.insert(full.clone(), self.globals[target].clone());
+                self.item_pub.insert(full, alias.public);
+            }
             Found::Const => {
                 let index = self.const_index[target];
                 // `const_import_names` was here before.
@@ -3068,6 +3132,7 @@ impl Checker {
             .keys()
             .chain(self.versions.keys())
             .chain(self.const_index.keys())
+            .chain(self.globals.keys())
             .filter(|full| full.strip_prefix(&prefix).is_some_and(|rest| !rest.contains('.')))
             .cloned()
             .collect();
@@ -3105,7 +3170,7 @@ impl Checker {
         } else if self.versions.contains_key(full) || self.fns.contains_key(full) || self.declared_type(full) {
             // A type is found like a function: the name of a `struct` builds one.
             Some(Found::Fn)
-        } else if self.const_index.contains_key(full) {
+        } else if self.const_index.contains_key(full) || self.globals.contains_key(full) {
             Some(Found::Const)
         } else {
             None
@@ -3420,6 +3485,32 @@ impl Checker {
         Ok(())
     }
 
+    /// A method only borrows a global: `NAMES.iter()` copies the items, as from every borrowed list.
+    fn lend_global(&mut self, expr: &mut Expr) -> Result<()> {
+        if self.globals.is_empty() {
+            return Ok(());
+        }
+        let ExprKind::Method { target, path, .. } = &mut expr.kind else { return Ok(()) };
+        self.cat_rewrite(target)?;
+        // A method of a class says itself how it takes the object.
+        let own = self.peek_type(target).is_some_and(|ty| matches!(self.types.parts(ty), Some((Head::Struct(id), _)) if self.versions.contains_key(&format!("{}.{}", self.types.structs[id].name, path.join(".")))));
+        if self.in_global(target) && !own {
+            let at = target.line;
+            let place = std::mem::replace(&mut **target, Expr::new(ExprKind::Unit, at));
+            **target = Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(place)), at);
+        }
+        Ok(())
+    }
+
+    /// A global, or a part of one: `NAMES`, `HOME.rooms`, `NAMES[0]`.
+    fn in_global(&self, place: &Expr) -> bool {
+        match &place.kind {
+            ExprKind::Name(name) => self.global_at(name).is_some(),
+            ExprKind::Dot(inner, _) | ExprKind::Field(inner, _) | ExprKind::Index(inner, _) | ExprKind::Index2(inner, ..) => self.in_global(inner),
+            _ => false,
+        }
+    }
+
     /// `x.f(a, b)` for a function `f` of the program (section 3, "Calling with a dot"). Each version with a marked
     /// argument, and each of its marks, is a way to read the call: `x` goes to the marked argument, the other
     /// arguments without a name fill the rest from left to right, and a borrow is added when the mark asks for one.
@@ -3548,7 +3639,7 @@ impl Checker {
                 let mut filled = Vec::new();
                 let mut fits = true;
                 for arg in args {
-                    if plain && args.len() < sig.names.len() {
+                    if plain && (args.len() < sig.names.len() || sig.many.is_some()) {
                         filled.push(arg.clone());
                         continue;
                     }
@@ -3556,6 +3647,7 @@ impl Checker {
                         Some(name) => name.clone(),
                         None => match free.next() {
                             Some(other) => sig.names[other].clone(),
+                            None if sig.many.is_some() => sig.names[sig.many.expect("just asked")].clone(),
                             None => {
                                 fits = false;
                                 break;
@@ -3595,7 +3687,10 @@ impl Checker {
         if ways.is_empty() {
             // It takes the value before the dot, but not so many others.
             if let Some(most) = keys.iter().map(|key| &self.fns[key]).filter(|sig| sig.dots.contains(&true)).map(|sig| sig.names.len() - 1).max() {
-                let message = format!("`{method}` takes {most}, but got {}", args.len());
+                let message = match method.as_str() {
+                    "op_index" | "op_index_mut" => format!("`[ ]` takes {most} here, but got {}", args.len()),
+                    _ => format!("`{method}` takes {most}, but got {}", args.len()),
+                };
                 return Err(Error::new(line, "wrong-argument-count", message));
             }
             let message = format!("`{name}` has no `@` argument, so it cannot be called with a dot; write `{name}(x, ...)`");
@@ -3669,6 +3764,8 @@ impl Checker {
 
     /// Does every number literal among the arguments go to a place of its default type, `i32` or `f64`?
     fn literals_default(&self, sig: &Sig, args: &[Arg], lent: bool) -> bool {
+        let gathered = self.gather("", sig, args, &[], 0).ok().flatten().map(|(args, _)| args);
+        let args = gathered.as_deref().unwrap_or(args);
         let Ok(slots) = Self::fill_arguments("", sig, args, 0) else { return false };
         args.iter().zip(slots).all(|(arg, at)| self.literal_default(&arg.value, sig.params[at], lent))
     }
@@ -3722,7 +3819,15 @@ impl Checker {
         let before = self.checks.len();
         let sig = self.instantiate(sig, line);
         self.mark_fill(key, &sig);
-        let fits = Self::fill_arguments(name, &sig, args, line).and_then(|slots| self.check_arguments(&sig, &slots, args, checked)).and_then(|()| {
+        let mut whole;
+        let (used, checked) = match self.gather(name, &sig, args, checked, line)? {
+            Some((gathered, checked)) => {
+                whole = gathered;
+                (&mut whole[..], checked)
+            }
+            None => (&mut *args, checked.to_vec()),
+        };
+        let fits = Self::fill_arguments(name, &sig, used, line).and_then(|slots| self.check_arguments(&sig, &slots, used, &checked)).and_then(|()| {
             self.settle_bounds();
             let pending: Vec<Check> = self.checks[before..].to_vec();
             for check in pending {
@@ -3936,7 +4041,7 @@ impl Checker {
         let params: Vec<Ty> = Vec::new();
         let names: Vec<String> = function.params.iter().map(|param| param.name.clone()).collect();
         let count = params.len();
-        self.fns.insert(key.clone(), Sig { key, line: function.line, params, names, defaults: vec![false; count], dots: vec![false; count], threads: Vec::new(), ret, panics: true, generics: Vec::new(), asks: Vec::new() });
+        self.fns.insert(key.clone(), Sig { key, line: function.line, params, names, defaults: vec![false; count], dots: vec![false; count], many: None, threads: Vec::new(), ret, panics: true, generics: Vec::new(), asks: Vec::new() });
         Ok(())
     }
 
@@ -3979,6 +4084,12 @@ impl Checker {
         self.unknowns.clear();
         self.picked.clear();
         self.trusting = 0;
+        self.memo = None;
+        if let Some(look) = &function.memo {
+            // The version of this name that stands on the same line.
+            let of = self.versions.get(&crate::memo::written(&function.name)).and_then(|keys| keys.iter().find(|key| self.fns[*key].line == function.line).cloned());
+            self.memo = of.map(|of| (of, look.clone()));
+        }
         self.copy_version = function.name.rsplit('.').next().is_some_and(|name| name.starts_with('$') && name.ends_with("_copy"));
         // A default sees only the arguments before it (section 3), so each argument is added after its default.
         for (index, ty) in sig.params.iter().enumerate() {
@@ -4031,13 +4142,23 @@ impl Checker {
         }
         if self.kind(body) != K::Never {
             let line = function.body.tail.as_ref().map_or(function.line, |tail| tail.line);
-            let what = format!("the result of `{}`", function.name);
+            // `{ x + 1; }`: the value is there, and the `;` throws it away.
+            if let (true, false, None, Some(Stmt::Expr { expr, must_be_void: false })) = (self.kind(body) == K::Void, self.kind(sig.ret) == K::Void || self.types.is_unbound_any(sig.ret), &function.body.tail, function.body.stmts.last()) {
+                if self.types.unify(sig.ret, expr.ty, line).is_ok() {
+                    return Err(Error::new(expr.line, "type-mismatch", format!("the last line of `{}` gives its value away: remove the `;` after it, and it is the result", function.name)));
+                }
+            }
+            let what = format!("the {} of `{}`", if function.global { "value" } else { "result" }, function.name);
             self.unify(sig.ret, body, line, &what)?;
         }
         self.finish_checks()?;
         if let Some((line, why)) = self.first_panic.take() {
             // Panicking is how a test says no, so it needs no mark (section 8, "Tests").
             // A constant that panics is an error while compiling, so it needs none either.
+            if function.global {
+                let message = format!("the value of the global `{}` can panic ({why}), and the panic would come where it is used first; handle the problem, or write `trust {{ }}` around it", function.name);
+                return Err(Error::new(line, "can-panic", message));
+            }
             if !function.panics && !function.test && !crate::helper::is_constant(&function.name) {
                 let message = format!(
                     "`{0}` can panic ({why}), so it needs the mark: write `fn {0}!(...)`, or handle the problem",
@@ -4122,7 +4243,7 @@ impl Checker {
     // -- Blocks and statements -------------------------------------------------------------------
 
     fn lookup(&self, name: &str) -> Option<Local> {
-        self.nearest_local(name).filter(|local| local.constant.is_none())
+        self.nearest_local(name).filter(|local| local.constant.is_none()).or_else(|| self.global_local(name))
     }
 
     /// The nearest variable or `const` of the function around.
@@ -4626,6 +4747,7 @@ impl Checker {
     fn expr(&mut self, expr: &mut Expr, expect: Option<Ty>) -> Result<Ty> {
         // A lazy list where an `Iterator<T>` is asked for becomes the kept one (spec issue 114): its lambdas must own
         // what they use, and everything it starts from must be owned.
+        self.open_spreads(expr)?;
         let kept_want = expect.and_then(|ty| match self.types.parts(ty) {
             Some((Head::DynIter, parts)) => Some((ty, parts[0])),
             _ => None,
@@ -4829,6 +4951,7 @@ impl Checker {
         self.struct_rewrite(expr)?;
         // `p.age`, `p.age = 5` and `p.age += 1` on a property are calls (step Pa).
         self.property_calls(expr)?;
+        self.lend_global(expr)?;
         if let Some(ty) = self.struct_dot(expr, place_ok)? {
             self.lent_on(expr, ty, place_ok, expect)?;
             return Ok(ty);
@@ -4838,6 +4961,12 @@ impl Checker {
         }
         if let ExprKind::Name(name) = &expr.kind {
             let name = name.clone();
+            if let Some(ty) = self.global_use(expr, line)? {
+                if !place_ok && !self.types.copyable(ty) {
+                    return Err(Error::new(line, "not-owned", format!("this would move `{name}`, which is a global that everybody uses; borrow it with `&`, or write `.clone()`")));
+                }
+                return Ok(ty);
+            }
             if let Some((local, depth)) = self.lookup_depth(&name) {
                 self.listed(&name, depth, line)?;
                 // A lambda that runs once may give away what its own list took (LB14a).
@@ -5707,12 +5836,12 @@ impl Checker {
                 let mut given_all = Vec::new();
                 if let Some(types) = given_types {
                     let wanted = sig.asks.len();
-                    if types.len() != wanted {
+                    let Some(found) = self.given_places(&sig, &types) else {
                         let message = format!("`{name}` takes {wanted} type argument{}, but got {}", if wanted == 1 { "" } else { "s" }, types.len());
                         return Err(Error::new(line, "wrong-argument-count", message));
-                    }
-                    let mut left = types.clone().into_iter();
-                    given_all = sig.generics.iter().map(|id| if sig.asks.contains(id) { left.next() } else { None }).collect();
+                    };
+                    self.given_kinds(&sig, &found, line)?;
+                    given_all = sig.generics.iter().map(|id| sig.asks.iter().position(|ask| ask == id).and_then(|at| found[at])).collect();
                     self.given_types = Some(types);
                 }
                 let sig = self.instantiate(sig, line);
@@ -5751,6 +5880,10 @@ impl Checker {
                     if same {
                         let _ = self.types.unify(wanted, sig.ret, line);
                     }
+                }
+                let mut checked = checked;
+                if let Some((gathered, kept)) = self.gather(name, &sig, args, &checked, line)? {
+                    (*args, checked) = (gathered, kept);
                 }
                 let slots = Self::fill_arguments(name, &sig, args, line)?;
                 // `roll(6)` for `fn roll(const sides: i32)`: those arguments must be known while compiling.
@@ -5805,6 +5938,7 @@ impl Checker {
                     }
                 }
                 *slot = format!("glob.{key}");
+                self.memo_call(slot, args, &slots, line)?;
                 self.given_all = given_all;
                 let ret = self.types.with_consts(if *opens { good.expect("checked above") } else { sig.ret });
                 if let Some(open) = self.types.open_const(ret) {
@@ -6277,7 +6411,7 @@ impl Checker {
                 if function {
                     let mut types = Vec::new();
                     for arg in &written.args {
-                        types.push(self.resolve_type(arg)?);
+                        types.push(self.written_argument(arg)?);
                     }
                     let count = types.len();
                     self.given_types = Some(types);
@@ -6363,7 +6497,7 @@ impl Checker {
                 self.error_up(inner);
                 self.hand_up(inner.ty, line)
             }
-            ExprKind::Spread { .. } => Err(Error::syntax(line, "`...` spreads only inside a list, a map or a call")),
+            ExprKind::Spread { .. } => Err(Error::syntax(line, "a list is spread only into a list, a map or the `T...` argument of a function")),
             ExprKind::Chain { ops, items } => {
                 let up = ops.iter().all(|op| matches!(op, BinOp::Lt | BinOp::Le));
                 let down = ops.iter().all(|op| matches!(op, BinOp::Gt | BinOp::Ge));
@@ -6818,6 +6952,12 @@ impl Checker {
     /// The thing on the left of `=`, or the receiver of `push`: a variable, a part of a tuple, or a list item.
     fn place(&mut self, target: &mut Expr, line: usize) -> Result<Place> {
         let letter = std::mem::take(&mut self.letter_ok);
+        // What a method borrowed (`lend_global`).
+        if let ExprKind::Unary(UnOp::Borrow, inner) = &mut target.kind {
+            if self.in_global(inner) {
+                return self.place(inner, line);
+            }
+        }
         // `HOME.x = 5`: a part of a constant.
         let mut root = &*target;
         while let ExprKind::Dot(inner, _) | ExprKind::Field(inner, _) | ExprKind::Index(inner, _) | ExprKind::Index2(inner, ..) = &root.kind {
@@ -6862,6 +7002,13 @@ impl Checker {
             }
         }
         let given = target.kept || matches!(target.kind, ExprKind::Method { .. } | ExprKind::HandUp(_));
+        if let ExprKind::Name(name) = &target.kind {
+            let name = name.clone();
+            if let Some(ty) = self.global_use(target, line)? {
+                target.ty = ty;
+                return Ok(Place { ty, data_mutable: false, own_mutable: false, name: format!("{GLOBAL_PLACE}{name}"), shared: false, pointer: false });
+            }
+        }
         match &mut target.kind {
             ExprKind::Name(name) => {
                 let name = name.clone();
@@ -7201,7 +7348,8 @@ impl Checker {
         let Some((Head::Ref | Head::RefMut, parts)) = self.types.parts(expr.ty) else { return false };
         // A class that says `impl Copy` is copied like a number, so a borrowed one stands for it too (the `Spot` of std, spec
         // section 9).
-        let spot = matches!(self.types.parts(expected), Some((Head::Struct(_), _))) && self.types.copyable(expected);
+        // So do an array, a tuple and an `Option` of such values.
+        let spot = matches!(self.types.parts(expected), Some((Head::Struct(_) | Head::Array(_) | Head::Tuple | Head::Optional, _))) && self.types.copyable(expected);
         if !(wanted_plain || spot) || (!spot && !param && self.types.parts(parts[0]).is_some()) || self.types.unify(expected, parts[0], expr.line).is_err() {
             return false;
         }
@@ -7480,15 +7628,141 @@ impl Checker {
 
     /// Which argument of the function each written argument fills (section 3): left to right, then by name.
     fn fill_arguments(name: &str, sig: &Sig, args: &[Arg], line: usize) -> Result<Vec<usize>> {
-        Self::fill_places(name, &sig.names, &sig.defaults, args, line)
+        Self::fill_places(name, &sig.names, &sig.defaults, sig.many, args, line)
+    }
+
+    /// `sum(1, 2, 3)` for `fn sum(numbers: i32...)`: the arguments that the `T...` takes, as one list, `&[1, 2, 3]`. With a spread
+    /// it is a `&Vec[1, some..., 2]`, and `sum(&some...)` alone lends the list as it is. `checked` goes along. Nothing when there
+    /// is no `T...`, or when it is done already.
+    fn gather(&self, name: &str, sig: &Sig, args: &[Arg], checked: &[bool], line: usize) -> Result<Option<(Vec<Arg>, Vec<bool>)>> {
+        let Some(many) = sig.many.filter(|_| !args.iter().any(Arg::gathered)) else { return Ok(None) };
+        let slots = Self::fill_arguments(name, sig, args, line)?;
+        let (mut whole, mut kept, mut items) = (Vec::new(), Vec::new(), Vec::new());
+        for (index, (arg, at)) in args.iter().zip(slots).enumerate() {
+            if at == many {
+                items.push(arg.value.clone());
+                continue;
+            }
+            whole.push(arg.clone());
+            kept.push(checked.get(index).copied().unwrap_or(false));
+        }
+        let at = items[0].line;
+        let lent = |value: ExprKind| Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(Expr::new(value, at))), at);
+        let value = match &items[..] {
+            [Expr { kind: ExprKind::Spread { value, .. }, .. }] if matches!(value.kind, ExprKind::Unary(UnOp::Borrow, _)) => (**value).clone(),
+            _ if items.iter().any(|item| matches!(item.kind, ExprKind::Spread { .. })) => lent(ExprKind::VecLit(items)),
+            _ => lent(ExprKind::ArrayLit(items)),
+        };
+        // The ones before it go by position, and the ones after it have a name.
+        let place = whole.iter().position(|arg| arg.name.is_some()).unwrap_or(whole.len()).max(many.min(whole.len()));
+        whole.insert(place, Arg { name: Some(format!("{}...", sig.names[many])), value });
+        kept.insert(place, false);
+        Ok(Some((whole, kept)))
+    }
+
+    /// `f(pair...)`: a value whose size is known fills the arguments one by one (section 3, "`...`: many things at once"). A tuple
+    /// and an array go by position, and an object by the names of its fields. The parts get hidden names in a block around the
+    /// call. A list of any size stays, for a `T...`. False when there was nothing to do.
+    fn open_spreads(&mut self, expr: &mut Expr) -> Result<bool> {
+        let line = expr.line;
+        let args = match &mut expr.kind {
+            ExprKind::Call { args, .. } | ExprKind::Method { args, .. } | ExprKind::CallField { args, .. } | ExprKind::CallValue { args, .. } => args,
+            _ => return Ok(false),
+        };
+        // One whose kind is known was made by the checker: a list where a lazy list is asked for.
+        let written = |value: &Expr| matches!(value.kind, ExprKind::Spread { how: SpreadHow::Unknown, .. });
+        if !args.iter().any(|arg| written(&arg.value)) {
+            return Ok(false);
+        }
+        enum Parts {
+            Tuple(usize),
+            Array(usize),
+            Class(Vec<(String, bool)>),
+        }
+        let mut stmts: Vec<Stmt> = Vec::new();
+        let mut opened: Vec<Arg> = Vec::new();
+        for arg in args.iter() {
+            let ExprKind::Spread { value, how: SpreadHow::Unknown } = &arg.value.kind else {
+                if arg.name.is_none() && opened.last().is_some_and(|last| last.name.is_some()) {
+                    return Err(Error::syntax(arg.value.line, "after an object that is spread, which fills arguments by name, all the others need names"));
+                }
+                opened.push(arg.clone());
+                continue;
+            };
+            let at = value.line;
+            let snapshot = self.snapshot();
+            let mut probe = (**value).clone();
+            self.place_ok = true;
+            self.iter_ok = true;
+            let found = self.expr(&mut probe, None).and_then(|ty| {
+                let inner = self.peel(ty).0;
+                let wrong = |what: &str| Err(Error::new(at, "bad-spread", format!("{} {what}", self.types.describe(ty))));
+                Ok(match self.types.parts(inner) {
+                    Some((Head::Tuple, parts)) => Some(Parts::Tuple(parts.len())),
+                    Some((Head::Array(size), _)) => Some(Parts::Array(size)),
+                    Some((Head::Vec | Head::Slice, _)) => None,
+                    Some((Head::FixedMap(_), _)) => return wrong("has names that its type does not say, so it cannot fill arguments; use a class with default values"),
+                    Some((Head::Struct(id), _)) if self.fns.contains_key(&format!("{}.to_spread", self.types.structs[id].name)) => {
+                        let pairs = self.types.structs[id].params.len() > 1;
+                        if pairs {
+                            return wrong("has names that its type does not say, so it cannot fill arguments; use a class with default values");
+                        }
+                        None
+                    }
+                    Some((Head::Struct(id), _)) => {
+                        if self.has_drop(id) {
+                            return Err(Error::new(at, "has-drop", format!("`{}` has a `drop`, so an object of it cannot be spread (section 5, \"Cleaning up\")", self.types.structs[id].name)));
+                        }
+                        Some(Parts::Class(self.flat_fields(id).iter().map(|field| (field.name.clone(), self.types.copyable(field.ty))).collect()))
+                    }
+                    _ => return wrong("cannot be spread into a call; collect it into a `Vec` first"),
+                })
+            });
+            self.restore(snapshot);
+            let Some(parts) = found? else {
+                opened.push(arg.clone());
+                continue;
+            };
+            let lent = matches!(value.kind, ExprKind::Unary(UnOp::Borrow, _));
+            let number = stmts.len();
+            let part = |index: usize| format!("{SPREAD_PART}{number}_{index}");
+            match parts {
+                Parts::Tuple(size) | Parts::Array(size) => {
+                    let make = |kind| Pattern { kind, line: at, ty: VOID };
+                    let names: Vec<Pattern> = (0..size).map(|index| make(PatKind::Bind { name: part(index), mutable: false })).collect();
+                    let kind = if matches!(parts, Parts::Tuple(_)) { PatKind::Tuple(names) } else { PatKind::List { kind: ListPat::Array, items: names } };
+                    stmts.push(Stmt::LetPat { pat: make(kind), init: (**value).clone(), otherwise: None, line: at });
+                    opened.extend((0..size).map(|index| Arg { name: None, value: Expr::new(ExprKind::Name(part(index)), at) }));
+                }
+                Parts::Class(fields) => {
+                    stmts.push(Stmt::Let { mutable: false, constant: false, name: part(0), ty: None, init: (**value).clone(), line: at, var_ty: VOID });
+                    for (field, copied) in fields {
+                        let whole = Box::new(Expr::new(ExprKind::Name(part(0)), at));
+                        let mut value = Expr::new(ExprKind::Dot(whole, field.clone()), at);
+                        if lent && !copied {
+                            value = Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(value)), at);
+                        }
+                        opened.push(Arg { name: Some(field), value });
+                    }
+                }
+            }
+        }
+        if stmts.is_empty() {
+            return Ok(false);
+        }
+        *args = opened;
+        let call = std::mem::replace(expr, Expr::new(ExprKind::Unit, line));
+        expr.kind = ExprKind::Block(Block { stmts, tail: Some(Box::new(call)), line });
+        Ok(true)
     }
 
     /// The same from the names of the arguments and which of them have a default.
-    fn fill_places(name: &str, names: &[String], defaults: &[bool], args: &[Arg], line: usize) -> Result<Vec<usize>> {
+    fn fill_places(name: &str, names: &[String], defaults: &[bool], many: Option<usize>, args: &[Arg], line: usize) -> Result<Vec<usize>> {
         let mut filled = vec![false; names.len()];
         let mut slots = Vec::new();
         for (index, arg) in args.iter().enumerate() {
-            let at = match &arg.name {
+            let at = match arg.place() {
+                None if many.is_some_and(|many| index >= many) => many.expect("just asked"),
                 None if index < names.len() => index,
                 None => {
                     let message = format!("`{name}` takes {}, but got {}", names.len(), args.len());
@@ -7502,7 +7776,11 @@ impl Checker {
                     }
                 },
             };
-            if filled[at] {
+            if matches!(arg.value.kind, ExprKind::Spread { .. }) && many != Some(at) {
+                let message = format!("the size of this list is not known while compiling, so it cannot fill `{}`; a list is spread into a `T...` argument or into another list", names[at]);
+                return Err(Error::new(arg.value.line, "bad-spread", message));
+            }
+            if filled[at] && many != Some(at) {
                 let message = format!("the argument `{}` of `{name}` is given twice", names[at]);
                 return Err(Error::new(arg.value.line, "name-taken", message));
             }
@@ -7510,7 +7788,7 @@ impl Checker {
             slots.push(at);
         }
         if let Some(at) = (0..names.len()).find(|at| !filled[*at] && !defaults[*at]) {
-            let message = format!("`{name}` needs the argument `{}`, which has no default", names[at]);
+            let message = if many == Some(at) { format!("`{name}` needs at least one argument for `{}`", names[at]) } else { format!("`{name}` needs the argument `{}`, which has no default", names[at]) };
             return Err(Error::new(line, "missing-argument", message));
         }
         Ok(slots)
@@ -7902,6 +8180,12 @@ impl Checker {
             }
         }
         let (inner, how_borrowed) = self.peel(ty);
+        // `Vec[pair...]`: a tuple spreads as the array `[pair...]`.
+        if !into_array && matches!(self.types.parts(inner), Some((Head::Tuple, parts)) if !parts.is_empty()) {
+            let tuple = std::mem::replace(&mut **value, Expr::new(ExprKind::Unit, line));
+            **value = Expr::new(ExprKind::ArrayLit(vec![Expr::new(ExprKind::Spread { value: Box::new(tuple), how: SpreadHow::Unknown }, line)]), line);
+            return self.spread_item(item, false, None);
+        }
         let borrowed = borrowed || how_borrowed.is_some();
         let item_of = |this: &mut Self, elem: Ty| if this.types.copyable(elem) { elem } else { this.ref_to(elem) };
         let text = |this: &Self, elem: Ty| this.kind(elem) == K::Str;
@@ -8023,8 +8307,13 @@ impl Checker {
                 return Err(Error::new(arm.line, "unreachable-arm", "an earlier arm already takes everything this one could"));
             }
         }
-        if !rows.complete(&self.types) {
-            return Err(Error::new(line, "not-covered", "this `match` does not cover every case; add the missing ones or `else`"));
+        if let Some(missing) = rows.missing(&self.types) {
+            let shown: Vec<String> = missing.iter().take(3).map(|gap| format!("`{gap}`")).collect();
+            let message = match &shown[..] {
+                _ if missing.is_empty() || missing.iter().any(|gap| gap == "_") => "this `match` does not cover every value; add an `else`".to_string(),
+                _ => format!("this `match` does not cover every case; {}{} {} missing: add {} or `else`", shown.join(", "), if missing.len() > 3 { " and others" } else { "" }, if missing.len() == 1 { "is" } else { "are" }, if missing.len() == 1 { "it" } else { "them" }),
+            };
+            return Err(Error::new(line, "not-covered", message));
         }
         Ok(result)
     }

@@ -214,7 +214,7 @@ impl Checker {
             function.name = format!("{}.op_neg", decl.name);
             function.default_body = false;
             let borrowed = minus.params.get(1).is_none_or(|other| other.ty.borrowed);
-            function.params = vec![Param { name: "self".to_string(), ty: own(borrowed, line), line, default: None, dot: true, resolved: Ty::Prim(Prim::Void) }];
+            function.params = vec![Param { name: "self".to_string(), ty: own(borrowed, line), line, default: None, dot: true, resolved: Ty::Prim(Prim::Void), many: false }];
             function.ret = Some(minus.ret.clone().unwrap_or_else(|| own(false, line)));
             function.body = Block { stmts: vec![start], tail: Some(Box::new(value)), line };
             made.push(function);

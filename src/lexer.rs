@@ -52,7 +52,12 @@ pub fn lex_at(source: &str, line: usize) -> Result<Vec<Token>> {
 
 /// Text that the compiler wrote itself. The names in it may have a mark (`own.rs`).
 pub fn lex_own(source: &str) -> Result<Vec<Token>> {
-    Lexer { rest: source, line: 1, marks: true }.run()
+    lex_own_at(source, 1)
+}
+
+/// The same for a place in the program.
+pub fn lex_own_at(source: &str, line: usize) -> Result<Vec<Token>> {
+    Lexer { rest: source, line, marks: true }.run()
 }
 
 struct Lexer<'a> {
@@ -148,7 +153,7 @@ impl<'a> Lexer<'a> {
         }
         // A name that std keeps for itself starts with `$`. Only std text may write one, so a program can neither use
         // it nor take it for something of its own.
-        if first == '$' && crate::mode::native_allowed(self.line) && self.rest[1..].starts_with(|c: char| c.is_ascii_alphabetic()) {
+        if first == '$' && (self.marks || crate::mode::native_allowed(self.line)) && self.rest[1..].starts_with(|c: char| c.is_ascii_alphabetic()) {
             self.take(1);
             let TokenKind::Name(name) = self.name()? else { return Err(Error::syntax(self.line, "`$` goes before a name")) };
             return Ok(TokenKind::Name(format!("${name}")));

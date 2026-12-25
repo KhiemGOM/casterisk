@@ -49,4 +49,16 @@ fn case_x_suffix_wrong_type() {
     var x: i64 = 5u8;    //~ type-mismatch
 }
 
+// case: a number between `<>` for a `const` type argument
+fn zeros<const N: usize>() -> [i32; N] => [0; N];
+fn narrow<const N: u8>() -> u8 => N;
+fn same<T>(x: T) -> T => x;
+fn case_number_for_a_const_argument() {
+    var a: [i32; 3] = zeros<2>();    //~ type-mismatch
+    var b = zeros<i32>();    //~ type-mismatch
+    var c = narrow<300>();    //~ literal-too-big
+    var d = same<3>(1);    //~ type-mismatch
+    var e = zeros<1, 2>();    //~ wrong-argument-count
+}
+
 fn main() { }

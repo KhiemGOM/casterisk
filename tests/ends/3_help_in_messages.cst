@@ -1,0 +1,37 @@
+// What a message says to help: the C* name for a name of another language, and what is missing.
+//==== names_of_other_languages
+fn main() {
+    var some = Some(5);
+    print(some.is_some());
+    print(Vec[1].contains(1));
+    print("abc".get(0));
+    println("a");
+    print(sqrt(2.0));
+    var x = null;
+}
+//==== signs_of_other_languages
+fn a() { let x = 5; }
+fn b() { let mut x = 5; }
+fn c() { mut i = 0; i++; }
+fn d() { mut i = 0; i--; }
+fn e() { struct P { x: i32; } }
+fn f(x: i32) -> i32 { x + 1; }
+fn main() { }
+//==== missing_cases
+union U { A, B(n: i32), C }
+fn a(u: U) -> i32 { match u { A => 1 } }
+fn b(x: Option<bool>) -> i32 { match x { Some(true) => 1, None => 2 } }
+fn c(x: i32) -> i32 { match x { 0..=9 => 1 } }
+fn d(x: &[i32]) -> i32 { match x { &[] => 1, &[_, _] => 2 } }
+fn e(x: (U, bool)) -> i32 { match x { (A, _) => 1, (_, true) => 2 } }
+fn main() { }
+//==== functions_by_the_name_of_the_call
+fn main() {
+    var grid = Grid[0; 2; 2];
+    print(grid.get(0));
+    var deque = Deque[1, 2];
+    print(deque[0, 1]);
+}
+//==== a_moved_name
+fn eat(v: Vec<i32>) { }
+fn main() { var v = Vec[1]; eat(v); print(&v); }
