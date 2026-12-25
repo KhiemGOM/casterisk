@@ -1,0 +1,6 @@
+// A program with only tests needs no `main` for `cstar test` (decision on spec issue 44).
+fn square(x: i32) -> i32 => x * x;
+
+test fn squares() {
+    assert!(square(3) == 9);
+}

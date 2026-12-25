@@ -1,0 +1,68 @@
+// Over. Each case prints its own lines, in the order of `main`.
+
+// case: dot_calls
+// Calling with a dot (section 3): `@` on an argument lets it go before the dot.
+fn limit(@value: i32, low: i32, high: i32) -> i32 => max(low, min(value, high));
+fn shout(@text: &str, times: i32 = 1) -> str => text.to.upper().repeat(times as usize);
+fn area(@size: (i32, i32)) -> i32 => size.0 * size.1;
+fn grow(@items: &mut Vec<i32>, extra: i32) { items.push(extra); }
+
+// The mark in the middle: the caller fills its own place, the rest fill left to right.
+fn between(low: i32, @value: i32, high: i32) -> bool => low <= value <= high;
+
+// Several marks: each one works alone.
+fn scale(@a: i32, @b: f64) -> f64 => a as f64 * b;
+
+// Versions with marks.
+fn describe(@x: i32) -> str => f"number {x}";
+fn describe(@x: bool) -> str => f"yes/no {x}";
+
+fn dot_calls_case() {
+    var hp = 150;
+    print(hp.limit(0, 100), limit(hp, 0, 100), hp.limit(high: 10, low: 0));
+    var word = "yo";
+    print("hi".shout(), "hi".shout(times: 3), word.shout(2));
+    print((3, 4).area());
+    mut v = Vec[1];
+    v.grow(5);
+    print(&v);
+    print(5.between(1, 10), 50.between(1, 10));
+    print(2.scale(1.5), 1.5.scale(2));
+    print(7.describe(), true.describe());
+}
+
+// case: deep_overloads
+// Nested calls of an overloaded function are checked in time that grows with the depth, not exponentially.
+fn d(x: i32) -> i32 => x + 1;
+fn d(x: bool) -> i32 => 0;
+fn pair(a: i32, b: i32) -> i32 => a + b;
+fn pair(a: bool, b: i32) -> i32 => b;
+
+fn deep_overloads_case() {
+    var start = 1;
+    print(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(start)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))));
+    print(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(pair(d(1), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start))), d(start)));
+}
+
+// case: over_marks
+// An `over fn` keeps the mark of the parent's function or drops it (spec section 6).
+open class A {
+    open fn keep!(&self) -> i32 { 1 }
+    open fn lose!(&self) -> i32 { 2 }
+    open fn plain(&self) -> i32 { 3 }
+}
+class B inher A {
+    over fn keep!(&self) -> i32 { 10 }
+    over fn lose(&self) -> i32 { 20 }
+    over fn plain(&self) -> i32 { 30 }
+}
+fn over_marks_case!() {
+    var b = B();
+    print(b.keep!(), b.lose(), b.plain());
+}
+
+fn main!() {
+    dot_calls_case();
+    deep_overloads_case();
+    over_marks_case!();
+}

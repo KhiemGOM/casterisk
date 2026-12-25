@@ -1,0 +1,392 @@
+// The types that the compiler makes itself: each has a literal, a pattern or a rule of its own. The name and the number of type
+// arguments are here, the rest is in `src/native.rs` and in the checker. A program may use such a name for a type of its own.
+pub native type Vec<T>;
+pub native type Option<T>;
+pub native type Result<T, E>;
+// One owner, on the heap.
+pub native type Box<T>;
+// `a..b`, `a..`, `..b` and `..`, kept as a value.
+pub native type Range<T>;
+pub native type RangeFrom<T>;
+pub native type RangeTo<T>;
+pub native type RangeFull;
+// A lazy list that is kept, so it owns what it uses.
+pub native type Iterator<T>;
+// Only behind a borrow: `&FixedMap<K, V>`.
+pub native type FixedMap<K, V>;
+// The methods of `Option` and `Result` (docs/core_sig_plan.md, C3b). The checker types a call from the line here.
+// A method with a body is C*: the call is a call of that function. A `native` line is one that C* cannot write. Its Rust is in
+// `src/native.rs`, and the writer puts it at the call.
+// `&mut self` means that the method needs a place that can change. A header such as `Option<Option<T>>` asks for that shape inside.
+// One rule that a `native` line cannot say: an `&T` of the block is what looking at the value gives. That is a copy of what
+// can be copied, an `&str` for text, else a borrow (`get.&`, and the function of `filter`). So these two stay `native`.
+// Every value with a good case has these: an `Option`, a `Result`, a union with a `fn ^`, and a type argument with `Unwrap<T>`
+// (spec section 5). `self` is the `Option` of the good value here.
+$Unwrap<T> {
+    pub const native fn unwrap!(self) -> T;
+    pub const native fn unwrap!(self, why: &str) -> T;
+    pub const fn unwrap.or(self, other: T) -> T => match self { var Some(x) => x, None => other };
+    pub const fn unwrap.or_else(self, f: mut fn() -> T) -> T => match self { var Some(x) => x, None => f() };
+    pub const fn to.option(self) -> Option<T> => self;
+    pub const fn to.result<E>(self, error: E) -> Result<T, E> => match self { var Some(x) => Ok(x), None => Err(error) };
+}
+Option<T> {
+    pub const fn some?(&self) -> bool => match self { Some(_) => true, None => false };
+    pub const fn none?(&self) -> bool => match self { Some(_) => false, None => true };
+    pub const fn or(self, other: Self) -> Self => match self { var Some(x) => Some(x), None => other };
+    pub const fn zip<U>(self, other: Option<U>) -> Option<(T, U)> => match (self, other) {
+        (var Some(a), var Some(b)) => Some((a, b)),
+        _ => None,
+    };
+    pub const fn map<U>(self, f: mut fn(T) -> U) -> Option<U> => match self { var Some(x) => Some(f(x)), None => None };
+    pub const fn and_then<U>(self, f: mut fn(T) -> Option<U>) -> Option<U> => match self { var Some(x) => f(x), None => None };
+    pub const fn or_else(self, f: mut fn() -> Self) -> Self => match self { var Some(x) => Some(x), None => f() };
+    pub const native fn filter(self, f: mut fn(&T) -> bool) -> Self;
+    pub const native fn get.&(&self) -> Option<&T>;
+    // These change the place, and move a value out of it or lend what is inside. Safe Rust has one function for each.
+    pub const native fn take(&mut self) -> Self;
+    pub const native fn replace(&mut self, value: T) -> Self;
+    pub const native fn or_insert(&mut self, value: T) -> &mut T;
+    pub const native fn or_insert_with(&mut self, f: mut fn() -> T) -> &mut T;
+    pub const native fn get.&mut(&mut self) -> Option<&mut T>;
+}
+Option<&T impl Copy> {
+    pub const native fn copy(self) -> Option<T>;
+}
+Option<&mut T impl Copy> {
+    pub const native fn copy(self) -> Option<T>;
+}
+Option<T impl Copy> {
+    pub const native fn copy(self) -> Self;
+}
+Option<(A, B)> {
+    pub const fn unzip(self) -> (Option<A>, Option<B>) => match self {
+        var Some((a, b)) => (Some(a), Some(b)),
+        None => (None, None),
+    };
+}
+Option<Option<T>> {
+    pub const fn flatten(self) -> Option<T> => match self { var Some(x) => x, None => None };
+}
+Option<Result<T, E>> {
+    pub const fn transpose(self) -> Result<Option<T>, E> => match self {
+        var Some(Ok(x)) => Ok(Some(x)),
+        var Some(Err(e)) => Err(e),
+        None => Ok(None),
+    };
+}
+Result<T, E> {
+    pub const fn ok?(&self) -> bool => match self { Ok(_) => true, Err(_) => false };
+    pub const fn err?(&self) -> bool => match self { Ok(_) => false, Err(_) => true };
+    pub const fn or(self, other: Self) -> Self => match self { var Ok(x) => Ok(x), Err(_) => other };
+    pub const fn map<U>(self, f: mut fn(T) -> U) -> Result<U, E> => match self { var Ok(x) => Ok(f(x)), var Err(e) => Err(e) };
+    pub const fn and_then<U>(self, f: mut fn(T) -> Result<U, E>) -> Result<U, E> => match self { var Ok(x) => f(x), var Err(e) => Err(e) };
+    pub const fn or_else(self, f: mut fn() -> Self) -> Self => match self { var Ok(x) => Ok(x), Err(_) => f() };
+    pub const fn map.err<F>(self, f: mut fn(E) -> F) -> Result<T, F> => match self { var Ok(x) => Ok(x), var Err(e) => Err(f(e)) };
+    pub const fn to.error(self) -> Option<E> => match self { Ok(_) => None, var Err(e) => Some(e) };
+    // The message of these says the error too.
+    pub const native fn unwrap!(self) -> T;
+    pub const native fn unwrap!(self, why: &str) -> T;
+    pub const native fn to.option(self) -> Option<T>;
+    pub const native fn get.&(&self) -> Result<&T, &E>;
+    pub const native fn get.&mut(&mut self) -> Result<&mut T, &mut E>;
+}
+Result<Option<T>, E> {
+    pub const fn transpose(self) -> Option<Result<T, E>> => match self {
+        var Ok(Some(x)) => Some(Ok(x)),
+        Ok(None) => None,
+        var Err(e) => Some(Err(e)),
+    };
+}
+// A fixed map has exactly the keys that are written.
+$FixedMap<K, V> {
+    pub const native fn len(&self) -> usize;
+    pub const native fn empty?(&self) -> bool;
+    pub const native fn has?(&self, key: K) -> bool;
+    pub const native fn get(&self, key: K) -> Option<&V>;
+    pub const native fn get.&mut(&mut self, key: K) -> Option<&mut V>;
+    pub const native fn keys(&self) -> impl $Iter<K>;
+    pub const native fn values(&self) -> impl $Iter<&V>;
+    pub const native fn iter(&self) -> impl $Iter<(K, &V)>;
+}
+// Ranges that are kept. `r.start` and `r.end` are its parts.
+$Range<T> { pub native fn inclusive?(&self) -> bool; }
+$RangeTo<T> { pub native fn inclusive?(&self) -> bool; }
+// What `cmp` gives, a place in a text, and the error of `cast<str>(bytes)`.
+$Ordering {
+    pub const native fn reverse(self) -> Ordering;
+    pub const native fn then(self, other: Ordering) -> Ordering;
+    pub const native fn then.with(self, f: mut fn() -> Ordering) -> Ordering;
+}
+$StrPos {
+    pub const native fn byte(self) -> usize;
+    // The number of letters before it. The text is the one that it comes from.
+    pub const native fn letter(self, text: &str) -> usize;
+}
+$Utf8Error { pub native fn valid_up_to(self) -> usize; }
+// Lists (C4). A `[T]` block is for every list: a `Vec`, an array and a borrowed list. A `Vec<T>` block is for a `Vec` only,
+// because the length changes.
+[T] {
+    pub const native fn len(&self) -> usize;
+    pub const native fn len.signed(&self) -> isize;
+    pub const native fn empty?(&self) -> bool;
+    pub const native fn first(&self) -> Option<&T>;
+    pub const native fn last(&self) -> Option<&T>;
+    pub const native fn first.&mut(&mut self) -> Option<&mut T>;
+    pub const native fn last.&mut(&mut self) -> Option<&mut T>;
+    pub const native fn reverse(&mut self);
+    // A position is a `usize`.
+    pub const native fn get(&self, i: usize) -> Option<&T>;
+    pub const native fn get<R impl Span<usize>>(&self, r: R) -> Option<&[T]>;
+    pub const native fn get.&mut(&mut self, i: usize) -> Option<&mut T>;
+    // Any whole number is a position here: -1 is the last item for `get.wrapping`, and the first one for `get.capped`.
+    pub const native fn get.wrapping<N impl Integer>(&self, i: N) -> Option<&T>;
+    pub const native fn get.capped<N impl Integer>(&self, i: N) -> Option<&T>;
+    pub const native fn fill(&mut self, value: T);
+    pub const native fn fill.with(&mut self, f: mut fn() -> T);
+    pub const native fn repeat(&self, n: usize) -> Vec<T>;
+    pub const native fn split.first(&self) -> Option<(&T, &[T])>;
+    pub const native fn split.last(&self) -> Option<(&T, &[T])>;
+    pub const native fn split.first.&mut(&mut self) -> Option<(&mut T, &mut [T])>;
+    pub const native fn split.last.&mut(&mut self) -> Option<(&mut T, &mut [T])>;
+    pub const native fn windows(&self, n: usize) -> impl $Iter<&[T]>;
+    pub const native fn chunks(&self, n: usize) -> impl $Iter<&[T]>;
+    pub const native fn chunks.exact(&self, n: usize) -> impl $Iter<&[T]>;
+    pub const native fn chunks.from_end(&self, n: usize) -> impl $Iter<&[T]>;
+    pub const native fn chunks.&mut(&mut self, n: usize) -> impl $Iter<&mut [T]>;
+    pub const native fn chunks.by(&self, f: mut fn(&T, &T) -> bool) -> impl $Iter<&[T]>;
+    pub const native fn split(&self, f: mut fn(&T) -> bool) -> impl $Iter<&[T]>;
+    pub const native fn swap(&mut self, i: usize, j: usize) -> Result<void, OutOfRange>;
+    pub const native fn rotate(&mut self, k: isize);
+    pub const native fn split.at(&self, i: usize) -> Option<(&[T], &[T])>;
+    pub const native fn split.at.&mut(&mut self, i: usize) -> Option<(&mut [T], &mut [T])>;
+    pub const native fn get.both.&mut(&mut self, i: usize, j: usize) -> Option<(&mut T, &mut T)>;
+    pub const native fn fill.from(&mut self, from: &[T]) -> Result<void, OutOfRange>;
+    // `iter()` uses the list up and gives the items themselves. A borrowed list stays, so its items are copied.
+    pub const native fn iter(self) -> impl $Iter<T>;
+    pub const native fn iter.&mut(&mut self) -> impl $Iter<&mut T>;
+    // The items at some positions, one by one. A position outside the list gives `None`, stops the program, or ends it.
+    pub const native fn pick<N impl Integer>(&self, at: impl $Iter<N>) -> impl $Iter<Option<&T>>;
+    pub const native fn pick.sure!<N impl Integer>(&self, at: impl $Iter<N>) -> impl $Iter<&T>;
+    pub const native fn pick.until_end<N impl Integer>(&self, at: impl $Iter<N>) -> impl $Iter<&T>;
+}
+// `names.join(sep)`: a list of texts.
+[str] {
+    pub const native fn join(&self, sep: &str) -> str;
+}
+[&str] {
+    pub const native fn join(&self, sep: &str) -> str;
+}
+[ascii] {
+    pub const native fn join(&self, sep: &ascii) -> ascii;
+}
+[&ascii] {
+    pub const native fn join(&self, sep: &ascii) -> ascii;
+}
+const native fn $vec_room<T>(n: usize) -> Vec<T>;
+Vec<T> {
+    // `items: [T]` is any list. A borrowed one stays, so its items are copied.
+    pub const native fn push.all(&mut self, items: [T]);
+    pub const native fn insert(&mut self, i: usize, x: T) -> Result<void, OutOfRange>;
+}
+cat Vec {
+    pub const fn with_capacity<T>(n: usize) -> Vec<T> => $vec_room(n);
+}
+// What a method asks of the items is a bound of its block. A call on a list of other items is `missing-trait`.
+[T impl Equatable] {
+    pub const native fn has?(&self, item: T) -> bool;
+    pub const native fn starts?(&self, part: &[T]) -> bool;
+    pub const native fn ends?(&self, part: &[T]) -> bool;
+    pub const native fn cut.prefix(&self, part: &[T]) -> Option<&[T]>;
+    pub const native fn cut.suffix(&self, part: &[T]) -> Option<&[T]>;
+}
+[T impl Clone] {
+    pub const native fn rotate~(&self, k: isize) -> Vec<T>;
+    rotate~ syn rotated;
+}
+[T impl Equatable impl Clone] {
+    pub const native fn unique(&self) -> Vec<T>;
+}
+// What is in order: everything with `<`. A decimal that is not a number (`NaN`) goes last, so it is the biggest.
+[T impl Comparable] {
+    pub const native fn sort(&mut self, desc?: bool = false, stable?: bool = true);
+    pub const native fn sort.nth(&mut self, k: usize) -> Option<&T>;
+    pub const native fn max(&self) -> Option<&T>;
+    pub const native fn min(&self) -> Option<&T>;
+}
+// The function says the order. A key may borrow from its item.
+[T] {
+    pub const native fn sort.by(&mut self, before: fn!(&T, &T) -> bool, stable?: bool = true);
+    pub const native fn sort.by_key<K impl Comparable>(&mut self, key: fn!(&T) -> K, desc?: bool = false, stable?: bool = true);
+}
+[T impl Clone] {
+    pub const native fn sort.by~(&self, before: fn!(&T, &T) -> bool, stable?: bool = true) -> Vec<T>;
+    sort.by~ syn sorted.by;
+    pub const native fn sort.by_key~<K impl Comparable>(&self, key: fn!(&T) -> K, desc?: bool = false, stable?: bool = true) -> Vec<T>;
+    sort.by_key~ syn sorted.by_key;
+}
+// Binary search, on a list that is in order. `x` is a look at an item, so text is searched with an `&str`.
+[T impl Comparable] {
+    pub const native fn find.binary(&self, x: &T) -> Option<usize>;
+}
+[T] {
+    pub const native fn find.binary.first(&self, f: mut fn(&T) -> bool) -> Option<&T>;
+    pub const native fn find.binary.last(&self, f: mut fn(&T) -> bool) -> Option<&T>;
+    pub const native fn find.binary.split(&self, f: mut fn(&T) -> bool) -> usize;
+}
+[T impl Comparable impl Clone] {
+    pub const native fn sort~(&self, desc?: bool = false, stable?: bool = true) -> Vec<T>;
+    sort~ syn sorted;
+}
+// Everything that can be looped over: a list, text, a range and a lazy list. `T` is what a loop gives: an `&i32` for a list
+// of `i32`, a `char` for text, an `i32` for `0..9`. An `&T` here is a look at the item: the item itself when it can be copied.
+$Iter<T> {
+    pub const native fn iter(self) -> impl $Iter<T>;
+    pub const native fn iter.&(self) -> impl $Iter<T>;
+    pub const native fn map<U>(self, f: mut fn(T) -> U) -> impl $Iter<U>;
+    pub const native fn filter(self, f: mut fn(&T) -> bool) -> impl $Iter<T>;
+    pub const native fn fold<A>(self, start: A, f: mut fn(A, T) -> A) -> A;
+    // `&mut self`: these take items out of the loop. A lazy list that is kept needs `mut`, and goes on after them.
+    pub const native fn next(&mut self) -> Option<T>;
+    pub const native fn nth(&mut self, n: usize) -> Option<T>;
+    // A look at the next item, after `peekable()`.
+    pub const native fn peekable(self) -> impl $Iter<T>;
+    pub const native fn peek(&mut self) -> Option<&T>;
+    pub const native fn peek.&mut(&mut self) -> Option<&mut T>;
+    pub const native fn next.where(&mut self, f: fn(&T) -> bool) -> Option<T>;
+    // These collect the items first.
+    pub const native fn sort~(self, desc?: bool = false, stable?: bool = true) -> Vec<T>;
+    sort~ syn sorted;
+    pub const native fn sort.by~(self, before: fn!(&T, &T) -> bool, stable?: bool = true) -> Vec<T>;
+    sort.by~ syn sorted.by;
+    pub const native fn sort.by_key~<K impl Comparable>(self, key: fn!(&T) -> K, desc?: bool = false, stable?: bool = true) -> Vec<T>;
+    sort.by_key~ syn sorted.by_key;
+    pub const native fn any?(&mut self, f: mut fn(T) -> bool) -> bool;
+    pub const native fn all?(&mut self, f: mut fn(T) -> bool) -> bool;
+    pub const native fn take(self, n: usize) -> impl $Iter<T>;
+    pub const native fn skip(self, n: usize) -> impl $Iter<T>;
+    pub const native fn step(self, n: usize) -> impl $Iter<T>;
+    pub const native fn enumerate(self) -> impl $Iter<(usize, T)>;
+    pub const native fn count(self) -> usize;
+    pub const native fn reduce(self, f: mut fn(T, T) -> T) -> Option<T>;
+    pub const native fn map.some<U>(self, f: mut fn(T) -> Option<U>) -> impl $Iter<U>;
+    pub const native fn map_while<U>(self, f: mut fn(T) -> Option<U>) -> impl $Iter<U>;
+    pub const native fn find.map<U>(self, f: mut fn(T) -> Option<U>) -> Option<U>;
+    pub const native fn find.index(self, f: mut fn(T) -> bool) -> Option<usize>;
+    pub const native fn take_while(self, f: mut fn(&T) -> bool) -> impl $Iter<T>;
+    pub const native fn skip_while(self, f: mut fn(&T) -> bool) -> impl $Iter<T>;
+    pub const native fn inspect(self, f: mut fn(&T)) -> impl $Iter<T>;
+    pub const native fn zip<U>(self, other: impl $Iter<U>) -> impl $Iter<(T, U)>;
+    pub const native fn chain(self, other: impl $Iter<T>) -> impl $Iter<T>;
+    pub const native fn rev(self) -> impl $Iter<T>;
+    pub const native fn cycle(self) -> impl $Iter<T>;
+    pub const native fn first(self) -> Option<T>;
+    pub const native fn last(self) -> Option<T>;
+    pub const native fn find(&mut self, f: mut fn(&T) -> bool) -> Option<T>;
+    pub const native fn find.last(self, f: mut fn(&T) -> bool) -> Option<T>;
+    pub const native fn find.last_index(self, f: mut fn(T) -> bool) -> Option<usize>;
+    pub const native fn map.flat<U>(self, f: mut fn(T) -> impl $Iter<U>) -> impl $Iter<U>;
+    pub const native fn sorted?.by_key<K impl Comparable>(self, f: mut fn(T) -> K) -> bool;
+    pub const native fn min.by_key<K impl Comparable>(self, f: mut fn(&T) -> K) -> Option<T>;
+    pub const native fn max.by_key<K impl Comparable>(self, f: mut fn(&T) -> K) -> Option<T>;
+    // `before(a, b)` says that `a` comes first. Two items where each comes first, or neither, are equal.
+    pub const native fn sorted?.by(self, before: mut fn(&T, &T) -> bool) -> bool;
+    pub const native fn min.by(self, before: mut fn(&T, &T) -> bool) -> Option<T>;
+    pub const native fn max.by(self, before: mut fn(&T, &T) -> bool) -> Option<T>;
+    pub const native fn filter.split(self, f: mut fn(&T) -> bool) -> (Vec<T>, Vec<T>);
+}
+// Lines of one name: the first block that fits what a loop gives. A list of `i32` gives `&i32`, and a block for `Integer` or
+// `Float` reads it. The bounds after a shape are for each type argument in it. `$Own<T>` is the item as a value of its own.
+$Iter<T impl Integer> {
+    pub const native fn sum(self) -> T;
+    pub const native fn product(self) -> T;
+    pub const native fn collect(self) -> Vec<T>;
+    pub const native fn max(self) -> Option<T>;
+    pub const native fn min(self) -> Option<T>;
+    // On a range that is written there: `(0..100).find.binary.first(f)`. Nothing is stored.
+    pub const native fn find.binary.first(self, f: mut fn(T) -> bool) -> Option<T>;
+    pub const native fn find.binary.last(self, f: mut fn(T) -> bool) -> Option<T>;
+    pub const native fn find.binary.split(self, f: mut fn(T) -> bool) -> usize;
+}
+$Iter<T impl Float> {
+    pub const native fn sum(self) -> T;
+    pub const native fn product(self) -> T;
+    pub const native fn collect(self) -> Vec<T>;
+    pub const native fn max(self) -> Option<T>;
+    pub const native fn min(self) -> Option<T>;
+}
+$Iter<&bool> {
+    pub const native fn collect(self) -> Vec<bool>;
+    pub const native fn max(self) -> Option<bool>;
+    pub const native fn min(self) -> Option<bool>;
+}
+$Iter<&T impl Copy> {
+    pub const native fn copied(self) -> impl $Iter<T>;
+}
+$Iter<T> {
+    pub const native fn collect(self) -> Vec<T>;
+    pub const native fn copied(self) -> impl $Iter<T>;
+    pub const native fn cloned(self) -> impl $Iter<$Own<T>>;
+    pub const native fn fold.all<A>(self, start: A, f: mut fn(A, T) -> Option<A>) -> Option<A>;
+    pub const native fn fold.all<A, E>(self, start: A, f: mut fn(A, T) -> Result<A, E>) -> Result<A, E>;
+    // Every step, not the start.
+    pub const native fn scan<A impl Clone>(self, start: A, step: mut fn!(A, T) -> A) -> impl $Iter<A>;
+}
+$Iter<T impl Copy> {
+    pub const native fn pairs(self) -> impl $Iter<(T, T)>;
+    pub const native fn combinations(self, n: usize) -> impl $Iter<Vec<T>>;
+    pub const native fn permutations(self) -> impl $Iter<Vec<T>>;
+}
+$Iter<Vec<T>> {
+    pub const native fn flatten(self) -> impl $Iter<T>;
+}
+$Iter<&[T]> {
+    pub const native fn flatten(self) -> impl $Iter<&T>;
+}
+$Iter<(A, B)> {
+    pub const native fn unzip(self) -> (Vec<A>, Vec<B>);
+}
+$Iter<&(A, B) impl Clone> {
+    pub const native fn unzip(self) -> (Vec<A>, Vec<B>);
+}
+$Iter<Option<T>> {
+    pub const native fn collect.all(self) -> Option<Vec<T>>;
+}
+$Iter<Result<T, E>> {
+    pub const native fn collect.all(self) -> Result<Vec<T>, E>;
+}
+$Iter<T impl Comparable> {
+    pub const native fn max(self) -> Option<T>;
+    pub const native fn min(self) -> Option<T>;
+    pub const native fn sorted?(self) -> bool;
+    pub const native fn cmp(self, other: impl $Iter<T>) -> Ordering;
+}
+// Bytes to text: every bad byte becomes U+FFFD.
+[u8] {
+    pub const native fn to.str.or_replace(&self) -> str;
+}
+Vec<T> {
+    pub const native fn push(&mut self, value: T);
+    pub const native fn pop(&mut self) -> Option<T>;
+    pub const native fn remove(&mut self, i: usize) -> Option<T>;
+    pub const native fn clear(&mut self);
+    pub const native fn truncate(&mut self, n: usize);
+    pub const native fn reserve(&mut self, n: usize);
+    pub const native fn resize(&mut self, n: usize, value: T);
+    pub const native fn resize.with(&mut self, n: usize, f: mut fn() -> T);
+    pub const native fn pop.where(&mut self, f: mut fn(&T) -> bool) -> Option<T>;
+    pub const native fn remove.where(&mut self, f: mut fn(&T) -> bool);
+    pub const native fn remove.swap(&mut self, i: usize) -> Option<T>;
+    pub const native fn split.off(&mut self, i: usize) -> Option<Vec<T>>;
+}
+Vec<T> {
+    // A bad range gives `None`, and the list stays as it was.
+    pub const native fn remove.range<R impl Span<usize>>(&mut self, r: R) -> Option<Vec<T>>;
+    pub const native fn dedup.by_key<K impl Equatable>(&mut self, key: mut fn(&T) -> K);
+}
+Vec<T impl Clone> {
+    pub const native fn replace.range<R impl Span<usize>>(&mut self, r: R, items: &[T]) -> Option<Vec<T>>;
+}
+Vec<T impl Equatable> {
+    pub const native fn dedup(&mut self);
+}

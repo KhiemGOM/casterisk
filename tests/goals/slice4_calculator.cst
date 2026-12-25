@@ -1,0 +1,72 @@
+// Program 6 of docs/programs.md: errors handed up with `^` through many functions, functions that call each other.
+class BadInput inher Error { pub at: usize; }
+
+class Parser {
+    text: ascii;
+    at: usize = 0;
+
+    fn Parser(text: ascii) => default;
+
+    // the next letter that is not a space
+    fn peek(&mut self) -> Option<achar> {
+        while .text.get(.at) == Some(' ') { .at += 1; }
+        .text.get(.at).copy()
+    }
+
+    fn sum(&mut self) -> Result<f64, BadInput> {
+        mut total = .product()^;
+        while var Some(sign) = .peek() {
+            if sign != '+' && sign != '-' { break; }
+            .at += 1;
+            var right = .product()^;
+            total = if sign == '+' { total + right } else { total - right };
+        }
+        Ok(total)
+    }
+
+    fn product(&mut self) -> Result<f64, BadInput> {
+        mut total = .factor()^;
+        while var Some(sign) = .peek() {
+            if sign != '*' && sign != '/' { break; }
+            .at += 1;
+            var right = .factor()^;
+            total = if sign == '*' { total * right } else { total / right };
+        }
+        Ok(total)
+    }
+
+    fn factor(&mut self) -> Result<f64, BadInput> {
+        if .peek() == Some('(') {
+            .at += 1;
+            var value = .sum()^;
+            if .peek() != Some(')') { return Err(BadInput(.at)); }
+            .at += 1;
+            return Ok(value);
+        }
+
+        var start = .at;
+        while var Some(letter) = .text.get(.at) {
+            if !letter.digit?() && letter != '.' { break; }
+            .at += 1;
+        }
+        var digits = .text.get(start..(.at)).to.result(BadInput(start))^;
+        var Ok(value) = digits.cast<f64>() else { return Err(BadInput(start)); };
+        Ok(value)
+    }
+}
+
+fn calculate(text: ascii) -> Result<f64, BadInput> {
+    mut parser = Parser(text);
+    var value = parser.sum()^;
+    if parser.peek() != None { return Err(BadInput(parser.at)); }
+    Ok(value)
+}
+
+fn main() {
+    for text in [a"2 + 3 * (4 - 1)", a"10 / 4 - 1", a"2 * (3 + ", a"7 7"] {
+        match calculate(text) {
+            var Ok(value) => print(value),
+            var Err(error) => print(f"wrong at {error.at}"),
+        }
+    }
+}

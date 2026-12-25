@@ -1,0 +1,18 @@
+fn balanced?(text: &str) -> bool {
+    mut waiting: Vec<char> = Vec[];
+    for letter in text {
+        match letter {
+            '(' => waiting.push(')'),
+            '[' => waiting.push(']'),
+            '{' => waiting.push('}'),
+            else => if waiting.pop() != Some(letter) { return false; },
+        }
+    }
+    waiting.empty?()
+}
+
+fn main() {
+    print(balanced?("{[()]}"));     // true
+    print(balanced?("(]"));         // false
+    print(balanced?("(("));         // false
+}

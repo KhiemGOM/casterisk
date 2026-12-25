@@ -1,0 +1,338 @@
+// Library methods. Each case prints its own lines, in the order of `main`.
+
+// case: sort_lines_in_std
+// impl: sort lines in std
+// `sort`, `sorted`, `max`, `min` and `sort.nth` are lines of std text. The named arguments come from the line.
+class Card {
+    rank: i32;
+    fn Card(rank: i32) => default;
+    fn == => default;
+    fn <(&self, other: &Self) -> bool => .rank < other.rank;
+}
+
+struct Point { x: i32; y: i32; }
+
+fn sort_it<T impl Comparable>(v: &mut Vec<T>) {
+    v.sort(desc?: true);
+}
+
+fn top<T impl Comparable impl Copy>(v: &[T]) -> Option<T> => v.max();
+
+fn part(v: &mut [i32]) {
+    v.sort();
+}
+
+fn sort_lines_in_std_case() {
+    mut v = Vec[3, 1, 2];
+    v.sort();
+    print(&v);
+    v.sort(desc?: true);
+    print(&v);
+    v.sort(stable?: false);
+    print(&v);
+    v.sort(stable?: true, desc?: true);
+    print(&v);
+    var down = 1 < 2;
+    v.sort(desc?: !down);
+    print(&v);
+
+    print(Vec[2, 3, 1].sorted(), Vec[2, 3, 1].sorted(desc?: true), Vec["b", "a"].sorted(stable?: false));
+    var kept = Vec[9, 7, 8];
+    print(kept.sorted(), &kept);
+
+    print(v.max(), v.min(), Vec["pear", "fig"].max(), Vec[(1, "b"), (1, "a")].min());
+    var none: Vec<i32> = Vec[];
+    print(none.max(), none.min());
+
+    mut cards = Vec[Card(3), Card(1), Card(2)];
+    cards.sort();
+    print(&cards.map(fn(c) => c.rank).collect());
+    print(cards.max().map(fn(c) => c.rank), cards.min().map(fn(c) => c.rank));
+
+    mut points = Vec[Point { x: 2, y: 1 }, Point { x: 1, y: 5 }, Point { x: 1, y: 2 }];
+    points.sort();
+    print(&points.map(fn(p) => (p.x, p.y)).collect());
+
+    mut array = [3, 1, 2];
+    array.sort();
+    part(&mut v);
+    print(array, &v, array.max());
+
+    mut g = Vec[1.5, 0.5];
+    sort_it(&mut g);
+    print(&g, top(&g), top(&[false, true]));
+
+    mut nth = Vec[5, 1, 4, 2, 3];
+    print(nth.sort.nth(2), nth.sort.nth(0), nth.sort.nth(9));
+    mut halves = Vec[2.5, 0.5, 1.5];
+    print(halves.sort.nth(1));
+
+    // A `Result` and an `Ordering` are in order too, as in Rust: `Ok` is before `Err`.
+    var good: Result<i32, str> = Ok(1);
+    var bad: Result<i32, str> = Err("no");
+    print(good < bad, bad < good, Less < Greater, 1.cmp(2) < 2.cmp(2), Vec[Greater, Less, Equal].sorted());
+}
+
+// case: by_key_lines_in_std
+// impl: by-key lines in std
+// `sort.by`, `sort.by_key`, `sorted.by`, `sorted.by_key` and `dedup.by_key` are lines of std text.
+// The key may be a borrow of the item.
+class Pet {
+    pub name: str;
+    pub age: i32;
+    fn Pet(name: str, age: i32) => default;
+    fn clone => default;
+}
+
+fn by_len(s: &str) -> usize => s.len();
+
+fn sort_all<T, K impl Comparable>(v: &mut Vec<T>, key: fn(&T) -> K) {
+    v.sort.by_key(key);
+}
+
+fn part2(v: &mut [i32]) {
+    v.sort.by_key(fn(x) => -x);
+}
+
+fn names(pets: &[Pet]) -> str {
+    mut all = f"";
+    for p in pets { all.push(&p.name); all.push(" "); }
+    all
+}
+
+fn by_key_lines_in_std_case() {
+    mut v = Vec[3, 1, 2];
+    v.sort.by_key(fn(x) => -x);
+    print(&v);
+    v.sort.by_key(fn(x) => -x, desc?: true);
+    print(&v);
+    v.sort.by(fn(a, b) => a > b);
+    print(&v);
+    v.sort.by(fn(a, b) => a < b, stable?: false);
+    print(&v);
+    part2(&mut v);
+    print(&v);
+
+    // A key that borrows from the item.
+    mut pets = Vec[Pet(f"rex", 4), Pet(f"ace", 9), Pet(f"moe", 4)];
+    pets.sort.by_key(fn(p) => &p.name);
+    print(names(&pets));
+    // The sort is stable, also when it is turned around.
+    pets.sort.by_key(fn(p) => p.age);
+    print(names(&pets));
+    pets.sort.by_key(fn(p) => p.age, desc?: true);
+    print(names(&pets));
+    sort_all(&mut pets, fn(p) => p.age);
+    print(names(&pets));
+    print(names(&pets.sorted.by_key(fn(p) => &p.name, desc?: true)), names(&pets));
+    print(names(&pets.sorted.by(fn(a, b) => a.age > b.age)));
+
+    // Text items, a named function, a key of two parts, and a variable from outside.
+    mut words = Vec["pear", "fig", "kiwi"];
+    words.sort.by_key(by_len);
+    print(&words);
+    words.sort.by_key(fn(w) => (w.len(), w));
+    print(&words);
+    var far = 2;
+    print(Vec[1, 5, 2, 3].sorted.by_key(fn(x) => (x - far).abs()));
+    print(Vec[2.5, 0.5, 1.5].sorted.by_key(fn(x) => -x));
+
+    mut runs = Vec[1, 3, 2, 4, 5];
+    runs.dedup.by_key(fn(x) => x % 2);
+    print(&runs);
+    mut same = Vec[Pet(f"rex", 4), Pet(f"rex", 5), Pet(f"moe", 5)];
+    same.dedup.by_key(fn(p) => &p.name);
+    print(names(&same));
+    mut none: Vec<i32> = Vec[];
+    none.sort.by_key(fn(x) => x);
+    none.dedup.by_key(fn(x) => x);
+    print(none.len());
+}
+
+// case: range_search_lines_in_std
+// impl: range and search lines in std
+// `remove.range`, `replace.range` and `find.binary` are lines of std text. `Span<usize>` is every range of positions.
+class Card2 {
+    pub rank: i32;
+    fn Card2(rank: i32) => default;
+    fn == => default;
+    fn <(&self, other: &Self) -> bool => .rank < other.rank;
+}
+
+fn cut<T, R impl Span<usize>>(v: &mut Vec<T>, r: R) -> usize {
+    match v.remove.range(r) { var Some(gone) => gone.len(), None => 0 }
+}
+
+fn has_it<T impl Comparable>(v: &[T], x: &T) -> bool => v.find.binary(x).some?();
+
+fn range_search_lines_in_std_case!() {
+    mut v = Vec[0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    print(v.remove.range(1..3), &v);
+    print(v.remove.range(0..=1), &v);
+    print(v.remove.range(4..), &v);
+    print(v.remove.range(..1), &v);
+    print(v.remove.range(..=0), &v);
+    print(v.remove.range(1..1), &v);
+    // A bad range gives `None`, and the list stays as it was.
+    print(v.remove.range(1..9), v.remove.range(5..), &v);
+    // A kept range, and a range through a function.
+    var r = 0..1;
+    print(v.remove.range(r), &v);
+    mut w = Vec["a", "b", "c", "d"];
+    print(cut(&mut w, 1..3), &w);
+    print(w.remove.range!(..), w.len());
+
+    mut n = Vec[1, 2, 3];
+    print(n.replace.range(0..1, &[7, 7, 7]), &n);
+    print(n.replace.range(4.., &Vec[9]), &n);
+    print(n.replace.range(9.., &[1]), &n);
+    mut names = Vec[f"x", f"y"];
+    print(names.replace.range(..=0, &[f"p", f"q"]), &names);
+
+    var s = Vec[1, 3, 5, 7];
+    print(s.find.binary(5), s.find.binary(4), s.find.binary(&7));
+    var words = Vec[f"ann", f"bob", f"cy"];
+    var name = f"bob";
+    print(words.find.binary("cy"), words.find.binary(&name), words.find.binary("zed"));
+    print(["ann", "bob"].find.binary("bob"), [0.5, 1.5, 2.5].find.binary(1.5));
+    var cards = Vec[Card2(1), Card2(4), Card2(9)];
+    print(cards.find.binary(&Card2(9)), has_it(&cards, &Card2(4)), has_it(&s, &2));
+
+    print(s.find.binary.first(fn(x) => x >= 4), s.find.binary.last(fn(x) => x < 4), s.find.binary.split(fn(x) => x >= 4));
+    print(s.find.binary.first(fn(x) => x > 9), s.find.binary.last(fn(x) => x < 0), s.find.binary.split(fn(x) => x > 9));
+    print(words.find.binary.first(fn(w) => w > "b"), (&s[1..]).find.binary(7));
+    print((1..=100).find.binary.first(fn(x) => x * x >= 50));
+}
+
+// case: loop_lines_in_std
+// impl: loop lines in std
+// The methods of everything that can be looped over are lines of std text, in one block `$Iter<T>` (Plan C15).
+class Pet2 { name: str; age: i32; fn Pet2(name: str, age: i32) => default; }
+
+fn total(items: impl Iterator<i32>) -> i32 => items.fold(0, fn(a, x) => a + x);
+
+fn small(x: i32) -> Option<i32> => if x < 5 { Some(x * 10) } else { None };
+
+fn loop_lines_in_std_case() {
+    var nums = Vec[3, 1, 4, 1, 5, 9];
+    // A list, an array, a range, text and a lazy list go through the same lines.
+    print(&nums.map(fn(x) => x * 2).collect(), &[1, 2].map(fn(x) => x + 1).collect(), &(0..4).map(fn(x) => x * x).collect());
+    print(&"abc".map(fn(c) => c == 'b').collect(), &nums.iter.&().map(fn(x) => x - 1).collect());
+    print(nums.filter(fn(x) => x > 2).count(), &(0..10).filter(fn(x) => x % 3 == 0).collect(), "a1b2".filter(fn(c) => c == 'a').count());
+    print(nums.any?(fn(x) => x == 9), nums.all?(fn(x) => x > 1), nums.count(), "héy".count());
+    print(&nums.copied().take(2).collect(), &nums.copied().skip(4).collect(), &(0..10).step(4).collect(), nums.take(0).count());
+    print(nums.nth(2), nums.nth(99), nums.copied().reduce(fn(a, b) => a.max(b)), (0..0).reduce(fn(a, b) => a + b));
+    print(nums.find.index(fn(x) => x == 4), nums.find.index(fn(x) => x == 7));
+    print(&nums.take_while(fn(x) => x < 5).collect(), &nums.skip_while(fn(x) => x < 5).collect(), &nums.copied().map_while(small).collect());
+
+    // Items that cannot be copied are looked at, and stay in the list.
+    var words = Vec[f"pear", f"fig", f"apple"];
+    print(&words.map(fn(w) => w.len()).collect(), words.filter(fn(w) => w.len() > 3).count());
+    print(words.find.map(fn(w) => if w.len() > 4 { Some(w.len()) } else { None }), nums.copied().map.some(small).count());
+    for (at, word) in words.enumerate() {
+        print(at, word);
+    }
+    var pets = Vec[Pet2(f"Rex", 3), Pet2(f"Tom", 9)];
+    print(&pets.map(fn(p) => p.age).collect(), pets.any?(fn(p) => p.name == "Tom"), pets.fold(0, fn(a, p) => a + p.age), words.len());
+
+    // The function can change what is around it.
+    mut seen = 0;
+    var (low, high) = nums.inspect(mut fn(x) => seen += x).filter.split(fn(x) => x < 4);
+    print(&low, &high, seen, total(0..5), total(Vec[7, 8]));
+
+    // The line says the names of its arguments, so a call can use them.
+    print(nums.fold(start: 100, f: fn(a, x) => a + x), nums.take(n: 3).count(), nums.fold(f: fn(a, x) => a - x, start: 0), nums.fold(1, f: fn(a, x) => a * x));
+    mut list = Vec[1, 2];
+    list.resize(value: 7, n: 4);
+    print(&list);
+}
+
+// case: loop_pair_order_lines_in_std
+// impl: loop lines in std, part 2
+// `zip`, `chain`, `rev`, `find`, `first`, `last`, `cycle`, `map.flat`, `cmp`, `min.by`, `sorted?` and their other forms
+// are lines of the block `$Iter<T>` (Plan C16).
+class Pet3 { name: str; age: i32; fn Pet3(name: str, age: i32) => default; }
+
+fn loop_pair_order_lines_in_std_case() {
+    var nums = Vec[3, 1, 4, 1, 5];
+    var more = Vec[7, 8];
+    var own = Vec[f"pear", f"fig", f"apple"];
+    for (n, letter) in nums.zip("ab".iter()) {
+        print(n, letter);
+    }
+    print(nums.zip(own).count(), (0..9).zip(&nums).count(), nums.zip(&more).map(fn(p) => p.0 * p.1).count());
+    print(&nums.chain(&more).map(fn(x) => x + 0).collect(), nums.chain(&nums).count());
+    print(&nums.rev().map(fn(x) => x + 0).collect(), &(0..4).rev().collect(), &"abc".rev().collect());
+    print(nums.find(fn(x) => x > 3), nums.find(fn(x) => x > 9), own_lens(&own).find(fn(x) => x == 3));
+    print(nums.iter.&().first(), "abc".last(), nums.filter(fn(x) => x > 8).first(), (0..3).last());
+    print(&nums.copied().cycle().take(7).collect(), &nums.map.flat(fn(x) => Vec[x * 2, 0]).take(4).collect());
+    print(nums.min.by(fn(a, b) => a < b), nums.max.by(fn(a, b) => a < b), nums.min.by_key(fn(x) => -x), nums.max.by_key(fn(x) => -x));
+    var pets = Vec[Pet3(f"Rex", 3), Pet3(f"Al", 9)];
+    if var Some(p) = pets.max.by_key(fn(p) => p.age) {
+        print(&p.name);
+    }
+    if var Some(p) = pets.min.by_key(fn(p) => &p.name) {
+        print(&p.name);
+    }
+    if var Some(p) = pets.min.by(fn(a, b) => a.age < b.age) {
+        print(&p.name);
+    }
+    print(Vec[1, 2, 2].sorted?(), nums.sorted?(), nums.sorted?.by_key(fn(x) => 0), Vec[3, 2, 2].sorted?.by(fn(a, b) => a > b));
+    print("ab".iter().cmp("b".iter()), (0..3).cmp(0..3));
+    print(nums.find.last(fn(x) => x < 4), nums.find.last_index(fn(x) => x == 1), (0..9).filter(fn(x) => x % 2 == 0).find.last(fn(x) => x < 5));
+    print((0..9).take(6).find.last(fn(x) => x < 5), (0..9).take(6).find.last_index(fn(x) => x < 5), pets.find.last_index(fn(p) => p.age > 1));
+
+    // Text goes in as it is, like every other thing that can be looped over. Arguments can be named.
+    print(nums.zip("abc").count(), "ab".chain("cd").count(), "ab".cmp("ab"));
+    print(nums.max.by(before: fn(a, b) => a < b), nums.zip(other: 0..2).count(), nums.find(f: fn(x) => x == 4));
+}
+
+fn own_lens(words: &[str]) -> Vec<usize> => words.map(fn(w) => w.len()).collect();
+
+// case: loop_ends_in_std
+// impl: loop lines in std, part 3 (Plan C19)
+// `sum`, `product`, `collect`, `max`, `min`, `flatten`, `unzip`, `copied`, `cloned`, `fold.all`, `collect.all`, `counts`,
+// `group.by_key`, `scan`, `pairs`, `combinations` and `permutations` are lines of the block `$Iter<T>`.
+fn loop_ends_in_std_case() {
+    var nums = Vec[3, 1, 4, 1, 5];
+    var words = Vec["pear", "fig", "pear"];
+    var own = Vec[f"b", f"a"];
+    print(nums.sum(), (0..4).sum(), nums.product(), Vec[1.5, 2.0].sum(), nums.map(fn(x) => x * 2).sum());
+    print(&words.collect(), &(0..3).collect(), &nums.filter(fn(x) => x > 2).collect(), &"abc".collect(), own.collect().len());
+    print(nums.iter.&().max(), (0..3).min(), "hello".max(), own.iter.&().max(), [2.5, 0.5].iter.&().max());
+    print(&Vec[Vec[1, 2], Vec[3]].flatten().collect(), &nums.copied().collect(), &words.cloned().collect());
+    var (a, b) = Vec[(1, 'x'), (2, 'y')].unzip();
+    print(&a, &b);
+    print(nums.fold.all(0, fn(sum, x) => sum.add(x)), &Vec[Some(1), None].iter().collect.all(), &Vec[Some(1), Some(2)].iter().collect.all());
+    print(words.counts().len(), nums.group.by_key(fn(x) => x % 2).len());
+    print(&nums.scan(0, fn(a, x) => a + x).collect(), nums.pairs().count(), nums.combinations(2).count(), Vec[1, 2, 3].permutations().count());
+    // The same on a list itself, on a class, and with a borrow of a list.
+    print(&nums.collect(), &['a', 'b'].collect(), Vec[1.5, 0.5].max(), words.min(), &Vec[true].collect());
+    print(Vec[Money(2), Money(3)].sum().cents, total2(&nums));
+    // A pair with a decimal has an order too.
+    print([(1.5, 1), (0.5, 2)].iter.&().max().some?(), Vec[2.0, 1.0].min());
+    var bad: Result<Vec<i32>, str> = Vec[Ok(1), Err(f"no")].iter().collect.all();
+    print(bad.err?());
+    // The key may be the item itself, and an owned item can be looked at before it goes into its group.
+    print(&words.group.by_key(fn(w) => w).get("pear"), &own.iter().group.by_key(fn(w) => w.len()).get(&1));
+    print(biggest(&['a', 'z']), biggest(&[1.5, 0.5]));
+}
+
+class Money impl Zero, Add, Copy {
+    cents: i32;
+    fn Money(cents: i32) => default;
+    fn zero() -> Money => Money(0);
+    fn +(&self, other: &Money) -> Money => Money(.cents + other.cents);
+}
+fn total2(items: &[i32]) -> i32 => items.sum();
+
+fn biggest<T impl Comparable impl Copy>(items: &[T]) -> Option<T> => items.copied().max();
+
+fn main!() {
+    sort_lines_in_std_case();
+    by_key_lines_in_std_case();
+    range_search_lines_in_std_case!();
+    loop_lines_in_std_case();
+    loop_pair_order_lines_in_std_case();
+    loop_ends_in_std_case();
+}

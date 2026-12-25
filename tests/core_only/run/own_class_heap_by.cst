@@ -1,0 +1,5 @@
+class Heap<T> {
+    pub n: T;
+    fn by(x: T) -> Heap<T> => Heap(x);
+}
+fn main() { var h = Heap<i32>.by(5); print(h.n); }

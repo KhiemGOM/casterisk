@@ -1,0 +1,45 @@
+// The whole `bit` catalog and `max(a, b)`, `min(a, b)` are lines of std text (docs/core_sig_plan.md, C26).
+class Flags {
+    mask: u8;
+    pub fn on(&mut self, i: i32) { self.mask.bit.set(i); }
+    pub fn off(&mut self, i: i32) { .mask.bit.clear(i); }
+}
+class Task {
+    due: i32;
+    name: str;
+    fn ==(&self, other: &Task) -> bool => .due == other.due;
+    fn <(&self, other: &Task) -> bool => .due < other.due;
+}
+struct Board { cells: Vec<i32>; }
+fn both<T impl Integer>(a: T, b: T) -> T => a.bit.and(b).bit.or(a.bit.xor(b)).bit.with(0);
+fn mark(x: &mut i64) { x.bit.set(3); }
+fn biggest<T impl Comparable>(a: T, b: T, c: T) -> T => max(a, max(b, c));
+
+fn main!() {
+    print(12.bit.and(10), 12.bit.or(b: 10), 12.bit.xor(10), 1.bit.left(4), 1.bit.left(40), (-8).bit.right(1), 255.bit.count());
+    var i: u8 = 2;
+    print(5.bit.on?(i), 5.bit.on?(1), 5.bit.on?(-1), 5.bit.on?(i: 0), 5.bit.with(1), 5.bit.without(2));
+    // The place that changes: a field, an item, a borrow, and the number itself as the position.
+    mut flags = Flags(1);
+    flags.on(3);
+    flags.off(0);
+    print(flags.mask);
+    mut board = Board { cells: Vec[0, 0] };
+    board.cells[1].bit.set(2);
+    print(&board.cells);
+    mut wide: i64 = 1;
+    mark(&mut wide);
+    mark(&mut wide);
+    wide.bit.clear(0);
+    print(wide);
+    mut same = 2;
+    same.bit.set(same);
+    print(same);
+    print(both(5, 3), both(4 as u8, 2));
+    print(max(3, 7), min(3, 7), max(2.5, 1.0), min(f64.NAN, 1.0), max(1.0, f64.NAN), max('a', 'c'));
+    // Everything with an order, not only numbers.
+    print(max("pear", "apple"), min((1, 'b'), (1, 'a')), biggest(1, 9, 4), biggest("x", "z", "y"));
+    print(max(Task(3, "late"), Task(1, "soon")).name, min(Task(3, "a"), Task(3, "b")).name, max(a: 1, b: 2));
+    var nums = Vec[4, 9, 2];
+    print(nums.fold(0, fn(a, b) => max(a, b)), max(nums[0], nums[1]), Vec[1, 8].map(fn(x) => min(x, 5)).collect());
+}

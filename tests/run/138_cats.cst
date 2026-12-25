@@ -1,0 +1,52 @@
+// Scopes (section 4): paths, the nearest name, glob, nested cats, cat a.b, cat x;, opening a cat again,
+// and privacy (section 5).
+const LIMIT = 10;
+fn helper() -> i32 => 1;
+
+cat game {
+    pub const LIMIT = 20;
+    pub fn spawn(n: i32) -> i32 => n + bonus();
+    fn bonus() -> i32 => 100;
+    pub fn limits() -> (i32, i32) => (LIMIT, glob.LIMIT);
+    pub fn helper() -> i32 => 2;
+    pub fn both() -> (i32, i32) => (helper(), glob.helper());
+    pub cat enemies {
+        pub fn count() -> i32 => bonus() + 1;
+    }
+}
+
+pub cat core.tools {
+    pub fn twice(x: i32) -> i32 => x * 2;
+}
+
+cat var settings {
+    pub const WIDTH = 120;
+}
+
+cat game {
+    pub fn again() -> i32 => spawn(0);
+}
+
+pub cat game.extra {
+    pub {
+        fn one() -> i32 => 1;
+        fn two() -> i32 => 2;
+    }
+}
+
+fn main() {
+    print(game.spawn(1), game.limits(), game.both());
+    print(game.enemies.count(), core.tools.twice(4), settings.WIDTH, LIMIT, helper());
+    print(game.again(), game.extra.one() + game.extra.two(), later.tail(), later.inner.deep());
+    // A local variable is the nearest name.
+    var game = 5;
+    print(game);
+}
+
+cat later;
+
+pub fn tail() -> i32 => 7;
+
+pub cat inner {
+    pub fn deep() -> i32 => tail() + 1;
+}

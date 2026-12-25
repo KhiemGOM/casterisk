@@ -1,0 +1,7 @@
+inside talks
+ok   talks
+about to fail
+FAIL talks_then_fails: 9: assertion failed: left Some(1), right None
+after a failed test
+ok   still_runs
+3 tests, 1 failed

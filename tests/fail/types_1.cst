@@ -1,0 +1,424 @@
+// Mistakes of the kind "types". Every marked line is an error, and no other line is.
+
+// case: a_child_field_through_any
+open class Entity {
+    pub hp: i32;
+}
+
+class Boss inher Entity {
+    pub phase: i32;
+}
+
+fn phase(e: &any Entity) -> i32 => e.phase;    //~ no-field
+
+fn case_a_child_field_through_any() { }
+
+// case: a_clone_through_any
+open class Entity2 {
+    pub hp: i32;
+}
+
+class Boss2 inher Entity2 {
+    pub phase: i32;
+}
+
+fn copy(e: &any Entity2) {
+    var c = e.clone();    //~ no-method
+}
+
+fn case_a_clone_through_any() { }
+
+// case: a_box_wrong_type
+fn case_a_box_wrong_type() {
+    var b: Box<i32> = Box(f"x");    //~ type-mismatch
+}
+
+// case: a_child_for_exact
+open class Entity3 {
+    pub hp: i32;
+}
+
+class Boss3 inher Entity3 {
+    pub phase: i32;
+}
+
+fn exact(e: &Entity3) -> i32 => e.hp;
+
+fn case_a_child_for_exact() {
+    var boss = Boss3(1, 2);
+    print(exact(&boss));    //~ type-mismatch
+}
+
+// case: a_any_not_behind_pointer
+open class Entity4 {
+    pub hp: i32;
+}
+
+class Boss4 inher Entity4 {
+    pub phase: i32;
+}
+
+fn case_a_any_not_behind_pointer() {
+    var all: Vec<any Entity4> = Vec[];    //~ wrong-kind
+}
+
+// case: a_any_of_struct
+struct Point {
+    x: i32;
+}
+
+fn show(p: &any Point) { }    //~ wrong-kind
+
+fn case_a_any_of_struct() { }
+
+
+// case: ab_cast_sideways
+open class Entity6 {
+    pub hp: i32;
+}
+
+open class Boss6 inher Entity6 {
+}
+
+class Slime inher Entity6 {
+}
+
+struct Point6 {
+    x: i32;
+}
+
+fn f(b: &any Boss6) -> bool {
+    var s = cast<&Slime>(b);    //~ type-mismatch
+    s.some?()    //~ no-method
+}
+
+
+// case: ab_match_needs_else
+open class Entity7 {
+    pub hp: i32;
+}
+
+open class Boss7 inher Entity7 {
+}
+
+class Slime6 inher Entity7 {
+}
+
+struct Point7 {
+    x: i32;
+}
+
+fn f5(e: &any Entity7) -> i32 {
+    match e {    //~ not-covered
+        var b: &Boss7 => 1,
+    }
+}
+
+fn case_ab_match_needs_else() { }
+
+// case: ab_mut_from_shared
+open class Entity22 {
+    pub hp: i32;
+}
+
+open class Boss22 inher Entity22 {
+}
+
+class Slime2 inher Entity22 {
+}
+
+struct Point2 {
+    x: i32;
+}
+
+fn f2(e: &any Entity22) {
+    if var b: &mut Boss22 = e {    //~ not-mutable
+        b.hp += 1;
+    }
+}
+
+fn case_ab_mut_from_shared() { }
+
+// case: ab_box_from_borrow
+open class Entity32 {
+    pub hp: i32;
+}
+
+open class Boss32 inher Entity32 {
+}
+
+class Slime3 inher Entity32 {
+}
+
+struct Point3 {
+    x: i32;
+}
+
+fn case_ab_box_from_borrow() {
+    var e: Box<any Entity32> = Box(Boss32(1));
+    if var b: Box<Boss32> = &e {    //~ type-mismatch
+        print(b.hp);
+    }
+}
+
+// case: ab_not_a_class
+open class Entity42 {
+    pub hp: i32;
+}
+
+open class Boss42 inher Entity42 {
+}
+
+class Slime4 inher Entity42 {
+}
+
+struct Point4 {
+    x: i32;
+}
+
+fn f3(e: &any Entity42) {
+    if var p: &Point4 = e {    //~ type-mismatch
+        print(p.x);
+    }
+}
+
+fn case_ab_not_a_class() { }
+
+// case: ab_sideways
+open class Entity5 {
+    pub hp: i32;
+}
+
+open class Boss5 inher Entity5 {
+}
+
+class Slime5 inher Entity5 {
+}
+
+struct Point5 {
+    x: i32;
+}
+
+fn f4(b: &any Boss5) {
+    if var s: &Slime5 = b {    //~ type-mismatch
+        print(s.hp);
+    }
+}
+
+fn case_ab_sideways() { }
+
+
+// case: bm_bits_and_max_wrong
+// The mistakes in the `bit` catalog and in `max(a, b)` (docs/core_sig_plan.md, C26).
+class Plain { x: i32; }
+fn a() { print(5.bit.and()); }    //~ wrong-argument-count
+fn b() { print(5.bit.on?(1.5)); }    //~ missing-trait
+fn c() { print(2.5.bit.and(1.0)); }    //~ type-mismatch
+fn d() { print(5.bit.flip(1)); }    //~ no-method
+fn e() { print(5.bit.and("x")); }    //~ type-mismatch
+fn f6() { var x = 5; x.bit.clear(1); }    //~ not-mutable
+fn g() { mut x = 5; var y = x.bit.clear(1); }    //~ gives-nothing
+fn h() { print(5.bit.and!(1)); }    //~ wrong-mark
+fn i() { print(max(1)); }    //~ missing-argument
+fn j() { print(max(1, "a")); }    //~ type-mismatch
+fn k() { var p = max(Plain(1), Plain(2)); print(p.x); }    //~ missing-trait
+fn l() { print(max!(1, 2)); }    //~ wrong-mark
+fn m() { var a: u8 = 1; var b: i32 = 2; print(max(a, b)); }    //~ type-decided
+fn n() { mut x = 2.5; x.bit.set(1); }    //~ type-mismatch
+
+
+// case: bv_borrowed_vec_wrong
+// A part of a list, or a list with a fixed size, is not a `Vec` (section 3).
+fn wants(items: &Vec<i32>) -> usize => items.len();
+fn a2(items: &[i32]) -> usize => wants(items);    //~ type-mismatch
+fn b2() -> usize { var fixed = [1, 2]; wants(&fixed) }    //~ type-mismatch
+fn c2(items: &Vec<str>) -> usize => wants(items);    //~ type-mismatch
+fn d2(items: &Vec<i32>) { items.push(1); }    //~ not-mutable
+fn pick(items: &[i32]) -> i32 => 1;
+fn pick(items: &Vec<i32>) -> i32 => 2;    //~ overlap
+
+
+// case: ca_text_type
+fn name(const label: str) -> i32 => 1;    //~ type-mismatch
+
+
+// case: ca_too_big
+fn small(const x: u8) -> u8 => x;
+fn case_ca_too_big() {
+    print(small(300));    //~ literal-too-big
+}
+
+// case: ca_wrong_type
+fn roll(const sides: i32) -> i32 => sides;
+fn case_ca_wrong_type() {
+    print(roll(1.5));    //~ type-mismatch
+}
+
+// case: cast_bang_needs_mark
+fn small2(n: i64) -> i32 {
+    cast!<i32>(n)    //~ can-panic
+}
+
+fn case_cast_bang_needs_mark() {
+    print(small2(5));
+}
+
+// case: cast_str_bang_needs_mark
+fn case_cast_str_bang_needs_mark() {
+    var bad: Vec<u8> = Vec[104, 255];
+    var t = cast!<str>(&bad);    //~ can-panic
+    print(&t);
+}
+
+// case: cast_text_needs_mark
+fn case_cast_text_needs_mark() {
+    var n = cast!<i32>("ten");    //~ can-panic
+    print(n);
+}
+
+// case: cast_not_a_number
+fn case_cast_not_a_number() {
+    var x = cast<i32>(true);    //~ not-supported
+    print(x);
+}
+
+// case: cast_str_from_number
+fn case_cast_str_from_number() {
+    print(cast<str>(65));    //~ not-supported
+}
+
+// case: cast_text_to_bool
+fn case_cast_text_to_bool() {
+    print(cast<bool>("true"));    //~ not-supported
+}
+
+// case: cast_gives_int
+class Port {
+    number: i32;
+
+    fn cast<Port>(@n: i32) -> i32 => n;    //~ type-mismatch
+}
+
+fn case_cast_gives_int() { }
+
+// case: cast_str_bytes_wrong_error
+fn case_cast_str_bytes_wrong_error() {
+    var bad: Vec<u8> = Vec[104, 255];
+    var r: Result<str, NotANumber> = cast<str>(&bad);    //~ type-mismatch
+    print(r);
+}
+
+// case: cast_union_no_hand_up
+union Parsed<T> {
+    Done(T),
+    Bad(reason: str),
+}
+
+class Port2 {
+    number: i32;
+
+    fn cast<Port2>(@n: i32) -> Parsed<Port2> => Parsed.Done(Port2(n));    //~ type-mismatch
+}
+
+fn case_cast_union_no_hand_up() { }
+
+// case: cast_union_wrong_good
+union Parsed2<T> {
+    Done(T),
+    Bad(reason: str),
+
+    fn ^ => Done;
+}
+
+class Port3 {
+    number: i32;
+
+    fn cast<Port3>(@n: i32) -> Parsed2<i32> => Parsed2.Done(n);    //~ type-mismatch
+}
+
+fn case_cast_union_wrong_good() { }
+
+// case: cast_cannot_fail
+fn case_cast_cannot_fail() {
+    var x = cast<f64>(2);    //~ use-as
+    print(x);
+}
+
+
+// case: cf_wrong_type
+const fn name2(n: i64) -> i64 => n;
+const X: bool = name2(3);    //~ type-mismatch
+fn case_cf_wrong_type() { print(X); }
+
+// case: cl_generic_clone_wrong
+// A written `clone` in a block holds only for the type arguments that fit the block.
+class Key { n: i32; }
+class Crate<T> { item: T; }
+Crate<T impl Clone> { fn clone(&self) -> Self => Crate { item: .item.clone() }; }
+class Odd<T> { item: T; fn clone(&self) -> i32 => 1; }    //~ type-mismatch
+fn twice<T impl Clone>(x: &T) -> T => x.clone();
+fn case_cl_generic_clone_wrong() {
+    var c = Crate { item: Key { n: 1 } };
+    var d = twice(&c);    //~ missing-trait
+}
+
+// case: cn_class_name_wrong
+// `class_name()` is a method of the trait `ClassName` of std. A program cannot write `=> default` on a method of its own.
+// A `struct` has it too, and the same rules hold there.
+class Plain2 { }
+struct Point8 { x: i32; y: i32; }
+class Wrong {
+    pub fn class_name(&self) -> i32 => 1;    //~ type-mismatch
+}
+trait Tagged {
+    fn tag(&self) -> str => default;    //~ not-supported
+}
+fn case_cn_class_name_wrong() {
+    print(&Plain2().class_name(1));    //~ wrong-argument-count
+    var n: i32 = Plain2().class_name();    //~ type-mismatch
+    print(&Point8(1, 2).class_name(1));    //~ wrong-argument-count
+}
+
+// case: cx_const_fn_values_wrong
+// What a `const fn` may not do while compiling. Each of these gave a wrong number, or an error about something else.
+const fn small3(n: u8) -> u8 => n;
+const TOO_BIG_ARG = small3(300);    //~ literal-too-big
+
+const fn below(n: usize) -> usize { var d = n - 5; d + 10 }    //~ literal-too-big
+const BELOW = below(2);
+
+const fn flip(n: i8) -> i8 => -n;    //~ literal-too-big
+const FLIP = flip(-128);
+
+const fn sq(n: i64) -> i64 => n * n;
+const NOT_A_NUMBER = sq(true);    //~ type-mismatch
+const FEW = sq();    //~ missing-argument
+const MANY = sq(1, 2);    //~ wrong-argument-count
+const NAME = sq(m: 1);    //~ unknown-name
+const MARK = sq!(3);    //~ wrong-mark
+const OTHER_TYPE: i32 = sq(3);    //~ type-mismatch
+
+const fn div!(a: i64, b: i64) -> i64 => a / b;    //~ divide-by-zero
+const NO_MARK = div(6, 2);    //~ missing-mark
+const ZERO = div!(6, 0);
+
+const fn round() -> i64 => ROUND + 1;
+const ROUND = round();    //~ cycle
+
+
+cat shut { const fn hidden() -> i64 => 1; }
+const HIDDEN = shut.hidden();    //~ not-visible
+
+fn plain(n: i64) -> i64 => n;
+const PLAIN = plain(3);    //~ not-const
+const NOTHING = nothing(3);    //~ unknown-name
+
+fn wants2(const n: i32) -> i32 => n;
+
+fn uses() {
+    print(wants2(sq(3)));    //~ type-mismatch
+    var typed: i32 = SMALL_ONE;    //~ type-mismatch
+}
+const SMALL_ONE = small3(3);
+
+fn main() { }

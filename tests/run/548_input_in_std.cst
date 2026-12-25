@@ -1,0 +1,63 @@
+// `read`, `Reader`, `ReadError` and `std.math` are lines of std text (Plan C25). So they take named arguments, and the
+// types of any function or method can be written on its call, also behind a path.
+import std.math.*;
+import std.math.sqrt syn root;
+
+class Shelf<K> {
+    key: K;
+    fn pair<T impl Default>(&self) -> (T, i32) => (T.default(), 1);
+    fn open!<T impl Default>(&self, n: i32) -> T { if n > 5 { todo!("big"); } return T.default(); }
+}
+
+cat tools {
+    pub cat fn make {
+        pub fn make<T impl Default>() -> T => T.default();
+        pub fn two<A impl Default, B impl Default>() -> (A, B) => (A.default(), B.default());
+    }
+}
+
+class Scanner {
+    input: Reader;
+    fn number(&mut self) -> Result<i32, ReadError> => .input.read<i32>();
+    fn rest(&mut self) -> Vec<str> => .input.read.lines().collect();
+}
+
+fn twice(f: fn(f64) -> f64, x: f64) -> f64 => f(f(x));
+fn next_two(input: &mut Reader) -> Result<(i32, str), ReadError> {
+    var n = input.read<i32>()^;
+    var word = input.read<str>()^;
+    return Ok((n, word));
+}
+
+fn main!() {
+    // Types on a call: a function in a `cat`, its default member, a method, and one that can panic.
+    print(tools.make<i32>(), tools.make.two<str, f64>().1);
+    var shelf = Shelf("a");
+    print(shelf.pair<usize>(), shelf.open!<i32>(3), shelf.open!<i32>(n: 1));
+
+    // The keyboard.
+    var (n, m) = read!<(usize, i64)>();
+    print(n, m, &read.many!<i32>(n: n));
+    print(read<i32>());
+    print(&read!<str>(), &read.line!());
+    print(&read.line!(question: "Name? "));
+    for line in read.lines() { print(line.len()); }
+    match read<i32>() {
+        Err(Ended) => print("ended"),
+        Err(WrongValue(var text)) => print("wrong", &text),
+        Ok(var number) => print(number),
+    }
+
+    // A text.
+    mut words = Reader("7 seven x\n8\nlast one");
+    print(next_two(&mut words), next_two(&mut words));
+    print(words.read<char>(), words.read<bool>());
+    match words.read<i32>() { Err(WrongValue(var text)) => print("wrong", &text), _ => print("?") }
+    print(&words.read.all!());
+    mut scanner = Scanner(Reader(text: "4\na\nb"));
+    print(scanner.number(), &scanner.rest(), scanner.number());
+
+    // Numbers without the dot.
+    print(root(16.0), sqrt(x: 9.0), hypot(3.0, 4.0), abs(-5), abs(-2.5), power(2, 10), clamp(9, low: 1, high: 5));
+    print(twice(root, 16.0), round(2.6), sign(-3), next_multiple_of(7, 5));
+}

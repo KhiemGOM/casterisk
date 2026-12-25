@@ -1,0 +1,92 @@
+// Iterators. Each case prints its own lines, in the order of `main`.
+
+// case: iterator_args
+// impl Iterator<T> arguments (section 6, and section 9, "What fits where"): what works in a for fits. &nums
+// reads the list and gives its items (a number copied, a text as &str), nums uses it up, and a range or a
+// lazy list is taken as it is. A generic T works too.
+fn total(numbers: impl Iterator<i32>) -> i32 => numbers.sum();
+
+fn joined(words: impl Iterator<&str>) -> str {
+    mut out = f"";
+    for w in words {
+        out.push(w);
+        out.push(".");
+    }
+    out
+}
+
+fn count<T>(items: impl Iterator<T>) -> usize => items.count();
+
+fn iterator_args_case() {
+    var nums = Vec[1, 2, 3];
+    print(total(&nums), total(1..=100), total(nums.map(fn(x) => x * 2)));
+    print(total(nums));
+    var words = Vec[f"a", f"b"];
+    print(joined(&words), count(&words), count(1..5));
+    var s = Set[3, 4];
+    print(total(&s), total(&[5, 6]));
+}
+
+// case: iterator_args_more
+// impl Iterator<T> arguments: &points of a struct that can be copied gives &Point when that is asked for
+// (section 3, rule 6), and a list of texts can be used up as str items.
+struct Point {
+    x: i32;
+    y: i32;
+}
+
+fn sum_x(points: impl Iterator<&Point>) -> i32 {
+    mut total = 0;
+    for p in points {
+        total += p.x;
+    }
+    total
+}
+
+fn longest(words: impl Iterator<str>) -> str {
+    mut best = f"";
+    for w in words {
+        if w.len() > best.len() {
+            best = w;
+        }
+    }
+    best
+}
+
+fn iterator_args_more_case() {
+    var points = Vec[Point(1, 2), Point(3, 4)];
+    print(sum_x(&points), longest(Vec[f"ab", f"abc", f"a"]));
+    print(sum_x(&Vec[Point(5, 0)]), (1..4).sum());
+}
+
+// case: lazy_kept_more
+// LB4a: a lazy list kept in a variable. These five were fail tests while that was not supported:
+// enumerate_stored, lazy_list_stored, lib_chunks_mut_kept, lib_cycle_kept and lib_keys_kept.
+fn lazy_kept_more_case!() {
+    var items = Vec[7, 8];
+    var e = items.enumerate();
+    for (i, x) in e {
+        print(i, x);
+    }
+    var numbers = Vec[1, 2];
+    var doubled = numbers.map(fn(x) => x * 2);
+    print(&doubled.collect());
+    mut v = Vec[1, 2];
+    var c = v.chunks.&mut(1);
+    for part in c {
+        part[0] *= 10;
+    }
+    print(&v);
+    var nums = Vec[1, 2];
+    var again = nums.cycle();
+    print(&again.take(5).collect());
+    var m: Map<i32, i32> = [1: 2];
+    var k = m.keys();
+    print(&k.collect());
+}
+
+fn main!() {
+    iterator_args_case();
+    iterator_args_more_case();
+    lazy_kept_more_case!();
+}

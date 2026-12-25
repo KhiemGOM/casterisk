@@ -1,0 +1,159 @@
+// What a type has because its parts have it: `==`, `<`, `clone`, being a key, and a text (spec sections 5, 6 and 9).
+
+// case: generic_struct_by_its_argument
+// A `Vec<T>` inside a generic struct: the `T` of this use decides, not the bare `T`.
+struct Wrap<T> { items: Vec<T>; }
+fn case_generic_struct_by_its_argument() {
+    var a = Wrap(Vec[1, 2]);
+    var b = Wrap(Vec[1, 3]);
+    print(a == b, a < b, a == a.clone());
+    var seen = Set[a, b, Wrap(Vec[1, 2])];
+    print(seen.len());
+    print(Wrap(Vec[1.5]) < Wrap(Vec[2.5]));
+}
+
+// case: generic_union_by_its_argument
+union Maybe<T> { Yes(Vec<T>), No }
+fn case_generic_union_by_its_argument() {
+    var a = Maybe.Yes(Vec["x"]);
+    var b: Maybe<str> = Maybe.No;
+    print(a == b, a < b, a == a.clone());
+}
+
+// case: bounds_reach_inside
+struct Two<T> { left: Vec<T>; right: Vec<T>; }
+fn same<T impl Equatable>(x: &Two<T>) -> bool => x == x;
+fn count<T impl Key>(x: T) -> usize { var all = Set[Two(Vec[x], Vec[])]; all.len() }
+fn twice<T impl Clone>(x: &Two<T>) -> Two<T> => x.clone();
+fn case_bounds_reach_inside() {
+    print(same(&Two(Vec[1], Vec[2])), count("a"));
+    print(&twice(&Two(Vec[1], Vec[2])));
+}
+
+// case: ascii_inside
+struct Tag { word: ascii; }
+fn equal<T impl Equatable>(a: &T, b: &T) -> bool => a == b;
+fn case_ascii_inside() {
+    print(Some(a"x") == Some(a"x"), (1, a"x") < (1, a"y"), Vec[a"x"] == Vec[a"y"]);
+    print(Tag(a"x") == Tag(a"x"));
+    var tags = Set[a"a", a"b", a"a"];
+    print(tags.len());
+    mut words = Vec[a"b", a"a"];
+    words.sort();
+    print(&words);
+    var a = a"one";
+    var b = a"one";
+    print(equal(&a, &b), [a"x"].iter() == [a"x"].iter());
+}
+
+// case: box_inside
+struct Node { value: i32; next: Option<Box<Node>>; }
+union Tree { Leaf, Fork(Box<Tree>, i32, Box<Tree>) }
+fn case_box_inside() {
+    var a = Node(1, Some(Box(Node(2, None))));
+    var b = Node(1, None);
+    print(a == a.clone(), a == b, b < a);
+    var nodes = Set[a, b];
+    print(nodes.len());
+    var tree = Tree.Fork(Box(Tree.Leaf), 1, Box(Tree.Leaf));
+    print(tree == tree.clone(), Tree.Leaf < tree);
+    print(Some(Box(1)) == Some(Box(1)));
+}
+
+// case: nothing_inside_a_result
+fn case_nothing_inside_a_result() {
+    var a: Result<void, str> = Ok();
+    var b: Result<void, str> = Err("no");
+    print(a == a.clone(), a == b);
+}
+
+// case: decimals_in_a_generic_field
+// The struct around it is no key, and it is still a value of a `Map`.
+struct One<T> { value: T; }
+struct Holds { one: One<f64>; n: i32; }
+fn case_decimals_in_a_generic_field() {
+    var all = Map["a": Holds(One(1.5), 1)];
+    print(&all);
+    print(Holds(One(1.5), 1) < Holds(One(2.5), 1));
+}
+
+// case: default_eq_and_written_order
+// `==` by default makes it a key, whatever its own `<` says.
+class Down {
+    n: i32;
+    fn == => default;
+    fn <(&self, other: &Down) -> bool => .n > other.n;
+}
+fn case_default_eq_and_written_order() {
+    var all = Set[Down(1), Down(2), Down(1)];
+    print(all.len(), Down(2) < Down(1));
+}
+
+// case: written_eq_and_default_order
+class Loose {
+    n: i32;
+    fn ==(&self, other: &Loose) -> bool => true;
+    fn < => default;
+}
+fn case_written_eq_and_default_order() { print(Loose(1) < Loose(2), Loose(1) == Loose(2)); }
+
+// case: child_shows_like_its_parent
+open class Animal {
+    name: str;
+    open fn sound(&self) -> str => "?";
+    fn as<str>(&self) -> str => f"{.name} says {.sound()}";
+}
+open class Dog inher Animal { age: i32; over fn sound(&self) -> str => "woof"; }
+class Puppy inher Dog { over fn sound(&self) -> str => "yip"; }
+struct House { dog: Dog; }
+fn shown<T impl As<str>>(x: &T) -> str => f"<{x}>";
+fn case_child_shows_like_its_parent() {
+    var dog = Dog("Rex", 3);
+    print(&dog);
+    print(dog as str);
+    print(f"{dog} {Some(Puppy("Bo", 1))}");
+    print(&Vec[Dog("Max", 2)]);
+    print(&House(Dog("Ace", 4)));
+    print(shown(&dog), shown(&Puppy("Bo", 1)));
+}
+
+// case: any_shows_the_real_object
+fn case_any_shows_the_real_object() {
+    var pets: Vec<Box<any Animal>> = Vec[Box(Dog("Rex", 3)), Box(Puppy("Bo", 1)), Box(Animal("Cat"))];
+    for pet in &pets { print(pet); }
+    print(&pets);
+}
+
+// case: plain_parent_text
+// The parent's text calls nothing that a child can replace.
+open class Base { n: i32; fn as<str>(&self) -> str => f"base {.n}"; }
+class Up inher Base { m: i32; }
+fn case_plain_parent_text() {
+    print(&Up(1, 2));
+    var it: Box<any Base> = Box(Up(3, 4));
+    print(&it);
+}
+
+// case: class_with_a_function_says_clone
+class Step { f: fn(i32) -> i32; fn clone => default; }
+fn case_class_with_a_function_says_clone() {
+    var a = Step(fn(n) => n + 1);
+    var b = a.clone();
+    print((b.f)(1));
+}
+
+fn main() {
+    case_generic_struct_by_its_argument();
+    case_generic_union_by_its_argument();
+    case_bounds_reach_inside();
+    case_ascii_inside();
+    case_box_inside();
+    case_nothing_inside_a_result();
+    case_decimals_in_a_generic_field();
+    case_default_eq_and_written_order();
+    case_written_eq_and_default_order();
+    case_child_shows_like_its_parent();
+    case_any_shows_the_real_object();
+    case_plain_parent_text();
+    case_class_with_a_function_says_clone();
+}

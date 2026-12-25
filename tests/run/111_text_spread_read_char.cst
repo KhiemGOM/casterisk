@@ -1,0 +1,15 @@
+// the decisions on spec issues 39 and 41.
+fn main!() {
+    var word = "hé";
+    var letters = Vec["ab"..., 'c', &word...];
+    var code = a"xy";
+    var set = Set[code..., a'x'];
+    var m = Map["k": 1];
+    var pairs = Vec[&m...];
+    print(&letters, set.len(), &pairs, &word);
+    var first = read!<char>();
+    var second = read!<char>();
+    var rest = read!<str>();
+    var (letter, number) = read!<(char, i32)>();
+    print(first, second, &rest, letter, number, read<char>());
+}

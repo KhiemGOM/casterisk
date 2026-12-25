@@ -1,0 +1,77 @@
+empty 0 true None None
+order  1 3 5 7 9
+insert true false
+has true false
+ends Some(1) Some(9)
+from Some(4) None Some(5) None Some(3) None
+remove true false
+pop Some(1) Some(9) 3
+split  3 4 | 7
+union [1, 2, 3, 4, 5, 6, 7]
+intersection [4, 5]
+difference [1, 2, 3]
+symmetric [1, 2, 3, 6, 7]
+relations false false false
+subset true true true
+clone  1 2 3 4 5
+same false true
+range [2, 3, 4] [1, 2, 3] [4, 5, 100]
+where  1 3 5
+clear 0 
+insert true true true false
+order {9, 3, 1} 3
+ends Some(9) Some(1)
+from Some(3) Some(1) Some(9)
+has true false
+clone order {9, 8, 3, 1}
+pop Some(9) Some(1)
+by_key {"a", "bb", "ccc"}
+map by {3: "c", 2: "b", 1: "a"} Some((3, "c")) Some((1, "a"))
+map range [(3, "c"), (2, "b")]
+[3, 2, 1]
+[3, 2, 1]
+[3, 2, 1]
+["a", "bb", "ccc"]
+["ccc", "bb", "a"]
+["ccc", "bb", "a"]
+[3, 1, 2]
+["bb", "a", "ccc"]
+[6, 4, 2]
+[6, 4, 2]
+Some(4)
+[1, 2, 3]
+[2, 3, 1]
+[1, 2, 3]
+0 0 0 0 0 0 0 0
+1 0
+1 0
+true false
+Some(0) Some(2) None
+[1, 2]
+Some(4)
+None
+3 1 3 0
+true false
+Some(3) Some(1) None
+Some([2, 4, 6]) Some([1, 3, 5])
+Some([7, 8]) 3
+[1, 2, 3] 3 false
+1 3
+Some(3) Some(1) [2]
+2
+20
+None true
+[   hi][hi  ]
+edcba
+x-y
+Some(3) Some(9) Some(9) Some(1)
+0 3 1 1 2 2 3 9 
+abc 3
+12 5
+out
+Some(5)
+Some(7)
+9
+[3, 4] 0
+3
+true

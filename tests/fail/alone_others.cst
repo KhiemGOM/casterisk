@@ -1,0 +1,184 @@
+// Other mistakes that hide each other.
+// Each part after a line `//====` is a program of its own, because the compiler stops at its first mistake.
+
+//==== trust_merged_2
+// Merged fail tests. Each case was one file: docs/test_merge_map.md.
+
+// case: trust_in_cat_ends
+cat game {
+    trust;
+    pub fn a(xs: &[i32]) -> i32 => xs[0];
+}
+fn b(xs: &[i32]) -> i32 => xs[0];    //~ can-panic
+fn case_trust_in_cat_ends() {}
+
+// case: trust_statement_before
+fn f(xs: &[i32]) -> i32 {
+    var a = xs[0];    //~ can-panic
+    trust;
+    a + xs[1]
+}
+fn case_trust_statement_before() {}
+
+// case: trust_statement_ends
+fn f2(xs: &[i32]) -> i32 {
+    if xs.len() > 1 {
+        trust;
+        print(xs[1]);
+    }
+    xs[0]    //~ can-panic
+}
+fn case_trust_statement_ends() {}
+
+fn main() { }
+
+//==== cx_type_from_later_use
+// The type of `r` comes from the last line, so 300 does not fit.
+const fn later(n: u8) -> u8 {
+    mut r = 200;
+    r = r + 100;    //~ literal-too-big
+    r = r / 2;
+    r + n
+}
+const LATER = later(0);
+
+fn main() { print(LATER); }
+
+//==== n4_merged_2
+// Merged fail tests. Each case was one file: docs/test_merge_map.md.
+
+// case: n4_array_sizes_mismatch
+fn case_n4_array_sizes_mismatch() {
+    var a: [i32; 2; 3] = [0; 3; 2];    //~ type-mismatch
+}
+
+// case: n4_sum_text
+fn case_n4_sum_text() {
+    var xs = Vec["a", "b"];
+    print(xs.sum());    //~ type-mismatch
+}
+
+// case: n4_array_size_unknown
+class Bad<T impl Copy> {
+    cells: [T; size];    //~ unknown-name
+}
+fn case_n4_array_size_unknown() {
+}
+
+fn main() { }
+
+//==== wt_wrong
+// Calls with written types, used wrongly.
+fn a!() {
+    var x = read<i32>(1); //~ wrong-argument-count
+}
+fn b() {
+    var x = size_of<i32>(1); //~ wrong-argument-count
+}
+fn c() {
+    var x = cast<i32>(1, 2); //~ wrong-argument-count
+}
+fn d() {
+    var x = as<f64>(1, 2); //~ wrong-argument-count
+}
+fn e() {
+    var x = 5.cast<u8>(1); //~ syntax
+}
+fn f() {
+    var x = 2.5.to.round<i32>(1); //~ wrong-argument-count
+}
+fn g() {
+    var x = cast!<u8>; //~ syntax
+}
+fn h() {
+    var x = read<i32>; //~ syntax
+}
+fn main() {}
+
+//==== ov_over_result_wrong
+// Where the more specific version cannot be called, because it gives another type, that is said and not passed over.
+fn make<T>(x: &T) -> str => "any";
+over fn make(x: &i32) -> i32 => 1;
+fn via<T>(x: &T) -> str => make(x);    //~ not-supported
+
+// It would need a copy for each of endless types.
+fn show<T>(x: &T) -> str => "any";
+over fn show(x: &i32) -> str => "number";
+fn deeper<T impl Clone>(x: &T, n: i32) -> str {
+    if n == 0 { return show(x); }
+    var list = Vec[x.clone()];
+    return deeper(&list, n - 1);    //~ not-supported
+}
+
+fn main() {
+    print(via(&1), deeper(&1, 2));
+}
+
+//==== tb_trait_on_borrowed_text_wrong
+// A borrowed text goes into `&any Trait` only as `&` and an owned text, as it does into a generic `&T`.
+trait Named {
+    fn name(&self) -> str;
+}
+trait Other {
+    fn other(&self) -> i32;
+}
+str impl Named { fn name(&self) -> str => f"text {self}"; }
+fn show_any(n: &any Named) -> str => n.name();
+fn other_any(n: &any Other) -> i32 => n.other();
+fn passed_on(s: &str) -> str => show_any(s);  //~ not-supported
+fn written_out() -> str => show_any("lit");  //~ type-mismatch
+fn no_trait() -> i32 {
+    var owned = "abc";
+    other_any(&owned)  //~ type-mismatch
+}
+fn no_method(s: &str) -> i32 => s.other();  //~ not-supported
+fn main() {
+    print(passed_on("a"), written_out(), no_trait(), no_method("b"));
+}
+
+//==== format_name_and_spec
+fn main() {
+    var x = 5;
+    print(f"{x=:>4}");    //~ bad-format
+}
+
+//==== m_default_cycle_two
+fn g(a: i32 = h()) -> i32 => a;    //~ cycle
+fn h(b: i32 = g()) -> i32 => b;
+
+fn main() {
+    print(g());
+}
+
+//==== ca_default
+fn roll(const sides: i32 = 6) -> i32 => sides;    //~ not-supported
+fn main() {}
+
+//==== lf_from_later
+// fn(...) from x lets a stored lambda borrow (section 13); not built yet.
+class Timer {
+    on_end: fn(i32);
+    fn set(&mut self, action: fn(i32) from .on_end) {    //~ not-supported
+        .on_end = action;
+    }
+}
+fn main() { }
+
+//==== m_main_args
+fn main(x: i32 = 4) {    //~ not-supported
+    print(x);
+}
+
+//==== n_main_versions
+fn main(x: i32) { print(x); }
+fn main() { print(1); }    //~ name-taken
+
+//==== ov_gaps_result_wrong
+// The more specific version gives another type, which the generic function was not checked with. So the call inside it is an error,
+// also when Rust makes the call by itself: for printing, and for a `drop`.
+fn make<T>(x: &T) -> str => "any";
+over fn make(x: &i32) -> i32 => 1;
+class Bag<T> { one: T; fn as<str>(&self) -> str => make(&.one); }    //~ not-supported
+class Loud<T> impl Drop { one: T; fn drop(&mut self) { var text: str = make(&.one); print(&text); } }    //~ not-supported
+
+fn main() { print(Bag("a")); print(Bag(1)); var loud = Loud(1); }

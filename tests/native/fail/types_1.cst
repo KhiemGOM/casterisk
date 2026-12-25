@@ -1,0 +1,59 @@
+// Mistakes of the kind "types". Every marked line is an error, and no other line is.
+
+// case: class_wrong_type
+native class BTree<K impl Comparable, V> {
+    pub fn BTree.new() -> BTree<K, V>;
+    pub fn insert(&mut self, key: K, value: V) -> Option<V>;
+}
+
+fn case_class_wrong_type() {
+    mut t = BTree<i32, str>.new();
+    t.insert("one", "x");    //~ type-decided
+}
+
+// case: cset_wrong_type
+fn case_cset_wrong_type() {
+    mut s: Set<i32> = Set.new();
+    s.insert("a");    //~ type-decided
+}
+
+// case: ob_body_wrong
+// A function with a body in a std block for `Option` or `Result` is checked at the call as a `native fn` is.
+Option<T> {
+    pub fn has_it(&self) -> bool => match self { Some(_) => true, None => false };
+    pub fn count(self) -> usize => match self { Some(_) => 1, None => 0 };
+    pub fn both<U>(self, other: Option<U>) -> Option<(T, U)> => match (self, other) {
+        (var Some(a), var Some(b)) => Some((a, b)),
+        _ => None,
+    };
+}
+Option<Option<T>> {
+    pub fn flat(self) -> Option<T> => match self { var Some(x) => x, None => None };
+}
+Result<T, E> {
+    pub fn fine(&self) -> bool => match self { Ok(_) => true, Err(_) => false };
+}
+fn case_ob_body_wrong() {
+    var some: Option<i32> = Some(4);
+    var text: Option<str> = Some("hi");
+    var borrowed = &text;
+    var done: Result<i32, str> = Ok(1);
+    print(some.flat());             //~ type-mismatch
+    print(some.has_it(1));          //~ wrong-argument-count
+    print(some.both());             //~ wrong-argument-count
+    print(some.both(3));            //~ type-mismatch
+    print(borrowed.count());        //~ not-supported
+    print(some.fine());             //~ no-method
+    print(done.has_it());           //~ no-method
+    print(some.has_it!());          //~ wrong-mark
+    print(Some(Some(1)).flat().flat());    //~ type-mismatch
+}
+
+// case: wrong_argument
+native fn probe_add(a: i32, b: i32) -> i32;
+
+fn case_wrong_argument() {
+    print(probe_add(1, "two"));    //~ type-mismatch
+}
+
+fn main() { }

@@ -1,0 +1,42 @@
+// impl: C3b-1
+// A block for `Option<T>` or `Result<T, E>` in std text adds a method to them, as a block for `Vec<T>` does (spec issue 116,
+// docs/core_sig_plan.md). The method is a free function with the value as its first argument.
+Option<T> {
+    pub fn has_it(&self) -> bool { return self.some?(); }
+    pub fn count(self) -> usize {
+        if var Some(_) = self { return 1; }
+        return 0;
+    }
+}
+Option<T impl Copy> {
+    pub fn pair(self) -> Option<(T, T)> {
+        if var Some(x) = self { return Some((x, x)); }
+        return None;
+    }
+}
+Result<T, E> {
+    pub fn fine(&self) -> bool { return self.ok?(); }
+    pub fn count(self) -> usize {
+        if var Ok(_) = self { return 1; }
+        return 0;
+    }
+}
+
+fn half(n: i32) -> Result<i32, str> {
+    if n % 2 == 0 { return Ok(n / 2); }
+    return Err("odd");
+}
+
+fn main() {
+    var some: Option<i32> = Some(4);
+    var none: Option<i32> = None;
+    print(some.has_it(), none.has_it());
+    print(some.count(), none.count());
+    print(some.pair(), none.pair());
+    var text: Option<str> = Some("hi");
+    print(text.has_it(), text.count());
+    print(half(4).fine(), half(3).fine());
+    print(half(4).count(), half(3).count());
+    // The methods that Option already has still work next to the new ones.
+    print(some.map(fn => it + 1), some.some?());
+}

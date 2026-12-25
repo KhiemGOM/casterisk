@@ -1,0 +1,10 @@
+ok   order_flips
+ok   double_not
+ok   every_letter_is_itself
+ok   long_enough
+ok   empty_or_not
+ok   small_unsigned
+ok   maybe_number
+ok   pair_sums
+ok   a_number_of_each_size
+9 tests, 0 failed

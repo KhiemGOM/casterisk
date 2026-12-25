@@ -1,0 +1,28 @@
+// Plan D, D2b: the lazy list methods on a Deque, with numbers and with text. Expected output: the built-in Deque.
+fn main!() {
+    mut d: Deque<i32> = Deque.new();
+    for x in Vec[4, 8, 1, 6] { d.push(x); }
+    d.push.first(7);
+    print(d.map(fn(x) => x * 10).sum(), d.max(), d.min(), d.first(), d.last());
+    print(&d.map(fn(x) => x + 1).collect());
+    print(&d.filter(fn(x) => x % 2 == 0).collect());
+    print(&d.rev().collect());
+    print(d.count(), d.sum());
+    for (i, x) in d.enumerate() { print(i, x, end: " "); }
+    print("");
+    print(d.any?(fn(x) => x > 7), d.all?(fn(x) => x > 0));
+    print(&d.take(2).collect(), &d.skip(3).collect());
+    print(&d.map(fn(x) => x * x).filter(fn(x) => x > 20).collect());
+
+    mut t: Deque<str> = Deque.new();
+    t.push("pear");
+    t.push("fig");
+    t.push.first("apple");
+    print(&t.map(fn(s) => s.len()).collect());
+    print(t.max(), t.min(), t.first(), t.last());
+    print(&t.rev().collect());
+    print(t.map(fn(s) => s.len()).sum(), t.count());
+
+    mut e: Deque<i32> = Deque.new();
+    print(e.sum(), e.max(), e.count(), &e.rev().collect());
+}

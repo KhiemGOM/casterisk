@@ -1,0 +1,28 @@
+// Std text that stops with a panic.
+// Each part after a line `//====` is a program of its own, because the compiler stops at its first mistake.
+
+//==== cdeque_index_missing_line
+fn main!() {
+    mut d: Deque<i32> = Deque.new();
+    d.push(1);
+    print(d[0]);
+    print(d[3]);    //~ panic
+}
+
+//==== cmap_index_missing_line
+// `m[k]` of a Map with a missing key panics at the line of the caller, not in the std text (plan M).
+fn main!() {
+    mut m: Map<i32, i32> = Map.new();
+    m.insert(1, 2);
+    print(m[1]);
+    print(m[5]);    //~ panic
+}
+
+//==== cmap_index_write_missing_line
+// `m[k] = v` of a Map with a missing key panics at the line of the caller (plan M).
+fn main!() {
+    mut m: Map<i32, i32> = Map.new();
+    m.insert(1, 2);
+    m[1] = 3;
+    m[5] = 3;    //~ panic
+}

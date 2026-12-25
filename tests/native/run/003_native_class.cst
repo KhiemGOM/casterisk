@@ -1,0 +1,19 @@
+// A `native class` is a type with signatures and no bodies. Rust supplies the methods (docs/native_plan.md, N2c).
+// `BTree` is the sorted tree of the runtime crate. It has no field and no literal: only its functions make one.
+native class BTree<K impl Comparable, V> {
+    pub fn BTree.new() -> BTree<K, V>;
+    pub fn len(&self) -> usize;
+    pub fn insert(&mut self, key: K, value: V) -> Option<V>;
+    pub fn get(&self, key: &K) -> Option<&V>;
+    pub fn first(&self) -> Option<(&K, &V)>;
+}
+
+fn main() {
+    mut t = BTree<i32, str>.new();
+    print(t.len());
+    print(t.insert(2, "two"));
+    print(t.insert(1, "one"));
+    print(t.insert(2, "deux"));
+    print(t.get(&1), t.get(&9));
+    print(t.len(), t.first());
+}

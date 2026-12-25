@@ -1,0 +1,23 @@
+// `read<ascii>()` reads the next word. A word with a letter that is not ascii is a `WrongValue`, and is not taken.
+fn main() {
+    match read<ascii>() {
+        Ok(var word) => print(&word, word.len()),
+        Err(_) => print("bad"),
+    }
+    match read<ascii>() {
+        Ok(var word) => print(&word),
+        Err(var e) => print("not ascii:", &e),
+    }
+    match read<str>() {
+        Ok(var word) => print(&word),
+        Err(_) => print("ended"),
+    }
+    match read.many<ascii>(2) {
+        Ok(var words) => print(words.len()),
+        Err(_) => print("bad many"),
+    }
+    match read<ascii>() {
+        Ok(var word) => print(&word),
+        Err(var e) => print(&e),
+    }
+}

@@ -1,0 +1,335 @@
+// Numbers algebra. Each case prints its own lines, in the order of `main`.
+
+// case: neg_from_sub
+// -x on a class is zero() - x when the class has - with two sides and zero() (spec section 5, N6 G3)
+class Mod7 impl Zero, Copy {
+    v: i64;
+    fn zero() => Mod7(0);
+    fn +(&self, other: &Self) -> Self => Mod7((.v + other.v) % 7);
+    fn -(&self, other: &Self) -> Self => Mod7(((.v - other.v) % 7 + 7) % 7);
+    fn as<str>(&self) -> str => f"{.v}";
+}
+
+fn neg_from_sub_case() {
+    var a = Mod7(3);
+    print(-a);
+    print(-Mod7(0));
+    print(-(a + Mod7(5)));
+}
+
+// case: algebra_expressions
+// a / b * c, and x += y on a type argument (N6, G2 and G5)
+fn dot!<T impl Semiring impl Copy>(xs: &[T], ys: &[T]) -> T {
+    mut total = T.zero();
+    for i in 0..xs.len() { total += xs[i] * ys[i]; }
+    total
+}
+
+class P5 impl Zero, One, Inverse, Copy {
+    v: i64;
+    fn zero() => P5(0);
+    fn one() => P5(1);
+    fn +(&self, other: &Self) -> Self => P5((.v + other.v) % 5);
+    fn *(&self, other: &Self) -> Self => P5((.v * other.v) % 5);
+    fn inverse(&self) -> Option<Self> {
+        for k in 1..5 { if (.v * k) % 5 == 1 { return Some(P5(k)); } }
+        None
+    }
+    fn as<str>(&self) -> str => f"{.v}";
+}
+
+fn algebra_expressions_case!() {
+    print(dot!(&[1, 2, 3], &[4, 5, 6]));
+    print(dot!(&[1.5, 2.0], &[2.0, 4.0]));
+    var two = P5(2);
+    var three = P5(3);
+    print(P5(1) / two * two);
+    print(three / three * two);
+}
+
+// case: named_ops_on_bound
+// a.add(b), a.sub(b), a.mul(b) and a.neg() on a T with the operator as a bound give an Option (spec section 6, U3):
+// None where a whole number overflows, Some for a class and a decimal.
+class Money impl Copy, Add, Neg {
+    cents: i64;
+    fn +(&self, other: &Self) -> Self => Money(.cents + other.cents);
+    fn -(&self) -> Self => Money(0 - .cents);
+    fn as<str>(&self) -> str => f"{.cents}";
+}
+
+fn safe_add<T impl Add>(a: &T, b: &T) -> Option<T> => a.add(b);
+fn safe_sub<T impl Sub>(a: &T, b: &T) -> Option<T> => a.sub(b);
+fn safe_mul<T impl Mul>(a: &T, b: &T) -> Option<T> => a.mul(b);
+fn safe_neg<T impl Neg>(a: &T) -> Option<T> => a.neg();
+
+fn named_ops_on_bound_case() {
+    print(&safe_add(&1, &2));
+    print(&safe_add(&2147483647, &1));
+    print(&safe_add(&1.5, &2.0));
+    print(&safe_sub(&0u32, &1u32));
+    print(&safe_sub(&5u32, &1u32));
+    print(&safe_mul(&100000, &100000));
+    print(&safe_mul(&3, &4));
+    print(&safe_neg(&-128i8));
+    print(&safe_neg(&5i8));
+    print(&safe_neg(&2.5));
+    print(&safe_add(&Money(5), &Money(7)).unwrap.or(Money(0)));
+    print(&safe_neg(&Money(5)).unwrap.or(Money(0)));
+}
+
+// case: determinant_solve
+// determinant(rows) and solve(rows) over a Field: decimals and ModPrime (spec section 5, "Algebra"; N7)
+class ModPrime<const p: i64> impl Zero, One, Inverse, MulComm, NonzeroInverse, Copy {
+    const assert(prime?(p), f"{p} is not a prime");
+    value: i64;
+    pub fn ModPrime(value: i64) => ModPrime { value: (value % p + p) % p };
+    fn zero() => ModPrime(0);
+    fn one() => ModPrime(1);
+    fn ==(&self, other: &Self) -> bool => .value == other.value;
+    fn as<str>(&self) -> str => f"{.value}";
+    fn +(&self, other: &Self) -> Self => ModPrime(.value + other.value);
+    fn -(&self, other: &Self) -> Self => ModPrime(.value - other.value);
+    fn *(&self, other: &Self) -> Self => ModPrime(.value * other.value);
+    fn inverse(&self) -> Option<Self> {
+        if .value == 0 { return None; }
+        Some(.power((p - 2) as u64))
+    }
+    trust fn invertible?(&self) -> bool => .value != 0;
+}
+ModPrime<7> syn M7;
+fn determinant_solve_case() {
+    print(determinant(&Vec[Vec[2.0, 1.0], Vec[1.0, 3.0]]));
+    print(determinant(&Vec[Vec[1.0, 2.0, 3.0], Vec[4.0, 5.0, 6.0], Vec[7.0, 8.0, 10.0]]));
+    print(determinant(&Vec[Vec[1.0, 2.0], Vec[2.0, 4.0]]));
+    print(determinant(&Vec[Vec[M7(2), M7(1)], Vec[M7(1), M7(3)]]));
+    print(&solve(&Vec[Vec[2.0, 1.0, 5.0], Vec[1.0, 3.0, 10.0]]));
+    print(&solve(&Vec[Vec[1.0, 2.0, 3.0], Vec[2.0, 4.0, 6.0]]));
+    print(&solve(&Vec[Vec[1.0, 2.0]]));
+    print(&solve(&Vec[Vec[M7(2), M7(1), M7(5)], Vec[M7(1), M7(3), M7(3)]]));
+}
+
+// case: rem_div_on_bound
+// % and / on a T with Rem! and Div! as bounds (spec section 5, "Algebra", and section 6, "A trait with !").
+// Whole numbers can panic on 0, so they fit `Rem!`; decimals fit `Rem` without the mark.
+fn gcd_of!<T impl Rem! impl Zero impl Copy impl Equatable>(a: T, b: T) -> T {
+    mut x = a;
+    mut y = b;
+    while y != T.zero() {
+        var rest = x % y;
+        x = y;
+        y = rest;
+    }
+    x
+}
+
+fn half!<T impl Div! impl One impl Add impl Copy>(a: T) -> T {
+    var two = T.one() + T.one();
+    a / two
+}
+
+fn remainder<T impl Rem impl Copy>(a: T, b: T) -> T => a % b;
+
+fn rem_div_on_bound_case!() {
+    print(&gcd_of!(12, 18));
+    print(&gcd_of!(17u64, 5u64));
+    print(&gcd_of!(7.5, 2.5));
+    print(&half!(9));
+    print(&half!(9.0));
+    print(&remainder(7.5, 2.0));
+}
+
+// case: class_rem_bound
+// A class that writes `fn %` fits `T impl Rem` (spec section 5: writing an operator satisfies its trait).
+class Poly impl Copy {
+    v: i64;
+    fn %(&self, other: &Self) -> Self => Poly(.v);
+    fn as<str>(&self) -> str => f"{.v}";
+}
+fn rest<T impl Rem impl Copy>(a: T, b: T) -> T => a % b;
+fn class_rem_bound_case() { print(&rest(Poly(5), Poly(3))); }
+
+// case: fraction
+// Fraction<T> of a Euclidean type (spec section 5, "Algebra": fractions of a Domain). Always reduced, the sign on top.
+// Fraction(a, b) gives None when b is 0; Fraction!(a, b) opens it and panics then.
+fn fraction_case!() {
+    var a = Fraction!(2, 4);
+    var b = Fraction!(1, 3);
+    print(&a);
+    print(&(a + b));
+    print(&(a - b));
+    print(&(a * b));
+    print(&(a / b));
+    print(&Fraction!(6, 3));
+    print(&Fraction!(1, -2));
+    print(&Fraction!(-3, -6));
+    print(&Fraction!(0, 5));
+    print(&(a == Fraction!(3, 6)));
+    print(&(b < a));
+    print(&(a < b));
+    print(&Fraction(1, 0));
+    print(&Fraction(1, 2));
+    print(&a.inverse());
+    print(&Fraction!(0, 1).inverse());
+    var rows = Vec[Vec[Fraction!(2, 1), Fraction!(1, 1), Fraction!(5, 1)], Vec[Fraction!(1, 1), Fraction!(3, 1), Fraction!(10, 1)]];
+    print(&solve(&rows));
+    var square = Vec[Vec[Fraction!(1, 2), Fraction!(1, 3)], Vec[Fraction!(1, 4), Fraction!(1, 5)]];
+    print(&determinant(&square));
+    print(&Fraction!(10i64, 4i64));
+}
+
+// case: euclidean_bound
+// `Euclidean` is `Domain, Div!, Rem!` (spec section 5, "Algebra"): a bound on it keeps the marks of its parts,
+// so `%` and `/` on the T need the `!` on the function. `As<str>` lets generic code show a T.
+fn gcd_of2!<T impl Euclidean impl Copy impl Equatable impl As<str>>(a: T, b: T) -> T {
+    mut x = a;
+    mut y = b;
+    while y != T.zero() {
+        var rest = x % y;
+        x = y;
+        y = rest;
+    }
+    print(&f"gcd is {x}");
+    x
+}
+
+fn euclidean_bound_case!() {
+    gcd_of2!(48, 18);
+    gcd_of2!(17u8, 5u8);
+}
+
+// case: integer_and_float
+// `Integer` and `Float`: library traits for "a whole number" and "a decimal". A bound, a class header and a std line use them.
+fn whole<N impl Integer>(n: N) -> N => n;
+
+fn decimal<F impl Float>(x: F) -> F => x;
+
+// A whole number can be copied and compared.
+fn bigger<N impl Integer>(a: N, b: N) -> N {
+    if a < b {
+        return b;
+    }
+    a
+}
+
+fn same<N impl Integer>(a: N, b: N) -> bool => a == b;
+
+fn smaller<F impl Float>(a: F, b: F) -> F {
+    if a < b {
+        return a;
+    }
+    b
+}
+
+fn twice<N impl Integer>(n: N) -> (N, N) => (n, n);
+
+// A std line with the bound: any whole number is a position of `get.wrapping` and `get.capped`.
+fn around<N impl Integer>(list: &[i32], at: N) -> Option<i32> => list.get.wrapping(at);
+
+class Counter<N impl Integer> {
+    at: N;
+    fn Counter(at: N) => Counter { at };
+    fn get(&self) -> N => self.at;
+}
+
+fn integer_and_float_case() {
+    var a: u8 = 7;
+    var b: i64 = -3000000000;
+    var c: usize = 5;
+    print(whole(1), whole(a), whole(b), whole(c));
+    print(decimal(1.5), decimal(2.0 as f32));
+    print(bigger(3, 9), bigger(a, 2), bigger(b, 0), same(c, 5), same(a, 8));
+    print(smaller(1.5, 0.5), twice(a), twice(-1));
+    print(Counter(a).get(), Counter(b).get());
+
+    var v = Vec[10, 20, 30];
+    var short: i8 = -1;
+    var long: u64 = 4;
+    var signed: isize = -4;
+    print(v.get.wrapping(-1), v.get.wrapping(short), v.get.wrapping(long), v.get.wrapping(signed), v.get.wrapping(c));
+    print(v.get.capped(-5), v.get.capped(short), v.get.capped(long), v.get.capped(b), v.get.capped(1));
+    print(around(&v, a), around(&v, b), around(&v, 0));
+    var names = ["a", "b"];
+    print(names.get.wrapping(short), names.get.capped(long));
+    var none: Vec<i32> = Vec[];
+    print(none.get.wrapping(3), none.get.capped(short));
+}
+
+// case: generic_numbers
+// A `T impl Integer` and a `T impl Float` do what a number does: they are shown, converted, and have every method.
+fn shown<T impl Integer>(x: T) {
+    print(x, f"{x}", f"[{x:05}] [{x:>4}] [{x:<4}]", x as str, Vec[x, x], Some(x), (x, 'a'));
+}
+
+fn shown<T impl Float>(x: T) {
+    print(x, f"{x}", f"[{x:.2}] [{x:07.2}]", x as str, Vec[x], Some(x));
+}
+
+fn borrowed<T impl Integer>(items: &[T]) {
+    for x in items {
+        print(x, f"<{x}>", x.abs());
+    }
+    print(items, f"{items}");
+}
+
+fn text_of<T impl As<str>>(x: T) -> str => f"it is {x}";
+
+fn handed_on<T impl Integer>(x: T) -> str => text_of(x);
+
+fn as_numbers<T impl Integer>(x: T) {
+    print(x as i64, x as u8, x as f64);
+}
+
+fn as_numbers<T impl Float>(x: T) {
+    print(x as i64, x as u8, x as f64);
+}
+
+// `abs.diff` gives the type without a sign, and that is a whole number with all its methods.
+fn far<T impl Integer>(a: T, b: T) {
+    var d = a.abs.diff(b);
+    print(d, d as i64, d.abs.diff(d.power(0)), d.bit.count(), d.to.capped<i8>(), d == d.abs.diff(d), handed_on(d));
+}
+
+// A decimal keeps its type.
+fn far<T impl Float>(a: T, b: T) -> T => a.abs.diff(b);
+
+class Span2<T impl Integer> {
+    low: T;
+    high: T;
+
+    fn length(&self) -> u64 => .low.abs.diff(.high) as u64;
+    fn as<str>(&self) -> str => f"{.low} to {.high}";
+}
+
+fn sum_of<T impl Integer impl Add>(a: T, b: T) -> T => a + b;
+
+fn generic_numbers_case() {
+    shown(42);
+    shown(-7i8);
+    shown(2.5);
+    shown(1.5 as f32);
+    borrowed(&[-1, 2]);
+    print(handed_on(9u64));
+    as_numbers(300);
+    as_numbers(-1i8);
+    as_numbers(-2.75);
+    as_numbers(300.5 as f32);
+    far(-100i8, 100);
+    far(3u64, 10);
+    print(far(2.5, 4.0), far(1.0 as f32, 0.5));
+    var s = Span2(-5, 20);
+    print(&s, s.length());
+    print(sum_of(2, 3));
+}
+
+fn main!() {
+    neg_from_sub_case();
+    algebra_expressions_case!();
+    named_ops_on_bound_case();
+    determinant_solve_case();
+    rem_div_on_bound_case!();
+    class_rem_bound_case();
+    fraction_case!();
+    euclidean_bound_case!();
+    integer_and_float_case();
+    generic_numbers_case();
+}

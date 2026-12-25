@@ -1,0 +1,67 @@
+ok
+negative
+fine
+4
+5
+-1
+9
+ok 3 bad no
+7
+x=5
+4 0
+done 8
+waiting 50
+cancelled
+done got 3
+waiting 50
+done 3
+waiting 50
+cancelled
+3
+7
+0
+5
+9
+Some(5)
+None
+Ok(8)
+Err("no")
+Some(1)
+None
+Some(4)
+BadAge
+Missing
+Tiny
+custom text
+BadAge
+Tiny
+Ok(4) Err("7 is odd")
+zero, ok 5, error: 3 is odd
+got 3
+5 is odd
+odd
+3
+10
+9
+true false false
+Err(404)
+Ok((1, "one"))
+Some(Ok(5))
+Some(2) None None
+Some((4, 2)) None
+Ok(42) Err("-1 is negative") Err("-2 is negative")
+Some(42) None
+Some(8) None
+4 5
+-1 0
+0 3
+[]
+5 7
+Some(500) 0
+3 4 9 9 3
+4 3
+[9]
+ann bo
+30
+6 Some(6)
+5000000000

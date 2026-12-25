@@ -1,0 +1,162 @@
+// Regex. Each case prints its own lines, in the order of `main`.
+
+// case: cregex_engine
+
+fn fmt(v: &[Option<usize>]) -> str {
+    mut parts: Vec<str> = Vec[];
+    for x in v {
+        if var Some(n) = x { parts.push(f"{n}"); } else { parts.push("-"); }
+    }
+    return parts.join(",");
+}
+fn opt(x: Option<usize>) -> str {
+    if var Some(n) = x { return f"Some({n})"; }
+    return "None";
+}
+fn cregex_engine_case!() {
+    var cases: Vec<(str, str)> = Vec[
+    (r"abc", "xxabcx"),
+    (r"abc", "xxabx"),
+    (r"", "abc"),
+    (r"\d+", "ab123cd45"),
+    (r"a.c", "abc"),
+    (r"a.c", "a\nc"),
+    (r".", "ñ"),
+    (r"é+", "aééb"),
+    (r"a|ab", "ab"),
+    (r"ab|a", "ab"),
+    (r"a+", "aaa"),
+    (r"a+?", "aaa"),
+    (r"<.+>", "<a><b>"),
+    (r"<.+?>", "<a><b>"),
+    (r"a*?b", "aab"),
+    (r"a??", "a"),
+    (r"a?", "a"),
+    (r"a*", "baaa"),
+    (r"a*", "aaab"),
+    (r"x*", ""),
+    (r"a{2,3}", "aaaa"),
+    (r"a{2}", "aaaa"),
+    (r"a{2,}", "aaaa"),
+    (r"a{2,3}", "a"),
+    (r"a{0}b", "ab"),
+    (r"(ab){2}", "ababab"),
+    (r"a{2,3}?", "aaaa"),
+    (r"a{x", "a{x"),
+    (r"[a-c]+", "xxabcabd"),
+    (r"[^a-c]+", "xxabc"),
+    (r"[\d_]+", "ab_1_2c"),
+    (r"[\w.]+", "-- a.b_c --"),
+    (r"[]a]+", "x]a]"),
+    (r"[a-]+", "x-a-"),
+    (r"[\]]", "a]"),
+    (r"[^\n]+", "ab\ncd"),
+    (r"a\.b", "a.b"),
+    (r"a\.b", "axb"),
+    (r"\\", "a\\b"),
+    (r"\w+", "  ab_9 "),
+    (r"\s+", "ab \t c"),
+    (r"\D+", "12ab34"),
+    (r"\W", "ab-c"),
+    (r"\S+", "  ab  "),
+    (r"a\nb", "a\nb"),
+    (r"a\tb", "a\tb"),
+    (r"\(x\)", "(x)"),
+    (r"^abc", "abcabc"),
+    (r"abc$", "abcabc"),
+    (r"^$", ""),
+    (r"^$", "a"),
+    (r"\bcat\b", "concat cat"),
+    (r"\Bcat", "concat cat"),
+    (r"\b", "  "),
+    (r"(?<year>\d{4})-(?<month>\d\d)", "on 2024-05-17"),
+    (r"(a)|(b)", "b"),
+    (r"(a|b)+", "abab"),
+    (r"(?:ab)+(c)", "ababc"),
+    (r"(?P<x>a)", "a"),
+    (r"\d+", "123"),
+    (r"\d+", "123a"),
+    (r"a|b", "b"),
+    (r"(a*)*b", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac"),
+    (r"(a|aa)+$", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab"),
+    (r"日+", "a日日b"),
+    (r"é", "café"),
+    (r"(é)(.)", "xéñ"),
+    (r"x*", "日本"),
+    (r"", "日本"),
+    (r"a*?", "aaa"),
+    (r"(a?)*", "aa"),
+    (r"(a*)+", "b"),
+    (r"(|a)+", "aa"),
+    (r"a{1000}", ""),
+    (r"a{1001}", ""),
+    (r"a{2,1}", ""),
+    (r"(", "a"),
+    (r")", "a"),
+    (r"[a", "a"),
+    (r"*", "a"),
+    (r"a**", "a"),
+    (r"a+*", "a"),
+    (r"\\", "a"),
+    (r"\1", "a"),
+    (r"(?=a)", "a"),
+    (r"(?<n>a)(?<n>b)", "ab"),
+    (r"(?<1n>a)", "a"),
+    (r"(?<n", "a"),
+    (r"(?i)a", "a"),
+    (r"\q", "q"),
+    (r"[z-a]", "a"),
+    (r"[a-\q]", "a"),
+    (r"a|", "a"),
+    (r"|a", "a"),
+    (r"()", "a"),
+    (r"(?:)", "a"),
+    (r"a{,3}", "a{,3}"),
+    (r"a{2", "a{2"),
+    (r"a{2,x}", "a{2,x}"),
+    (r"[\d-z]+", "1-z"),
+    (r".*", "ab\ncd"),
+    (r"^a", "a\na"),
+    (r"b$", "ab\n"),
+    (r"a{3}{2}", "aaaaaa"),
+    (r"\w+@\w+\.com", "mail bob@site.com now"),
+    (r"[a-z]+\d*", "abc123 def"),
+    (r"(\w)(\w)?", "a"),
+    ];
+    for (p, t) in &cases {
+        match CRegex.new(p) {
+            Err(var e) => print(f"{p} | {t} => error: {e}"),
+            Ok(var r) => {
+                var f = r.find_at(t, 0);
+                mut fs = "none";
+                if var Some(v) = f { fs = fmt(&v); }
+                mut all: Vec<str> = Vec[];
+                mut walk = RxWalk.of(t);
+                while var Some(s) = walk.step(&r) { all.push(fmt(&s)); }
+                print(f"{p} | {t} => find={fs} all=[{all.join(";")}] full={r.full_match(t)} starts={opt(r.starts(t))} ends={opt(r.ends(t))} groups={r.groups()}");
+            }
+        }
+    }
+}
+
+// case: cregex_methods
+fn cregex_methods_case!() {
+    var DATE = CRegex.new(r"(?<year>\d{4})-(?<month>\d\d)").unwrap!();
+    var DIG = CRegex.new(r"\d+").unwrap!();
+    var line = "on 2024-05-17 and 1999-12-01 é";
+    print(&RxMatches { text: &line, re: &DATE, walk: RxWalk.of(&line) }.collect());
+    var parts = RxParts { text: &line, re: &DATE, walk: RxWalk.of(&line) };
+    for m in parts {
+        print(m.text, m.get("year"), m.get(2), m.get(9), m.get("zz"));
+    }
+    var texts: Vec<&str> = Vec["a1b22c333d", "", "12", "é1é22é"];
+    for s in texts {
+        print(&RxSplit { text: s, re: &DIG, walk: RxWalk.of(s), from: 0, done: false }.collect(), DIG.replace(s, "#", 1000), DIG.replace(s, "#", 1));
+        print(rx_cut_prefix(s, DIG.starts(s)), rx_cut_suffix(s, DIG.ends(s)), DIG.find_pos(s), DIG.has(s), DIG.starts(s) != None, DIG.ends(s) != None, DIG.full_match(s));
+    }
+}
+
+fn main!() {
+    cregex_engine_case!();
+    cregex_methods_case!();
+}

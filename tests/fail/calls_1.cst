@@ -1,0 +1,377 @@
+// Mistakes of the kind "calls". Every marked line is an error, and no other line is.
+
+// case: as_call_none_written
+class Color {
+    code: i32;
+}
+
+fn case_as_call_none_written() {
+    var c = as<Color>(5);    //~ no-method
+}
+
+// case: as_missing
+class C {
+    x: i32;
+
+    fn as<f64>(&self) -> f64 => 1.0;
+}
+
+fn case_as_missing() {
+    var c = C(1);
+    print(c.as<i32>());    //~ no-method
+}
+
+// case: as_on_number
+fn case_as_on_number() {
+    var n = 5;
+    print(n.as<f64>());    //~ no-method
+}
+
+// case: as_number_to_char
+fn case_as_number_to_char() {
+    var letter = 97 as char;    //~ not-supported
+    print(letter);
+}
+
+// case: as_twice
+class C2 {
+    x: i32;
+
+    fn as<f64>(&self) -> f64 => 1.0;
+    fn as<f64>(&self) -> f64 => 2.0;    //~ overlap
+}
+
+fn case_as_twice() { }
+
+// case: as_get_wrong_index
+// The index of get is a whole number, not a text.
+fn case_as_get_wrong_index() {
+    var t = a"hi";
+    print(t.get("x"));    //~ no-match
+}
+
+// case: as_wrong_return
+class C3 {
+    x: i32;
+
+    fn as<f64>(&self) -> str => "no";    //~ type-mismatch
+}
+
+fn case_as_wrong_return() { }
+
+// case: as_call_two_args
+fn case_as_call_two_args() {
+    var x = as<f64>(1, 2);    //~ wrong-argument-count
+}
+
+// case: conv_cast_none_written
+class Port {
+    number: i32;
+}
+
+fn case_conv_cast_none_written() {
+    var p = cast<Port>(80);    //~ no-method
+}
+
+// case: conv_none_written
+class Color4 {
+    code: i32;
+
+    fn as<str>(&self) -> str => "c";
+}
+
+fn case_conv_none_written() {
+    var c = 5 as Color4;    //~ no-method
+}
+
+// case: conv_as_option
+class Color2 {
+    code: i32;
+
+    fn as<Color2>(@code: i32) -> Option<Color2> => Some(Color2(code));    //~ type-mismatch
+}
+
+fn case_conv_as_option() { }
+
+// case: conv_wrong_arg
+class Color3 {
+    code: i32;
+
+    fn as<Color3>(@code: i32) -> Color3 => Color3(code);
+}
+
+fn case_conv_wrong_arg() {
+    var c = "red".as<Color3>();    //~ type-mismatch
+}
+
+// case: dd_default_default_wrong
+// `fn default => default;` cannot fill a field whose type has no `default()`, and takes no arguments.
+class Plain {
+    pub n: i32;
+}
+class Wants impl Default {
+    pub p: Plain;
+    fn default => default;    //~ missing-field
+}
+class Flag impl Default {
+    pub on: bool;
+    fn default => default;    //~ missing-field
+}
+class Args {
+    pub n: i32;
+    fn default(n: i32) => default;    //~ wrong-argument-count
+}
+fn case_dd_default_default_wrong() { print(1); }
+
+// case: dq_truncate_args
+fn case_dq_truncate_args() {
+    mut d: Deque<i32> = Deque();
+    d.truncate();    //~ missing-argument
+}
+
+// case: dq_sort_unordered
+class Blob { x: i32; fn Blob(x: i32) => default; }
+fn case_dq_sort_unordered() {
+    mut d: Deque<Blob> = Deque();
+    d.sort();    //~ missing-trait
+}
+
+// case: dq_not_mutable
+fn case_dq_not_mutable() {
+    var d: Deque<i32> = Deque();
+    d.clear();    //~ not-mutable
+}
+
+// case: dq_fill_type
+fn case_dq_fill_type() {
+    mut d: Deque<i32> = Deque();
+    d.fill("a");    //~ type-decided
+}
+
+// case: dq_remove_where_result
+fn case_dq_remove_where_result() {
+    mut d: Deque<i32> = Deque();
+    d.remove.where(fn(x) => 1);    //~ type-mismatch
+}
+
+// case: fr_from_arguments_wrong
+// `-> &T from a | b`: what can be written there (spec section 13).
+fn none(a: &str, b: &str) -> &str from c => a;    //~ no-field
+fn plain(a: &str, n: i32) -> &str from n => a;    //~ wrong-kind
+fn value(a: &str, b: &str) -> i32 from a => 1;    //~ wrong-kind
+fn unclear(a: &str, b: &str) -> &str => a;    //~ needs-from
+class Box2 {
+    text: str;
+    fn pick(&self, a: &str) -> &str from other => a;    //~ no-field
+}
+
+// case: g_safe_bound_gets_panicky
+trait Loader {
+    fn load!(&self) -> str;
+}
+
+class File impl Loader! {
+    fn File() => default;
+    fn load!(&self) -> str => Vec[f"file"][0].clone();
+}
+
+fn load_safe<T impl Loader>(x: &T) -> str => x.load();
+
+fn case_g_safe_bound_gets_panicky() {
+    print(load_safe(&File()));    //~ broken-promise
+}
+
+// case: g_bound_not_met
+trait Drawable {
+    fn draw(&self) -> str;
+}
+
+trait Named {
+    fn name(&self) -> str;
+}
+
+class Square impl Drawable {
+    fn draw(&self) -> str => f"s";
+}
+
+fn both<T impl Drawable impl Named>(x: &T) -> str => x.name();
+
+fn case_g_bound_not_met() {
+    var s = Square();
+    print(both(&s));    //~ missing-trait
+}
+
+// case: g_copy_bound_not_met
+fn dup<T impl Copy>(x: T) -> (T, T) => (x, x);
+
+fn case_g_copy_bound_not_met() {
+    print(dup(f"a"));    //~ missing-trait
+}
+
+// case: g_trait_as_type
+trait Drawable2 {
+    fn draw(&self) -> str;
+}
+
+fn show(x: &Drawable2) -> str => x.draw();    //~ needs-any
+
+fn case_g_trait_as_type() { }
+
+// case: g_compare_without_bound
+fn bigger<T>(a: &T, b: &T) -> bool => a > b;    //~ no-method
+
+fn case_g_compare_without_bound() { }
+
+// case: g_method_not_in_bound
+trait Drawable3 {
+    fn draw(&self) -> str;
+}
+
+fn show2<T impl Drawable3>(x: &T) -> str => x.name();    //~ no-method
+
+fn case_g_method_not_in_bound() { }
+
+// case: g_print_t
+trait Drawable4 {
+    fn draw(&self) -> str;
+}
+
+fn show3<T impl Drawable4>(x: &T) {
+    print(x);    //~ no-method
+}
+
+fn case_g_print_t() { }
+
+// case: g_operator_bound_not_yet
+fn sum<T impl Index>(a: T, b: T) -> T => a;    //~ unknown-name
+
+fn case_g_operator_bound_not_yet() { }
+
+// case: g_two_types
+fn pick<T>(a: T, b: T) -> T => a;
+
+fn case_g_two_types() {
+    print(pick(1, f"a"));    //~ type-mismatch
+}
+
+// case: g_cannot_infer
+fn empty<T>() -> Vec<T> => Vec[];
+
+fn case_g_cannot_infer() {
+    var v = empty();    //~ type-unknown
+}
+
+// case: g_unknown_bound
+trait Drawable5 {
+    fn draw(&self) -> str;
+}
+
+fn show4<T impl Drawabel>(x: &T) -> str => f"";    //~ unknown-name
+
+fn case_g_unknown_bound() { }
+
+// case: g_class_as_bound
+class Circle {
+    r: i32;
+}
+
+fn show5<T impl Circle>(x: &T) { }    //~ wrong-kind
+
+fn case_g_class_as_bound() { }
+
+// case: gbc_variant_unknown
+// GB4 (a trait can ask for catalog variants)
+// The trait asks for `sort` and `sort.by_key` only.
+trait Sortable<T> {
+    cat fn sort {
+        fn sort(&mut self);
+        fn by_key(&mut self, key: fn(&T) -> i64);
+    }
+}
+fn tidy<S impl Sortable<i32>>(s: &mut S) {
+    s.sort.reversed();    //~ no-method
+}
+fn case_gbc_variant_unknown() {
+    print(1);
+}
+
+// case: gbn_iterator_no_items
+// GB5 S3 (Iterator is a declaration)
+// The header must say the type of the items.
+class C4 impl Iterator {    //~ wrong-argument-count
+    n: i32;
+    fn next(&mut self) -> Option<i32> => None;
+}
+
+fn case_gbn_iterator_no_items() {
+    print(2);
+}
+
+// case: gbn_own_as_not_shown
+// GB5 S5
+// The program's own trait `As<T>` is not the library's, so the bound `As<str>` does not make `T` showable.
+trait As<T> { fn label(&self) -> T; }
+class Tag impl As<str> {
+    pub name: str;
+    fn label(&self) -> str => .name.clone();
+}
+fn show6<T impl As<str>>(x: &T) {
+    print(x);    //~ no-method
+}
+fn case_gbn_own_as_not_shown() {
+    show6(&Tag { name: "a" });
+}
+
+// case: gn_generic_numbers_wrong
+// What a type argument cannot do without its bound, and what the result of `abs.diff` is not.
+fn case_no_bound<T>(x: T) -> str => f"{x}";    //~ no-method
+
+fn case_no_bound_inside<T>(x: &[T]) -> str => f"{x}";    //~ no-method
+
+fn case_no_bound_format<T>(x: T) -> str => f"{x:>5}";    //~ no-method
+
+fn case_no_bound_as<T>(x: T) -> str => x as str;    //~ no-method
+
+fn case_no_bound_number<T impl Copy>(x: T) -> i64 => x as i64;    //~ not-supported
+
+fn case_unsigned_is_not_t<T impl Integer>(a: T, b: T) -> T => a.abs.diff(b);    //~ type-mismatch
+
+fn case_unsigned_beside_t<T impl Integer>(a: T, b: T) -> bool => a.abs.diff(b) == a;    //~ type-mismatch
+
+fn case_precision<T impl Integer>(x: T) -> str => f"{x:.2}";    //~ bad-format
+
+fn case_decimal_line<T impl Integer>(x: T) -> T => x.abs.diff(x).sqrt();    //~ no-method
+
+fn case_no_operator<T impl Integer>(a: T, b: T) -> T => a + b;    //~ no-method
+
+// case: gp_no_arguments
+open class Box22<T> {
+    pub item: T;
+    pub fn Box22(item: T) => Box22 { item };
+}
+
+class A inher Box22 {    //~ wrong-argument-count
+    fn A() => A { item: 1 };    //~ no-field
+}
+
+// case: gp_wrong_count
+open class Box23<T> {
+    pub item: T;
+    pub fn Box23(item: T) => Box23 { item };
+}
+
+class A2 inher Box23<i32, i32> {    //~ wrong-argument-count
+    fn A2() => A2 { item: 1 };    //~ no-field
+}
+
+// case: gq_wrong_count
+open class Box24<T impl Copy> {
+    pub item: T;
+    pub fn Box24(item: T) => Box24 { item };
+}
+
+class Tagged<U impl Copy> inher Box24<U, U> {    //~ wrong-argument-count
+    pub fn Tagged(item: U) => Tagged { item };    //~ no-field
+}
+
+fn main() { }

@@ -1,0 +1,102 @@
+// Traits. Each case prints its own lines, in the order of `main`.
+
+// case: trait_arguments_in_block
+// A trait with type arguments goes on a type that exists, in a block, as it goes in the header of a class (section 6).
+trait Holder<T> {
+    fn held(&self) -> T;
+}
+trait NamedHolder<T> impl Holder<T> {
+    fn name(&self) -> str;
+}
+struct Point { x: i32; y: i32; }
+union Shape { Circle(i32), Dot }
+struct Pair<T> { a: T; b: T; }
+Point impl Holder<i32> { fn held(&self) -> i32 => self.x; }
+Shape impl Holder<str> { fn held(&self) -> str => "shape"; }
+i32 impl NamedHolder<i64> {
+    fn held(&self) -> i64 => 7;
+    fn name(&self) -> str => "int";
+}
+Pair<T impl Clone> impl Holder<T> { pub fn held(&self) -> T => self.a.clone(); }
+bool impl Holder<bool> { fn held(&self) -> bool => !*self; }
+char impl Holder<str> { fn held(&self) -> str => f"<{self}>"; }
+fn held_any(h: &any Holder<i32>) -> i32 => h.held();
+fn named_any(h: &any NamedHolder<i64>) -> str => f"{h.name()} {h.held()}";
+fn held_of<T, H impl Holder<T>>(h: &H) -> T => h.held();
+
+fn trait_arguments_in_block_case() {
+    var p = Point(1, 2);
+    print(p.held(), held_any(&p), held_of(&p));
+    print(Shape.Dot.held(), held_of(&Shape.Circle(1)));
+    print(4.held(), 4.name(), held_of(&4), named_any(&4));
+    var pair = Pair("a", "b");
+    print(pair.held(), held_of(&pair));
+    print(true.held(), 'c'.held(), held_of(&false), held_of(&'d'));
+}
+
+// case: trait_on_ascii
+// A trait goes on `ascii` as it goes on `str`: every built-in type that has a name can take one (section 6).
+trait Named {
+    fn name(&self) -> str;
+    fn loud(&self) -> str => f"{self.name()}!";
+}
+ascii impl Named { fn name(&self) -> str => f"ascii {self.len()}"; }
+fn direct(s: &ascii) -> str => s.name();
+fn show<N impl Named>(n: &N) -> str => n.name();
+fn show_any(n: &any Named) -> str => n.name();
+
+fn trait_on_ascii_case() {
+    var owned = a"abc";
+    print(owned.name(), direct(&owned), a"xy".name(), owned.loud());
+    print(show(&owned), show_any(&owned));
+}
+
+// case: trait_on_list_and_option
+// A trait goes on a built-in type with type arguments, under a condition on them (section 6):
+// `Vec<T impl Drawable> impl Drawable { ... }`. The same for `Option` and `Result`.
+trait Drawable {
+    fn draw(&self) -> str;
+    fn twice(&self) -> str => f"{self.draw()}{self.draw()}";
+}
+i32 impl Drawable { fn draw(&self) -> str => f"<{self}>"; }
+class Dot impl Drawable {
+    fn Dot() => default;
+    fn draw(&self) -> str => ".";
+}
+Vec<T impl Drawable> impl Drawable {
+    fn draw(&self) -> str {
+        mut out = "[";
+        for item in self { out = f"{out}{item.draw()}"; }
+        f"{out}]"
+    }
+}
+Option<T impl Drawable> impl Drawable {
+    fn draw(&self) -> str {
+        match self {
+            var Some(item) => item.draw(),
+            None => "-",
+        }
+    }
+}
+fn show2<D impl Drawable>(d: &D) -> str => d.draw();
+fn show_any2(d: &any Drawable) -> str => d.draw();
+
+fn trait_on_list_and_option_case() {
+    var xs = [1, 2, 3];
+    var dots = [Dot(), Dot()];
+    var nested = [Vec[1], Vec[2, 3]];
+    var maybe: Option<i32> = Some(4);
+    var nothing: Option<i32> = None;
+    print(xs.draw(), dots.draw(), nested.draw(), xs.twice());
+    var both = [maybe, nothing];
+    print(maybe.draw(), nothing.draw(), both.draw());
+    print(show2(&xs), show2(&maybe), show_any2(&xs), show_any2(&dots));
+    // A list that is written out.
+    print([7, 8].draw(), [maybe, nothing].draw(), [0; 2].draw());
+}
+
+fn main() {
+    trait_arguments_in_block_case();
+    trait_on_ascii_case();
+    trait_on_list_and_option_case();
+}

@@ -1,0 +1,122 @@
+// The methods of numbers (docs/library.md section 6), as lines of std text (docs/core_sig_plan.md, C23). Their Rust is in
+// src/native.rs. `$Num<T>` is every number, `$Num<T impl Integer>` the whole numbers and `$Num<T impl Float>` the decimals.
+$Num<T> {
+    // `big.to.capped<i32>()`: the largest or the smallest value of the written type, when the number does not fit.
+    pub const native fn to.capped<U impl $Number>(self) -> U;
+    pub const native fn max(self, b: T) -> T;
+    pub const native fn min(self, b: T) -> T;
+    pub const native fn clamp(self, low: T, high: T) -> T;
+    pub const native fn abs(self) -> T;
+    pub const native fn sign(self) -> T;
+    pub const native fn positive?(self) -> bool;
+    pub const native fn negative?(self) -> bool;
+    // The type without a sign and with the same size. A decimal keeps its type.
+    pub const native fn abs.diff(self, b: T) -> $Unsigned<T>;
+    pub const native fn midpoint(self, b: T) -> T;
+    // The function of `==`.
+    pub const native fn equals(self, b: T) -> bool;
+}
+$Num<T impl Integer> {
+    pub const native fn power(self, n: u64) -> T;
+    pub const native fn power.checked(self, n: u64) -> Option<T>;
+    pub const native fn power.capped(self, n: u64) -> T;
+    pub const native fn power.wrapping(self, n: u64) -> T;
+    pub const native fn rem.positive(self, m: T) -> Option<T>;
+    pub const native fn div.floor(self, b: T) -> Option<T>;
+    pub const native fn div.ceil(self, b: T) -> Option<T>;
+    pub const native fn multiple_of?(self, b: T) -> bool;
+    pub const native fn next_multiple_of(self, b: T) -> Option<T>;
+    pub const native fn sqrt.floor(self) -> Option<T>;
+    pub const native fn log2(self) -> Option<i32>;
+    pub const native fn log10(self) -> Option<i32>;
+    pub const native fn log(self, base: T) -> Option<i32>;
+    pub const native fn power_of_two?(self) -> bool;
+    pub const native fn next_power_of_two(self) -> Option<T>;
+    // A position is any whole number. One outside the number changes nothing, and `bit.on?` gives `false`.
+    pub const native fn bit.on?<N impl Integer>(self, i: N) -> bool;
+    pub const native fn bit.set~<N impl Integer>(self, i: N) -> T;
+    pub const native fn bit.clear~<N impl Integer>(self, i: N) -> T;
+    bit.set~ syn bit.with;
+    bit.clear~ syn bit.without;
+    pub const native fn bit.set<N impl Integer>(&mut self, i: N);
+    pub const native fn bit.clear<N impl Integer>(&mut self, i: N);
+    pub const native fn bit.left<N impl Integer>(self, n: N) -> T;
+    pub const native fn bit.right<N impl Integer>(self, n: N) -> T;
+    pub const native fn bit.and(self, b: T) -> T;
+    pub const native fn bit.or(self, b: T) -> T;
+    pub const native fn bit.xor(self, b: T) -> T;
+    pub const native fn bit.count(self) -> i32;
+    pub const native fn bit.not(self) -> T;
+    pub const native fn bit.leading_zeros(self) -> i32;
+    pub const native fn bit.trailing_zeros(self) -> i32;
+    pub const native fn bit.leading_ones(self) -> i32;
+    pub const native fn bit.trailing_ones(self) -> i32;
+    pub const native fn bit.highest(self) -> Option<i32>;
+    pub const native fn bit.lowest(self) -> Option<i32>;
+    pub const native fn bit.width(self) -> i32;
+    pub const native fn bit.reverse(self) -> T;
+    pub const native fn bit.left.wrapping<N impl Integer>(self, n: N) -> T;
+    pub const native fn bit.right.wrapping<N impl Integer>(self, n: N) -> T;
+    // The functions of the operators: `None` when the answer does not fit.
+    pub const native fn add(self, b: T) -> Option<T>;
+    pub const native fn add.capped(self, b: T) -> T;
+    pub const native fn add.wrapping(self, b: T) -> T;
+    pub const native fn sub(self, b: T) -> Option<T>;
+    pub const native fn sub.capped(self, b: T) -> T;
+    pub const native fn sub.wrapping(self, b: T) -> T;
+    pub const native fn mul(self, b: T) -> Option<T>;
+    pub const native fn mul.capped(self, b: T) -> T;
+    pub const native fn mul.wrapping(self, b: T) -> T;
+    pub const native fn div(self, b: T) -> Option<T>;
+    pub const native fn rem(self, b: T) -> Option<T>;
+    pub const native fn neg(self) -> Option<T>;
+    pub const native fn neg.capped(self) -> T;
+    pub const native fn neg.wrapping(self) -> T;
+    pub const native fn cmp(self, b: T) -> Ordering;
+}
+$Num<T impl Float> {
+    // `x.to.round<i32>()`: a whole number of the written type.
+    pub const native fn to.round<U impl Integer>(self) -> U;
+    pub const native fn to.floor<U impl Integer>(self) -> U;
+    pub const native fn to.ceil<U impl Integer>(self) -> U;
+    pub const native fn power(self, n: i32) -> T;
+    pub const native fn power(self, n: T) -> T;
+    pub const native fn sqrt(self) -> T;
+    pub const native fn cbrt(self) -> T;
+    pub const native fn hypot(self, b: T) -> T;
+    pub const native fn exp(self) -> T;
+    pub const native fn ln(self) -> T;
+    pub const native fn log2(self) -> T;
+    pub const native fn log10(self) -> T;
+    pub const native fn log(self, base: T) -> T;
+    pub const native fn sin(self) -> T;
+    pub const native fn cos(self) -> T;
+    pub const native fn tan(self) -> T;
+    pub const native fn asin(self) -> T;
+    pub const native fn acos(self) -> T;
+    pub const native fn atan(self) -> T;
+    pub const native fn atan2(self, x: T) -> T;
+    pub const native fn sinh(self) -> T;
+    pub const native fn cosh(self) -> T;
+    pub const native fn tanh(self) -> T;
+    pub const native fn round(self) -> T;
+    pub const native fn floor(self) -> T;
+    pub const native fn ceil(self) -> T;
+    pub const native fn trunc(self) -> T;
+    pub const native fn fract(self) -> T;
+    pub const native fn to.degrees(self) -> T;
+    pub const native fn to.radians(self) -> T;
+    pub const native fn nan?(self) -> bool;
+    pub const native fn infinite?(self) -> bool;
+    pub const native fn finite?(self) -> bool;
+    pub const native fn cmp.total(self, b: T) -> Ordering;
+    pub const native fn mul_add(self, a: T, b: T) -> T;
+    pub const native fn copysign(self, b: T) -> T;
+    pub const native fn add(self, b: T) -> T;
+    pub const native fn sub(self, b: T) -> T;
+    pub const native fn mul(self, b: T) -> T;
+    pub const native fn div(self, b: T) -> T;
+    pub const native fn rem(self, b: T) -> T;
+    pub const native fn neg(self) -> T;
+    pub const native fn cmp(self, b: T) -> Option<Ordering>;
+}

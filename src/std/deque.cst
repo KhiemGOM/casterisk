@@ -1,0 +1,237 @@
+// Deque<T> of std, written in C* (docs/deque_plan.md, Plan D). Two plain lists: `front` holds the first items with the
+// FIRST item on top (so it is the reverse of the deque order), `back` holds the last items with the LAST item on top.
+// A push or a pop at an end is a push or a pop of one list. When the list that a pop needs is empty, half of the other
+// list moves over (each item moves once per switch of side, so the cost per call is O(1) on average). A ring of `Option` was 2 times slower than `VecDeque` (docs/deque_plan.md, D3).
+class Deque<T> impl Default {
+    front: Vec<T>;
+    back: Vec<T>;
+
+    pub const fn Deque.new() -> Deque<T> {
+        return Deque { front: Vec[], back: Vec[] };
+    }
+    pub const fn default() -> Self { return Deque(); }
+    pub const fn Deque() -> Deque<T> {
+        return Deque { front: Vec[], back: Vec[] };
+    }
+    pub const fn len(&self) -> usize {
+        return self.front.len() + self.back.len();
+    }
+    pub const fn empty?(&self) -> bool {
+        return self.front.empty?() && self.back.empty?();
+    }
+    // `back` is empty: the oldest half of `front` (its bottom) goes over, in the order of the deque.
+    const fn fill_back(&mut self) {
+        var n = self.front.len();
+        if n == 0 { return; }
+        var m = n - n / 2;
+        if var Some(moved) = self.front.remove.range(0..m) {
+            mut chunk = moved;
+            chunk.reverse();
+            for x in chunk { self.back.push(x); }
+        }
+    }
+    // `front` is empty: the first half of `back` goes over, upside down.
+    const fn fill_front(&mut self) {
+        var n = self.back.len();
+        if n == 0 { return; }
+        var m = n - n / 2;
+        if var Some(moved) = self.back.remove.range(0..m) {
+            mut chunk = moved;
+            chunk.reverse();
+            for x in chunk { self.front.push(x); }
+        }
+    }
+    cat fn push {
+        pub const fn push(&mut self, x: T) {
+            self.back.push(x);
+        }
+        pub const fn first(&mut self, x: T) {
+            self.front.push(x);
+        }
+    }
+    cat fn pop {
+        pub const fn pop(&mut self) -> Option<T> {
+            if self.back.empty?() { .fill_back(); }
+            return self.back.pop();
+        }
+        pub const fn first(&mut self) -> Option<T> {
+            if self.front.empty?() { .fill_front(); }
+            return self.front.pop();
+        }
+    }
+    pub const fn first(&self) -> Option<&T> {
+        return .get(0);
+    }
+    pub const fn last(&self) -> Option<&T> {
+        if self.empty?() { return None; }
+        return .get(.len() - 1);
+    }
+    pub const fn get(&self, i: usize) -> Option<&T> {
+        var f = self.front.len();
+        if i < f {
+            trust { return self.front.get(f - 1 - i); }
+        }
+        return self.back.get(i - f);
+    }
+    pub const fn clear(&mut self) {
+        self.front.clear();
+        self.back.clear();
+    }
+    // `d[i]`: the position must be there, or it panics.
+    pub const fn []!(&self, i: usize) -> &T {
+        trust { return .get(i).unwrap!(); }
+    }
+    pub const fn []!(&mut self, i: usize) -> &mut T {
+        trust { return .place(i).unwrap!(); }
+    }
+    // The item at a position, to change.
+    const fn place(&mut self, i: usize) -> Option<&mut T> {
+        var f = self.front.len();
+        if i < f {
+            trust { return self.front.get.&mut(f - 1 - i); }
+        }
+        return self.back.get.&mut(i - f);
+    }
+    // Every item, as a borrow, in order.
+    const fn refs(&self) -> Vec<&T> {
+        mut out: Vec<&T> = Vec[];
+        var f = self.front.len();
+        mut i = f;
+        while i > 0 {
+            i -= 1;
+            trust { out.push(self.front.get(i).unwrap!()); }
+        }
+        for x in &self.back { out.push(x); }
+        return out;
+    }
+    // Every item, with the right to change it, in order.
+    const fn refs_mut(&mut self) -> Vec<&mut T> {
+        mut out: Vec<&mut T> = Vec[];
+        for x in &mut self.front { out.push(x); }
+        out.reverse();
+        for x in &mut self.back { out.push(x); }
+        return out;
+    }
+    // The list methods of a `Deque` (`d.map(f)`, `d.max()`, `d.rev()` ...) are the ones of this list of borrows. The compiler
+    // writes `d.map(f)` as `d.$view().map(f)` for a class of std that has a `$view`.
+    pub const fn $view(&self) -> Vec<&T> => .refs();
+    cat fn iter {
+        pub const fn &(&self) -> impl $Iter<&T> => .refs().iter();
+        pub const fn &mut(&mut self) -> impl $Iter<&mut T> => .refs_mut().iter();
+        pub const fn iter(self) -> impl $Iter<T> {
+            mut me = self;
+            return me.take_all().iter();
+        }
+    }
+    // Every item, in order, taken out. The deque is empty after it.
+    const fn take_all(&mut self) -> Vec<T> {
+        mut out = replace(&mut self.front, Vec[]);
+        out.reverse();
+        var rest = replace(&mut self.back, Vec[]);
+        for x in rest { out.push(x); }
+        return out;
+    }
+    // Puts the items back at the end, in order.
+    const fn put_all(&mut self, items: Vec<T>) {
+        for x in items { self.back.push(x); }
+    }
+    pub const fn swap(&mut self, i: usize, j: usize) -> Result<void, OutOfRange> {
+        var n = .len();
+        if i >= n || j >= n { return Err(OutOfRange); }
+        var f = self.front.len();
+        // In the same list the two places swap where they are; across the two lists the items go out and in again.
+        if i < f && j < f {
+            trust { self.front.swap(f - 1 - i, f - 1 - j); }
+        } else if i >= f && j >= f {
+            trust { self.back.swap(i - f, j - f); }
+        } else {
+            mut v = .take_all();
+            trust { v.swap(i, j); }
+            .put_all(v);
+        }
+        return Ok();
+    }
+    pub const fn swap!(&mut self, i: usize, j: usize) {
+        trust { .swap(i, j).unwrap!(); }
+    }
+    pub const fn reverse(&mut self) {
+        mut v = .take_all();
+        v.reverse();
+        .put_all(v);
+    }
+    pub const fn rotate(&mut self, k: usize) {
+        var n = .len();
+        if n == 0 { return; }
+        mut by = 0usize;
+        trust { by = k % n; }
+        mut v = .take_all();
+        v.rotate(by as isize);
+        .put_all(v);
+    }
+    cat fn remove {
+        pub const fn remove(&mut self, i: usize) -> Option<T> {
+            if i >= .len() { return None; }
+            var f = self.front.len();
+            if i < f { return self.front.remove(f - 1 - i); }
+            return self.back.remove(i - f);
+        }
+        pub const fn where(&mut self, f: fn(&T) -> bool) {
+            mut v = .take_all();
+            v.remove.where(f);
+            .put_all(v);
+        }
+    }
+    pub const fn truncate(&mut self, n: usize) {
+        while .len() > n { .pop(); }
+    }
+}
+
+Deque<T impl Comparable> {
+    pub const fn sort(&mut self) {
+        mut v = .take_all();
+        v.sort();
+        .put_all(v);
+    }
+}
+
+Deque<T impl Equatable> {
+    pub const fn dedup(&mut self) {
+        mut v = .take_all();
+        v.dedup();
+        .put_all(v);
+    }
+}
+// No `==` on a `Deque` (the first built-in one had none either).
+
+Deque<T impl Clone> {
+    const fn clone => default;
+    pub const fn fill(&mut self, x: T) {
+        for item in &mut self.front { *item = x.clone(); }
+        for item in &mut self.back { *item = x.clone(); }
+    }
+}
+
+Deque<T impl As<str>> {
+    const fn as<str>(&self) -> str {
+        var shown = .refs();
+        return f"{shown}";
+    }
+}
+
+// `$view` for items that are copied: the list methods then see the numbers, not borrows of them.
+Deque<T impl Copy> {
+    pub const fn $copies(&self) -> Vec<T> {
+        mut out: Vec<T> = Vec[];
+        for x in .refs() { out.push(x.clone()); }
+        return out;
+    }
+}
+
+// `[d...]` and `[&d...]`: the items, copied (the compiler writes the call, as for a `Map`).
+Deque<T impl Clone> {
+    pub const fn to_spread(&self) -> Vec<T> {
+        mut out: Vec<T> = Vec[];
+        for x in .refs() { out.push(x.clone()); }
+        return out;
+    }
+}

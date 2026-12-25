@@ -1,0 +1,36 @@
+// The global names of std that stand on a piece of Rust (Plan C22, spec section 13, library.md section 7). A block is loaded when
+// the program names something in it, and a name that the program declares itself stays the program's (`stdc.rs::add_blocks`).
+
+// `Shared`: several names for one object, checked while running. `look` fails while someone edits, `edit` while anyone looks or
+// edits. A `Weak` does not keep the object alive.
+pub native class Shared<T> {
+    const fn clone => delete;
+    pub const fn Shared(value: T) -> Shared<T>;
+    pub const fn share(&self) -> Shared<T>;
+    pub const fn weak(&self) -> Weak<T>;
+    pub const fn look(&self) -> Option<&T>;
+    pub const fn look!(&self) -> &T;
+    pub const fn edit(&self) -> Option<&mut T>;
+    pub const fn edit!(&self) -> &mut T;
+}
+pub native class Weak<T> {
+    const fn clone => delete;
+    pub const fn Weak() -> Weak<T>;
+    pub const fn open(&self) -> Option<Shared<T>>;
+}
+
+pub const native fn replace<T>(place: &mut T, value: T) -> T;
+
+pub const fn take<T impl Default>(place: &mut T) -> T => replace(place, T.default());
+
+pub const fn drop<T>(value: T) { }
+
+pub const native fn todo!(why: &str = "") -> $never;
+
+// How many bytes a value of this type takes.
+pub const native fn size_of<T>() -> usize;
+
+// The bigger and the smaller of two values. A decimal that is no number (`NAN`) loses. Of two equal ones `max` gives the second
+// and `min` the first, as in Rust.
+pub const fn max<T impl Comparable>(a: T, b: T) -> T => if a > b || b != b { a } else { b };
+pub const fn min<T impl Comparable>(a: T, b: T) -> T => if b < a || a != a { b } else { a };

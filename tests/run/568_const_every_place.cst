@@ -1,0 +1,72 @@
+// A constant stands wherever a value must be known while compiling (docs/const_fn_plan.md).
+const N = 7;
+const TYPED: i64 = 9;
+const SIZE = 3;
+const LOW = -7;
+const LETTER = 'b';
+const WORD = "two";
+
+cat set {
+    pub const DEEP = 11;
+    pub const WIDE: usize = 2;
+}
+import set.WIDE;
+import set.DEEP syn DEPTH;
+
+const fn sq(n: i64) -> i64 => n * n;
+const CALLED = sq(4);
+
+class Mod<const n: i64> impl Copy {
+    pub v: i64;
+    pub fn Mod(v: i64) => Mod { v: v % n };
+    pub fn size(&self) -> i64 => n;
+    pub fn next(&self) -> Mod<n> => Mod<n>(.v + 1);
+}
+
+class Shift<const n: i64> {
+    pub v: i64;
+    pub fn Shift(v: i64) => default;
+    // The `const` argument goes on to a function and to another class.
+    pub fn plus(&self) -> i64 => .v + roll(n) + Mod<n>(1).size();
+}
+
+Mod<N> syn Num;
+Mod<DEPTH> syn Deep;
+
+struct Row { xs: [i32; SIZE]; }
+enum Level { Low = SIZE, High }
+
+fn roll(const sides: i64) -> i64 => sides;
+fn twice(const k: i64) -> i64 => roll(k) * 2;
+fn named(const sides: i64, plus: i64) -> i64 => sides + plus;
+fn width(m: &Mod<DEPTH>) -> i64 => m.size();
+fn total(xs: &[i32; SIZE]) -> i32 => xs[0] + xs[1] + xs[2];
+fn wide(xs: &[i32; WIDE]) -> i32 => xs[1];
+fn deep(xs: &[i32; set.WIDE]) -> i32 => xs[0];
+// The type argument is nearer than a constant with its name.
+const near = 100;
+fn hides(const near: i64) -> i64 => Mod<near>(1).size();
+
+fn main() {
+    // -- a type argument
+    print(Mod<N>(8).size(), Mod<TYPED>(1).size(), Mod<set.DEEP>(1).size(), Mod<CALLED>(1).size());
+    print(Mod<LOW>(1).size(), Mod<-7>(1).size(), Mod<i64.MAX>(1).size());
+    print(Num(8).v, Deep(12).v, width(&Mod<11>(1)), hides(5));
+    var same: Mod<7> = Mod<N>(3);
+    var list: Vec<Mod<N>> = Vec[same, Num(9)];
+    print(same.next().v, list.len());
+
+    // -- a size
+    var row: [i32; SIZE] = [1, 2, 3];
+    print(total(&row), Row([4, 5, 6]).xs[2], [0; SIZE].len(), wide(&[1, 2]), deep(&[3, 4]));
+
+    // -- a `const` argument
+    print(roll(N), twice(N), named(plus: 1, sides: N), named(sides: 3, plus: 1), Shift<N>(1).plus());
+
+    // -- an enum, a pattern, a key
+    print(Level.High as i32);
+    match 'b' { LETTER => print("letter"), _ => print("other") }
+    match 2 { 0..SIZE => print("small"), _ => print("big") }
+    var map = [WORD: 2, "three": SIZE];
+    print(map["two"], map[WORD], map["three"]);
+}

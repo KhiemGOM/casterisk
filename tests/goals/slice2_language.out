@@ -1,0 +1,20 @@
+2
+3
+5
+7
+11
+13
+17
+19
+23
+29
+done in 532 steps
+-12
+done in 1 steps
+error: cannot work out 1 / 0
+error: there is no `b`
+error: line 1: never ended
+error: line 1: an `end` too many
+error: did not expect `3`
+error: `99999999999999999999` is too big
+error: line 1: what is `dance`?

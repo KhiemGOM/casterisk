@@ -1,0 +1,5 @@
+hello 5
+not ascii: WrongValue("zébra")
+zébra
+2
+Ended

@@ -1,0 +1,17 @@
+// Importing several things with braces (section 4, "Importing several things").
+cat geometry {
+    pub fn area(side: i32) -> i32 => side * side;
+    pub fn perimeter(side: i32) -> i32 => side * 4;
+    pub cat shapes {
+        pub fn dot() -> i32 => 1;
+        pub const SIDES = 3;
+    }
+}
+
+import geometry.{area, perimeter syn around,};
+import geometry.{shapes.dot as one};
+import geometry.shapes.{SIDES};
+
+fn main() {
+    print(area(3), around(3), one(), SIDES);
+}

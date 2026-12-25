@@ -1,0 +1,16 @@
+fn queens(size: i32, row: i32, cols: i32, left: i32, right: i32) -> i32 {
+    if row == size { return 1; }
+    mut count = 0;
+    for col in 0..size {
+        var a = row + col;
+        var b = row - col + size;
+        if cols.bit.on?(col) || left.bit.on?(a) || right.bit.on?(b) { continue; }
+        count += queens(size, row + 1, cols.bit.with(col), left.bit.with(a), right.bit.with(b));
+    }
+    count
+}
+
+fn main() {
+    print(queens(6, 0, 0, 0, 0));       // 4
+    print(queens(8, 0, 0, 0, 0));       // 92
+}

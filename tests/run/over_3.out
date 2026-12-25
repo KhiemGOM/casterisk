@@ -1,0 +1,70 @@
+own number 2 own
+number 3 number 1
+number 7 number 7
+own number 4 number 5
+number 8 number 8
+own number 7 number 6 number 7
+own bool bool
+number number number
+any any any
+number any number any number any
+number number
+any b
+numbernumbernumber anyanyany 3 number 1 any
+WOOF/any list 1/list 1
+num num
+num
+num
+number
+any
+2 2 1
+one many
+bag of number
+bag of text
+bag of any
+[bag of number, bag of number]
+Some(bag of text)
+bag of number bag of any <bag of number> <bag of any>
+crate with bag of number
+Two(a: bag of number, b: bag of text)
+pup of text and number false true
+bag of any
+clone number
+clone number
+true false true
+[1, 2, 3]
+named number
+named any
+drop any
+drop text
+drop number
+end
+["number", "number"]
+text
+3 any 3 any true
+number number number any
+number/number true false any/any
+Hold(p: number/number, q: 3) Hold(p: text/text, q: 4)
+4 number
+B any
+A any
+B number
+A number
+[(1, Some(text/text))]
+any/any number/number
+[number] true
+1 eats bone dog eats 2 yes
+grow x
+7 dog hears 3 pet hears b dog hears true
+dog hears 1, pet hears a
+pet hears 1, pet hears a
+number own own own list
+number 1 text a text lo1 text lo2 number 7 text c number 3
+any number 1, was any any any number 1, was any letter any
+number 1, was any letter any
+i sx twice 
+slo
+bird
+b5 nest w w
+mid i mid i low b, mid b mid i low b, mid b mid i mid b
+twice twice twice twice

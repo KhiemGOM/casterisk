@@ -1,0 +1,38 @@
+// Library traits that are plain C* text, in blocks (`src/stdc.rs`, `add_blocks`).
+
+// `impl Default` (spec section 5, "Default values"): the type has a value that stands for "nothing yet".
+// also named: default
+trait Default { fn default() -> Self; }
+i8 impl Default { fn default() -> i8 => 0; }
+i16 impl Default { fn default() -> i16 => 0; }
+i32 impl Default { fn default() -> i32 => 0; }
+i64 impl Default { fn default() -> i64 => 0; }
+isize impl Default { fn default() -> isize => 0; }
+u8 impl Default { fn default() -> u8 => 0; }
+u16 impl Default { fn default() -> u16 => 0; }
+u32 impl Default { fn default() -> u32 => 0; }
+u64 impl Default { fn default() -> u64 => 0; }
+usize impl Default { fn default() -> usize => 0; }
+f32 impl Default { fn default() -> f32 => 0.0; }
+f64 impl Default { fn default() -> f64 => 0.0; }
+str impl Default { fn default() -> str => ""; }
+ascii impl Default { fn default() -> ascii => a""; }
+Vec<T> impl Default { fn default() -> Vec<T> => Vec[]; }
+Option<T> impl Default { fn default() -> Option<T> => None; }
+
+// `class_name()`: the name of the class of a value, the real one also behind a parent or an `any`. Every class takes this
+// trait without writing it. `=> default` on a method of a trait of std means that: each class gets the method, and its body
+// is the name. A class that writes the method itself keeps its own. A `struct` cannot take a trait yet, so it has none.
+// also named: class_name
+trait ClassName { fn class_name(&self) -> str => default; }
+
+// `x.unwrap.or_default()`: the good value, or the empty one of the type (spec section 5).
+// also named: or_default
+$Unwrap<T impl Default> {
+    pub fn unwrap.or_default(self) -> T => match self { var Some(x) => x, None => T.default() };
+}
+
+// What `to:` of `print` takes (library.md section 8): a `str`, a `File`, a class of your own.
+// also named: to:
+trait Writer { fn write(&mut self, text: &str); }
+str impl Writer { fn write(&mut self, text: &str) { self.push(text); } }

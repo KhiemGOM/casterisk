@@ -1,0 +1,62 @@
+0 0 0
+1608637542 3421126067
+Some(1) Some(1)
+Some(22) Some(22)
+Some(2664942582) Some(2664942582)
+None None
+0.06830684821593336 0.06830684821593336
+7.874954168899585 11.14434815953652 1.7383475340463974
+7.874954168899585 11.14434815953652 1.7383475340463974
+true true true
+true true true
+true 5
+0
+Some(4) Some(0)
+None None
+None
+None
+None
+Some(0)
+0 0 0
+13930160852258120406 11788048577503494824
+Some(5) Some(5)
+Some(94) Some(94)
+Some(-2295514313792891298) Some(-2295514313792891298)
+None None
+0.1657131126044567 0.1657131126044567
+8.833007969064326 12.615997675478905 0.7996067892760546
+8.833007969064326 12.615997675478905 0.7996067892760546
+true true true
+true true true
+0
+true 5
+Some("cat.final.png") Some("cat.final") Some("png") Some("art") art/cat.final.jpg art/cat.final
+Some("cat") Some("cat") None Some("") cat.jpg cat
+Some(".hidden") Some(".hidden") None Some("") .hidden.jpg .hidden
+Some("a.b.c") Some("a.b") Some("c") Some("") a.b.jpg a.b
+Some("dir") Some("dir") None Some("") dir.jpg dir
+None None None None / /
+None None None None  
+None None None Some("") .. ..
+None None None Some("x") x/.. x/..
+Some("c.txt") Some("c") Some("txt") Some("a/b") a/b/c.jpg a/b/c
+Some("top.txt") Some("top") Some("txt") Some("/") /top.jpg /top
+Some("b.rs") Some("b") Some("rs") Some("a/") a//b.jpg a//b
+art/cat.png a/b /b
+8 true true false 8
+8
+3 Some("inner")
+Some("moved.txt") Some("notes.txt")
+true
+not found
+not empty
+false
+false
+17
+14
+ann 7|bob 12|end|
+not found
+kept the error
+19
+4
+false

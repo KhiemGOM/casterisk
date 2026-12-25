@@ -1,0 +1,79 @@
+true [10, 40, 30, 20, 50]
+false
+[50, 10, 40, 30, 20]
+[40, 30, 20, 50, 10]
+[10, 40, 30, 20, 50]
+[20, 50, 10, 40, 30]
+Some(10) [50, 40, 30, 20]
+None
+Some([30, 20]) [50, 40]
+None
+Some(5)
+None
+3 2
+true
+100 200
+101 201
+true
+true
+[1, 4, 2, 3]
+[-1.5, 0.25, 2.5]
+[2.5, 0.25, -1.5]
+[1.0, 2.0, 3.0, NaN, NaN]
+[-0.5, 1.5, NaN]
+[0.5, 1.0, 1.5]
+[(0.5, 9), (1.0, 1), (1.0, 2)]
+[None, Some(0.5), Some(2.5)]
+[(0.5, 2), (2.0, 3), (NaN, 1)]
+["ccc", "bb", "a"]
+[4, 3, 1]
+[-1.0, 2.0, NaN]
+[1, 2, 3] ["a", "b"]
+[]
+[1.0, 3.0]
+[3, 1, 2]
+Some(2.5) Some(-1.5)
+Some(NaN) Some(-2.0)
+None None
+Some(5.0) Some(-3.0)
+Some((1.0, 2)) Some(None)
+Some(3) Some("a")
+Some(4) None Some(0) Some(5)
+None
+9 Some(3)
+[3, 1, 2] 3 [1, 2, 3] true 6
+3
+1
+2
+Some(2)
+true false
+2 ["a", "b"]
+3
+3
+true
+5 0
+Some('u') Some('e') None
+true Some('c') [false, false, false, true]
+0 h 1 e 2 y 
+11
+hi ann
+3
+6
+bee! bee
+[3, 4] 20
+[("c", 3), ("a", 2), ("b", 1)]
+[("b", 1), ("a", 2), ("c", 3)]
+1 2 0
+11 100
+8
+Some(3) None
+Some(5) Some(3) 2
+None 5
+Some(4) Some(30)
+8 Some(12)
+Some("bee")
+None
+nothing hit orc for 5 just run a and 2 more
+0 7 7
+1 [2, 3]
+north 1

@@ -1,0 +1,122 @@
+// What a constant that needs a helper program can do wrong (docs/const_fn_plan.md, "A helper program").
+
+//==== not_marked
+// `plain` is found inside a function that says `const fn`.
+fn plain(n: i32) -> Option<i32> => Some(n);
+const fn outer(n: i32) -> Option<i32> => plain(n);    //~ not-const
+const A = outer(3);
+fn main() { }
+//==== prints
+const fn loud(n: i32) -> Option<i32> { print(n); Some(n) }    //~ not-const
+const A = loud(3);
+fn main() { }
+//==== by_name
+fn plain(n: i32) -> i32 => n;
+const A = Some(2).map(plain);    //~ not-const
+fn main() { }
+//==== in_a_trait
+trait Loud { fn cry(&self) -> i32; }
+class Cat impl Loud { pub fn Cat => default; fn cry(&self) -> i32 { print("meow"); 4 } }
+const fn go<T impl Loud>(x: &T) -> Option<i32> => Some(x.cry());    //~ not-const
+const A = go(&Cat());
+fn main() { }
+//==== deeper_in_a_trait
+trait Loud { fn cry(&self) -> i32; }
+class Cat impl Loud { pub fn Cat => default; const fn cry(&self) -> i32 { print("meow"); 4 } }    //~ not-const
+const fn go<T impl Loud>(x: &T) -> Option<i32> => Some(x.cry());
+const A = go(&Cat());
+fn main() { }
+//==== panics
+const fn get!(x: Option<i32>) -> i32 => x.unwrap!();    //~ const-panic
+const A = get!(None);
+fn main() { }
+//==== forever
+const fn stay(n: i32) -> Option<i32> { mut v = Vec[n]; loop { v.reverse(); } }
+const A = stay(1);    //~ not-const
+fn main() { }
+//==== too_deep
+const fn deep(v: &Vec<i32>) -> i32 => deep(v) + 1;
+const A = deep(&Vec[1]);    //~ not-const
+fn main() { }
+//==== overflow
+const fn grow(v: Vec<i32>) -> i32 { mut n = 1; for x in v { n *= x; } n }    //~ const-panic
+const A = grow(Vec[100000, 100000]);
+fn main() { }
+//==== needs_itself_in_a_type
+class Ring<const n: i32> { v: i32; pub const fn Ring(v: i32) => Ring { v: v }; pub const fn get(&self) -> Option<i32> => Some(.v); }
+const N: i32 = Ring<N>(1).get().unwrap.or(2);    //~ cycle
+fn main() { }
+//==== local
+fn main() { const A = Vec[1].len(); print(A); }    //~ not-const
+//==== list
+const A = Vec[1, 2];    //~ not-const
+fn main() { }
+//==== changed_field
+class P { pub x: i32; pub const fn P(x: i32) => P { x: x }; }
+const A = P(1);
+fn main() { A.x = 2; }    //~ not-mutable
+//==== changed_item
+const A = [1, 2];
+fn main() { trust { A[0] = 2; } }    //~ not-mutable
+//==== object_with_drop
+class P impl Drop { pub x: i32; pub const fn P(x: i32) => P { x: x }; fn drop(&mut self) { print("bye"); } }
+const A = P(1);    //~ not-supported
+fn main() { }
+//==== object_with_drop_in_use
+class P impl Drop { pub x: i32; pub const fn P(x: i32) => P { x: x }; fn drop(&mut self) { print("bye"); } }
+const A = P(1);    //~ not-supported
+const B = A.x + 1;
+fn main() { print(A.x, B); }
+//==== parent_with_drop
+open class P impl Drop { pub x: i32; pub const fn P(x: i32) => P { x: x }; fn drop(&mut self) { print("bye"); } }
+class Q inher P { pub const fn Q => Q { x: 1 }; }
+const A = Q();    //~ not-supported
+fn main() { }
+//==== object_with_a_list
+class P { pub all: Vec<i32>; pub const fn P => P { all: Vec[1] }; }
+const A = P();    //~ not-const
+fn main() { }
+//==== object_with_type_arguments
+class P<T> { pub x: T; pub const fn P(x: T) => P { x: x }; }
+const A = P(1);    //~ not-supported
+fn main() { }
+//==== object_that_panics
+class P { pub x: i32; pub const fn P!(x: i32) -> P { P { x: Vec[x].first().unwrap!() / (x + 1) } } }    //~ const-panic
+const A = P!(-1);
+fn main() { }
+//==== object_made_by_a_plain_fn
+class P { pub x: i32; pub fn P(x: i32) => P { x: x }; }
+const A = P(1);    //~ not-const
+fn main() { }
+//==== hidden_field
+cat box { pub class P { x: i32; pub const fn P(x: i32) => P { x: x }; } }
+const A = box.P(1);
+fn main() { print(A.x); }    //~ not-visible
+//==== hidden_field_filled
+cat box { pub class P { x: i32; pub const fn P(x: i32) => P { x: x }; } }
+const A = box.P { x: 1 };    //~ not-visible
+fn main() { }
+//==== object_of_the_wrong_type
+class P { pub x: i32; pub const fn P(x: i32) => P { x: x }; }
+class Q { pub x: i32; }
+const A: Q = P(1);    //~ type-mismatch
+fn main() { }
+//==== borrows
+const A = Vec["a".clone()].first();    //~ not-const
+fn main() { }
+//==== borrows_text
+const A = "a b".to.upper().split.words().last();    //~ not-const
+fn main() { }
+//==== needs_itself
+const fn f(n: i32) -> Option<i32> => if n == 0 { A } else { None };
+const A: Option<i32> = f(0);    //~ cycle
+fn main() { }
+//==== wrong_type
+const A: Option<i32> = Some("a");    //~ type-mismatch
+fn main() { }
+//==== wrong_use
+const A: Option<i32> = Some(1);
+fn main() { var x: Option<i64> = A; }    //~ type-mismatch
+//==== own_error_first
+const A = Some(1);
+fn main() { var x: i32 = "a"; }    //~ type-mismatch

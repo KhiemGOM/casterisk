@@ -1,0 +1,46 @@
+// works for anything with * and one(), such as ModPrime or a matrix
+fn power<T impl MulMonoid>(@base: T, exponent: u64) -> T {
+    mut result = T.one();
+    mut square = base;
+    mut left = exponent;
+    while left > 0 {
+        if left % 2 == 1 { result = result * square; }
+        square = square * square;
+        left = left / 2;
+    }
+    result
+}
+
+class ModPrime<const p: i64> impl Zero, One, Inverse, MulComm, NonzeroInverse, Copy {
+    const assert(prime?(p), f"{p} is not a prime");
+
+    value: i64;
+
+    pub fn ModPrime(value: i64) => ModPrime { value: (value % p + p) % p };
+    fn zero() => ModPrime(0);
+    fn one() => ModPrime(1);
+
+    fn == => default;
+    fn as<str>(&self) -> str => f"{.value}";
+
+    fn +(&self, other: &Self) -> Self => ModPrime(.value + other.value);
+    fn -(&self, other: &Self) -> Self => ModPrime(.value - other.value);
+    fn *(&self, other: &Self) -> Self => ModPrime(.value * other.value);
+
+    fn inverse(&self) -> Option<Self> {
+        if .value == 0 { return None; }
+        Some(.power((p - 2) as u64))
+    }
+
+    // p is a prime, so only zero has no inverse
+    trust fn invertible?(&self) -> bool => .value != 0;
+}
+
+ModPrime<1000000007> syn Num;
+
+fn main!() {
+    print(Num(2).power(100));
+    print(Num(1) / Num(3) * Num(3));
+    print(Vec[Num(1000000006), Num(5)].sum());
+    print(-Num(1));
+}

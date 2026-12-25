@@ -1,0 +1,13 @@
+// `pick(positions)` and its versions of spec section 9, written in C* (docs/std_lazy_plan.md, step Z3). The class borrows the list and reads the
+// positions lazily. The compiler turns a position that is no `usize` (a negative one) into the biggest `usize`, which no list has.
+class CPick<T, P impl $Iter<usize>> {
+    items: &[T];
+    at: P;
+
+    pub const fn CPick.of(items: &[T], at: P) -> CPick<T, P> => CPick { items: items, at: at };
+
+    pub const fn next(&mut self) -> Option<Option<&T>> from .items {
+        var Some(i) = .at.next() else { return None; };
+        return Some(.items.get(i));
+    }
+}

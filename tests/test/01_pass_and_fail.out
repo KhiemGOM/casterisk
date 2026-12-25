@@ -1,0 +1,7 @@
+ok   doubles
+FAIL wrong_on_purpose: 12: assertion failed: left 4, right 5
+FAIL message_shown: 17: assertion failed: n is too big (left 12, right 10)
+ok   needs_no_mark
+FAIL panics: 4: attempt to divide by zero
+FAIL plain_check: 30: assertion failed
+6 tests, 4 failed

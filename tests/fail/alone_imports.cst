@@ -1,0 +1,327 @@
+// Mistakes with imports.
+// Each part after a line `//====` is a program of its own, because the compiler stops at its first mistake.
+
+//==== ds_fenwick_not_comparable
+import std.ds.Fenwick;
+
+class Count impl Zero, Copy {
+    n: i64;
+
+    fn Count(n: i64) => default;
+    fn zero() => Count(0);
+    fn +(&self, other: &Self) -> Self => Count(.n + other.n);
+}
+
+fn main() {
+    var f: Fenwick<Count> = Fenwick(3);
+    print(f.sum.prefix(2).n);  //~ missing-trait
+}
+
+//==== ds_fenwick_text
+import std.ds.Fenwick;
+
+fn main() {
+    var f: Fenwick<str> = Fenwick(3);
+    print(f.sum.prefix(2));  //~ missing-trait
+}
+
+//==== ds_name_taken
+import std.ds.*;    //~ name-taken
+
+class UnionFind {
+    pub;
+    n: i32;
+}
+
+fn main() {
+}
+
+//==== ds_segtree_wrong_item
+import std.ds.SegTree;
+
+fn main() {
+    var data: Vec<i64> = (0..4).map(fn(i) => i).collect();
+    mut tree = SegTree.with(&data, 0, fn(a, b) => a + b);
+    tree.set(1, "seven");  //~ type-decided
+    print(tree.all());
+}
+
+//==== ds_sparse_wrong_join
+import std.ds.SparseTable;
+
+fn main() {
+    var data: Vec<i32> = (0..4).map(fn(i) => i).collect();
+    var table = SparseTable.with(&data, fn(a, b) => a < b);  //~ type-decided
+    print(table.query(0, 2));
+}
+
+//==== ds_unknown_name
+import std.ds.Nope;    //~ unknown-name
+
+fn main() {
+}
+
+//==== im_import_types
+import geo.*;   //~ name-taken
+import geo.Way syn Kind;   //~ name-taken
+import geo.Nope;   //~ unknown-name
+
+pub cat geo {
+    pub struct Out { a: i32; }
+    pub union Way { Up, Down }
+    pub class Kid {
+        n: i32;
+        pub fn Kid.of(n: i32) -> Kid => Kid { n: n };
+        pub fn grow(&mut self, by: i32) { self.n += by; }
+    }
+}
+
+struct Out { b: i32; }
+enum Kind { A, B }
+
+fn main() {
+    mut k = geo.Kid.of(1);
+    k.grow(1, 2);   //~ wrong-argument-count
+    k.grow();   //~ missing-argument
+    k.shrink(1);   //~ no-method
+}
+
+//==== lib_merged_9
+// Merged fail tests. Each case was one file: docs/test_merge_map.md.
+import std.process.*;    //~ name-taken
+
+// case: lib_command_output_taken
+// Output comes with import std.process.*, so a struct of your own with that name clashes, on the line of the import (LB12b).
+struct Output {
+    value: i32;
+}
+fn case_lib_command_output_taken() { }
+
+// case: lib_command_later
+// A Child has wait() and kill() only (LB12c; this test pinned .spawn() as not-supported before).
+fn case_lib_command_later!() {
+    mut child = Command("rustc").spawn!();
+    child.output();    //~ no-method
+}
+
+// case: lib_command_unknown_method
+// A Command has only args, output, status and spawn (LB12b, library.md section 10).
+fn case_lib_command_unknown_method() {
+    var c = Command("rustc").folder("x");    //~ no-method
+}
+
+// case: lib_child_needs_mut
+// A Child needs mut to wait: waiting changes it (LB12c).
+fn case_lib_child_needs_mut!() {
+    var child = Command("rustc").args(["--no-such-flag"]).spawn!();
+    child.wait();    //~ not-mutable
+}
+
+// case: lib_command_args_number
+// The arguments of a Command are texts (LB12b).
+fn case_lib_command_args_number!() {
+    var out = Command("rustc").args([1, 2]).output!();    //~ no-match
+}
+
+// case: lib_command_needs_text
+// Command takes the name of the program as a text (LB12b).
+fn case_lib_command_needs_text() {
+    var c = Command(5);    //~ type-mismatch
+}
+
+// case: lib_exit_code_type
+// exit takes a whole number.
+fn case_lib_exit_code_type() {
+    exit("no");    //~ type-mismatch
+}
+
+// case: lib_env_unknown
+// env has no such function.
+fn case_lib_env_unknown() {
+    print(env.frobnicate());    //~ unknown-name
+}
+
+// case: lib_args_takes_none
+// args takes nothing.
+fn case_lib_args_takes_none() {
+    print(args(1));    //~ wrong-argument-count
+}
+
+fn main() { }
+
+//==== lib_std_clash
+// A function of the program and an imported std function with the same arguments clash on the import line (section 3, rule 7).
+import std.iter.repeat;    //~ overlap
+fn repeat<T impl Clone>(x: T) -> T => x;
+fn main() { print(repeat(1)); }
+
+//==== lib_std_module_later
+// std.net is named in library.md ("waits; the web is far away") but not built; this test pinned std.random.Rng64 before.
+import std.net.*;    //~ not-supported
+fn main() {}
+
+//==== lib_std_unknown_name
+// std.math has no squareroot.
+import std.math.squareroot;    //~ unknown-name
+fn main() {}
+
+//==== lib_thread_scope_later
+// A scoped thread may not panic, so thread.scope cannot (LB14b; this test pinned thread.scope as
+// not-supported before).
+import std.thread.*;
+fn main() {
+    var nums = Vec[1, 2];
+    thread.scope(fn(s) {
+        s.spawn(fn!(; &nums) => print(nums[5]));    //~ type-mismatch
+    });
+}
+
+//==== r_group_alias
+cat geometry {
+    pub fn area(side: i32) -> i32 => side * side;
+    pub fn perimeter(side: i32) -> i32 => side * 4;
+}
+
+import geometry.{area, perimeter} syn m;    //~ syntax
+
+fn main() {
+    print(1);
+}
+
+//==== r_group_empty
+cat geometry {
+    pub fn area(side: i32) -> i32 => side * side;
+}
+
+import geometry.{};    //~ syntax
+
+fn main() {
+    print(1);
+}
+
+//==== r_group_same_alias
+cat geometry {
+    pub fn area(side: i32) -> i32 => side * side;
+    pub fn perimeter(side: i32) -> i32 => side * 4;
+}
+
+import geometry.{area syn a, perimeter syn a};    //~ name-taken
+
+fn main() {
+    print(1);
+}
+
+//==== r_group_twice
+cat geometry {
+    pub fn area(side: i32) -> i32 => side * side;
+}
+
+import geometry.{area, area};    //~ name-taken
+
+fn main() {
+    print(1);
+}
+
+//==== r_import_clash
+cat game {
+    pub fn spawn(x: i32) -> i32 => x;
+}
+
+fn spawn(y: i32) -> i32 => y + 1;
+
+import game.spawn;    //~ overlap
+
+fn main() {
+    print(spawn(1));
+}
+
+//==== r_import_in_fn
+cat game {
+    pub fn spawn(x: i32) -> i32 => x;
+}
+
+fn main() {
+    import game.spawn;    //~ not-supported
+    print(spawn(1));
+}
+
+//==== r_import_missing
+cat game {
+    pub fn spawn(x: i32) -> i32 => x;
+}
+
+import game.nothing;    //~ unknown-name
+
+fn main() {
+    print(1);
+}
+
+//==== r_import_private
+cat game {
+    fn secret() -> i32 => 1;
+}
+
+import game.secret;    //~ not-visible
+
+fn main() {
+    print(secret());
+}
+
+//==== r_import_star_clash
+cat game {
+    pub fn spawn(x: i32) -> i32 => x;
+    pub fn other() -> i32 => 0;
+}
+
+fn spawn(y: i32) -> i32 => y + 1;
+
+import game.*;    //~ overlap
+
+fn main() {
+    print(spawn(1));
+}
+
+//==== r_import_std
+import std.net.*;    //~ not-supported
+
+fn main() {
+    print(1);
+}
+
+//==== r_variant_clash
+cat fastlib {
+    pub cat fn sort {
+        pub fn radix(@v: &mut [i32]) { v.sort(); }
+    }
+}
+cat slowlib {
+    pub cat fn sort {
+        pub fn radix(@v: &mut [i32]) { v.reverse(); }
+    }
+}
+import fastlib.sort;
+import slowlib.sort;    //~ overlap
+
+fn main() {
+    mut v = Vec[3, 1, 2];
+    v.sort.radix();
+}
+
+//==== r_variant_clash_star
+cat fastlib {
+    pub cat fn sort {
+        pub fn radix(@v: &mut [i32]) { v.sort(); }
+    }
+}
+cat slowlib {
+    pub cat fn sort {
+        pub fn radix(@v: &mut [i32]) { v.reverse(); }
+    }
+}
+import fastlib.*;
+import slowlib.*;    //~ overlap
+
+fn main() {
+    mut v = Vec[3, 1, 2];
+    v.sort.radix();
+}

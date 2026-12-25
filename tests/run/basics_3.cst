@@ -1,0 +1,340 @@
+// Basics. Each case prints its own lines, in the order of `main`.
+
+// case: for_each
+fn for_each_case() {
+    var scores = [3, 1, 2];
+    mut total = 0;
+    for score in scores { total += score; }
+    print(total);
+    var names = Vec["Rex", "Mia"];
+    for name in &names { print(name); }
+    for name in names { print(&name); }
+    var pairs = Vec[(1, 'a'), (2, 'b')];
+    for (number, letter) in &pairs { print(number, letter); }
+    for (number, letter) in pairs { print(number + 1, letter); }
+}
+
+// case: sum_prefix
+// sum.prefix() gives the sums of the first 0, 1, 2 ... items: one more than the list has (spec section 5, "Algebra").
+class Mod7 impl Zero, Add, Copy {
+    pub v: i64;
+    pub fn Mod7(v: i64) => Mod7 { v: (v % 7 + 7) % 7 };
+    fn zero() => Mod7(0);
+    fn +(&self, o: &Self) -> Self => Mod7(.v + o.v);
+}
+
+fn sum_prefix_case!() {
+    var xs = Vec[1, 2, 3, 4];
+    print(xs.sum.prefix());
+    var none: Vec<i32> = Vec[];
+    print(none.sum.prefix());
+    var decimals = Vec[0.5, 0.25];
+    print(decimals.sum.prefix());
+    var ms = Vec[Mod7(5), Mod7(4), Mod7(6)];
+    for p in ms.sum.prefix() { print(p.v); }
+    // a range sum from two prefix sums
+    var p = xs.sum.prefix();
+    print(p[3] - p[1]);
+}
+
+// case: for_tuple_borrowed
+// `for (a, b) in` over tuples that cannot be copied, because one part is text or a list.
+fn for_tuple_borrowed_case() {
+    var pairs: Vec<(str, i32)> = Vec[("b", 2), ("a", 1), ("c", 3)];
+    mut total = 0;
+    for (name, n) in &pairs {
+        total += n;
+        print(name, n);
+    }
+    print(total);
+
+    // A part that is not used.
+    for (name, _) in &pairs {
+        print(name.len());
+    }
+
+    // A lazy list of borrowed items.
+    for (name, n) in pairs.take(2) {
+        print(f"{name} {n}");
+    }
+
+    // A list inside the tuple is borrowed. `break` and `continue` work as always.
+    var rows: Vec<(str, Vec<i32>, bool)> = Vec[("x", Vec[1, 2], true), ("skip", Vec[], false), ("y", Vec[], false)];
+    for (label, list, flag) in &rows {
+        if label == "skip" {
+            continue;
+        }
+        print(label, list.len(), flag);
+    }
+
+    // Loops inside loops.
+    for (a, x) in &pairs {
+        for (b, y) in &pairs {
+            if x < y {
+                print(a, b);
+            }
+        }
+    }
+
+    // Items that can be copied are taken apart as before.
+    var plain: Vec<(i32, i32)> = Vec[(1, 2), (3, 4)];
+    mut sum = 0;
+    for (p, q) in &plain {
+        sum += p * q;
+    }
+    print(sum);
+}
+
+// case: for_nested_tuple
+// Nested tuple patterns in `for`, where the items cannot be copied.
+fn for_nested_tuple_case() {
+    var v: Vec<(i32, str)> = Vec[(5, "a"), (6, "b")];
+    for (i, (n, s)) in v.enumerate() {
+        print(i, n, s);
+    }
+
+    var nested: Vec<(str, (i32, i32))> = Vec[("a", (1, 2)), ("b", (3, 4))];
+    for (name, (x, y)) in &nested {
+        print(name, x + y);
+    }
+    for (name, (_, y)) in &nested {
+        print(name, y);
+    }
+
+    var deep: Vec<(str, (str, (i32, bool)))> = Vec[("p", ("q", (7, true)))];
+    for (a, (b, (n, flag))) in &deep {
+        print(a, b, n, flag);
+    }
+
+    // A tuple with a list inside a tuple.
+    var lists: Vec<(i32, (str, Vec<i32>))> = Vec[(1, ("x", Vec[1, 2, 3])), (2, ("y", Vec[]))];
+    for (id, (label, items)) in &lists {
+        print(id, label, items.len());
+    }
+}
+
+// case: var_tuple_arm
+// `var` before a tuple pattern in a `match` arm covers every name inside it.
+fn describe(pair: (i32, Option<i32>)) -> i32 {
+    match pair {
+        (0, _) => -1,
+        var (a, Some(b)) => a + b,
+        var (a, None) => a,
+    }
+}
+
+fn var_tuple_arm_case() {
+    print(describe((1, Some(2))));
+    print(describe((2, None)));
+    print(describe((0, Some(5))));
+    var t = (3, 4);
+    match t {
+        var (x, y) if x > y => print("bigger"),
+        var (x, y) => print(x * y),
+    }
+}
+
+// case: join_widen
+// `^` hands an error up into a joined error that has more cases (section 8): `A | B` goes into `A | B | C`.
+class A { fn message(&self) -> str => "a"; }
+class B { fn message(&self) -> str => "b"; }
+class C { fn message(&self) -> str => "c"; }
+
+fn one(n: i32) -> Result<i32, A | B> {
+    if n > 5 { return Err(A()); }
+    if n < 0 { return Err(B()); }
+    Ok(n)
+}
+
+fn two(n: i32) -> Result<i32, A | B | C> {
+    var x = one(n)^;
+    if x == 3 { return Err(C()); }
+    Ok(x + 1)
+}
+
+fn three(n: i32) -> Result<i32, A | B | C> {
+    var x = two(n)^;
+    Ok(x * 10)
+}
+
+fn join_widen_case() {
+    print(two(2).ok?(), two(3).ok?(), two(9).ok?(), two(-1).ok?());
+    print(three(1).ok?(), three(3).err?());
+    match three(9) {
+        var Ok(n) => print(n),
+        var Err(e: A) => print(f"A {e.message()}"),
+        var Err(e: B) => print(f"B {e.message()}"),
+        var Err(e: C) => print(f"C {e.message()}"),
+    }
+    match three(3) {
+        var Ok(n) => print(n),
+        var Err(e: A) => print(f"A {e.message()}"),
+        var Err(e: B) => print(f"B {e.message()}"),
+        var Err(e: C) => print(f"C {e.message()}"),
+    }
+}
+
+// case: bytes_to_str
+// `bytes.to.str.or_replace()` (library.md section 5): bytes to text. Every bad byte becomes U+FFFD, as Rust's
+// `from_utf8_lossy` does. `len` counts letters, so one U+FFFD is 1 (checked against Rust's `chars().count()`).
+fn decode(b: &[u8]) -> str => b.to.str.or_replace();
+
+fn bytes_to_str_case() {
+    var good: Vec<u8> = "héllo".bytes().collect();
+    var text = good.to.str.or_replace();
+    print(&text, text.len(), text == "héllo");
+
+    var bad: Vec<u8> = Vec[97, 98, 255, 99];
+    var fixed = bad.to.str.or_replace();
+    print(fixed.len(), fixed.starts?("ab"), fixed.ends?("c"));
+
+    var cut: Vec<u8> = Vec[226, 130];
+    print(cut.to.str.or_replace().len());
+    var overlong: Vec<u8> = Vec[192, 128];
+    print(overlong.to.str.or_replace().len());
+    var surrogate: Vec<u8> = Vec[237, 160, 128];
+    print(surrogate.to.str.or_replace().len());
+    var empty: Vec<u8> = Vec[];
+    print(empty.to.str.or_replace().len());
+
+    print(&decode(&good));
+}
+
+// case: unused_type_param
+// A type parameter that no field uses: a typed id (spec issue 115). It stays Copy and comparable whatever T is.
+class Id<T> impl Copy {
+    n: u32;
+    fn == => default;
+    fn as<str>(&self) -> str => f"#{self.n}";
+}
+
+class Handle<T> {
+    name: str;
+    fn clone => default;
+}
+
+class Tagged<T, U> {
+    value: T;
+    fn clone => default;
+}
+
+class User {
+    name: str;
+}
+
+class Order {
+    total: i32;
+}
+
+fn user_id(id: Id<User>) -> u32 => id.n;
+
+fn next_id<T>(id: Id<T>) -> Id<T> => Id(id.n + 1);
+
+fn unused_type_param_case() {
+    var a: Id<User> = Id(7);
+    var b = a;
+    print(a == b, a.n, user_id(a), user_id(b));
+    var c: Id<str> = Id(3);
+    var d = c;
+    print(c.n, d.n, &c);
+    print(&next_id(a), &next_id(c));
+
+    mut orders: Set<Id<Order>> = Set();
+    orders.insert(Id(1));
+    orders.insert(Id(1));
+    orders.insert(Id(2));
+    print(orders.len());
+
+    var h: Handle<i32> = Handle("x");
+    var h2 = h.clone();
+    print(h.name, h2.name);
+    var t: Tagged<i32, str> = Tagged(5);
+    var t2 = t.clone();
+    print(t.value, t2.value);
+}
+
+// case: nan_order
+// `NaN` goes last in `sort()`, of either sign. `desc?` is the exact reverse, as in Rust, so `NaN` comes first there (section 9).
+fn nan_order_case() {
+    var nan = 0.0 / 0.0;
+    mut v = Vec[1.0, nan, 3.0, -nan, 2.0];
+    v.sort();
+    print(&v);
+    print(v.sorted());
+    print(v.sorted.by_key(fn(x) => x));
+    v.sort(desc?: true);
+    print(&v);
+    print(v.sorted(desc?: true));
+    print(v.sorted.by_key(fn(x) => x, desc?: true));
+}
+
+// case: decisions
+// The decisions on spec issues 1 to 15 (Draft 0.23), one line or two for each.
+fn safe!() -> i32 => 1;
+
+fn minus_one(a: Option<i32>) -> Option<i32> => Some(a ^ -1);
+
+fn decisions_case!() {
+    // 1: a `!` on a function that cannot panic is allowed
+    print(safe!());
+    // 2: `usize` counts as 64-bit
+    var big: u64 = 7;
+    var small: u32 = 3;
+    var len = Vec[1, 2].len();
+    print(big as usize, small as usize, len as u64, len as i64, len as isize);
+    // 3: a decimal without a fraction prints as a whole number, also for f32 and in f"..."
+    print(5.0, 2.5, -3.0);
+    var f: f32 = 4.0;
+    print(f, f"{f} and {1.0} and {0.5}");
+    // 5: `bit.count()` is an i32
+    var c: i32 = 255.bit.count();
+    print(c + 1);
+    // 6: a position can be any whole number type, and a negative one is outside
+    var at: usize = 3;
+    print(8.bit.on?(at), 8.bit.on?(-2), 8.bit.with(-1));
+    // 8: `}}` is a `}`
+    print(f"{{x}} and }}");
+    // 9: text is quoted inside a collection, bare at the top
+    print(&Vec["Rex"], "Rex", &Vec['a'], 'a');
+    // 13: `neighbors` of a cell outside the grid
+    var g = Grid[0; 2; 2];
+    print(&g.neighbors(2, 0), &g.neighbors(5, 5));
+    // 14: `a ^ -1` on an Option hands up, then subtracts; a space does not matter
+    print(minus_one(Some(5)), minus_one(None));
+}
+
+// case: draft_27
+// The changes of the latest spec edits: == on lazy lists, the checks, push of ascii, lambda list entries.
+fn draft_27_case() {
+    var word = "level";
+    print(word.iter() == word.rev(), "abc".iter() == "abc".rev());
+    var nums = Vec[1, 2, 1];
+    print(nums.iter.&() == nums.rev(), (1..=3).map(fn(x) => x) == nums.iter.&().copied(), nums.iter.&().copied() != (1..3).map(fn(x) => x));
+    print("".digit?(), "12".digit?(), '½'.digit?(), '7'.digit?(), "".upper?());
+    mut s = "ab";
+    s.push(a'c');
+    s.push(a"de");
+    print(&s, &"chào".to.ascii.or_replace("?"));
+    var bonus = 10;
+    var f = fn(x: i32; var b = bonus * 2) => x + b;
+    print(f(1));
+    mut next = mut fn(; mut count = 0) { count += 1; count };
+    print(next(), next());
+    var words = Vec["a", "bb"];
+    var g = fn(; var n = words.len()) => n;
+    print(g(), words.len());
+}
+
+fn main!() {
+    for_each_case();
+    sum_prefix_case!();
+    for_tuple_borrowed_case();
+    for_nested_tuple_case();
+    var_tuple_arm_case();
+    join_widen_case();
+    bytes_to_str_case();
+    unused_type_param_case();
+    nan_order_case();
+    decisions_case!();
+    draft_27_case();
+}

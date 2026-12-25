@@ -1,0 +1,112 @@
+// Functions. Each case prints its own lines, in the order of `main`.
+
+// case: impl_argument_then_comma
+// GB5 S6
+// An argument with `impl Trait` may be followed by another argument, for every trait.
+trait Shape { fn area(&self) -> i32; }
+class Sq impl Shape {
+    pub s: i32;
+    fn area(&self) -> i32 => .s * .s;
+}
+fn scaled(sh: &impl Shape, n: i32) -> i32 => sh.area() * n;
+fn total(items: impl Iterator<i32>, extra: i32) -> i32 {
+    mut sum = extra;
+    for x in items { sum += x; }
+    sum
+}
+fn impl_argument_then_comma_case() {
+    print(scaled(&Sq { s: 2 }, 3));
+    print(total(Vec[1, 2], 10));
+    print(total(0..4, 0));
+}
+
+// case: method_after_typed_call
+// A method right after a call with its types written on it.
+class Stack<T> {
+    items: Vec<T>;
+    pub fn Stack(first: T) => Stack { items: Vec[first] };
+    pub fn size(&self) -> usize => .items.len();
+}
+class Bag<T> {
+    items: Vec<T>;
+    pub fn Bag() => Bag { items: Vec[] };
+    pub fn size(&self) -> usize => .items.len();
+}
+class Mod<const n: i64> {
+    pub v: i64;
+    pub fn Mod(v: i64) => default;
+    pub fn size(&self) -> i64 => n;
+}
+fn method_after_typed_call_case() {
+    print(Stack<i32>(1).size(), Mod<7>(1).size(), Bag<str>().size());
+}
+
+// case: lambdas_everyday
+// Lambdas in everyday code: count, filter, group by a rule, and sort records.
+fn count_if(nums: &[i32], keep: fn(i32) -> bool) -> usize {
+    mut n = 0;
+    for x in nums { if keep(x) { n += 1; } }
+    n
+}
+
+fn lambdas_everyday_case() {
+    var nums = Vec[5, 12, 7, 20, 3, 18];
+    var limit = 10;
+    print(count_if(&nums, fn(x) => x > limit), nums.filter(fn(x) => x % 2 == 0).sum());
+    var evens: Vec<i32> = nums.filter(fn(x) => x % 2 == 0).copied().collect();
+    var odds: Vec<i32> = nums.filter(fn(x) => x % 2 != 0).copied().collect();
+    print(&evens, &odds);
+    mut people = Vec[("ann", 31), ("bob", 25), ("cy", 31), ("dee", 19)];
+    people.sort.by(fn(a, b) => a.1 > b.1);
+    print(&people);
+    people.sort.by_key(fn(p) => &p.0);
+    print(&people);
+    var names: Vec<&str> = people.filter(fn(p) => p.1 > 20).map(fn(p) => &p.0).collect();
+    print(&names);
+    print(nums.map(fn(x) => x * x).max(), nums.all?(fn(x) => x > 0), nums.fold(0, fn(a, x) => max(a, x)));
+}
+
+// case: mut_arguments
+// `&mut` arguments of a number, a `Map` and a `Grid`.
+fn step(at: &mut usize) {
+    at += 1;
+}
+
+fn twice(at: &mut usize, words: &[&str]) -> Option<usize> {
+    step(at);
+    var word = words.get(at)^;
+    *at = at + 1;
+    Some(word.len() + at)
+}
+
+fn count(m: &mut Map<str, i32>, word: &str) {
+    m.entry(word.clone()).or_insert(0) += 1;
+}
+
+fn mark!(g: &mut Grid<i32>, r: usize) {
+    g[r, 0] = 9;
+}
+
+fn mut_arguments_case!() {
+    mut at: usize = 0;
+    step(&mut at);
+    step(&mut at);
+    print(at);
+    var words: Vec<&str> = "a b c d".split.words().collect();
+    mut i: usize = 0;
+    print(twice(&mut i, &words), i);
+    mut m: Map<str, i32> = Map();
+    count(&mut m, "x");
+    count(&mut m, "x");
+    print(m.get("x"));
+    mut g = Grid[0; 2; 2];
+    mark!(&mut g, 1);
+    print(g[1, 0], g[0, 0]);
+}
+
+fn main!() {
+    impl_argument_then_comma_case();
+    method_after_typed_call_case();
+    lambdas_everyday_case();
+    mut_arguments_case!();
+}

@@ -1,0 +1,13 @@
+fn two_sum(numbers: &[i32], target: i32) -> Option<(usize, usize)> {
+    mut seen: Map<i32, usize> = Map();
+    for (i, number) in numbers.enumerate() {
+        if var Some(j) = seen.get(&(target - number)) { return Some((j, i)); }
+        seen.insert(number, i);
+    }
+    None
+}
+
+fn main() {
+    print(two_sum(&[2, 7, 11, 15], 9));     // Some((0, 1))
+    print(two_sum(&[1, 2], 9));             // None
+}

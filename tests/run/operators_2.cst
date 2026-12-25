@@ -1,0 +1,123 @@
+// Every operator has a function, and the trait of the operator has both (section 5).
+
+// case: own_function_of_an_operator
+// `add` that the class writes is the one that generic code calls.
+cat own_function_of_an_operator {
+    class V { n: i32; fn +(&self, o: &V) -> V => V(.n + o.n); fn add(&self, o: &V) -> Option<V> => .n.add(o.n).map(fn(x) => V(x)); fn as<str> => default; }
+    fn f<T impl Add impl As<str>>(a: &T, b: &T) => print(a.add(b));
+    pub fn run() { f(&V(1), &V(2)); f(&V(i32.MAX), &V(2)); print(V(i32.MAX).add(&V(2))); }
+}
+
+// case: div_and_rem_on_a_bound
+cat div_and_rem_on_a_bound {
+    fn g<T impl Rem! impl As<str>>(a: &T, b: &T) => print(a.rem(b));
+    pub fn run() { g(&6, &0); g(&7, &4); }
+}
+
+// case: div_on_a_bound
+cat div_on_a_bound {
+    fn f!<T impl Div! impl As<str>>(a: &T, b: &T) => print(a / b);
+    fn g<T impl Div! impl As<str>>(a: &T, b: &T) => print(a.div(b));
+    pub fn run!() { f!(&6, &2); g(&6, &0); g(&1.0, &0.0); }
+}
+
+// case: div_gives_the_operator
+// `/` comes from `div`, and so does `Div!`.
+cat div_gives_the_operator {
+    class M { n: i32; fn div(&self, o: &M) -> Option<M> => .n.div(o.n).map(fn(x) => M(x)); fn as<str> => default; }
+    fn g<T impl Div! impl As<str>>(a: &T, b: &T) => print(a.div(b));
+    pub fn run!() { print(M(6) / M(2)); print(M(6).div(&M(0))); g(&M(6), &M(3)); }
+}
+
+// case: neg_from_sub
+cat neg_from_sub {
+    class V { n: i32; fn -(&self, o: &V) -> V => V(.n - o.n); fn zero() => V(0); fn as<str> => default; }
+    pub fn run() { print(-V(1)); print(V(1).neg()); }
+}
+
+// case: plain_divide_has_div
+cat plain_divide_has_div {
+    class V { n: f64; fn /(&self, o: &V) -> V => V(.n / o.n); fn as<str> => default; }
+    fn g<T impl Div impl As<str>>(a: &T, b: &T) => print(a / b, a.div(b));
+    pub fn run() { print(V(1.0).div(&V(2.0))); g(&V(1.0), &V(2.0)); }
+}
+
+// case: header_with_div_and_rem
+cat header_with_div_and_rem {
+    class V impl Div!, Rem! { n: i32; fn div(&self, o: &V) -> Option<V> => .n.div(o.n).map(fn(n) => V(n)); fn rem(&self, o: &V) -> Option<V> => .n.rem(o.n).map(fn(n) => V(n)); fn as<str> => default; }
+    fn g!<T impl Div! impl Rem! impl As<str>>(a: &T, b: &T) => print(a / b, a % b, a.div(b), a.rem(b));
+    pub fn run!() { g!(&V(7), &V(3)); g!(&7, &3); print(V(7) / V(2), V(7) % V(2), V(7).div(&V(0))); }
+}
+
+// case: add_of_another_shape
+// An `add` that is something else is not the function of `+`.
+cat add_of_another_shape {
+    class Bag { items: i32; fn add(&mut self, n: i32) { .items += n; } fn +(&self, o: &Bag) -> Bag => Bag(.items + o.items); fn as<str> => default; }
+    fn g<T impl Add impl As<str>>(a: &T, b: &T) => print(a.add(b));
+    pub fn run() { mut b = Bag(1); b.add(2); print(&b); g(&b, &b); }
+}
+
+// case: add_of_another_trait
+cat add_of_another_trait {
+    trait Shop { fn add(&self, n: i32) -> i32; }
+    class S impl Shop { n: i32; fn +(&self, o: &S) -> S => S(.n + o.n); fn add(&self, n: i32) -> i32 => .n + n; }
+    fn g<T impl Add impl Shop>(a: &T) => print(a.add(5));
+    pub fn run() { g(&S(1)); }
+}
+
+// case: generic_class_has_add
+cat generic_class_has_add {
+    class P<T impl Add> { x: T; fn +(&self, o: &Self) -> Self => Self(.x + o.x); fn as<str> => default; }
+    fn g<T impl Add impl As<str>>(a: &T, b: &T) => print(a.add(b));
+    pub fn run() { g(&P(1), &P(2)); g(&P(1.5), &P(2.0)); print(P(1).add(&P(2))); }
+}
+
+// case: generic_class_has_div
+cat generic_class_has_div {
+    class Q<T impl Div!> { x: T; fn div(&self, o: &Self) -> Option<Self> => .x.div(&o.x).map(fn(x) => Self(x)); fn as<str> => default; }
+    fn g!<T impl Div! impl As<str>>(a: &T, b: &T) => print(a.div(b), a / b);
+    pub fn run!() { g!(&Q(6), &Q(3)); print(Q(6).div(&Q(0)), Q(8) / Q(2)); }
+}
+
+// case: trait_with_type_argument
+cat trait_with_type_argument {
+    trait J<F> { fn +(&self, o: &Self) -> Self; fn by(&self, f: F) -> F; }
+    class A impl J<i32> { n: i32; fn +(&self, o: &A) -> A => A(.n + o.n); fn by(&self, f: i32) -> i32 => f; fn as<str> => default; }
+    fn g<T impl J<i32> impl As<str>>(a: &T) => print(a.add(a), a.by(3));
+    pub fn run() { g(&A(2)); }
+}
+
+// case: trait_with_its_own_add
+cat trait_with_its_own_add {
+    trait Num { fn +(&self, o: &Self) -> Self; fn add(&self, o: &Self) -> bool; }
+    class A impl Num { n: i32; fn +(&self, o: &A) -> A => A(.n + o.n); fn add(&self, o: &A) -> bool => true; }
+    fn g<T impl Num>(a: &T) => print(a.add(a));
+    pub fn run() { g(&A(2)); }
+}
+
+// case: operator_of_a_program_trait
+// A trait of the program with an operator has the function too.
+cat operator_of_a_program_trait {
+    trait Num { fn +(&self, o: &Self) -> Self; }
+    class A impl Num { n: i32; fn +(&self, o: &A) -> A => A(.n + o.n); fn add(&self, o: &A) -> Option<A> => None; fn as<str> => default; }
+    i32 impl Num { fn +(&self, o: &i32) -> i32 => self + o; }
+    fn g<T impl Num impl As<str>>(a: &T) => print(a.add(a));
+    pub fn run() { g(&A(2)); g(&3); }
+}
+
+fn main!() {
+    own_function_of_an_operator.run();
+    div_and_rem_on_a_bound.run();
+    div_on_a_bound.run!();
+    div_gives_the_operator.run!();
+    neg_from_sub.run();
+    plain_divide_has_div.run();
+    header_with_div_and_rem.run!();
+    add_of_another_shape.run();
+    add_of_another_trait.run();
+    generic_class_has_add.run();
+    generic_class_has_div.run!();
+    trait_with_type_argument.run();
+    trait_with_its_own_add.run();
+    operator_of_a_program_trait.run();
+}

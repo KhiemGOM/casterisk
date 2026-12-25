@@ -1,0 +1,364 @@
+// Classes. Each case prints its own lines, in the order of `main`.
+import std.random.*;
+
+// case: property_by_name
+// get and set are normal functions (spec section 5, "Properties"): p.age is the short way of p.age.get(), and p.age = 5 of
+// p.age.set(5). Both can be called by name, also on a view, inside the class, and on a child that has the property from a parent.
+open class Person {
+    pub;
+
+    cat age: i32 = 7 {
+        fn get => age;
+        fn set(value) => age = max(value, 0);
+    }
+
+    cat age.months: i32 {
+        fn get => age * 12;
+        fn set(value) => age = value / 12;
+    }
+
+    fn Person() => default;
+
+    fn birthday(&mut self) { .age.set(.age.get() + 1); }
+}
+
+class Kid inher Person {
+    fn Kid() => default;
+}
+
+fn property_by_name_case() {
+    mut p = Person();
+    print(p.age.get());
+    p.age.set(-4);
+    print(p.age, p.age.get());
+    p.age.set(30);
+    print(p.age);
+    print(p.age.months.get());
+    p.age.months.set(120);
+    print(p.age);
+    p.birthday();
+    print(p.age.get());
+    mut k = Kid();
+    k.age.set(3);
+    print(k.age.get(), k.age);
+    var total = p.age.get() + k.age.get();
+    print(total);
+}
+
+// case: property_var_form
+// The full form of a property is `var cat age: i32 { ... }`; `cat age: i32 { ... }` is the short form. Both mean the same,
+// also for a view (`var cat age.months`) and for a view inside the body (`var cat months`). The two forms can be mixed.
+class Person2 {
+    pub;
+
+    var cat age: i32 = 7 {
+        fn get => age;
+        fn set(value) => age = max(value, 0);
+    }
+
+    var cat age.months: i32 {
+        fn get => age * 12;
+        fn set(value) => age = value / 12;
+    }
+
+    cat score: i32 = 1 {
+        fn get => score;
+        fn set(value) => score = value;
+        var cat double: i32 {
+            fn get => score * 2;
+            fn set(value) => score = value / 2;
+        }
+    }
+
+    fn Person2() => default;
+}
+
+fn property_var_form_case() {
+    mut p = Person2();
+    print(p.age);
+    p.age = -4;
+    print(p.age);
+    p.age = 30;
+    print(p.age.months);
+    p.age.months = 120;
+    print(p.age);
+    p.score.double = 10;
+    print(p.score, p.score.double);
+}
+
+// case: self_value
+// `Self` as a value: the class around it. `Self.f()` calls a function of the class, `Self(...)` makes one, and
+// `Self { ... }` writes its fields. (docs/programs.md, program 5, uses `Self.zero()`.)
+class Point {
+    pub x: i32;
+    pub y: i32;
+
+    fn Point(x: i32, y: i32) => default;
+    fn origin() -> Self => Self(0, 0);
+    fn unit() -> Self => Self(1, 1);
+    fn both() -> Self => Self.origin().plus(&Self.unit());
+    fn plus(&self, other: &Self) -> Self => Self(.x + other.x, .y + other.y);
+}
+
+class Pair {
+    pub a: i32;
+    pub b: i32;
+
+    fn make() -> Self => Self { a: 1, b: 2 };
+    fn twice() -> Self {
+        mut p = Self.make();
+        p.a *= 2;
+        p
+    }
+}
+
+fn self_value_case() {
+    var p = Point.both();
+    print(p.x, p.y);
+    var q = Pair.twice();
+    print(q.a, q.b);
+}
+
+// case: self_generic
+// `Self` in a class with type arguments or a size is that class with its own arguments, so `Self.empty()` needs
+// no `<T>` (programs.md, program 5: `Matrix<T, const size>` and `Self.zero()`).
+class Stack<T> {
+    items: Vec<T>;
+
+    fn empty() -> Self => Self { items: Vec[] };
+    fn with(x: T) -> Self {
+        mut s = Self.empty();
+        s.items.push(x);
+        s
+    }
+    fn len(&self) -> usize => .items.len();
+}
+
+class Grid2<const n: usize> {
+    pub cells: [i32; n];
+
+    fn blank() -> Self => Self { cells: [0; n] };
+    fn make() -> Self {
+        mut g = Self.blank();
+        g.cells[0] = 7;
+        g
+    }
+}
+
+fn self_generic_case!() {
+    var s = Stack.with(5);
+    print(s.len());
+    var g: Grid2<3> = Grid2.make();
+    print(g.cells[0], g.cells.len());
+}
+
+// case: class_catalog_default
+// A catalog in a class has a default member: `c.total(3)` calls `c.total.total(3)` (section 4, "catalogs"), like a catalog of functions.
+class Counter {
+    n: i64;
+
+    fn Counter(n: i64) => default;
+
+    cat fn total {
+        pub fn total(&self, extra: i64) -> i64 => .n + extra;
+        pub fn doubled(&self) -> i64 => .n * 2;
+    }
+}
+
+fn class_catalog_default_case() {
+    var c = Counter(5);
+    print(c.total(3), c.total.doubled(), c.total.total(1));
+}
+
+// case: generic_drop
+// `impl Drop` on a class with type arguments, with and without bounds.
+class Plain<T> impl Drop {
+    pub v: T;
+    pub fn Plain(v: T) => Plain { v };
+    fn drop(&mut self) { print("plain gone"); }
+}
+
+class Bounded<T impl Copy> impl Drop {
+    pub v: T;
+    pub fn Bounded(v: T) => Bounded { v };
+    pub fn twice(&self) -> (T, T) => (.v, .v);
+    fn drop(&mut self) { print("bounded gone"); }
+}
+
+open class Box2<T impl Copy> {
+    pub item: T;
+    pub fn Box2(item: T) => Box2 { item };
+}
+
+class Kept<U impl Copy> inher Box2<U> impl Drop {
+    pub label: str;
+    pub fn Kept(item: U, label: str) => Kept { item, label };
+    fn drop(&mut self) { print("kept gone", .label); }
+}
+
+fn generic_drop_case() {
+    var a = Plain(1);
+    var b = Bounded(2);
+    print(a.v, b.v, b.twice());
+    {
+        var k = Kept(3, "k");
+        print(k.item);
+    }
+    print("end");
+}
+
+// case: written_clone
+// A class may write its own `fn clone(&self) -> Self` (allowed for everyone). A copy is made by it
+// everywhere: `.clone()`, a `Vec` of the class, a class that holds one.
+class Id {
+    n: i32;
+    fn clone(&self) -> Id => Id(self.n + 1);
+}
+
+class Holder {
+    id: Id;
+    name: str;
+    fn clone => default;
+}
+
+fn written_clone_case!() {
+    var a = Id(1);
+    var b = a.clone();
+    print(a.n, b.n);
+    var list = Vec[Id(10), Id(20)];
+    var copy = list.clone();
+    print(copy[0].n, copy[1].n, list[0].n);
+    var h = Holder { id: Id(5), name: "x" };
+    var g = h.clone();
+    print(g.id.n, &g.name, h.id.n);
+}
+
+// case: arbitrary_anywhere
+// `arbitrary<T>()` works in any function once `std.random` is imported, not only in a test.
+
+fn check_sorted(count: i32) -> bool {
+    var items = arbitrary<Vec<i32>>();
+    var once = items.sorted();
+    var twice = once.sorted();
+    return once == twice;
+}
+
+fn arbitrary_anywhere_case() {
+    mut good = true;
+    for n in 0..100 {
+        good = good && check_sorted(n);
+    }
+    var flag = arbitrary<bool>();
+    var text = arbitrary<str>();
+    print(good, flag == flag, text.len() >= 0);
+}
+
+// case: self_borrow_result
+// With `&self` or `&mut self`, a returned borrow comes from `self`, also when other arguments hold borrows (spec 13).
+class Book {
+    words: Vec<str>;
+
+    pub fn Book.new() -> Book {
+        return Book { words: Vec[] };
+    }
+    pub fn add(&mut self, word: str) {
+        self.words.push(word);
+    }
+    // two borrowed arguments: the result still comes from `self`
+    pub fn find(&self, prefix: &str) -> Option<&str> {
+        for w in &self.words {
+            if w.starts?(prefix) { return Some(w); }
+        }
+        return None;
+    }
+}
+
+class Box22<T> {
+    items: Vec<T>;
+    pub fn Box22.new() -> Box22<T> { return Box22 { items: Vec[] }; }
+    pub fn put(&mut self, x: T) { self.items.push(x); }
+    pub fn slot!(&mut self, at: &usize) -> &mut T {
+        return &mut self.items[*at];
+    }
+    pub fn nth(&self, at: &usize) -> Option<&T> {
+        return self.items.get(*at);
+    }
+}
+
+fn self_borrow_result_case!() {
+    mut b = Book.new();
+    b.add("apple");
+    b.add("banana");
+    print(b.find("ba"), b.find("zz"));
+    print(b.find("app"));
+    mut g: Box22<i32> = Box22.new();
+    g.put(10);
+    g.put(20);
+    var s = g.slot!(&0);
+    *s += 1;
+    print(g.nth(&0), g.nth(&1), g.nth(&5));
+}
+
+// case: open_more
+fn first_word(words: &[str]) -> Option<&str> {
+    Some(words.first()^)
+}
+
+fn open_more_case!() {
+    mut v = Vec[1, 2, 3];
+    *v.first.&mut!() = 10;
+    *v.last.&mut!() += 5;
+    *v.get.&mut!(1) = 20;
+    print(&v);
+    var names = Vec["ann", "bo"];
+    var refs = Vec[&names[0], &names[1]];
+    print(refs.first!(), refs.last(), refs.get(5));
+    print(first_word(&names));
+    for (i, r) in refs.enumerate() { print(i, r); }
+}
+
+// case: property_get_look
+// `fn get => default;` gives a copy of what can be copied and a borrow of the rest. `->` says it by hand.
+struct Point2 {
+    x: i32;
+    y: i32;
+}
+
+class Player {
+    cat hp: i32 = 60 { fn get => default; }
+    cat pos: Point2 = Point2 { x: 1, y: 2 } { fn get => default; }
+    cat pair: (i32, bool) = (3, true) { fn get => default; }
+    cat best: Option<i32> = Some(9) { fn get => default; }
+    cat name: str = "Ann" { fn get => default; }
+    cat bag: Vec<i32> = [1, 2] { fn get => default; }
+    cat spot: Point2 = Point2 { x: 5, y: 6 } { fn get -> &Point2 => default; }
+    cat mana: i32 = 7 { fn get -> i32 => default; }
+    cat twice: i32 = 4 { fn get -> i32 => twice * 2; }
+}
+
+fn property_get_look_case() {
+    var p = Player();
+    var hp: i32 = p.hp;
+    var pos: Point2 = p.pos;
+    var pair: (i32, bool) = p.pair;
+    var best: Option<i32> = p.best;
+    var name: &str = p.name;
+    var bag: &[i32] = p.bag;
+    var spot: &Point2 = p.spot;
+    var mana: i32 = p.mana;
+    print(hp, pos.x, pos.y, pair.0, pair.1, best.unwrap.or(0), name, bag.len(), spot.x, mana, p.twice);
+}
+
+fn main!() {
+    property_by_name_case();
+    property_var_form_case();
+    self_value_case();
+    self_generic_case!();
+    class_catalog_default_case();
+    generic_drop_case();
+    written_clone_case!();
+    arbitrary_anywhere_case();
+    self_borrow_result_case!();
+    open_more_case!();
+    property_get_look_case();
+}

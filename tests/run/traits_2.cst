@@ -1,0 +1,338 @@
+// Traits. Each case prints its own lines, in the order of `main`.
+
+// case: generic_sort_bound
+// `sort` and `sorted` on a list of `T impl Comparable` (section 6). `T` may be a number, a decimal or a text.
+fn sort_it<T impl Comparable>(v: &mut Vec<T>) {
+    v.sort();
+}
+fn sort_down<T impl Comparable>(v: &mut Vec<T>) {
+    v.sort(desc?: true);
+}
+fn sorted_of<T impl Comparable impl Clone>(v: &[T]) -> Vec<T> => v.sorted();
+
+fn generic_sort_bound_case() {
+    mut v = Vec[3, 1, 2];
+    sort_it(&mut v);
+    print(&v);
+    mut t = Vec["pear", "apple", "fig"];
+    sort_it(&mut t);
+    print(&t);
+    mut f = Vec[2.5, -1.5, 0.25];
+    sort_it(&mut f);
+    print(&f);
+    sort_down(&mut v);
+    print(&v);
+    print(sorted_of(&t), sorted_of(&Vec[9, 7, 8]));
+    mut none: Vec<i32> = Vec[];
+    sort_it(&mut none);
+    print(&none);
+}
+
+// case: class_operator_in_bound_block
+// A `==` and an ordering written in a bound block (`Pair<T impl Equatable>`) need that bound on the Rust impl too.
+class Pair<T> {
+    a: T;
+    b: T;
+    fn Pair(a: T, b: T) => default;
+}
+
+Pair<T impl Equatable> {
+    pub fn ==(&self, o: &Pair<T>) -> bool => self.a == o.a && self.b == o.b;
+}
+
+class Tagged<T> {
+    v: T;
+    fn Tagged(v: T) => default;
+}
+
+Tagged<T impl Comparable> {
+    pub fn <(&self, o: &Tagged<T>) -> bool => self.v < o.v;
+}
+
+fn class_operator_in_bound_block_case() {
+    var p = Pair(1, 2);
+    var q = Pair(1, 2);
+    var r = Pair(2, 1);
+    print(p == q, p == r, p != r);
+    var x = Pair("a", "b");
+    print(x == Pair("a", "b"), x == Pair("a", "c"));
+    var lo = Tagged(3);
+    var hi = Tagged(9);
+    print(lo < hi, hi < lo);
+    var names = Tagged("pear");
+    print(names < Tagged("zebra"));
+}
+
+// case: iterator_bound
+// IB1 (P impl Iterator<T> as a type-argument bound)
+// A type argument with the bound `impl Iterator<T>`: the spec writes `impl Iterator<T>` for an argument; the same bound works on a type argument,
+// so a function or a class can be generic over where its items come from. Spec section 5 ("Classes that hold a borrow") and section 6.
+fn total<P impl Iterator<i32>>(items: P) -> i32 {
+    mut sum = 0;
+    for x in items { sum += x; }
+    return sum;
+}
+
+fn first_two<P impl Iterator<i32>>(source: P) -> (Option<i32>, Option<i32>) {
+    mut items = source;
+    var a = items.next();
+    var b = items.next();
+    return (a, b);
+}
+
+class Take<P impl Iterator<i32>> {
+    src: P;
+    left: usize;
+    pub fn Take(src: P, left: usize) -> Take<P> => Take { src: src, left: left };
+    pub fn pull(&mut self) -> Option<i32> {
+        if .left == 0 { return None; }
+        .left -= 1;
+        return .src.next();
+    }
+}
+
+fn iterator_bound_case() {
+    var nums = Vec[1, 2, 3, 4];
+    print(total(nums.iter()), total(1..5), total(Vec[5, 5].iter()));
+    print(first_two(1..10), first_two(Vec[7].iter()));
+    var big = Vec[10, 20, 30];
+    mut t = Take(big.iter(), 2);
+    print(t.pull(), t.pull(), t.pull());
+    var more = Vec[10, 20, 30];
+    mut c = Take(more.iter(), 5);
+    mut seen = 0;
+    while var Some(x) = c.pull() { seen += x; }
+    print(seen);
+    mut endless = Take(1.., 3);
+    print(endless.pull(), endless.pull(), endless.pull(), endless.pull());
+}
+
+// case: generic_trait_bound
+// GB1 (a trait with type arguments as a bound)
+// A trait with type arguments is a bound like any other trait, and any type may stand inside `< >` (spec section 6).
+trait Holder<T> {
+    fn take(&self) -> T;
+    fn put(&mut self, item: T);
+    fn twice(&self) -> (T, T) => (.take(), .take());
+}
+
+trait Pairing<A, B> {
+    fn join(&self, a: A, b: B) -> str;
+}
+
+class IntBox impl Holder<i32> {
+    value: i32;
+    fn IntBox(value: i32) => default;
+    fn take(&self) -> i32 => .value;
+    fn put(&mut self, item: i32) { .value = item; }
+}
+
+class Rows impl Holder<Vec<i32>> {
+    rows: Vec<i32>;
+    fn Rows(rows: Vec<i32>) => default;
+    fn take(&self) -> Vec<i32> => .rows.clone();
+    fn put(&mut self, item: Vec<i32>) { .rows = item; }
+}
+
+class Maybe impl Holder<Option<(i32, str)>> {
+    item: Option<(i32, str)>;
+    fn Maybe(item: Option<(i32, str)>) => default;
+    fn take(&self) -> Option<(i32, str)> => .item.clone();
+    fn put(&mut self, item: Option<(i32, str)>) { .item = item; }
+}
+
+class Cell<T impl Clone> impl Holder<T> {
+    item: T;
+    fn Cell(item: T) => default;
+    fn take(&self) -> T => .item.clone();
+    fn put(&mut self, item: T) { .item = item; }
+}
+
+class Glue impl Pairing<i32, str> {
+    fn Glue() => default;
+    fn join(&self, a: i32, b: str) -> str => f"{a}-{b}";
+}
+
+fn read<H impl Holder<i32>>(h: &H) -> i32 => h.take();                              // GB
+fn count<H impl Holder<Vec<i32>>>(h: &H) -> usize => h.take().len();                // GB
+fn opened<H impl Holder<Option<(i32, str)>>>(h: &H) -> bool => h.take().some?();  // GB
+fn any_of<T, H impl Holder<T>>(h: &H) -> T => h.take();                             // GB
+fn inner<T, H impl Holder<Vec<T>>>(h: &H) -> usize => h.take().len();               // GB
+fn short(h: &impl Holder<i32>) -> i32 => h.take() + 1;                              // GB
+fn glue<G impl Pairing<i32, str>>(g: &G) -> str => g.join(7, f"x");                 // GB
+fn relay<H impl Holder<i32>>(h: &H) -> i32 => read(h) * 2;                          // GB
+fn fill<T impl Clone, H impl Holder<T>>(h: &mut H, item: T) -> (T, T) {             // GB
+    h.put(item);                                                                    // GB
+    return h.twice();                                                               // GB
+}                                                                                   // GB
+
+fn seen(h: &any Holder<i32>) -> i32 => h.take() + 100;                             // GB
+
+class Keeper<H impl Holder<i32>> {                                                  // GB
+    held: H;                                                                        // GB
+    fn Keeper(held: H) => default;                                                  // GB
+    fn peek(&self) -> i32 => .held.take();                                          // GB
+}                                                                                   // GB
+
+fn generic_trait_bound_case() {
+    mut a = IntBox(3);
+    var rows = Rows(Vec[1, 2, 3]);
+    var m = Maybe(Some((1, f"a")));
+    mut c = Cell(f"hi");
+    print(a.take(), rows.take().len(), m.take().some?(), c.take(), Glue().join(1, f"y"));
+    print(read(&a), count(&rows), opened(&m));                                      // GB
+    print(any_of(&a), any_of(&c));                                                  // GB
+    var r = any_of(&rows);                                                          // GB
+    print(&r);                                                                      // GB
+    print(inner(&rows), glue(&Glue()));                                             // GB
+    var (x, y) = fill(&mut a, 9);                                                   // GB
+    var (p, q) = fill(&mut c, f"yo");                                               // GB
+    print(x + y, &p, &q);                                                           // GB
+    print(short(&a), relay(&a), read(&Cell(4)));                                    // GB
+    var k = Keeper(IntBox(5));                                                      // GB
+    print(k.peek());                                                                // GB
+    var boxes: Vec<Box<any Holder<i32>>> = Vec[Box(IntBox(1)), Box(Cell(2))];       // GB
+    for b in &boxes { print(b.take()); }                                            // GB
+    print(seen(&a), seen(&Cell(6)));                                                // GB
+}
+
+// case: library_trait_arguments
+// GB2 (library traits with type arguments take any type)
+// `Iterator<T>`, `Has<T>` and `Dot<F>` of the library: any type may stand inside `< >`, in a header and as a bound (spec sections 5 and 6).
+fn pairs<P impl Iterator<(i32, str)>>(items: P) -> i32 {
+    mut s = 0;
+    for (n, t) in items { s += n; }
+    return s;
+}
+
+fn lens<P impl Iterator<Vec<i32>>>(items: P) -> usize {
+    mut s = 0;
+    for v in items { s += v.len(); }
+    return s;
+}
+
+fn opts<P impl Iterator<Option<i32>>>(items: P) -> i32 {
+    mut s = 0;
+    for v in items { s += v.unwrap.or(0); }
+    return s;
+}
+
+fn rows_of<T, P impl Iterator<Vec<T>>>(items: P) -> usize {
+    mut s = 0;
+    for v in items { s += v.len(); }
+    return s;
+}
+
+class Pairs impl Iterator<(i32, i32)> {
+    at: i32;
+    fn Pairs() => default;
+    fn next(&mut self) -> Option<(i32, i32)> {
+        if .at >= 2 { return None; }
+        .at += 1;
+        return Some((.at, .at * 2));
+    }
+}
+
+class Rows2 impl Iterator<Vec<i32>> {
+    at: i32;
+    fn Rows2() => default;
+    fn next(&mut self) -> Option<Vec<i32>> {
+        if .at >= 2 { return None; }
+        .at += 1;
+        return Some(Vec[.at, .at]);
+    }
+}
+
+class Wrap<T> impl Iterator<Option<T>> {
+    items: Vec<T>;
+    fn Wrap(items: Vec<T>) => default;
+    fn next(&mut self) -> Option<Option<T>> {
+        if .items.len() == 0 { return None; }
+        return Some(.items.pop());
+    }
+}
+
+struct Point { x: i32; y: i32; }
+
+class Column impl Has<Point> {
+    x: i32;
+    fn Column(x: i32) => default;
+    fn has?(&self, p: &Point) -> bool => p.x == .x;
+}
+
+class Firsts impl Has<(i32, i32)> {
+    a: i32;
+    fn Firsts(a: i32) => default;
+    fn has?(&self, p: &(i32, i32)) -> bool => p.0 == .a;
+}
+
+fn inside<T impl Has<Point>>(box: &T, p: Point) -> bool => p in box;
+fn has_pair<T impl Has<(i32, i32)>>(box: &T) -> bool => (1, 2) in box;
+
+class Line impl Dot<f64> {
+    x: f64;
+    fn Line(x: f64) => default;
+    fn dot(&self, other: &Self) -> f64 => .x * other.x;
+}
+
+class Both impl Dot<(f64, f64)> {
+    x: f64;
+    fn Both(x: f64) => default;
+    fn dot(&self, other: &Self) -> (f64, f64) => (.x, other.x);
+}
+
+fn square<T impl Dot<f64>>(v: &T) -> f64 => v.dot(v);
+fn twice<T impl Dot<(f64, f64)>>(v: &T) -> (f64, f64) => v.dot(v);
+
+fn library_trait_arguments_case() {
+    print(pairs(Vec[(1, f"a"), (2, f"b")].iter()), lens(Vec[Vec[1, 2], Vec[3]].iter()));
+    print(opts(Vec[Some(1), None, Some(3)].iter()), rows_of(Vec[Vec[1, 2], Vec[3]].iter()));
+    for (a, b) in Pairs() { print(a, b); }
+    for r in Rows2() { print(&r); }
+    for w in Wrap(Vec[1, 2]) { print(w); }
+    print(lens(Rows2()), rows_of(Rows2()));
+    print(Point(1, 5) in Column(1), (1, 2) in Firsts(1), (3, 2) in Firsts(1));
+    print(inside(&Column(1), Point(1, 2)), inside(&Column(4), Point(1, 2)), has_pair(&Firsts(1)));
+    print(square(&Line(3.0)), twice(&Both(3.0)));
+}
+
+// case: unwrap_bound
+// GB3 (Unwrap<T>, As<T> and Cast<T> as bounds)
+// `Unwrap<T>` as a bound: an `Option`, a `Result` and a union of your own with `fn ^` have it (spec section 5).
+union Download<T> {
+    Done(T),
+    Waiting(percent: i32),
+    Cancelled,
+
+    fn ^ => Done;
+}
+
+fn ok() -> Result<i32, str> => Ok(10);
+fn bad() -> Result<i32, str> => Err(f"e");
+fn nothing() -> Option<i32> => None;
+
+fn half(x: impl Unwrap<i32>) -> i32 => x.unwrap.or(0) / 2;                          // GB
+fn count2<T, U impl Unwrap<Vec<T>>>(x: U) -> usize => x.unwrap.or_default().len();   // GB
+fn open!(x: impl Unwrap<str>) -> str => x.unwrap!();                                // GB
+fn lazy<U impl Unwrap<i32>>(x: U) -> i32 => x.unwrap.or_else(fn() => 9);            // GB
+fn opt<T, U impl Unwrap<T>>(x: U) -> Option<T> => x.to.option();                    // GB
+fn res<U impl Unwrap<i32>>(x: U) -> Result<i32, str> => x.to.result(f"none");       // GB
+fn relay2<U impl Unwrap<i32>>(x: U) -> i32 => half(x) + 1;                           // GB
+
+fn unwrap_bound_case!() {
+    print(ok().unwrap.or(0), nothing().unwrap.or(1), Download.Done(6).unwrap.or(0));
+    print(half(Some(8)), half(nothing()), half(ok()), half(bad()), half(Download.Done(6)), half(Download.Cancelled));  // GB
+    print(count2(Some(Vec[1, 2, 3])), count2(Download.Done(Vec[f"a"])));              // GB
+    print(open!(Some(f"hi")), lazy(Some(1)), lazy(nothing()));                      // GB
+    print(opt(Some(2)), opt(ok()), opt(bad()), opt(Download.Done(5)));              // GB
+    print(res(Some(1)), res(Download.Cancelled).err?(), relay2(Some(4)));            // GB
+}
+
+fn main!() {
+    generic_sort_bound_case();
+    class_operator_in_bound_block_case();
+    iterator_bound_case();
+    generic_trait_bound_case();
+    library_trait_arguments_case();
+    unwrap_bound_case!();
+}

@@ -1,0 +1,213 @@
+// Library methods. Each case prints its own lines, in the order of `main`.
+import std.iter.*;
+import std.random.*;
+
+// case: number_lines_in_std
+// The methods of numbers are lines of std text (Plan C23): `clamp`, `power`, `bit.left.wrapping`, `add.capped` and the
+// others. So they take named arguments like every function.
+fn number_lines_in_std_case!() {
+    var x: i32 = 17;
+    print(x.max(20), x.min(3), x.clamp(1, 9), x.clamp(low: 1, high: 9), x.clamp(high: 30, low: 18));
+    print((-5).abs(), (-5).sign(), x.positive?(), (-1).negative?(), 3.abs.diff(10), 4.midpoint(8));
+    // `abs.diff` gives the type without a sign.
+    var far: u8 = (-100i8).abs.diff(100);
+    var near = 2.5.abs.diff(4.0);
+    print(far, near);
+    print(2.power(10), 2.power.checked(40), 2.power.capped(40), 3.power.wrapping(2));
+    // On a decimal the power is a whole number or a decimal.
+    var half: i32 = -1;
+    print(2.0.power(3), 2.0.power(half), 9.0.power(0.5), 2.0.power(n: 2));
+    print((-7).rem.positive(3), 7.div.floor(-2), 7.div.ceil(2), 7.div.ceil(0), 9.multiple_of?(3), 7.next_multiple_of(5));
+    print((-7).rem.positive!(3), 26.sqrt.floor(), 9.power_of_two?(), 9.next_power_of_two());
+    // `log2` of a whole number is an `Option<i32>`, of a decimal a decimal.
+    print(8.log2(), 0.log2(), 1000.log10(), 81.log(3), 8.0.log2(), 100.0.log10(), 81.0.log(3.0));
+    var bits: u8 = 0b0001_0110;
+    var by: u64 = 4;
+    print(bits.bit.not(), bits.bit.leading_zeros(), bits.bit.trailing_zeros(), bits.bit.highest(), bits.bit.lowest(), bits.bit.width());
+    print(bits.bit.reverse(), bits.bit.left.wrapping(4), bits.bit.left.wrapping(by), bits.bit.right.wrapping(n: 1));
+    print(2.25.sqrt(), 27.0.cbrt(), 3.0.hypot(4.0), 0.0.exp(), 1.0.ln(), 0.0.sin(), 0.0.atan2(1.0));
+    print(2.5.round(), 2.7.floor(), 2.1.ceil(), 2.7.trunc(), 2.5.fract(), 180.0.to.degrees() > 1.0, 0.0.to.radians());
+    print(1.0.nan?(), 1.0.infinite?(), 1.0.finite?(), 1.0.cmp.total(2.0), 2.0.mul_add(3.0, 1.0), 2.0.copysign(-1.0));
+    // The functions of the operators.
+    var top: u8 = 250;
+    print(top.add(9), top.add(1), top.add.capped(9), top.add.wrapping(9), top.sub.capped(251), top.mul.wrapping(2));
+    print(7.div(2), 7.div(0), 7.rem(4), 5.neg(), 5.neg.capped(), top.neg(), top.neg.capped(), top.neg.wrapping());
+    print(1.5.add(1.0), 1.5.sub(1.0), 1.5.mul(2.0), 1.5.div(2.0), 1.5.rem(1.0), 1.5.neg(), 2.equals(2), 1.5.equals(2.0));
+    print(1.cmp(2), 1.5.cmp(0.5), 7.div!(2));
+    // A borrowed number stands for its value.
+    var list = [4, 9, 16];
+    for n in list.iter.&() { print(n.sqrt.floor(), n.max(5), 5.max(n), n.add!(1)); }
+    print(&list.map(fn(n) => n.power(2)).collect(), &list.iter().map(fn(n) => n.clamp(5, 10)).collect());
+    // A class of the program with the name of a type that a line of std gives.
+    print(1.cmp(2) == 3.cmp(5), Ordering(7).low());
+    print(top_of(&3, 8), length(3.0, 4.0));
+}
+
+fn top_of(a: &i32, b: i32) -> i32 => a.max(b).add.capped(1);
+
+fn length(a: f64, b: f64) -> f64 => (a.power(2) + b.power(2)).sqrt();
+
+class Ordering { at: i32; fn Ordering(at: i32) => default; fn low(&self) -> i32 => self.at; }
+
+// case: shared_and_sources_in_std
+// `Shared`, `Weak`, the value functions, `std.iter` and the range methods of an `Rng` are lines of std text
+// (Plan C22). So they take named arguments, and they work in generic code like every class and function.
+
+class Node<T> {
+    pub value: T;
+    pub next: Weak<Node<T>>;
+}
+
+fn both<T>(value: T) -> (Shared<T>, Shared<T>) {
+    var one = Shared(value: value);
+    var two = one.share();
+    return (one, two);
+}
+
+fn put<T>(at: &Shared<T>, value: T) -> bool {
+    var Some(place) = at.edit() else { return false; };
+    *place = value;
+    return true;
+}
+
+fn swap_out<T impl Default>(place: &mut T) -> T => take(place: place);
+
+fn one_of<T>(rng: &mut Rng, items: &[T]) -> Option<&T> from items => rng.pick(items);
+
+fn shared_and_sources_in_std_case!() {
+    // Two names for one object, in a list, an `Option` and a class.
+    var (a, b) = both(5);
+    print(put(&a, 7), *b.look!());
+    var held = b.look!();
+    print(put(&a, 8), *held);
+    var names = Vec[Shared(f"ann"), Shared(f"bob")];
+    names[1].edit!().push("by");
+    for name in &names { print(name.look!().len()); }
+    var first = Shared(Node(1, Weak()));
+    var second = Shared(Node(2, first.weak()));
+    var maybe: Option<Shared<Node<i32>>> = second.look!().next.open();
+    print(maybe.unwrap!("it is there").look!().value);
+    var nothing: Weak<i32> = Weak();
+    print(nothing.open().none?());
+    if var Some(node) = first.edit() { node.value += 10; }
+    print(first.look!().value);
+
+    // Places and values.
+    mut n = 5;
+    var five = replace(&mut n, value: 6);
+    var six = n;
+    print(five, six, take(&mut n), 0 + n);
+    mut list = Vec[1, 2];
+    print(&swap_out(&mut list), list.len());
+    mut some = Some(3);
+    print(take(&mut some), some);
+    drop(list);
+
+    // Loops from nothing.
+    print(&repeat("ab").take(2).collect(), &repeat(value: 1.5).take(1).collect());
+    print(&successors(1, fn(x) => if x < 50 { Some(x * 3) } else { None }).collect());
+    print(&successors(first: "a", f: fn(s) => if s.len() < 3 { Some("abc") } else { None }).collect());
+    mut left = 3;
+    print(&from_fn(mut fn(; &mut left) => { left -= 1; if *left < 0 { None } else { Some(*left) } }).collect());
+
+    // Every kind of whole number, both kinds of range, and an empty one.
+    mut rng = Rng(42);
+    var low: i64 = -9000000000000000000;
+    var all_ok = [
+        rng.int!(1..=6) <= 6, rng.int!(250u8..=255u8) >= 250, rng.int!(-3i8..3i8) < 3,
+        rng.int!(low..=9000000000000000000i64) >= low, rng.int!(0u64..=18446744073709551615u64) >= 0,
+    ];
+    print(all_ok);
+    print(rng.int(5..5), rng.int(5..=5), rng.int(range: 6..=5));
+    var chance = rng.float(0.0..1.0);
+    print(chance >= 0.0 && chance < 1.0);
+    mut wide = Rng64(1);
+    print(wide.int!(7..=7), wide.float(range: 2.0..3.0) >= 2.0);
+    // A borrow of one item. The weights are any numbers.
+    var deck = Vec[f"x", f"y"];
+    print(rng.pick.weighted(&deck, &[0, 5]), rng.pick.weighted(&deck, weights: &[1.5, 0.0]), one_of(&mut rng, &[9]));
+    var none: Vec<i32> = Vec[];
+    print(rng.pick(&none), wide.pick(&[4]));
+}
+
+// case: last_method_lines_in_std
+// The last methods that the compiler knew by name are lines of std text (docs/core_sig_plan.md, C24).
+union Load<T> { Done(T), Waiting, fn ^ => Done; }
+
+class Pet impl Default {
+    name: str;
+    fn Pet(name: str) => default;
+    fn default() -> Pet => Pet("nobody");
+}
+
+// Every union with a `fn ^` has them, and so has a type argument with `Unwrap<T>`.
+fn free(x: impl Unwrap<i32>) -> i32 => x.unwrap.or(other: 7);
+
+fn last_method_lines_in_std_case!() {
+    var none: Option<i32> = None;
+    var bad: Result<i32, str> = Err("no");
+    var wait: Load<i32> = Load.Waiting;
+    print(none.unwrap.or(1), bad.unwrap.or(2), wait.unwrap.or(3), Some(9).unwrap.or(1));
+    print(free(Some(4)), free(Load.Waiting));
+    print(none.unwrap.or_default(), Some("a".clone()).unwrap.or_default());
+    var nobody: Option<Pet> = None;
+    print(nobody.unwrap.or_default().name);
+    print(Load.Done(5).to.option(), none.to.result(error: "none"), Load.Done(6).unwrap!(), Some(8).unwrap!());
+
+    var pets = Vec[3, 4];
+    print(pets.iter().max().copy(), Some('x').copy());
+
+    // A fixed map.
+    mut ages = ["ann": 30, "bob": 25];
+    var who = "bob".clone();
+    print(ages.len(), ages.empty?(), ages.has?(&who), ages.get(key: "ann"), ages.get(&who), ages.get("eve"));
+    if var Some(age) = ages.get.&mut("ann") { age += 1; }
+    print(&ages.keys().collect(), &ages.values().collect(), ages.values().sum());
+    for (name, age) in ages.iter() { print(name, age); }
+
+    // A lazy list that is kept.
+    mut it = Vec[1, 2, 3, 4, 5, 6, 7].iter().peekable();
+    print(it.next(), it.peek(), it.next.where(fn(n) => n == 9), it.next!(), it.nth(n: 1), it.any?(fn(n) => n == 6), it.next());
+    print(Vec[3, 1, 2].iter().next(), Vec[3, 1, 2].iter().map(fn(n) => n * 2).nth(1));
+    print(&Vec[3, 1, 2].iter().map(fn(n) => n * 2).sorted(), &Vec[3, 1, 2].iter().sorted(desc?: true));
+
+    // An order, and a range that is kept.
+    print(1.cmp(2).reverse(), Equal.then(other: Less), Equal.then.with(fn() => Greater), Less.then(Greater));
+    var r = 1..=4;
+    print(r.inclusive?(), r.sum());
+    if var Some(at) = "añb".find("b") { print(at.byte(), at.letter(text: "añb")); }
+}
+
+// case: number_conversions_in_std
+// `to.round<T>()`, `to.floor`, `to.ceil` and `to.capped` are lines of std text with a written type (docs/core_sig_plan.md, C24).
+fn small(x: i32) -> u8 => x.to.capped<u8>();
+
+class Shelf {
+    width: f64;
+    pub fn slots(&self) -> usize => self.width.to.floor<usize>();
+}
+
+fn number_conversions_in_std_case() {
+    print(2.5.to.round<i32>(), 2.5.to.floor<i32>(), 2.5.to.ceil<i64>(), (-2.5).to.round<i32>(), (-2.5).to.floor<i8>());
+    // Too big, too small.
+    print(1e20.to.round<i32>(), (-1.0).to.ceil<u8>(), 300.to.capped<u8>(), (-5).to.capped<u32>(), 70.to.capped<i8>());
+    var big: u64 = u64.MAX;
+    print(big.to.capped<i64>(), big.to.capped<u64>(), i64.MIN.to.capped<usize>());
+    // A whole number to a decimal, a decimal to a whole number, and between decimals.
+    print(7.to.capped<f64>(), 9.9.to.capped<i32>(), 0.5.to.capped<f32>(), 1e300.to.capped<f32>() == f32.MAX);
+    // One after the other, in a list, behind a borrow, and in a field.
+    print(299.6.to.round<i32>().to.capped<u8>(), Vec[1.2, 3.7].map(fn(x) => x.to.round<i32>()).collect());
+    var x = 6.5;
+    var look = &x;
+    print(look.to.floor<i32>() + 1, Shelf { width: 3.9 }.slots(), small(1000), small(-4));
+    // `<` still compares.
+    var (a, b) = (1, 2);
+    print(a < b, a.to.capped<i64>() < 5);
+}
+
+fn main!() {
+    number_lines_in_std_case!();
+    shared_and_sources_in_std_case!();
+    last_method_lines_in_std_case!();
+    number_conversions_in_std_case();
+}

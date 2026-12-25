@@ -1,0 +1,44 @@
+[1, 2, 3]
+["apple", "fig", "pear"]
+[-1.5, 0.25, 2.5]
+[3, 2, 1]
+["apple", "fig", "pear"] [7, 8, 9]
+[]
+true false true
+true false
+true false
+true
+10 10 10
+(Some(1), Some(2)) (Some(7), None)
+Some(10) Some(20) None
+60
+Some(1) Some(2) Some(3) None
+3 3 true hi 1-y
+3 3 true
+3 hi
+[1, 2, 3]
+3 7-x
+18 yo yo
+10 18 4
+5
+1
+2
+109 106
+3 3
+4 3
+1 2
+2 4
+[1, 1]
+[2, 2]
+Some(2)
+Some(1)
+4 4
+true true false
+true false true
+9 (3.0, 3.0)
+10 1 6
+4 0 5 0 3 0
+3 1
+hi 1 9
+Some(2) Some(10) None Some(5)
+Ok(1) true 3

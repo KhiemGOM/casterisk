@@ -1,0 +1,15 @@
+// `scan(start, f)` of spec section 9, written in C* (docs/std_lazy_plan.md, step Z2). The compiler hands over what is looped over
+// as it is (lazy, and it may borrow), and calls `next!` in a loop. The function is kept in a field, so it owns what it uses.
+class CScan<T impl Clone, U, P impl $Iter<U>> {
+    src: P;
+    total: T;
+    step: mut fn!(T, U) -> T;
+
+    pub const fn CScan.of(src: P, start: T, step: mut fn!(T, U) -> T) -> CScan<T, U, P> => CScan { src: src, total: start, step: step };
+
+    pub const fn next!(&mut self) -> Option<T> {
+        var Some(x) = .src.next() else { return None; };
+        .total = .step!(.total.clone(), x);
+        return Some(.total.clone());
+    }
+}

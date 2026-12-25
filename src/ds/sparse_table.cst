@@ -1,0 +1,36 @@
+// SparseTable of std.ds (docs/ds_plan.md, step DS2). Written in C*, put in `cat std.ds` by src/stdc.rs.
+// A fixed list and a join that gives the same answer when an item is used twice (min, max, gcd). query is O(1).
+// A range that is empty or past the end panics.
+    pub class SparseTable<T impl Copy> {
+        levels: Vec<Vec<T>>;
+        join: fn(T, T) -> T;
+        len: usize;
+
+        pub fn SparseTable.with(items: &[T], join: fn(T, T) -> T) -> SparseTable<T> {
+            var n = items.len();
+            var first: Vec<T> = (0..n).map(fn(i) => trust { items[i] }).collect();
+            mut levels: Vec<Vec<T>> = Vec[];
+            levels.push(first);
+            mut half = 1usize;
+            while half * 2 <= n {
+                mut next: Vec<T> = Vec[];
+                var count = n - half * 2 + 1;
+                var last = levels.len() - 1;
+                for i in 0..count {
+                    next.push(join(trust { levels[last][i] }, trust { levels[last][i + half] }));
+                }
+                levels.push(next);
+                half *= 2;
+            }
+            return SparseTable { levels: levels, join: join, len: n };
+        }
+        pub fn query(&self, a: usize, b: usize) -> T {
+            trust {
+                var width = b - a;
+                mut k = 0usize;
+                mut power = 1usize;
+                while power * 2 <= width { power *= 2; k += 1; }
+                return (self.join)(self.levels[k][a], self.levels[k][b - power]);
+            }
+        }
+    }

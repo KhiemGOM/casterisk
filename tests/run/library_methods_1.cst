@@ -1,0 +1,321 @@
+// Library methods. Each case prints its own lines, in the order of `main`.
+
+// case: option_result_in_cstar
+// The methods of `Option` and `Result` that std writes in C* (`src/std/core_blocks.cst`). Each one is tried with a value that
+// can be copied and one that cannot, on both cases, on a borrow where that is allowed, and in a chain.
+class Tag {
+    pub name: str;
+}
+
+fn half(n: i32) -> Result<i32, str> {
+    if n % 2 == 0 { return Ok(n / 2); }
+    return Err(f"{n} is odd");
+}
+fn word(n: i32) -> Option<str> {
+    if n > 0 { return Some(f"w{n}"); }
+    return None;
+}
+
+fn option_result_in_cstar_case!() {
+    var four: Option<i32> = Some(4);
+    var none: Option<i32> = None;
+    var text: Option<str> = Some("hi");
+    var no_text: Option<str> = None;
+
+    // some? and none?, also on a borrow and on text.
+    print(four.some?(), four.none?(), none.some?(), none.none?());
+    print(text.some?(), no_text.none?(), (&four).some?(), word(0).none?());
+
+    // or: the first one that holds a value.
+    print(four.or(Some(9)), none.or(Some(9)), none.or(None));
+    print(&word(1).or(Some("z")), &word(0).or(Some("z")), &word(0).or(None));
+
+    // zip: both or nothing.
+    print(four.zip(Some(true)), four.zip(none), none.zip(Some(1)));
+    print(&word(2).zip(word(3)), &word(2).zip(word(0)));
+
+    // map: the function runs only on a value.
+    mut calls = 0;
+    print(four.map(mut fn(x) { calls += 1; x * 10 }), none.map(mut fn(x) { calls += 1; x * 10 }), calls);
+    print(&word(5).map(fn(w) => w.len()), &word(0).map(fn(w) => w.len()));
+    print(&four.map(fn(x) => Tag(f"t{x}")).map(fn(t) => t.name));
+
+    // and_then: the function gives an `Option` itself.
+    print(four.and_then(fn(x) => if x > 3 { Some(x + 1) } else { None }), four.and_then(fn(x) => if x > 4 { Some(x) } else { None }));
+    print(none.and_then(fn(x) => Some(x)), &four.and_then(fn(x) => word(x)));
+
+    // or_else and unwrap.or_else: the function runs only when there is no value.
+    mut asked = 0;
+    print(four.or_else(mut fn() { asked += 1; Some(1) }), none.or_else(mut fn() { asked += 1; Some(1) }), none.or_else(mut fn() { asked += 1; None }), asked);
+    print(four.unwrap.or_else(fn() => 0), none.unwrap.or_else(fn() => 7), &no_text.unwrap.or_else(fn() => "made"));
+
+    // unzip, flatten and transpose: the blocks with a shape inside.
+    var (left, right) = Some((1, "one")).unzip();
+    print(&left, &right);
+    var nothing: Option<(i32, bool)> = None;
+    var (l2, r2) = nothing.unzip();
+    print(l2, r2);
+    var deep: Option<Option<i32>> = Some(Some(3));
+    var shallow: Option<Option<i32>> = Some(None);
+    var empty: Option<Option<i32>> = None;
+    print(deep.flatten(), shallow.flatten(), empty.flatten());
+    print(&Some(half(4)).transpose(), &Some(half(3)).transpose());
+    var no_result: Option<Result<i32, str>> = None;
+    print(&no_result.transpose());
+
+    // A chain of them.
+    print(four.map(fn => it + 1).zip(Some(2)).map(fn(p) => p.0 * p.1).or(Some(0)).and_then(fn(x) => if x == 10 { Some("ten") } else { None }));
+
+    // Result: ok? and err?.
+    print(half(4).ok?(), half(4).err?(), half(3).ok?(), half(3).err?());
+    var good = half(8);
+    print((&good).ok?(), good.ok?());
+
+    // or, or_else, unwrap.or_else.
+    print(&half(4).or(Ok(0)), &half(3).or(Ok(0)), &half(3).or(Err("both")));
+    mut tries = 0;
+    print(&half(4).or_else(mut fn() { tries += 1; Ok(0) }), &half(3).or_else(mut fn() { tries += 1; half(5) }), tries);
+    print(half(4).unwrap.or_else(fn() => -1), half(3).unwrap.or_else(fn() => -1));
+
+    // map, map.err, and_then, to.error.
+    print(&half(4).map(fn(x) => x * 100), &half(3).map(fn(x) => x * 100));
+    print(&half(4).map.err(fn(e) => e.len()), &half(3).map.err(fn(e) => e.len()));
+    print(&half(8).and_then(fn(x) => half(x)), &half(4).and_then(fn(x) => half(x)).and_then(fn(x) => half(x)), &half(3).and_then(fn(x) => half(x)));
+    print(&half(4).to.error(), &half(3).to.error());
+
+    // transpose of a `Result` that holds an `Option`.
+    var found: Result<Option<i32>, str> = Ok(Some(1));
+    var missing: Result<Option<i32>, str> = Ok(None);
+    var broken: Result<Option<i32>, str> = Err("bad");
+    print(&found.transpose(), &missing.transpose(), &broken.transpose());
+
+    // `!` opens what a method gives.
+    print(four.map!(fn => it * 2), half(8).and_then!(fn(x) => half(x)));
+}
+
+// case: list_lines_in_std
+// The list methods that std says with one line each: on a `Vec`, an array and a borrowed list.
+class Tag2 {
+    n: i32;
+    fn Tag2(n: i32) => Tag2 { n };
+    fn == => default;
+    fn clone => default;
+}
+
+fn starts_with<T impl Equatable>(all: &[T], part: &[T]) -> bool => all.starts?(part);
+
+fn turned<T impl Clone>(all: &[T], k: isize) -> Vec<T> => all.rotated(k);
+
+fn firsts<T impl Equatable impl Clone>(all: &[T]) -> Vec<T> => all.unique();
+
+fn look(part: &[i32]) {
+    print(part.starts?(&[1]), part.ends?(&[3]), part.rotated(1), part.unique());
+}
+
+fn list_lines_in_std_case!() {
+    // A `Vec`.
+    mut v = Vec[1, 2, 2, 3, 3, 3];
+    print(v.starts?(&[1, 2]), v.starts?(&[2]), v.ends?(&[3, 3]), v.ends?(&[1]));
+    print(v.starts?(&v), v.starts?(&Vec[1, 2, 2]));
+    print(v.cut.prefix(&[1, 2]), v.cut.prefix(&[9]));
+    print(v.cut.suffix(&[3]), v.cut.suffix(&[9]));
+    print(v.rotated(1), v.rotated(-1), v.rotated(13), v.rotated(0));
+    print(v.unique());
+    v.dedup();
+    print(&v);
+    print(v.fill.from(&[7, 8, 9]), &v);
+    print(v.fill.from(&[1]), &v);
+    v.fill.from!(&Vec[4, 5, 6]);
+    print(&v);
+
+    // An array.
+    mut a = [5, 6, 5];
+    print(a.starts?(&[5, 6]), a.ends?(&[5]), a.rotated(-1), a.unique());
+    print(a.cut.prefix(&[5]), a.cut.suffix(&[6]));
+    a.fill.from!(&[1, 2, 3]);
+    print(a);
+
+    // A borrowed list.
+    look(&v);
+    look(&a);
+
+    // Text and classes as items.
+    var names = Vec["ann", "bob", "ann"];
+    print(names.starts?(&["ann"]), names.unique(), names.rotated(1));
+    print(names.cut.prefix(&["ann", "bob"]));
+    var tags = Vec[Tag2(1), Tag2(1), Tag2(2)];
+    print(tags.unique().len(), tags.rotated(1)[0].n, tags.starts?(&[Tag2(1)]));
+    mut more = Vec[Tag2(3), Tag2(3), Tag2(4)];
+    more.dedup();
+    print(more.len());
+
+    // An empty list.
+    var none: Vec<i32> = Vec[];
+    print(none.rotated(5), none.unique(), none.starts?(&none), v.starts?(&none));
+
+    // A type argument with the bound.
+    print(starts_with(&v, &[4]), starts_with(&names, &["bob"]));
+    print(turned(&v, 1), firsts(&names));
+
+    // Bytes to text.
+    var good: Vec<u8> = Vec[104, 105];
+    var bad: Vec<u8> = Vec[104, 255, 105];
+    print(good.to.str.or_replace(), bad.to.str.or_replace());
+    var few: [u8; 2] = [111, 107];
+    print(few.to.str.or_replace());
+}
+
+// case: list_basics_in_std
+// The everyday list methods, each one line of std text: on a `Vec`, an array and a borrowed list.
+class Box2 {
+    n: i32;
+    fn Box2(n: i32) => Box2 { n };
+}
+
+fn look2(part: &[i32]) {
+    print(part.len(), part.empty?(), part.len.signed(), part.first(), part.last(), part.has?(2));
+}
+
+fn grow(list: &mut Vec<i32>) {
+    list.push(100);
+    list.reverse();
+    print(list.pop(), list.len());
+}
+
+fn turn(part: &mut [i32]) {
+    part.reverse();
+    if var Some(x) = part.first.&mut() {
+        *x = *x + 1;
+    }
+}
+
+fn list_basics_in_std_case!() {
+    // A `Vec`.
+    mut v = Vec[1, 2, 3];
+    v.push(4);
+    print(&v, v.len(), v.empty?(), v.len.signed());
+    print(v.pop(), v.pop(), &v);
+    print(v.first(), v.last(), v.has?(2), v.has?(9));
+    v.reverse();
+    print(&v);
+    if var Some(x) = v.first.&mut() {
+        *x = 20;
+    }
+    if var Some(x) = v.last.&mut() {
+        *x = 10;
+    }
+    print(&v);
+    print(v.pop!(), v.first!(), v.last!());
+
+    // An empty one.
+    mut none: Vec<i32> = Vec[];
+    print(none.len(), none.empty?(), none.pop(), none.first(), none.last(), none.has?(1));
+    none.reverse();
+    print(none.first.&mut().some?(), none.last.&mut().some?());
+
+    // An array.
+    mut a = [5, 6, 7];
+    print(a.len(), a.empty?(), a.first(), a.last(), a.has?(6));
+    a.reverse();
+    print(a);
+    if var Some(x) = a.last.&mut() {
+        *x = 0;
+    }
+    print(a);
+
+    // A borrowed list.
+    look2(&v);
+    look2(&a);
+    look2(&none);
+    grow(&mut v);
+    print(&v);
+    turn(&mut v);
+    turn(&mut a);
+    print(&v, a);
+
+    // Text and classes as items.
+    mut names = Vec["ann"];
+    names.push("bob");
+    var more = "cy".to.upper();
+    names.push(more);
+    print(&names, names.first(), names.last(), names.has?("bob"), names.len());
+    names.reverse();
+    print(names.pop(), &names);
+    mut boxes = Vec[Box2(1)];
+    boxes.push(Box2(2));
+    print(boxes.len(), boxes.first!().n, boxes.last!().n);
+    if var Some(b) = boxes.first.&mut() {
+        b.n = 7;
+    }
+    boxes.reverse();
+    var gone = boxes.pop!();
+    print(gone.n, boxes.len());
+
+    // A list in a list.
+    mut rows = Vec[Vec[1], Vec[2, 3]];
+    rows.push(Vec[]);
+    print(rows.len(), rows.last!().len(), rows.first!().first());
+    rows.last.&mut!().push(9);
+    print(&rows);
+}
+
+// case: list_positions_in_std
+// `get`, `get.&mut` and `remove` of a list, each one line of std text. A position is a `usize`.
+class Box22 {
+    n: i32;
+    fn Box22(n: i32) => Box22 { n };
+}
+
+fn look3(part: &[i32], at: usize) -> Option<i32> => part.get(at);
+
+fn bump(part: &mut [i32], at: usize) {
+    if var Some(x) = part.get.&mut(at) {
+        *x = *x + 100;
+    }
+}
+
+fn list_positions_in_std_case!() {
+    mut v = Vec[10, 20, 30, 40];
+    print(v.get(0), v.get(3), v.get(4), v.get(v.len() - 1));
+    var at: usize = 2;
+    print(v.get(at), v.get(at + 1), v.get!(1));
+    var small: i32 = 1;
+    print(v.get(small as usize));
+    if var Some(x) = v.get.&mut(0) {
+        *x = 11;
+    }
+    print(v.get.&mut(9).some?(), &v);
+    print(v.remove(1), v.remove(9), &v);
+    print(v.remove!(0), &v);
+    print(v.get(1..3), v.get(..1), v.get(5..));
+
+    mut a = [1, 2, 3];
+    print(a.get(2), a.get(3));
+    *a.get.&mut!(1) = 20;
+    print(a);
+    print(look3(&v, 0), look3(&a, 1), look3(&a, 7));
+    bump(&mut v, 0);
+    bump(&mut a, 2);
+    bump(&mut a, 5);
+    print(&v, a);
+
+    var names = Vec["ann", "bob"];
+    print(names.get(1), names.get(2));
+    mut boxes = Vec[Box22(1), Box22(2)];
+    print(boxes.get!(1).n);
+    boxes.get.&mut!(0).n = 5;
+    var gone = boxes.remove!(0);
+    print(gone.n, boxes.len());
+    mut rows = Vec[Vec[1, 2], Vec[3]];
+    print(rows.get!(0).get(1), rows.get(1), rows.remove(0), rows.len());
+    for i in 0..rows.len() {
+        print(rows.get(i));
+    }
+}
+
+fn main!() {
+    option_result_in_cstar_case!();
+    list_lines_in_std_case!();
+    list_basics_in_std_case!();
+    list_positions_in_std_case!();
+}

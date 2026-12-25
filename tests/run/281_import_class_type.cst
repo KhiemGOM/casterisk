@@ -1,0 +1,36 @@
+// `import zoo.Lion;` makes `Lion` a type name as well as a constructor: in a variable, a parameter and a field,
+// also for a class with type arguments, and under another name with `syn`.
+pub cat zoo {
+    pub class Lion {
+        pub n: i64;
+        pub fn Lion(n: i64) => default;
+    }
+
+    pub class Pen<T> {
+        pub item: T;
+        pub fn Pen(item: T) => default;
+    }
+}
+
+import zoo.Lion;
+import zoo.Pen;
+import zoo.Lion syn Cat;
+
+class Keeper {
+    pet: Lion;
+    fn Keeper(pet: Lion) => default;
+}
+
+fn show(l: &Lion) -> i64 => l.n;
+
+fn main() {
+    var l: Lion = Lion(4);
+    print(show(&l));
+    var p: Pen<i64> = Pen(9);
+    var q: Pen<Lion> = Pen(Lion(2));
+    print(p.item, q.item.n);
+    var c: Cat = Cat(6);
+    print(c.n);
+    var k = Keeper(Lion(11));
+    print(k.pet.n);
+}

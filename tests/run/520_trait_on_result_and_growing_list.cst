@@ -1,0 +1,25 @@
+// A trait on `Result`, a trait whose method changes the list, and one that takes the list itself (section 6).
+// A list with a fixed size has the trait when no method needs the list to grow.
+trait Named { fn name(&self) -> str; }
+trait Resets { fn reset(&mut self); }
+trait Eats { fn eat(self) -> usize; }
+i32 impl Named { fn name(&self) -> str => "int"; }
+str impl Named { fn name(&self) -> str => "text"; }
+Result<T impl Named, E impl Named> impl Named {
+    fn name(&self) -> str {
+        match self { var Ok(v) => f"ok {v.name()}", var Err(e) => f"err {e.name()}" }
+    }
+}
+Vec<T> impl Resets { fn reset(&mut self) { self.clear(); } }
+Vec<T> impl Eats { fn eat(self) -> usize => self.len(); }
+class Holder<T impl Named> { pub item: T; fn Holder(item: T) => default; fn say(&self) -> str => self.item.name(); }
+fn eat_it<E impl Eats>(e: E) -> usize => e.eat();
+fn reset_it<R impl Resets>(r: &mut R) { r.reset(); }
+fn main() {
+    var good: Result<i32, str> = Ok(1);
+    var bad: Result<i32, str> = Err("x");
+    mut v = Vec[1, 2, 3];
+    reset_it(&mut v);
+    var h = Holder(good.clone());
+    print(good.name(), bad.name(), v.len(), eat_it(Vec[1, 2]), eat_it([1, 2, 3]), h.say());
+}

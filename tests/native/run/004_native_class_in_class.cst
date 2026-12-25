@@ -1,0 +1,30 @@
+// A class of C* can hold a native class in a field, and two values are two trees.
+native class BTree<K impl Comparable, V> {
+    pub fn BTree.new() -> BTree<K, V>;
+    pub fn len(&self) -> usize;
+    pub fn insert(&mut self, key: K, value: V) -> Option<V>;
+}
+
+class Scores {
+    tree: BTree<str, i32>;
+
+    pub fn Scores.new() -> Scores {
+        return Scores { tree: BTree<str, i32>.new() };
+    }
+    pub fn add(&mut self, name: str, points: i32) {
+        self.tree.insert(name, points);
+    }
+    pub fn count(&self) -> usize {
+        return self.tree.len();
+    }
+}
+
+fn main() {
+    mut a = Scores.new();
+    mut b = Scores.new();
+    a.add("ann", 3);
+    a.add("bob", 5);
+    a.add("ann", 4);
+    b.add("cy", 1);
+    print(a.count(), b.count());
+}

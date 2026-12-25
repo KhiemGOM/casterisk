@@ -1,0 +1,122 @@
+// Traits. Each case prints its own lines, in the order of `main`.
+
+// case: trait_on_generic_struct_and_union
+// A `struct` or a union with type arguments takes a trait in a block that lists them (section 6).
+// With a bound in the block, the type has the trait only when its type arguments fit.
+trait Named {
+    fn name(&self) -> str;
+    fn loud(&self) -> str => f"{self.name()}!";
+}
+i32 impl Named { fn name(&self) -> str => f"n{self}"; }
+struct Pair<T> { a: T; b: T; }
+union Maybe<T> { Yes(T), No }
+struct Tag<T> { item: T; }
+Pair<T impl Named> impl Named { fn name(&self) -> str => f"({self.a.name()} {self.b.name()})"; }
+Maybe<T impl Named> impl Named {
+    fn name(&self) -> str {
+        match self {
+            var Yes(x) => x.name(),
+            No => "no",
+        }
+    }
+}
+// No bound: every `Tag` has the trait.
+Tag<T> impl Named { fn name(&self) -> str => "tag"; }
+fn show<N impl Named>(n: &N) -> str => n.name();
+fn show_impl(n: &impl Named) -> str => n.loud();
+fn show_any(n: &any Named) -> str => n.name();
+
+fn trait_on_generic_struct_and_union_case() {
+    var p = Pair(1, 2);
+    var m = Maybe.Yes(3);
+    var none: Maybe<i32> = Maybe.No;
+    print(p.name(), m.name(), none.name());
+    print(show(&p), show_impl(&p), show_any(&p));
+    print(show(&m), show_impl(&m), show_any(&m));
+    print(Tag(1.5).name(), show(&Tag("x")), show(&Pair(Pair(1, 2), Pair(3, 4))));
+}
+
+// case: trait_on_borrowed_text
+// A trait that text took in a block answers on every text: owned, borrowed, and written out (section 6).
+trait Named2 {
+    fn name(&self) -> str;
+    fn loud(&self) -> str => f"{self.name()}!";
+}
+trait Holder<T> {
+    fn held(&self) -> T;
+}
+str impl Named2 { fn name(&self) -> str => f"text {self}"; }
+str impl Holder<usize> { fn held(&self) -> usize => self.len(); }
+fn direct(s: &str) -> str => s.name();
+fn louder(s: &str) -> str => s.loud();
+fn show2<N impl Named2>(n: &N) -> str => n.name();
+fn show_any2(n: &any Named2) -> str => n.name();
+fn held_any(h: &any Holder<usize>) -> usize => h.held();
+
+fn trait_on_borrowed_text_case() {
+    var owned = "abc";
+    print(owned.name(), "lit".name(), direct(&owned), direct("x"), louder("y"));
+    print(show2(&owned), show_any2(&owned), show_any2(&f"n{1}"), held_any(&owned));
+    var kept: &any Named2 = &owned;
+    print(kept.loud(), owned.held(), "four".held());
+}
+
+// case: block_inside_a_cat
+// A block for a built-in type works inside a `cat` as at the top, and its text sees the names of the `cat`.
+cat block_inside_a_cat {
+    fn ten(n: usize) -> usize => n * 10;
+    trait Sized { fn size(&self) -> usize; fn twice(&self) -> usize => self.size() * 2; }
+    Vec<T> impl Sized { fn size(&self) -> usize => ten(.len()); }
+    Option<T impl As<str>> impl Sized { fn size(&self) -> usize => if .some?() { 1 } else { 0 }; }
+    Result<T, E> impl Sized { fn size(&self) -> usize => 5; }
+    str impl Sized { fn size(&self) -> usize => ten(.len()); }
+    i32 impl Sized { fn size(&self) -> usize => 4; }
+    fn show(x: &impl Sized) => print(x.size(), x.twice());
+    pub fn run() {
+        print(Vec["a"].size(), Vec["a"].twice(), "abc".size(), 7.size(), Some(1).size());
+        var failed: Result<i32, str> = Err("no");
+        show(&failed);
+        show(&Vec[1, 2]);
+    }
+}
+
+// case: block_for_every_built_in_type
+// `Range`, `Box` and the others are declared in std text as `Vec` is, so they take a trait in the same way.
+cat block_for_every_built_in_type {
+    trait Told { fn told(&self) -> str; }
+    Range<T impl As<str>> impl Told { fn told(&self) -> str => f"from {.start}"; }
+    RangeFrom<T> impl Told { fn told(&self) -> str => "no end"; }
+    RangeTo<T> impl Told { fn told(&self) -> str => "no start"; }
+    RangeFull impl Told { fn told(&self) -> str => "all"; }
+    Box<T impl Told> impl Told { fn told(&self) -> str => "boxed"; }
+    i32 impl Told { fn told(&self) -> str => "a number"; }
+    fn say<T impl Told>(x: &T) => print(x.told());
+    pub fn run() {
+        var r = 1..3;
+        print(r.told(), (4..).told(), (..4).told(), (..).told());
+        say(&r);
+        say(&Box(3));
+        print(Box(3).told(), r.start);
+    }
+}
+
+// case: own_types_with_built_in_names
+// A type or a `cat` of the program may have the name of a built-in type.
+cat own_types_with_built_in_names {
+    class Vec<T> { pub x: T; }
+    class Box { pub n: i32; }
+    cat Range { pub fn second(x: i32) -> i32 => x + 1; }
+    cat inner { pub cat Option { pub fn second(x: i32) -> i32 => x + 2; } }
+    pub fn run() {
+        var v: Vec<i32> = Vec(1);
+        print(v.x, Box(2).n, Range.second(2), inner.Option.second(2));
+    }
+}
+
+fn main() {
+    trait_on_generic_struct_and_union_case();
+    trait_on_borrowed_text_case();
+    block_inside_a_cat.run();
+    block_for_every_built_in_type.run();
+    own_types_with_built_in_names.run();
+}

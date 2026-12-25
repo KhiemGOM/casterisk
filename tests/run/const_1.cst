@@ -1,0 +1,343 @@
+// Const. Each case prints its own lines, in the order of `main`.
+
+// case: suffix_consts
+// Number suffixes in constants and match patterns (spec issue 65): the suffix gives a constant its type.
+const LIMIT: u8 = 200u8;
+const BIG = 5i64;
+fn suffix_consts_case() {
+    var x = 3u8;
+    match x {
+        3u8 => print(f"three"),
+        _ => print(f"other"),
+    }
+    print(LIMIT, BIG);
+}
+
+// case: assert_known
+// assert! with a condition that is known while compiling is checked then: true adds no `!` (spec section 8 [P]).
+const LIMIT2: i32 = 10;
+
+fn always() { assert!(2 > 1); }
+fn with_const() { assert!(LIMIT2 > 5, "LIMIT2 is big enough"); }
+fn with_math() { assert!(2 + 3 * 4 == 14); }
+fn with_logic() { assert!(true && 1 < 2); }
+
+fn runtime!(n: i32) { assert!(n > 1); }
+
+fn assert_known_case!() {
+    always();
+    with_const();
+    with_math();
+    with_logic();
+    runtime!(5);
+    print("ok");
+}
+
+// case: constructor_variants
+// Constructors are a catalog too (spec section 4, rule 5): fn Boss.weak is a variant of the constructor fn Boss, written inside the
+// class, outside it, or in cat fn Boss. A bare fn in a class is still a plain static function.
+class Boss {
+    pub;
+    name: str;
+    hp: i32;
+
+    fn Boss(name: str) -> Boss => Boss { name, hp: 100 };
+    fn Boss.weak(name: str) -> Boss => Boss { name, hp: 30 };
+    fn plain(name: str) -> Boss => Boss { name, hp: 50 };
+}
+
+fn Boss.tiny(name: str) -> Boss => Boss { name, hp: 1 };
+
+cat fn Boss {
+    fn huge(name: str) -> Boss => Boss { name, hp: 999 };
+}
+
+cat zoo {
+    pub class Beast {
+        pub;
+        legs: i32;
+        fn Beast(legs: i32) -> Beast => Beast { legs };
+        fn Beast.snake() -> Beast => Beast { legs: 0 };
+    }
+}
+
+fn constructor_variants_case() {
+    print(Boss(f"a").hp, Boss.weak(f"b").hp, Boss.plain(f"c").hp, Boss.tiny(f"d").hp, Boss.huge(f"e").hp);
+    print(zoo.Beast(4).legs, zoo.Beast.snake().legs);
+}
+
+// case: const_class
+// A class can take a number as a type argument, filled in while compiling (spec section 6).
+// Dividing by it needs no `!`: `Mod<0>` is a compile error.
+class Mod<const n: i64> impl Copy {
+    pub v: i64;
+
+    pub fn Mod(v: i64) => Mod { v: (v % n + n) % n };
+    fn +(&self, other: &Self) -> Self => Mod(.v + other.v);
+    fn *(&self, other: &Self) -> Self => Mod(.v * other.v);
+    fn modulus(&self) -> i64 => n;
+}
+
+fn const_class_case() {
+    var a = Mod<7>(5);
+    var b = Mod<7>(4);
+    print((a + b).v);
+    print((a * b).v);
+    var c: Mod<11> = Mod(20);
+    print(c.v);
+    print(Mod<13>(-1).v);
+    print(a.modulus());
+    print(c.modulus());
+}
+
+// case: const_two_numbers
+// Two const arguments, and a const argument beside a type argument.
+struct Grid<const rows: usize, const cols: usize> {
+    cells: i32;
+}
+
+class Tag<T impl Copy, const k: i64> impl Copy {
+    pub item: T;
+    fn Tag(item: T) => default;
+    fn times(&self) -> i64 => k * 2;
+}
+
+fn const_two_numbers_case() {
+    var g: Grid<2, 3> = Grid { cells: 6 };
+    print(g.cells);
+    var t = Tag<bool, 21>(true);
+    print(t.times());
+    print(t.item);
+}
+
+// case: const_assert
+// `const assert` checks a condition on the const arguments where the type is made (spec section 6).
+// It may call only a `const fn`: the library has `prime?` and `gcd`.
+const fn is_odd(n: i64) -> bool => n % 2 == 1;
+
+const fn digits(n: i64) -> i64 {
+    mut count = 0;
+    mut left = n;
+    while left > 0 {
+        count += 1;
+        left = left / 10;
+    }
+    count
+}
+
+class Odd<const n: i64> impl Copy {
+    const assert(is_odd(n), f"{n} is not odd");
+    const assert(digits(n) < 4);
+
+    pub v: i64;
+    fn Odd(v: i64) => default;
+}
+
+class ModPrime<const p: i64> impl Copy {
+    const assert(prime?(p), f"{p} is not a prime");
+
+    pub v: i64;
+    pub fn ModPrime(v: i64) => ModPrime { v: (v % p + p) % p };
+}
+
+fn const_assert_case() {
+    var a = Odd<3>(1);
+    var b = ModPrime<13>(20);
+    var c = ModPrime<1000000007>(-1);
+    print(a.v);
+    print(b.v);
+    print(c.v);
+}
+
+// case: array_sizes
+// An array may have several sizes: [i32; 2; 3] is 2 rows of 3 (spec section 9, "Arrays").
+fn sum_all(grid: &[[i32; 3]]) -> i32 {
+    mut total = 0;
+    for row in grid { for x in row { total += x; } }
+    total
+}
+
+fn array_sizes_case() {
+    mut a: [i32; 2; 3] = [0; 2; 3];
+    a[1][2] = 5;
+    a[0][0] = 1;
+    print(a);
+    print(a[1][2]);
+    print(a.len());
+    print(a[0].len());
+    print(sum_all(&a));
+    var cube: [i32; 2; 2; 2] = [7; 2; 2; 2];
+    print(cube[1][1][1]);
+    mut rows = [[1, 2], [3, 4]];
+    rows[0][1] = 9;
+    print(rows);
+    var empty: [i32; 0; 3] = [0; 0; 3];
+    print(empty.len());
+}
+
+// case: array_const_size
+// A `const` argument of a class is a size: [T; size; size] (spec section 6, "const").
+class Square<T impl Copy, const size: usize> impl Copy {
+    cells: [T; size; size];
+
+    pub fn Square(fill: T) => Square { cells: [fill; size; size] };
+
+    fn set!(&mut self, row: usize, col: usize, value: T) { .cells[row][col] = value; }
+    fn get!(&self, row: usize, col: usize) -> T => .cells[row][col];
+    fn side(&self) -> usize => size;
+    fn diagonal(&self) -> Vec<T> {
+        mut out: Vec<T> = Vec[];
+        for i in 0..size { out.push(.cells[i][i]); }
+        out
+    }
+}
+
+fn array_const_size_case!() {
+    mut s: Square<i32, 3> = Square(1);
+    s.set!(1, 1, 5);
+    s.set!(2, 2, 9);
+    print(s.diagonal());
+    print(s.side());
+    print(s.get!(0, 1));
+    var t: Square<f64, 2> = Square(0.5);
+    print(t.diagonal());
+    var u = s;
+    print(u.get!(2, 2));
+}
+
+// case: size_pattern
+// `[T; const n]` reads the size from the array that is passed. A plain `n` uses it, and a second array
+// with `[T; n]` must have the same size.
+fn dot<T impl Semiring impl Copy>(a: &[T; const n], b: &[T; n]) -> T {
+    mut s = T.zero();
+    for i in 0..n { s = s + a[i] * b[i]; }
+    s
+}
+fn size_of<T>(a: &[T; const n]) -> usize => n;
+
+fn size_pattern_case() {
+    print(dot(&[1, 2, 3], &[4, 5, 6]));
+    print(dot(&[1.5, 2.0], &[2.0, 4.0]));
+    print(size_of(&[7, 8, 9, 10]), size_of(&["a"]));
+}
+
+// case: const_argument
+// `const sides: i32` in the arguments of a function: the caller must give a value that is known while compiling
+// (a number, a `const`, or a calculation of those). Inside the function it is a number, and it can be the
+// size of an array.
+const LIMIT3 = 10;
+
+fn roll(const sides: i32) -> i32 => sides * 2;
+fn zeros(const count: usize) -> [i32; count] => [0; count];
+fn tag<T>(label: T, const times: usize) -> usize => times + 1;
+fn big(const flag: bool, x: i32) -> i32 => if flag { x * 100 } else { x };
+
+fn const_argument_case() {
+    print(roll(6));
+    print(roll(LIMIT3));
+    print(roll(2 + 3));
+    print(zeros(3));
+    print(tag("a", 4), tag(1.5, 0));
+    print(big(true, 2), big(false, 2));
+}
+
+// case: const_fn_everywhere
+// A `const fn` runs while compiling wherever a value must be known then: in a `const` item, in a `const`
+// argument and in a `const assert`.
+const fn sq(n: i64) -> i64 => n * n;
+const fn fact(n: i64) -> i64 {
+    mut r = 1;
+    for i in 1..=n { r = r * i; }
+    r
+}
+const fn big2(n: i64) -> bool => n > 100;
+
+const AREA = sq(12);
+const SIZE: i64 = fact(4) + 1;
+const HUGE = big2(AREA);
+
+class Odd2<const n: i64> impl Copy {
+    const assert(n % 2 == 1, f"{n} is not odd");
+    pub v: i64;
+    fn Odd2(v: i64) => default;
+}
+
+fn roll2(const sides: i64) -> i64 => sides + 1;
+fn flag(const on: bool) -> i64 => if on { 1 } else { 0 };
+
+fn const_fn_everywhere_case() {
+    print(AREA, SIZE, HUGE);
+    print(roll2(sq(3)), roll2(fact(3) + sq(2)));
+    print(flag(big2(5)), flag(big2(500)));
+    print(Odd2<3>(1).v);
+}
+
+// case: const_size_from_literal
+// Grid { cells: [[..], [..]] } gets its const size from the arrays that fill the field (N6, G7)
+class Square2<T impl Copy, const size: usize> {
+    cells: [T; size; size];
+    fn at!(&self, i: usize, j: usize) -> T => .cells[i][j];
+    fn side(&self) -> usize => size;
+}
+
+fn const_size_from_literal_case!() {
+    var a = Square2 { cells: [[1, 2], [3, 4]] };
+    print(a.at!(1, 0));
+    print(a.side());
+    var b = Square2 { cells: [[1.5, 2.5, 3.5], [4.5, 5.5, 6.5], [7.5, 8.5, 9.5]] };
+    print(b.at!(2, 1));
+    print(b.side());
+}
+
+// case: const_of_a_class_into_a_function
+// `Mat<2, 3>` fits a `&Mat<r, c>`, and the result has the numbers of the call.
+cat const_of_a_class_into_a_function {
+    class Mat<const r: usize, const c: usize> { pub items: [[i32; c]; r]; }
+    class Mod<const p: i64> { pub v: i64; }
+    fn width<const r: usize, const c: usize>(m: &Mat<r, c>) -> usize => c;
+    fn turn<const r: usize, const c: usize>(m: &Mat<r, c>) -> Mat<c, r> {
+        mut out: Mat<c, r> = Mat { items: [[0; r]; c] };
+        out
+    }
+    fn left<const p: i64>(m: &Mod<p>) -> i64 => m.v % p;
+    fn plus<const p: i64>(m: &Mod<p>, n: i64) -> Mod<p> => Mod { v: (m.v + n) % p };
+    fn twice<const q: i64>(m: &Mod<q>) -> i64 => left(m) * 2;
+    pub fn run() {
+        var m = Mat { items: [[1, 2, 3], [3, 4, 5]] };
+        print(width(&m), width(&turn(&m)));
+        var seven: Mod<7> = Mod { v: 10 };
+        var more = plus(&seven, 3);
+        print(left(&seven), twice(&seven), more.v);
+    }
+}
+
+// case: const_in_the_result
+// The size in a result is the one of the call, also when it is kept in a variable.
+cat const_in_the_result {
+    fn same<T, const n: usize>(items: [T; n]) -> [T; n] => items;
+    fn make<const n: usize>() -> [i32; n] => [0; n];
+    fn zeros(const n: usize) -> [i32; n] => [0; n];
+    fn more(const k: usize) -> [i32; k] => zeros(k);
+    pub fn run() {
+        var kept = same([1, 2]);
+        var made: [i32; 3] = make();
+        print(&kept, kept.len(), &made, more(2).len());
+    }
+}
+
+fn main!() {
+    suffix_consts_case();
+    assert_known_case!();
+    constructor_variants_case();
+    const_class_case();
+    const_two_numbers_case();
+    const_assert_case();
+    array_sizes_case();
+    array_const_size_case!();
+    size_pattern_case();
+    const_argument_case();
+    const_fn_everywhere_case();
+    const_size_from_literal_case!();
+    const_of_a_class_into_a_function.run();
+    const_in_the_result.run();
+}

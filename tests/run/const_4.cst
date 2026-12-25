@@ -1,0 +1,219 @@
+// Constants that the evaluator cannot run: a helper program computes them (docs/const_fn_plan.md).
+
+// case: const_kinds
+// Every kind of value that a constant can hold comes back as it was.
+enum Color { Red, Green, Blue }
+union Shape { Circle(f64), Rect(w: i32, h: i32), Dot }
+const K1: Option<i32> = Some(3);
+const K2: Option<i32> = None;
+const K3 = (1, "two", 3.5);
+const K4 = ["a", "b"];
+const K5: [i64; 3] = [1, 2, 3];
+const K6: Color = Color.Green;
+const K7: Shape = Shape.Rect(3, 4);
+const K8: Result<i32, str> = Err("bad");
+const K9 = 3.cmp(5);
+const K10 = Some(Some(-4i8));
+
+fn const_kinds_case() {
+    print(K1, K2, &K3, &K4, &K5, K6, K7, &K8, K9, K10);
+    print(match K7 { Shape.Rect(var w, var h) => w * h, _ => 0 }, K1.unwrap.or(9), K2.unwrap.or(9), K4.len(), K5[1]);
+}
+
+// case: const_exact
+// The value is exact.
+const fn same<T>(x: T) -> Option<T> => Some(x);
+const X1 = same(0.1 + 0.2);
+const X2 = same(0.1f32);
+const X3 = same(f64.INFINITY);
+const X4 = same(-0.0);
+const X5 = same("a \"b\"\n{c} \\ é");
+const X6 = same('\'');
+const X7 = same(i64.MIN);
+const X8 = same(f64.NAN);
+
+fn const_exact_case() {
+    print(X1 == Some(0.1 + 0.2), X2 == Some(0.1f32), X3, X4, X6, X7, X8);
+    print(X5.unwrap.or(""));
+}
+
+// case: const_inside
+// Lists, maps, text, `match`, functions as values and classes work on the way.
+const fn primes(n: i32) -> Vec<i32> {
+    mut out: Vec<i32> = Vec[];
+    for i in 2..n {
+        if out.all?(fn(p) => !i.multiple_of?(*p)) { out.push(i); }
+    }
+    out
+}
+const COUNT = primes(100).len();
+const LAST = primes(100).last().copy();
+const SQUARES = (1..=5).map(fn(x) => x * x).sum();
+const SHOUT = "hi there you".split.words().map(fn(w) => w.to.upper()).collect().join("-");
+const fn half(n: i32) -> Option<i32> => if n % 2 == 0 { Some(n / 2) } else { None };
+const QUARTER = half(12).and_then(half);
+const PICK = match half(7) { var Some(x) => x, None => -1 };
+class Point impl Copy {
+    pub x: i32;
+    pub y: i32;
+    pub const fn Point(x: i32, y: i32) => Point { x: x, y: y };
+    pub const fn size(&self) -> i32 => .x.abs() + .y.abs();
+}
+const SIZE = Point(3, -4).size();
+const WORDS = "a b".split.words().count();
+const fn list(n: i64) -> i64 { var xs = [n, n]; xs[0] }
+const LIST = list(3);
+const FLOOR = (-7).div.floor(2);
+const ROUND = 2.6.to.round<u8>();
+
+fn const_inside_case() {
+    print(COUNT, LAST, SQUARES, &SHOUT, QUARTER, PICK, SIZE, WORDS, LIST, FLOOR, ROUND);
+}
+
+// case: const_rounds
+// One constant uses another one, also as a number in a type.
+const FIRST = primes(20).len();
+const SECOND = FIRST * 2 + 1;
+const THIRD = half(SECOND as i32 + 1).unwrap.or(0);
+class Ring<const n: i32> impl Copy {
+    pub v: i32;
+    pub const fn Ring(v: i32) => Ring { v: v % n };
+}
+const N: i32 = half(14).unwrap.or(1);
+const M = Ring<N>(12).v;
+fn one(r: Ring<N>) -> i32 => r.v + 1;
+
+fn const_rounds_case() {
+    var a = [0; FIRST];
+    print(FIRST, SECOND, THIRD, N, M, one(Ring<N>(13)), a.len());
+}
+
+// case: const_scopes
+cat game {
+    const fn twice(n: i32) -> Option<i32> => Some(n * 2);
+    pub const LIVES = twice(3);
+    pub fn lives() -> i32 => LIVES.unwrap.or(0);
+}
+cat menu { pub const LIVES = Some(1); }
+class Boss {
+    const HP = game.LIVES.map(fn(x) => x + 100);
+    pub fn hp() -> Option<i32> => HP;
+}
+
+fn const_scopes_case() {
+    print(game.LIVES, game.lives(), menu.LIVES, Boss.hp());
+}
+
+// case: const_traits
+// A trait method runs when the class that is used has it as a `const fn`. Another class does not matter.
+trait Loud { fn cry(&self) -> i32; }
+class Cat impl Loud { v: i32; pub const fn Cat(v: i32) => Cat { v: v }; const fn cry(&self) -> i32 => .v; }
+class Dog impl Loud { pub fn Dog => default; fn cry(&self) -> i32 { print("wuff"); 4 } }
+const fn hear<T impl Loud>(x: &T) -> Option<i32> => Some(x.cry());
+const CRY = hear(&Cat(7));
+const ZEROS = [0; 3];
+const fn table() -> [u64; 5] {
+    mut a = [1u64; 5];
+    for i in 1..5 { trust { a[i] = a[i - 1] * 3; } }
+    a
+}
+const POWERS = table();
+const SIZE4: usize = half(8).unwrap.or(0) as usize;
+fn add_up(a: &[i32; SIZE4]) -> i32 { mut t = 0; for x in a { t += x; } t }
+
+fn const_traits_case() {
+    print(CRY, Dog().cry(), &ZEROS, &POWERS, add_up(&[2; SIZE4]));
+    match 4usize { SIZE4 => print("four"), _ => print("no") }
+}
+
+// case: const_objects
+// A constant holds an object of a class. Each use is a new object, so nothing changes the constant.
+class Spot impl Copy {
+    pub x: i32;
+    pub y: i32;
+    pub const fn Spot(x: i32, y: i32) => default;
+    pub const fn sum(&self) -> i32 => .x + .y;
+    pub const ORIGIN = Spot(0, 0);
+}
+const HOME = Spot(3, -4);
+const FAR = Spot(HOME.x * 10, HOME.sum());
+const TYPED: Spot = Spot { x: 1, y: 2 };
+class Safe {
+    code: i64;
+    pub name: str;
+    pub marks: [f64; 2];
+    pub const fn Safe(name: str) => Safe { code: 42, name: name, marks: [0.5, -0.0] };
+    pub const fn open(&self) -> i64 => .code;
+    pub fn rename(&mut self) { .name = "b"; .code += 1; }
+}
+const VAULT = Safe("a \"b\" é");
+open class Figure { pub sides: i32; pub const fn Figure(sides: i32) => default; pub const fn count(&self) -> i32 => .sides; }
+class Box4 inher Figure { pub wide: i32; pub const fn Box4(wide: i32) => Box4 { sides: 4, wide: wide }; }
+const CRATE = Box4(9);
+union Thing { At(Spot), Gone }
+const THING = Thing.At(Spot(5, 6));
+const MAYBE: Option<Spot> = None;
+const ROUTE = [Spot(1, 1), Spot(2, 2)];
+const PAIR = Some((Spot(7, 8), "end"));
+class Line { pub from: Spot; pub to: Option<Spot>; pub const fn Line(from: Spot, to: Option<Spot>) => default; }
+const LINE = Line(HOME, Some(FAR));
+cat geo {
+    pub class Pin { depth: i32; pub const fn Pin(depth: i32) => default; pub const fn deep(&self) -> i32 => .depth; }
+    pub const PIN = Pin(12);
+}
+class Empty { pub const fn Empty => default; pub const fn one(&self) -> i32 => 1; }
+const EMPTY = Empty();
+const ROOM: usize = HOME.x as usize;
+// A field takes such a constant as its own value, and so does an argument.
+class Uses { pub c: Spot = HOME; pub const fn Uses => default; }
+const USES = Uses();
+fn take(c: Spot = FAR) -> i32 => c.x;
+// Classes of the program with a name that std has too.
+class Heap { pub size: i32; pub const fn Heap(size: i32) => default; }
+union Ordering { Up(Heap), Down }
+const PILE = Heap(6);
+const WAY = Ordering.Up(PILE);
+const PILES = Some(Heap(7));
+const FLAT: [Ordering; 2] = [Ordering.Down, WAY];
+class Deque { pub size: i32; pub const fn Deque!(size: i32) -> Deque { Deque { size: 100 / size } } }
+const QUEUE = Deque!(5);
+const TITLE = "abc";
+
+fn const_objects_case() {
+    print(HOME.x, HOME.y, HOME.sum(), FAR.x, FAR.y, TYPED.y, Spot.ORIGIN.sum());
+    mut moved = HOME;
+    moved.x = 100;
+    print(moved.x, HOME.x);
+    mut mine = VAULT;
+    mine.rename();
+    print(mine.name, mine.open(), VAULT.name, VAULT.open(), &VAULT.marks);
+    print(CRATE.wide, CRATE.sides, CRATE.count());
+    match THING { At(var spot) => print("at", spot.sum()), Gone => print("gone") }
+    print(MAYBE.none?(), ROUTE.len(), LINE.from.x, geo.PIN.deep(), EMPTY.one());
+    for spot in ROUTE { print(spot.x); }
+    match PAIR { Some((var spot, var word)) => print(spot.y, &word), None => print("none") }
+    var row: [i32; ROOM] = [1; ROOM];
+    print(row.len());
+    var by = &HOME;
+    print(PILES.map(fn(x) => x.size), FLAT.len(), QUEUE.size);
+    print(USES.c.x, Uses().c.y, take(), PILE.size);
+    match WAY { Up(var heap) => print(heap.size), Down => print("down") }
+    print(by.sum(), TITLE.len(), TITLE.to.upper());
+}
+
+fn main() {
+    print("== const_kinds");
+    const_kinds_case();
+    print("== const_exact");
+    const_exact_case();
+    print("== const_inside");
+    const_inside_case();
+    print("== const_rounds");
+    const_rounds_case();
+    print("== const_scopes");
+    const_scopes_case();
+    print("== const_traits");
+    const_traits_case();
+    print("== const_objects");
+    const_objects_case();
+}

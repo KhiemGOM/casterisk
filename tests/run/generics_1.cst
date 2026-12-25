@@ -1,0 +1,327 @@
+// Generics. Each case prints its own lines, in the order of `main`.
+
+// case: number_types
+fn takes_i64(x: i64) -> i64 => x + 1;
+fn takes_usize(x: usize) -> usize => x * 2;
+
+fn number_types_case() {
+    var a = 5;
+    print(takes_i64(a));
+    var b = 7;
+    print(b);
+    mut c = 0;
+    c += takes_usize(4);
+    print(c);
+    var d: i64 = 3000000000;
+    print(d + 1);
+    var small: i32 = 40;
+    print(small as i64 + d);
+    var half = 5.0 / 2.0;
+    print(half);
+    var f: f32 = 1.5;
+    print(f as f64);
+    var letter = 'q';
+    print(letter);
+    var big = 1_000_000;
+    print(big * 3);
+    print(7 / 2, 7 % 3, -7 / 2);
+    print(2000000000 + 100000000);
+}
+
+// case: generics
+// Generic functions (section 6): a T with traits of the program, the short form &impl A, two bounds, a T
+// without a bound, the library bounds Copy, Clone and Comparable, the ! of a bound, a trait added to i32, and a
+// generic function that calls another one.
+trait Drawable {
+    fn draw(&self) -> str;
+}
+
+trait Named {
+    fn name(&self) -> str;
+    fn shout(&self) -> str => f"{.name()}!";
+}
+
+trait Loader {
+    fn load!(&self) -> str;
+}
+
+class Circle impl Drawable, Named {
+    r: i32;
+    fn Circle(r: i32) => default;
+    fn draw(&self) -> str => f"circle {.r}";
+    fn name(&self) -> str => f"c{.r}";
+}
+
+class Square impl Drawable {
+    side: i32;
+    fn Square(side: i32) => default;
+    fn draw(&self) -> str => f"square {.side}";
+}
+
+class Cached impl Loader {
+    fn Cached() => default;
+    fn load(&self) -> str => f"cached";
+}
+
+class File impl Loader! {
+    fn File() => default;
+    fn load!(&self) -> str => Vec[f"file"][0].clone();
+}
+
+i32 impl Drawable {
+    fn draw(&self) -> str => f"number {self}";
+}
+
+fn show<T impl Drawable>(shape: &T) -> str => shape.draw();
+
+fn show_short(shape: &impl Drawable) -> str => f"[{shape.draw()}]";
+
+fn both<T impl Drawable impl Named>(x: &T) -> str => f"{x.name()}: {x.draw()}, {x.shout()}";
+
+fn all<T impl Drawable>(shapes: &[T]) -> str {
+    mut out = f"";
+    for s in shapes {
+        out.push(&s.draw());
+        out.push(";");
+    }
+    out
+}
+
+fn pick<T>(a: T, b: T, left: bool) -> T => if left { a } else { b };
+
+fn largest!<T impl Comparable impl Copy>(items: &[T]) -> T {
+    mut best = items[0];
+    for x in items {
+        if x > best {
+            best = x;
+        }
+    }
+    best
+}
+
+fn twice<T impl Clone>(x: &T) -> (T, T) => (x.clone(), x.clone());
+
+fn wrap(x: &impl Drawable) -> str => show(x);
+
+fn load_any!<T impl Loader!>(x: &T) -> str => x.load!();
+
+fn load_safe<T impl Loader>(x: &T) -> str => x.load();
+
+fn generics_case!() {
+    var c = Circle(1);
+    var s = Square(2);
+    print(show(&c), show(&s), show(&5), show_short(&s));
+    print(both(&c));
+    print(all(&[Circle(3), Circle(4)]), all(&Vec[Square(5)]));
+    print(pick(f"a", f"b", false), pick(1, 2, true));
+    print(largest!(&[3, 9, 2]), largest!(&['b', 'z', 'a']));
+    var (a, b) = twice(&f"hi");
+    print(&a, &b, wrap(&c));
+    print(load_any!(&Cached()), load_any!(&File()), load_safe(&Cached()));
+}
+
+// case: generics_more
+// Generics: a class that promises more, called through a bound, gets wrapped in Some; Self in the arguments of
+// a trait; Copy; a Vec<T> built with clone(); Comparable with & of a T; var Some(b) in a match (step U bug).
+trait Sized {
+    fn size(&self) -> Option<i32>;
+    fn same(&self, other: &Self) -> bool;
+}
+
+class Bag impl Sized {
+    n: i32;
+    fn Bag(n: i32) => default;
+    fn size(&self) -> Option<i32> => Some(.n);
+    fn same(&self, other: &Bag) -> bool => .n == other.n;
+}
+
+class Cup impl Sized {
+    fn Cup() => default;
+    fn size(&self) -> i32 => 1;
+    fn same(&self, other: &Cup) -> bool => true;
+}
+
+fn sz<T impl Sized>(x: &T) -> Option<i32> => x.size();
+fn eq<T impl Sized>(a: &T, b: &T) -> bool => a.same(b);
+fn dup<T impl Copy>(x: T) -> (T, T) => (x, x);
+fn many<T impl Clone>(x: &T, n: usize) -> Vec<T> {
+    mut out = Vec[];
+    for i in 0..n {
+        out.push(x.clone());
+    }
+    out
+}
+fn biggest<T impl Comparable impl Clone>(items: &[T]) -> Option<T> {
+    mut best: Option<T> = None;
+    for x in items {
+        best = match best {
+            None => Some(x.clone()),
+            var Some(b) => if x > &b { Some(x.clone()) } else { Some(b) },
+        };
+    }
+    best
+}
+
+fn generics_more_case() {
+    print(sz(&Bag(4)), sz(&Cup()), eq(&Bag(1), &Bag(1)), eq(&Bag(1), &Bag(2)));
+    print(dup(3), many(&f"ab", 2), biggest(&Vec[f"b", f"c", f"a"]));
+}
+
+// case: generic_types
+// Generic classes, structs and unions (section 6, step Gb): Stack<T> with methods, built where the type comes
+// from the use, a bound on the argument of a class, a struct Pair<A, B> that prints and compares, a generic
+// function that takes and gives one, and union Maybe<T> built bare, by its full name and in a match.
+trait Named2 {
+    fn name(&self) -> str;
+}
+
+class Dog impl Named2 {
+    fn Dog() => default;
+    fn name(&self) -> str => f"dog";
+}
+
+class Stack<T> {
+    items: Vec<T>;
+    fn Stack() => default;
+    fn push(&mut self, x: T) {
+        .items.push(x);
+    }
+    fn pop(&mut self) -> Option<T> => .items.pop();
+    fn size(&self) -> usize => .items.len();
+}
+
+class Kennel<T impl Named2> {
+    pets: Vec<T>;
+    fn Kennel() => default;
+    fn add(&mut self, pet: T) {
+        .pets.push(pet);
+    }
+    fn names(&self) -> str {
+        mut out = f"";
+        for p in &.pets {
+            out.push(&p.name());
+        }
+        out
+    }
+}
+
+struct Pair<A, B> {
+    left: A;
+    right: B;
+}
+
+union Maybe<T> {
+    Yes(T),
+    No,
+}
+
+fn describe(m: Maybe<i32>) -> str {
+    match m {
+        var Yes(x) => f"yes {x}",
+        No => f"no",
+    }
+}
+
+fn swap<A, B>(p: Pair<A, B>) -> Pair<B, A> => Pair(p.right, p.left);
+
+fn generic_types_case() {
+    mut s = Stack();
+    s.push(1);
+    s.push(2);
+    print(s.pop(), s.size());
+    mut words: Stack<str> = Stack();
+    words.push(f"a");
+    print(words.pop(), words.pop());
+    mut k = Kennel();
+    k.add(Dog());
+    k.add(Dog());
+    print(k.names());
+    var p = Pair(1, f"x");
+    print(&p, swap(p.clone()), p == Pair(1, f"x"));
+    print(describe(Maybe.Yes(3)), describe(No), Maybe.Yes(f"t"));
+}
+
+// case: generic_types_more
+// Generic types: a generic struct in a cat used by its path, as a map key and sorted, a union with two type
+// arguments inside a generic class, and a method of a generic class that calls another one.
+cat geo {
+    pub struct Pair<A, B> {
+        left: A;
+        right: B;
+    }
+}
+
+union Either<L, R> {
+    Left(L),
+    Right(R),
+}
+
+class Queue<T> {
+    front: Vec<T>;
+    fn Queue() => default;
+    fn add(&mut self, x: T) {
+        .front.push(x);
+    }
+    fn add_two(&mut self, a: T, b: T) {
+        .add(a);
+        .add(b);
+    }
+    fn count(&self) -> usize => .front.len();
+}
+
+fn side(e: &Either<i32, str>) -> str {
+    match e {
+        var Left(n) => f"left {n}",
+        var Right(s) => f"right {s}",
+    }
+}
+
+fn generic_types_more_case!() {
+    var p = geo.Pair(2, 3);
+    mut seen: Map<geo.Pair<i32, i32>, str> = [:];
+    seen.insert(p, f"two-three");
+    mut pairs = Vec[geo.Pair(3, 1), geo.Pair(1, 2)];
+    pairs.sort();
+    print(seen[geo.Pair(2, 3)], &pairs, p < geo.Pair(2, 4));
+    mut q: Queue<Either<i32, str>> = Queue();
+    q.add_two(Left(1), Right(f"x"));
+    print(q.count(), side(&Either.Left(5)), side(&Either.Right(f"y")));
+}
+
+// case: explicit_type_args
+// `Name<T>(args)`: the type arguments of a generic class or struct written on the call (spec section 6). Nothing else
+// decides the type of `s` here, so it is written. A `<` that compares stays a comparison.
+struct Pair2<A, B> {
+    left: A;
+    right: B;
+}
+
+class Stack2<T> {
+    items: Vec<T>;
+
+    fn Stack2() => default;
+    fn add(&mut self, item: T) { .items.push(item); }
+    fn count(&self) -> usize => .items.len();
+}
+
+fn explicit_type_args_case() {
+    var s = Stack2<i32>();
+    print(s.count());
+    mut t = Stack2<str>();
+    t.add(f"a");
+    print(t.count());
+    var p = Pair2<i32, str>(1, f"x");
+    print(p.left, &p.right);
+    var a = 3;
+    var b = 5;
+    print(a < b, a > b, (a < b) == (b > a));
+}
+
+fn main!() {
+    number_types_case();
+    generics_case!();
+    generics_more_case();
+    generic_types_case();
+    generic_types_more_case!();
+    explicit_type_args_case();
+}

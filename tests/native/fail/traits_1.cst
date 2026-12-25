@@ -1,0 +1,24 @@
+// Mistakes of the kind "traits". Every marked line is an error, and no other line is.
+
+// case: class_key_decimal
+// A class with `K impl Key` cannot be made with a decimal key.
+class Bag<K impl Key> {
+    items: Vec<K>;
+    pub fn Bag.new() -> Bag<K> { return Bag { items: Vec[] }; }
+}
+
+fn case_class_key_decimal() {
+    var b: Bag<f64> = Bag.new();    //~ missing-trait
+}
+
+// case: cset_decimal
+fn case_cset_decimal() {
+    var s: Set<f64> = Set.new();    //~ missing-trait
+}
+
+// case: htable_decimal_key
+fn case_htable_decimal_key() {
+    var t: HTable<f64, i32> = HTable.new();    //~ missing-trait
+}
+
+fn main() { }

@@ -1,0 +1,1 @@
+fn main() { var l = List<i32>(); }    //~ unknown-name

@@ -1,0 +1,4 @@
+// A program without tests.
+fn main() {
+    print("hi");
+}

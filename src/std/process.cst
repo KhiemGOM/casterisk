@@ -1,0 +1,88 @@
+// std.process, written in C* (docs/core_sig_plan.md, C18). The native pieces start a program and wait for it; they give a
+// code for the kind of error (0 is no error), then the text of the error, like the pieces of std.files.
+native class $Child {
+    fn clone(&self) => delete;
+}
+native fn $proc_args() -> Vec<str>;
+native fn $proc_exit(code: i32) -> $never;
+native fn $proc_env(name: &str) -> Option<str>;
+native fn $proc_env_all() -> Vec<(str, str)>;
+native fn $proc_folder() -> Option<str>;
+native fn $proc_temp_folder() -> str;
+native fn $proc_output(name: &str, items: &[str]) -> (i32, str, Option<i32>, str, str);
+native fn $proc_status(name: &str, items: &[str]) -> (i32, str, Option<i32>);
+native fn $proc_spawn(name: &str, items: &[str]) -> (i32, str, Option<$Child>);
+native fn $proc_wait(child: &mut $Child) -> (i32, str, Option<i32>);
+native fn $proc_kill(child: &mut $Child) -> (i32, str);
+
+pub cat std.process {
+    // The arguments of the program, without its own name.
+    pub fn args() -> Vec<str> => $proc_args();
+    // Ends the program. What was printed is written out first.
+    pub fn exit(code: i32) -> $never => $proc_exit(code);
+
+    pub cat fn env {
+        pub fn get(name: &str) -> Option<str> => $proc_env(name);
+        // Every name and its value, sorted by name.
+        pub fn all() -> Vec<(str, str)> => $proc_env_all();
+        pub fn folder() -> Option<str> => $proc_folder();
+        pub fn temp_folder() -> str => $proc_temp_folder();
+    }
+
+    // What `Command("...").output()` gives. `code` is `None` when the system stopped the program.
+    pub struct Output {
+        code: Option<i32>;
+        text: str;
+        error_text: str;
+    }
+
+    pub class Command {
+        name: str;
+        items: Vec<str>;
+
+        pub fn Command(name: &str) -> Command => Command { name: name.clone(), items: Vec[] };
+        pub fn args(self, items: impl $Iter<str>) -> Command {
+            mut all = self.items;
+            for item in items { all.push(item); }
+            return Command { name: self.name, items: all };
+        }
+        pub fn args(self, items: impl $Iter<&str>) -> Command {
+            mut all = self.items;
+            for item in items { all.push(item.clone()); }
+            return Command { name: self.name, items: all };
+        }
+        // Runs it, waits, and keeps what it wrote.
+        pub fn output(self) -> Result<Output, IoError> {
+            var (kind, message, code, text, error_text) = $proc_output(&self.name, &self.items);
+            if kind != 0 { return Err($io_error(kind, &self.name, message)); }
+            return Ok(Output { code: code, text: text, error_text: error_text });
+        }
+        // Runs it with the same screen and waits.
+        pub fn status(self) -> Result<Option<i32>, IoError> {
+            var (kind, message, code) = $proc_status(&self.name, &self.items);
+            if kind != 0 { return Err($io_error(kind, &self.name, message)); }
+            return Ok(code);
+        }
+        // Starts it and does not wait.
+        pub fn spawn(self) -> Result<Child, IoError> {
+            var (kind, message, made) = $proc_spawn(&self.name, &self.items);
+            if var Some(child) = made { return Ok(Child { child: child, name: self.name }); }
+            return Err($io_error(kind, &self.name, message));
+        }
+    }
+
+    pub class Child {
+        child: $Child;
+        name: str;
+
+        pub fn wait(&mut self) -> Result<Option<i32>, IoError> {
+            var (kind, message, code) = $proc_wait(&mut self.child);
+            if kind != 0 { return Err($io_error(kind, &self.name, message)); }
+            return Ok(code);
+        }
+        pub fn kill(&mut self) -> Result<void, IoError> {
+            var (kind, message) = $proc_kill(&mut self.child);
+            return $io_done(kind, &self.name, message);
+        }
+    }
+}

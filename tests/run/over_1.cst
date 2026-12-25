@@ -1,0 +1,271 @@
+// Over. Each case prints its own lines, in the order of `main`.
+
+// case: overloads
+// Overloading (section 3): versions that never overlap, and the one exact match at the call.
+fn describe(x: i32) -> str => f"number {x}";
+fn describe(x: bool) -> str => f"yes/no {x}";
+fn describe(x: &str) -> str => f"text {x}";
+fn describe(a: i32, b: i32) -> str => f"pair {a} {b}";
+
+// For a literal, the version with its default type wins (rule 5).
+fn size(x: i32) -> str => "i32";
+fn size(x: i64) -> str => "i64";
+fn half(x: f64) -> f64 => x / 2.0;
+fn half(x: f32) -> f64 => 0.0;
+
+fn total(items: &[i32]) -> i32 => items.sum();
+fn total(pair: (i32, i32)) -> i32 => pair.0 + pair.1;
+
+// One version calls another.
+fn depth(x: i64) -> i64 => x * 2;
+fn depth(x: i32) -> i64 => depth(x as i64) + 1;
+
+// Defaults and named arguments work with versions that do not overlap.
+fn show(x: i32, width: i32 = 3) -> str => f"{x}/{width}";
+fn show(x: bool) -> str => f"{x}";
+
+// A panic overload (decision on spec issue 50): `pick` and `pick!` are two functions, and the call writes
+// the mark. Their types may be different, or the same.
+fn pick!(items: &[i32]) -> i32 => items[0];
+fn pick(text: &str) -> i32 => text.len() as i32;
+fn get(x: i32) -> i32 => x;
+fn get!(x: i32) -> i32 => 100 / x;
+fn visit(x: i32) -> i32 => x;
+fn visit!(x: i32) -> i32 => x / x;
+
+// A function value: the version with the types that are asked for.
+fn apply(action: fn(i32) -> str) -> str => action(7);
+
+fn overloads_case!() {
+    var big: i64 = 5;
+    print(describe(1), describe(true), describe("hi"), describe(1, 2));
+    print(size(5), size(big), half(3.0));
+    print(total(&[1, 2, 3]), total((4, 5)));
+    print(depth(3), depth(big));
+    print(&show(true), &show(7, width: 2));
+    print(pick!(&[9, 8]), pick("four"), get(1), get!(4), visit(3), visit!(3));
+    print(apply(describe));
+    // A lambda argument gets its types from the version.
+    print(apply(fn(x) => describe(x + 1)));
+}
+
+// case: nested_overloads
+// Nested calls of an overloaded function must not take exponential time.
+fn d(x: i32) -> i32 => x + 1;
+fn d(x: bool) -> i32 => 0;
+
+fn nested_overloads_case() {
+    print(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(d(1)))))))))))))))));
+}
+
+// case: dotted_functions
+// A dotted function name is short for a catalog (spec section 4): fn sort and fn sort.quick are cat fn sort { fn sort; fn quick; }.
+// The part before the dot must exist already. The old function is the default, the new name is a variant.
+fn sort(x: i32) -> i32 => x;
+fn sort.quick(x: i32) -> i32 => x + 1;
+fn sort.fast(x: i32, y: i32) -> i32 => x + y;
+
+// The variant may come before the default, and a variant may have variants.
+fn clamp.low(x: i32) -> i32 => max(x, 0);
+fn clamp(x: i32) -> i32 => x.clamp(0, 10);
+fn clamp.low.strict(x: i32) -> i32 => max(x, 1);
+
+cat game {
+    fn spawn(hp: i32) -> i32 => hp;
+    fn spawn.boss(hp: i32) -> i32 => hp * 10;
+
+    pub fn run() -> i32 => spawn(2) + spawn.boss(3);
+}
+
+fn dotted_functions_case() {
+    print(sort(1), sort.sort(1), sort.quick(1), sort.fast(2, 3));
+    print(clamp(50), clamp.low(-4), clamp.low.strict(-4));
+    print(game.spawn(5), game.spawn.boss(5), game.run());
+}
+
+// case: dot_generic
+// `@` on the first argument of a generic function: it is also a method of that argument (spec section 3, `@`).
+fn power<T impl MulMonoid>(@base: T, exponent: u64) -> T {
+    mut result = T.one();
+    mut square = base;
+    mut left = exponent;
+    while left > 0 {
+        if left % 2 == 1 { result = result * square; }
+        square = square * square;
+        left = left / 2;
+    }
+    result
+}
+
+fn double<T impl Add>(@x: &T) -> T => x + x;
+
+class Mod7 impl One, Add, Copy {
+    pub v: i64;
+    pub fn Mod7(v: i64) => Mod7 { v: (v % 7 + 7) % 7 };
+    fn one() => Mod7(1);
+    fn *(&self, other: &Self) -> Self => Mod7(.v * other.v);
+    fn +(&self, other: &Self) -> Self => Mod7(.v + other.v);
+}
+
+fn dot_generic_case() {
+    print(Mod7(3).power(4).v);
+    print(2.power(10));
+    print(power(Mod7(2), 3).v);
+    print(Mod7(5).double().v);
+    var x = 21;
+    print(x.double());
+    print(1.5.double());
+}
+
+// case: over_chain
+// `over fn` marks the more specific version of an overloaded function (spec issue 107, decided (b)).
+// The version is chosen from the type that is written, never from a conversion.
+fn kind<T>(x: &T) -> str => "any";
+over fn kind<T impl Comparable>(x: &T) -> str => "ordered";
+over fn kind<T impl Comparable impl Zero>(x: &T) -> str => "ordered, with zero";
+
+class Task {
+    pub due: i32;
+    fn <(&self, other: &Task) -> bool => .due < other.due;
+    fn ==(&self, other: &Task) -> bool => .due == other.due;
+}
+
+class Plain {
+    pub id: i32;
+}
+
+class Money {
+    pub cents: i64;
+}
+// A concrete class is the most specific version there is.
+over fn kind(x: &Money) -> str => "money";
+
+// In generic code, the type that comes in decides too (decided on 25 December, Plan D8).
+fn through_ordered<T impl Comparable>(x: &T) -> str => kind(x);
+fn through_plain<T>(x: &T) -> str => kind(x);
+
+fn over_chain_case() {
+    print(kind(&5));
+    print(kind(&Task(3)));
+    print(kind(&Plain(1)));
+    print(kind(&Money(100)));
+    print(through_ordered(&5));
+    print(through_plain(&5));
+}
+
+// case: over_two_args
+// Two arguments: the chain must hold for every place at once.
+fn pair<T, U>(a: &T, b: &U) -> str => "plain";
+over fn pair<T impl Comparable, U>(a: &T, b: &U) -> str => "first ordered";
+over fn pair<T impl Comparable, U impl Comparable>(a: &T, b: &U) -> str => "both ordered";
+
+class Plain2 {
+    pub id: i32;
+}
+
+fn over_two_args_case() {
+    print(pair(&1, &2));
+    print(pair(&1, &Plain2(1)));
+    print(pair(&Plain2(1), &2));
+    print(pair(&Plain2(1), &Plain2(2)));
+}
+
+// case: versions_by_closed_bounds
+// No type is both a whole number and a decimal, or a number and a range, so versions with these bounds never clash.
+fn kind2<N impl Integer>(n: N) -> i32 => 1;
+fn kind2<D impl Float>(d: D) -> i32 => 2;
+fn kind2<R impl Span<usize>>(r: R) -> i32 => 3;
+
+fn versions_by_closed_bounds_case!() {
+    var n: u8 = 4;
+    var d: f32 = 1.5;
+    print(kind2(n), kind2(d), kind2(7), kind2(2.5));
+    print(kind2(1..3), kind2(2..), kind2(..=4), kind2(..));
+    var word = a"hello";
+    print(word.get(1), word.get(9), word.get(1..3), word.get(3..), word.get(4..9));
+    var part = 0..=1;
+    print(word.get(part));
+    mut t = f"abcdef";
+    var a = t.at.letter!(1);
+    var b = t.at.letter!(3);
+    print(t.remove.range(a..b));
+    print(&t);
+    var c = t.at.letter!(2);
+    print(t.replace.range(c.., "XY"));
+    print(&t);
+    print(t.replace.range(..=t.at.letter!(0), "-"), t.len());
+    print(&t);
+}
+
+// case: over_everywhere
+// The more specific version (`over`) is called for its type everywhere, also from inside a generic function (section 3, rule 4).
+trait Named { fn name(&self) -> str; }
+class Cat impl Named { fn name(&self) -> str => "cat"; }
+struct Point { x: i32; }
+
+fn show2<T>(x: &T) -> str => "any";
+over fn show2(x: &i32) -> str => "number";
+over fn show2(x: &str) -> str => f"text {x}";
+over fn show2<T>(x: &Vec<T>) -> str => "list";
+over fn show2(x: &Vec<i32>) -> str => "numbers";
+
+fn via<T>(x: &T) -> str => show2(x);
+fn far<T>(x: &T) -> str => via(x);
+fn wrap<T impl Clone>(x: &T) -> str { var list = Vec[x.clone()]; return via(&list); }
+fn both<A, B>(a: &A, b: &B) -> str => f"{show2(a)} {via(b)}";
+fn plain<T>(x: &T) -> str => show2(&5);
+
+// A bound beside no bound.
+fn kind3<T>(x: &T) -> str => "thing";
+over fn kind3<T impl Named>(x: &T) -> str => f"named {x.name()}";
+fn kind_of<T>(x: &T) -> str => kind3(x);
+
+// Through a class with a type argument, a closure, a function value and a loop.
+class Holder<T> {
+    item: T;
+    fn say(&self) -> str => show2(&.item);
+    fn deep(&self) -> str => via(&.item);
+}
+fn each<T>(items: &[T]) -> str { mut out = ""; for item in items { out.push(via(item)); } return out; }
+fn lazy<T>(x: &T) -> str { var f = fn() => show2(x); return f(); }
+fn call(f: fn(&i32) -> str) -> str => f(&1);
+
+// It calls itself.
+fn count<T>(x: &T, n: i32) -> str { if n == 0 { return show2(x); } return count(x, n - 1); }
+
+// `T` is in the result and is changed.
+fn next<T impl Clone>(x: &T) -> T => x.clone();
+over fn next(x: &i32) -> i32 => x + 1;
+fn next_two<T impl Clone>(x: &T) -> T { var one = next(x); return next(&one); }
+fn reset<T>(x: &mut T) { }
+over fn reset(x: &mut i32) { *x = 0; }
+fn reset_all<T>(items: &mut [T]) { for item in items { reset(item); } }
+
+fn over_everywhere_case() {
+    var (n, s, b, p) = (1, "hi", true, Point { x: 1 });
+    print(show2(&n), show2(&s), show2(&b), show2(&Vec[true]), show2(&Vec[1]));
+    print(via(&n), via(&s), via(&b), via(&Vec[true]), via(&Vec[1]), via(&p));
+    print(far(&n), far(&s), far(&b));
+    print(wrap(&n), wrap(&s));
+    print(both(&n, &b), both(&b, &n), plain(&b));
+    print(kind3(&Cat()), kind_of(&Cat()), kind_of(&p));
+    print(Holder(1).say(), Holder(1).deep(), Holder(true).say(), Holder(true).deep());
+    print(each(&[1, 2]), each(&[true]), lazy(&n), lazy(&b));
+    print(call(via), call(show2));
+    print(count(&n, 3), count(&b, 3));
+    print(next(&n), next_two(&n), next_two(&s));
+    mut list = Vec[1, 2];
+    reset_all(&mut list);
+    print(&list);
+}
+
+fn main!() {
+    overloads_case!();
+    nested_overloads_case();
+    dotted_functions_case();
+    dot_generic_case();
+    over_chain_case();
+    over_two_args_case();
+    versions_by_closed_bounds_case!();
+    over_everywhere_case();
+}

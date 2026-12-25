@@ -1,0 +1,7 @@
+// Spec issue 49: a number takes as much of the input as is a number, as in C++.
+fn main!() {
+    print(read<i32>(), read<str>());
+    print(read<i32>(), read<char>(), read<i32>());
+    print(read<i32>(), read<str>(), read<i32>(), read<i32>(), read!<f64>(), read<i32>(), read<str>());
+    print(read<i32>(), read<str>(), read<u8>(), read<str>());
+}

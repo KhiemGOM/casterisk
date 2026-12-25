@@ -1,0 +1,352 @@
+// Mistakes of the kind "borrows". Every marked line is an error, and no other line is.
+
+// case: bit_set_gives_nothing
+fn case_bit_set_gives_nothing() {
+    mut mask = 4;
+    var other = mask.bit.set(1);    //~ gives-nothing
+}
+
+// case: bit_operator
+fn case_bit_operator() {
+    var mask = 6 & 3;    //~ no-bit-operator
+    print(mask);
+}
+
+// case: bit_set_not_place
+fn case_bit_set_not_place() {
+    var mask = 4;
+    mask.bit.set(1);    //~ not-mutable
+}
+
+// case: bit_set_on_literal
+fn case_bit_set_on_literal() {
+    5.bit.set(1);    //~ not-mutable
+}
+
+// case: bit_count_is_i32
+fn case_bit_count_is_i32() {
+    var c: u32 = 255.bit.count();    //~ type-mismatch
+    print(c);
+}
+
+
+// case: ca_not_assignable
+fn roll(const sides: i32) -> i32 {
+    sides = 3;    //~ not-mutable
+    sides
+}
+
+
+// case: fn_value_needs_mark
+fn apply(x: i32, action: fn!(i32) -> i32) -> i32 => action(x);    //~ missing-mark
+
+fn case_fn_value_needs_mark() {
+    print(apply(1, fn(x) => x));
+}
+
+// case: fn_in_vec
+// A function in a Vec is kept, so a lambda pushed into it must own what it uses (B1; this test pinned
+// a function in a Vec as not-supported before).
+fn case_fn_in_vec() {
+    var bonus = 2;
+    mut actions: Vec<fn(i32) -> i32> = Vec[];
+    actions.push(fn(x) => x + bonus);    //~ not-owned
+    print(actions.len());
+}
+
+// case: fn_type_returned
+// A returned lambda is kept, so it must own what it uses (B1; this test pinned returning a function
+// as not-supported before).
+fn make(n: i32) -> fn(i32) -> i32 {
+    fn(x) => x + n    //~ not-owned
+}
+
+fn case_fn_type_returned() {
+    print(1);
+}
+
+// case: fn_field_returns_borrow
+// A fn field whose RESULT is a borrow still holds a borrow, so a function cannot return the class yet.
+class Pick<T> {
+    pick: fn(&T) -> &T;
+}
+
+fn make2<T>(f: fn(&T) -> &T) -> Pick<T> { //~ needs-from
+    return Pick { pick: f };
+}
+
+fn case_fn_field_returns_borrow() {
+}
+
+
+// case: gbn_iterator_not_owned
+// GB5 S3 (Iterator is a declaration)
+// `i32` and `Iterator` both come from the library.
+i32 impl Iterator<i32> { }    //~ not-owned
+
+fn case_gbn_iterator_not_owned() {
+    print(2);
+}
+
+// case: heap_first_mut_needs_mut
+// first.&mut gives a borrow that can change, so the heap must be mut.
+fn case_heap_first_mut_needs_mut() {
+    var h: Heap<i32> = Heap();
+    if var Some(x) = h.first.&mut() { *x = 1; }    //~ not-mutable
+}
+
+// case: heap_heapify_needs_mut
+// heapify changes the heap, so the heap must be mut.
+fn case_heap_heapify_needs_mut() {
+    var h: Heap<i32> = Heap();
+    h.heapify();    //~ not-mutable
+}
+
+// case: heap_replace_needs_mut
+// replace.first changes the heap, so the heap must be mut.
+fn case_heap_replace_needs_mut() {
+    var h: Heap<i32> = Heap();
+    print(h.replace.first(1));    //~ not-mutable
+}
+
+// case: heap_replace_wrong_type
+// replace.first takes an item of the heap.
+fn case_heap_replace_wrong_type() {
+    mut h: Heap<i32> = Heap();
+    h.replace.first("x");    //~ type-decided
+}
+
+
+// case: iterator_any_needs_mut
+fn case_iterator_any_needs_mut() {
+    var it: Iterator<i32> = (0..4).map(fn(x) => x);
+    print(it.any?(fn(x) => x > 1));    //~ not-mutable
+}
+
+// case: iterator_next_needs_mut
+fn case_iterator_next_needs_mut() {
+    var a: Iterator<i32> = (0..3).map(fn(x) => x);
+    print(a.next());    //~ not-mutable
+}
+
+// case: iterator_borrowed_items
+fn first(nums: &[i32]) -> Iterator<&i32> => nums.iter();    //~ not-owned
+fn case_iterator_borrowed_items() {
+    var nums = Vec[1, 2];
+    print(&first(&nums).collect());
+}
+
+// case: iterator_borrows_list
+fn case_iterator_borrows_list() {
+    var nums = Vec[1, 2, 3];
+    var it: Iterator<i32> = (&nums).iter().copied();    //~ not-owned
+    print(&it.collect());
+}
+
+// case: iterator_borrows_outside
+fn case_iterator_borrows_outside() {
+    var k = 3;
+    var it: Iterator<i32> = (0..4).map(fn(x) => x * k);    //~ not-owned
+    print(&it.collect());
+}
+
+// case: iterator_not_shown
+class Source {
+    items: Iterator<i32>;
+}
+
+fn case_iterator_not_shown() {
+    var s = Source((0..3).map(fn(x) => x));
+    print(&s);    //~ not-supported
+}
+
+// case: iterator_not_a_list
+fn case_iterator_not_a_list() {
+    var it: Iterator<i32> = Vec[1, 2];    //~ type-mismatch
+    print(&it.collect());
+}
+
+// case: iterator_wrong_item
+fn case_iterator_wrong_item() {
+    var it: Iterator<i32> = (0..3).map(fn(x) => "no");    //~ type-mismatch
+    print(&it.collect());
+}
+
+
+// case: itib_scan_borrows
+// Z2 (scan is a C* class of std)
+// `scan` keeps its function, so the function must own what it uses (spec section 3, "Keeping a lambda").
+fn case_itib_scan_borrows() {
+    var bonus = 10;
+    print(&Vec[1, 2].scan(0, fn(t, x) => t + x + bonus).collect());    //~ not-owned
+}
+
+// case: lambda_gives_away
+fn case_lambda_gives_away() {
+    var names = Vec["a"];
+    var f = fn() => names;    //~ needs-borrow
+    print(&f());    //~ type-mismatch
+}
+
+// case: lambda_list_gives_away
+fn case_lambda_list_gives_away() {
+    var names = Vec["a"];
+    var f = fn(; names) => names;    //~ needs-borrow
+    print(&f());    //~ type-mismatch
+}
+
+// case: lf_move_fn_borrows
+// set stores its lambda, so the lambda must own what it uses (spec section 3, table of mistakes).
+class Timer {
+    on_end: fn(i32);
+    fn Timer(on_end: fn(i32)) => default;
+    fn set(&mut self, action: fn(i32)) {
+        .on_end = action;
+    }
+}
+fn case_lf_move_fn_borrows() {
+    var bonus = 5;
+    mut timer = Timer(fn(x; bonus) => print(x));
+    timer.set(fn(x) => print(x + bonus));    //~ not-owned
+}
+
+// case: lf_move_fn_list_borrow
+// set stores its lambda, so its list cannot borrow (spec section 3, table of mistakes).
+class Timer2 {
+    on_end: fn(i32);
+    fn Timer2(on_end: fn(i32)) => default;
+    fn set(&mut self, action: fn(i32)) {
+        .on_end = action;
+    }
+}
+fn case_lf_move_fn_list_borrow() {
+    var name = "a";
+    mut timer = Timer2(fn(x) => print(x));
+    timer.set(fn(x; &name) => print(&name));    //~ not-owned
+}
+
+// case: lf_passed_on_borrows
+// A function that passes its lambda on to one that stores it keeps it too (spec section 3).
+class Timer3 {
+    on_end: fn(i32);
+    fn Timer3(on_end: fn(i32)) => default;
+    fn set(&mut self, action: fn(i32)) {
+        .on_end = action;
+    }
+}
+fn set_later(timer: &mut Timer3, action: fn(i32)) {
+    timer.set(action);
+}
+fn case_lf_passed_on_borrows() {
+    var bonus = 5;
+    mut timer = Timer3(fn(x) => print(x));
+    set_later(&mut timer, fn(x) => print(x + bonus));    //~ not-owned
+}
+
+// case: lf_return_borrowing
+// A returned lambda must own what it uses (spec section 3).
+fn adder(n: i32) -> fn(i32) -> i32 => fn(x) => x + n;    //~ not-owned
+fn case_lf_return_borrowing() { }
+
+// case: lf_clone_fn_field
+// A stored function cannot be copied, so a struct that holds one cannot be cloned.
+struct Button {
+    on_click: fn();
+}
+fn case_lf_clone_fn_field() {
+    var b = Button(fn() => print(1));
+    var c = b.clone();    //~ not-supported
+}
+
+// case: lf_print_fn_field
+// A function has no text form, so a struct that holds one cannot be printed.
+struct Button2 {
+    on_click: fn();
+}
+fn case_lf_print_fn_field() {
+    var b = Button2(fn() => print(1));
+    print(&b);    //~ not-supported
+}
+
+
+// case: lib_next_on_vec
+// next() is on a lazy list, not on a list: write nums.iter() first.
+fn case_lib_next_on_vec() {
+    mut nums = Vec[1, 2];
+    print(nums.next());    //~ no-method
+}
+
+// case: lib_peek_needs_peekable
+// peek() needs a lazy list made with peekable().
+fn case_lib_peek_needs_peekable() {
+    var nums = Vec[1, 2];
+    mut it = nums.iter();
+    print(it.peek());    //~ no-method
+}
+
+// case: lib_sqrt_on_whole
+fn case_lib_sqrt_on_whole() {
+    print(16.sqrt());    //~ no-method
+}
+
+// case: lib_by_ref_needs_mut
+// (&mut it) changes the lazy list, so it needs mut.
+fn case_lib_by_ref_needs_mut() {
+    var nums = Vec[1, 2];
+    var it = nums.iter();
+    print((&mut it).take(1).count());    //~ not-mutable
+}
+
+// case: lib_chunks_mut_needs_mut
+fn case_lib_chunks_mut_needs_mut() {
+    var g = Vec[1, 2];
+    for part in g.chunks.&mut(1) { print(part.len()); }    //~ not-mutable
+}
+
+// case: lib_dedup_needs_mut
+fn case_lib_dedup_needs_mut() {
+    var v = Vec[1, 1];
+    v.dedup();    //~ not-mutable
+}
+
+// case: lib_heap_pop_needs_mut
+fn case_lib_heap_pop_needs_mut() {
+    var h: Heap<i32> = Heap();
+    print(h.pop());    //~ not-mutable
+}
+
+// case: lib_insert_needs_mut
+fn case_lib_insert_needs_mut() {
+    var s = "ab";
+    var r = s.insert(0, "x");    //~ not-mutable
+}
+
+// case: lib_list_push_needs_mut
+fn case_lib_list_push_needs_mut() {
+    var a: List<i32> = List();
+    var s = a.push(1);    //~ not-mutable
+}
+
+// case: lib_map_clear_needs_mut
+fn case_lib_map_clear_needs_mut() {
+    var m = Map["a": 1];
+    m.clear();    //~ not-mutable
+}
+
+// case: lib_next_needs_mut
+// next() changes the lazy list, so it needs mut.
+fn case_lib_next_needs_mut() {
+    var nums = Vec[1, 2];
+    var it = nums.iter();
+    print(it.next());    //~ not-mutable
+}
+
+// case: lib_peek_needs_mut
+// peek() changes the lazy list, so it needs mut.
+fn case_lib_peek_needs_mut() {
+    var nums = Vec[1, 2];
+    var it = nums.iter().peekable();
+    print(it.peek());    //~ not-mutable
+}
+
+fn main() { }

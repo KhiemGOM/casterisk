@@ -1,0 +1,163 @@
+// The methods of text and of one letter (spec section 10, docs/library.md section 5). Every program gets them.
+// A line with `native` has its Rust in src/native.rs, the others are C*. These are functions like those of a class, so a name
+// may have several versions. `iter`, `rev`, `map` and the like come from looping over a text and are not here.
+
+str {
+    // Look.
+    pub const native fn len(&self) -> usize;
+    pub const fn len.signed(&self) -> isize => .len() as isize;
+    pub const native fn len.bytes(&self) -> usize;
+    pub const native fn len.graphemes(&self) -> usize;
+    pub const native fn empty?(&self) -> bool;
+    pub const native fn has?(&self, part: &str) -> bool;
+    pub const native fn starts?(&self, part: &str) -> bool;
+    pub const native fn ends?(&self, part: &str) -> bool;
+    pub const native fn find(&self, part: &str) -> Option<StrPos>;
+    pub const native fn find.last(&self, part: &str) -> Option<StrPos>;
+    pub const native fn find.all(&self, part: &str) -> impl $Iter<StrPos>;
+    pub const native fn at.byte<N impl Integer>(&self, n: N) -> Option<StrPos>;
+    pub const native fn at.letter<N impl Integer>(&self, n: N) -> Option<StrPos>;
+    pub const native fn iter.positions(&self) -> impl $Iter<(StrPos, char)>;
+    pub const native fn bytes(&self) -> impl $Iter<u8>;
+    pub const fn equals.ignore_case(&self, other: &str) -> bool => .to.lower() == other.to.lower();
+    // Parts.
+    pub const native fn trim(&self) -> &str;
+    pub const native fn trim.start(&self) -> &str;
+    pub const native fn trim.end(&self) -> &str;
+    pub const fn trim(&self, c: char) -> &str => .trim.start(c).trim.end(c);
+    pub const fn trim.start(&self, c: char) -> &str => $text_trim_start(self, c);
+    pub const fn trim.end(&self, c: char) -> &str => $text_trim_end(self, c);
+    pub const native fn cut.prefix(&self, part: &str) -> Option<&str>;
+    pub const native fn cut.suffix(&self, part: &str) -> Option<&str>;
+    pub const native fn split(&self, sep: &str) -> impl $Iter<&str>;
+    pub const native fn split.words(&self) -> impl $Iter<&str>;
+    pub const native fn split.lines(&self) -> impl $Iter<&str>;
+    pub const native fn split.graphemes(&self) -> impl $Iter<&str>;
+    pub const native fn split.keep(&self, sep: &str) -> impl $Iter<&str>;
+    pub const native fn split.backwards(&self, sep: &str) -> impl $Iter<&str>;
+    pub const native fn split.up_to(&self, n: usize, sep: &str) -> impl $Iter<&str>;
+    pub const native fn split.up_to_last(&self, n: usize, sep: &str) -> impl $Iter<&str>;
+    pub const native fn split.once(&self, sep: &str) -> Option<(&str, &str)>;
+    pub const native fn split.last_once(&self, sep: &str) -> Option<(&str, &str)>;
+    pub const native fn split.at(&self, at: StrPos) -> Option<(&str, &str)>;
+    // New text.
+    pub const native fn replace(&self, old: &str, new: &str) -> str;
+    pub const native fn replace.first(&self, old: &str, new: &str) -> str;
+    pub const native fn repeat(&self, n: usize) -> str;
+    pub const native fn escape(&self) -> str;
+    pub const native fn to.upper(&self) -> str;
+    pub const native fn to.lower(&self) -> str;
+    pub const native fn to.alphanumeric(&self) -> str;
+    pub const native fn to.ascii(&self) -> Option<ascii>;
+    pub const native fn to.ascii.or_replace(&self, r: &ascii) -> ascii;
+    // A text passes a check when it has a letter and every letter passes.
+    pub const fn letter?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.letter?());
+    pub const fn digit?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.digit?());
+    pub const fn alphanumeric?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.alphanumeric?());
+    pub const fn upper?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.upper?());
+    pub const fn lower?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.lower?());
+    pub const fn space?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.space?());
+    pub const fn ascii?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.ascii?());
+    pub const fn control?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.control?());
+    pub const fn punctuation?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.punctuation?());
+    pub const fn hex?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.hex?());
+    // Change.
+    pub const native fn push(&mut self, text: &str);
+    pub const fn push(&mut self, c: char) { $text_push(self, c); }
+    pub const fn push(&mut self, text: &ascii) { .push($ascii_text(text)); }
+    pub const fn push(&mut self, c: achar) { $text_push(self, $letter(c)); }
+    pub const native fn pop(&mut self) -> Option<char>;
+    pub const native fn clear(&mut self);
+    pub const native fn reverse(&mut self);
+    pub const native fn insert(&mut self, at: StrPos, text: &str) -> Result<void, OutOfRange>;
+    pub const fn insert(&mut self, at: StrPos, c: char) -> Result<void, OutOfRange> => $text_insert(self, at, c);
+    pub const fn insert(&mut self, at: StrPos, text: &ascii) -> Result<void, OutOfRange> => .insert(at, $ascii_text(text));
+    pub const fn insert(&mut self, at: StrPos, c: achar) -> Result<void, OutOfRange> => $text_insert(self, at, $letter(c));
+    pub const native fn remove(&mut self, at: StrPos) -> Result<char, OutOfRange>;
+    pub const native fn truncate(&mut self, at: StrPos) -> Result<void, OutOfRange>;
+    pub const native fn remove.range<R impl Span<StrPos>>(&mut self, r: R) -> Result<str, OutOfRange>;
+    pub const native fn replace.range<R impl Span<StrPos>>(&mut self, r: R, text: &str) -> Result<void, OutOfRange>;
+    pub const native fn remove.where(&mut self, f: mut fn(char) -> bool);
+}
+
+const native fn $text_trim_start(t: &str, c: char) -> &str;
+const native fn $text_trim_end(t: &str, c: char) -> &str;
+const native fn $text_push(t: &mut str, c: char);
+const native fn $text_insert(t: &mut str, at: StrPos, c: char) -> Result<void, OutOfRange>;
+const native fn $ascii_push(t: &mut ascii, c: achar);
+const native fn $ascii_text(t: &ascii) -> &str;
+const native fn $ascii_cut<R impl Span<usize>>(t: &ascii, r: R) -> Option<&ascii>;
+const native fn $letter(c: achar) -> char;
+
+ascii {
+    pub const native fn len(&self) -> usize;
+    pub const fn len.signed(&self) -> isize => .len() as isize;
+    pub const fn len.bytes(&self) -> usize => .len();
+    pub const fn empty?(&self) -> bool => .len() == 0;
+    pub const native fn has?(&self, part: &ascii) -> bool;
+    pub const native fn starts?(&self, part: &ascii) -> bool;
+    pub const native fn ends?(&self, part: &ascii) -> bool;
+    // A position in an ascii text is a number.
+    pub const native fn get<N impl Integer>(&self, n: N) -> Option<achar>;
+    pub const fn get<R impl Span<usize>>(&self, r: R) -> Option<&ascii> => $ascii_cut(self, r);
+    pub const native fn find(&self, part: &ascii) -> Option<usize>;
+    pub const native fn find.last(&self, part: &ascii) -> Option<usize>;
+    pub const native fn trim(&self) -> &ascii;
+    pub const native fn trim.start(&self) -> &ascii;
+    pub const native fn trim.end(&self) -> &ascii;
+    pub const native fn cut.prefix(&self, part: &ascii) -> Option<&ascii>;
+    pub const native fn cut.suffix(&self, part: &ascii) -> Option<&ascii>;
+    pub const native fn split(&self, sep: &ascii) -> impl $Iter<&ascii>;
+    pub const native fn split.words(&self) -> impl $Iter<&ascii>;
+    pub const native fn split.lines(&self) -> impl $Iter<&ascii>;
+    pub const native fn split.once(&self, sep: &ascii) -> Option<(&ascii, &ascii)>;
+    pub const native fn split.at<N impl Integer>(&self, at: N) -> Option<(&ascii, &ascii)>;
+    pub const native fn replace(&self, old: &ascii, new: &ascii) -> ascii;
+    pub const native fn replace.first(&self, old: &ascii, new: &ascii) -> ascii;
+    pub const native fn repeat(&self, n: usize) -> ascii;
+    pub const native fn to.upper(&self) -> ascii;
+    pub const native fn to.lower(&self) -> ascii;
+    pub const native fn to.alphanumeric(&self) -> ascii;
+    pub const fn letter?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.letter?());
+    pub const fn digit?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.digit?());
+    pub const fn alphanumeric?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.alphanumeric?());
+    pub const fn upper?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.upper?());
+    pub const fn lower?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.lower?());
+    pub const fn space?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.space?());
+    pub const fn ascii?(&self) -> bool => !.empty?();
+    pub const fn control?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.control?());
+    pub const fn punctuation?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.punctuation?());
+    pub const fn hex?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.hex?());
+    pub const native fn push(&mut self, text: &ascii);
+    pub const fn push(&mut self, c: achar) { $ascii_push(self, c); }
+    pub const native fn reverse(&mut self);
+}
+
+char {
+    pub const native fn letter?(self) -> bool;
+    pub const native fn digit?(self) -> bool;
+    pub const native fn alphanumeric?(self) -> bool;
+    pub const native fn upper?(self) -> bool;
+    pub const native fn lower?(self) -> bool;
+    pub const native fn space?(self) -> bool;
+    pub const native fn ascii?(self) -> bool;
+    pub const native fn control?(self) -> bool;
+    pub const native fn punctuation?(self) -> bool;
+    pub const native fn hex?(self) -> bool;
+    // `None` for a base that is not 2 to 36.
+    pub const native fn digit(self, base: u32 = 10) -> Option<i32>;
+}
+
+achar {
+    pub const fn letter?(self) -> bool => $letter(self).letter?();
+    pub const fn digit?(self) -> bool => $letter(self).digit?();
+    pub const fn alphanumeric?(self) -> bool => $letter(self).alphanumeric?();
+    pub const fn upper?(self) -> bool => $letter(self).upper?();
+    pub const fn lower?(self) -> bool => $letter(self).lower?();
+    pub const fn space?(self) -> bool => $letter(self).space?();
+    pub const fn ascii?(self) -> bool => true;
+    pub const fn control?(self) -> bool => $letter(self).control?();
+    pub const fn punctuation?(self) -> bool => $letter(self).punctuation?();
+    pub const fn hex?(self) -> bool => $letter(self).hex?();
+    pub const fn digit(self, base: u32 = 10) -> Option<i32> => $letter(self).digit(base);
+}

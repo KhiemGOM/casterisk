@@ -1,0 +1,377 @@
+// Generic types that make themselves with other types, unused type arguments, operators of a program trait on a `T`. Each case is a `cat` and prints its own lines, in the order of `main`.
+
+import std.thread.*;
+
+// case: l8_swap
+cat l8_swap {
+    class Pair<A, B> { a: A; b: B; fn swap(self) -> Pair<B, A> => Pair<B, A>(self.b, self.a); }
+    pub fn run() {
+        var p = Pair(1, "x").swap();
+        print(p.a, p.b);
+    }
+}
+
+// case: l8_lit
+cat l8_lit {
+    class Pair<A, B> { a: A; b: B; fn swap(self) -> Pair<B, A> => Pair { a: self.b, b: self.a }; }
+    pub fn run() {
+        var p = Pair(1, "x").swap();
+        print(p.a, p.b);
+    }
+}
+
+// case: l8_child
+cat l8_child {
+    open class Base<A> { a: A; }
+    class Kid<A, B> inher Base<A> { b: B; fn swap(self) -> Kid<B, A> => Kid { a: self.b, b: self.a }; fn call(self) -> Kid<B, A> => Kid<B, A>(self.b, self.a); }
+    pub fn run() {
+        var k = Kid(1, "x");
+        var j = k.swap();
+        print(j.a, j.b);
+        var i = Kid(1, "x").call();
+        print(i.a, i.b);
+    }
+}
+
+// case: l8_nest
+cat l8_nest {
+    class P<A, B> { a: A; b: B; fn nest(self) -> P<P<B, i32>, Vec<A>> => P(P(self.b, 1), Vec[self.a]); }
+    pub fn run() {
+        var p = P(1, "x").nest();
+        print(p.a.a, p.a.b, p.b);
+    }
+}
+
+// case: l8_fnfield
+cat l8_fnfield {
+    class M<A, B> { f: fn(A) -> B; fn turn<C>(self, g: fn(A) -> C) -> M<A, C> => M(g); }
+    pub fn run() {
+    }
+}
+
+// case: l8_default
+cat l8_default {
+    class D<A, B> { a: A; b: Option<B> = None; fn swap(self, b: B) -> D<B, A> => D { a: b }; fn swap2(self, b: B) -> D<B, A> => D<B, A>(b); }
+    pub fn run() {
+        var d = D<i32, str>(1).swap("q");
+        print(d.a, d.b.none?());
+        var e = D<i32, str>(1).swap2("q");
+        print(e.a);
+    }
+}
+
+// case: l8_infer
+cat l8_infer {
+    class Pair<A, B> { a: A; b: B; fn swap(self) -> Pair<B, A> { var q = Pair(self.b, self.a); q } }
+    pub fn run() {
+        var p = Pair(1, "x").swap();
+        print(p.a, p.b);
+    }
+}
+
+// case: l8_wrap
+cat l8_wrap {
+    class Bx<A> { v: A; fn wrap(self) -> Bx<Bx<A>> => Bx(self); fn lit(self) -> Bx<Bx<A>> => Bx { v: self }; }
+    pub fn run() {
+        print(Bx(1).wrap().v.v, Bx(2).lit().v.v);
+    }
+}
+
+// case: l8_map
+cat l8_map {
+    class Bx<A> { v: A; fn map<U>(self, f: fn(A) -> U) -> Bx<U> => Bx(f(self.v)); fn same(self) -> Bx<A> => Bx(self.v); }
+    pub fn run() {
+        print(Bx(1).map(fn(x) => f"{x}!").v, Bx(1).same().v);
+    }
+}
+
+// case: l8_self
+cat l8_self {
+    class Bx<A> { v: A; fn Bx(v: A) => default; fn of(v: A) -> Self => Self(v); fn two(self) -> Self => Self { v: self.v }; }
+    pub fn run() {
+        print(Bx.of(1).two().v, Bx.of("s").v);
+    }
+}
+
+// case: l8_ctor
+cat l8_ctor {
+    class Pair<A, B> { a: A; b: B; pub fn Pair(a: A, b: B) => Self { a, b }; fn swap(self) -> Pair<B, A> => Pair(self.b, self.a); }
+    pub fn run() {
+    }
+}
+
+// case: l8_struct
+cat l8_struct {
+    struct Pair<A, B> { a: A; b: B; }
+    fn swap<A, B>(p: Pair<A, B>) -> Pair<B, A> => Pair { a: p.b, b: p.a };
+    pub fn run() {
+        var q = swap(Pair { a: 1, b: "x" });
+        print(q.a, q.b);
+    }
+}
+
+// case: l8_union
+cat l8_union {
+    union Tree<T> { Leaf, Node(T) }
+    fn turn<A, B>(t: Tree<A>, f: fn(A) -> B) -> Tree<B> => match t { Leaf => Leaf, Node(var x) => Node(f(x)) };
+    pub fn run() {
+        match turn(Node(3), fn(x) => f"<{x}>") { Leaf => print("leaf"), Node(var s) => print(&s) }
+    }
+}
+
+// case: l8_static
+cat l8_static {
+    class Bx<A> { v: A; fn of(v: A) -> Bx<A> => Bx(v); fn num(self) -> Bx<i32> => Bx.of(1); fn txt(self) -> Bx<str> => Bx<str>.of("t"); }
+    pub fn run() {
+        print(Bx("s").num().v, Bx(1.5).txt().v);
+    }
+}
+
+// case: c12_fine
+cat c12_fine {
+    trait A { fn a(&self) -> i32; }
+    trait B impl A { }
+    trait C impl A { }
+    trait D impl B, C { }
+    class X impl D { fn a(&self) -> i32 => 4; }
+    pub fn run() {
+        print(X().a());
+    }
+}
+
+// case: c14_ok
+cat c14_ok {
+    fn a<T>(x: T, n: i32) -> i32 => if n == 0 { 0 } else { a(x, n - 1) };
+    pub fn run() {
+        print(a(1, 3), a("x", 2));
+    }
+}
+
+// case: c14_ok2
+cat c14_ok2 {
+    struct L<T> { v: T; next: Option<Box<L<T>>>; }
+    pub fn run() {
+        var l = L { v: 1, next: Some(Box(L { v: 2, next: None })) };
+        print(l.v);
+    }
+}
+
+// case: c21_plus
+cat c21_plus {
+    trait Plus { fn +(&self, o: &Self) -> Self; }
+    class A impl Plus { n: i32; fn +(&self, o: &A) -> A => A(.n + o.n); }
+    fn two<T impl Plus>(a: &T, b: &T) -> Option<T> => a.add(b);
+    fn two2<T impl Plus>(a: &T, b: &T) -> T => a + b;
+    pub fn run() {
+        print(two(&A(1), &A(2)).map(fn(x) => x.n), two2(&A(1), &A(2)).n, A(1).add(&A(5)).n);
+    }
+}
+
+// case: c21_all
+cat c21_all {
+    trait O { fn -(&self, o: &Self) -> Self; fn *(&self, o: &Self) -> Self; fn /(&self, o: &Self) -> Self; fn %(&self, o: &Self) -> Self; fn -(&self) -> Self; }
+    class A impl O { n: i32; fn -(&self, o: &A) -> A => A(.n - o.n); fn *(&self, o: &A) -> A => A(.n * o.n); fn /(&self, o: &A) -> A => A(7); fn %(&self, o: &A) -> A => A(8); fn -(&self) -> A => A(-.n); }
+    fn go<T impl O>(a: &T, b: &T) -> Vec<T> => Vec[a.sub(b).unwrap.or(a / b), a.mul(b).unwrap.or(a / b), a / b, a % b, a.neg().unwrap.or(a / b)];
+    pub fn run() {
+        for x in &go(&A(3), &A(2)) { print(x.n); }
+    }
+}
+
+// case: c21_index
+cat c21_index {
+    trait Row { fn [](&self, i: usize) -> &i32; }
+    class A impl Row { a: i32; b: i32; fn [](&self, i: usize) -> &i32 => if i == 0 { &.a } else { &.b }; }
+    fn go<T impl Row>(a: &T) -> i32 => a[1];
+    pub fn run() {
+        print(go(&A(1, 2)));
+    }
+}
+
+// case: lo_maybe
+cat lo_maybe {
+    union Maybe<T> { Yes(i32), No }
+    pub fn run() {
+        var m: Maybe<str> = Yes(1);
+        match m { Yes(var n) => print(n), No => print("no") }
+    }
+}
+
+// case: lo_maybe2
+cat lo_maybe2 {
+    class Tag<T> { n: i32; }
+    struct Tg<T> { n: i32; }
+    pub fn run() {
+        var m: Tag<str> = Tag(1);
+        print(m.n);
+        var g: Tg<f64> = Tg { n: 3 };
+        print(g.n);
+    }
+}
+
+// case: lo_default
+cat lo_default {
+    union Maybe<T> { Yes(T), No }
+    Maybe<T> impl Default { fn default() -> Maybe<T> => No; }
+    fn mk<T impl Default>() -> T => T.default();
+    pub fn run() {
+        var m: Maybe<i32> = mk();
+        match m { Yes(var n) => print(n), No => print("no") }
+    }
+}
+
+// case: lo_default2
+cat lo_default2 {
+    class Bag2<T> { v: Vec<T>; }
+    Bag2<T> impl Default { fn default() -> Bag2<T> => Bag2 { v: Vec[] }; }
+    struct Sg<T> { v: Vec<T>; }
+    Sg<T> impl Default { fn default() -> Self => Sg { v: Vec[] }; }
+    pub fn run() {
+        var m: Bag2<i32> = Bag2.default();
+        var s: Sg<str> = Sg.default();
+        print(m.v.len(), s.v.len());
+    }
+}
+
+// case: c13_ok
+cat c13_ok {
+    pub fn run() {
+        var deep = ((((((((((5, 1), 2), 3), 4), 5), 6), 7), 8), 9), 10);
+        print(deep.1);
+    }
+}
+
+// case: c21_mixed
+trait P2 { fn +(&self, o: &Self) -> Self; }
+trait Q2 { fn +(&self, o: &Self) -> Self; }
+i32 impl P2 { fn +(&self, o: &i32) -> i32 => self + o; }
+class A impl P2, Q2 { n: i32; fn +(&self, o: &A) -> A => A(.n + o.n); }
+fn both<T impl P2 impl Q2>(a: &T, b: &T) -> Option<T> => a.add(b);
+fn one<T impl P2>(a: &T, b: &T) -> Option<T> => a.add(b);
+fn c21_mixed() {
+    print(both(&A(1), &A(2)).map(fn(x) => x.n), one(&5, &6), one(&i32.MAX, &1));
+}
+
+// case: c21_indexmut
+cat c21_indexmut {
+    trait Row { fn [](&self, i: usize) -> &i32; fn [](&mut self, i: usize) -> &mut i32; }
+    class A impl Row { a: i32; b: i32; fn [](&self, i: usize) -> &i32 => if i == 0 { &.a } else { &.b }; fn [](&mut self, i: usize) -> &mut i32 => if i == 0 { &mut .a } else { &mut .b }; }
+    fn go<T impl Row>(x: &mut T) -> i32 { x[1] = 7; x[0] += 2; x[0] + x[1] }
+    pub fn run() {
+        mut a = A(1, 2);
+        print(go(&mut a));
+    }
+}
+
+// case: c14_same
+cat c14_same {
+    class Bx<T> { v: T; fn wrap(self) -> Bx<Bx<T>> => Bx(self); }
+    pub fn run() {
+        print(Bx(1).wrap().wrap().v.v.v);
+    }
+}
+
+// case: c14_tree_ok
+cat c14_tree_ok {
+    union Tr<T> { Leaf(T), Node(Box<Tr<T>>, Box<Tr<T>>) }
+    fn sum(t: &Tr<i32>) -> i32 => match t { Leaf(var n) => n, Node(var a, var b) => sum(a) + sum(b) };
+    pub fn run() {
+        print(sum(&Node(Box(Leaf(1)), Box(Leaf(2)))));
+    }
+}
+
+// case: c14_iterok
+cat c14_iterok {
+    fn evens(n: i32) -> impl Iterator<i32> => (0..n).filter(fn(x) => x % 2 == 0);
+    fn both(n: i32) -> impl Iterator<i32> => evens(n).map(fn(x) => x + 1);
+    fn walk(n: i32) -> Vec<i32> => if n == 0 { Vec[] } else { mut v = walk(n - 1); for x in both(n) { v.push(x); } v };
+    pub fn run() {
+        print(walk(3));
+    }
+}
+
+// case: lo_union_two
+cat lo_union_two {
+    union Two<A, B> { No, Yes(i32), Both(i32, str) }
+    trait Nn { fn n(&self) -> i32; }
+    Two<A, B> impl Nn { fn n(&self) -> i32 => match self { No => 0, Yes(var n) => n, Both(var n, _) => n }; }
+    fn mk<A, B>() -> Two<A, B> => No;
+    pub fn run() {
+        var m: Two<str, f64> = mk();
+        print(&m, m.n());
+        var b: Two<str, f64> = Both(3, "x");
+        var c = b.clone();
+        print(c.n(), b == c);
+        if var Yes(n) = &m { print(n); }
+    }
+}
+
+// case: lo_union_copy
+cat lo_union_copy {
+    union Maybe<T> { Yes(i32), No }
+    pub fn run() {
+        var m: Maybe<str> = Yes(1);
+        var k = m.clone();
+        var v: Vec<Maybe<str>> = Vec[m, k, No];
+        print(&v);
+        for x in &v { match x { Yes(var n) => print(n), No => print("no") } }
+    }
+}
+
+// case: lo_default3
+cat lo_default3 {
+    struct Sg<T> { v: Vec<T>; }
+    Sg<T> impl Default { fn default() -> Sg<T> => Sg { v: Vec[] }; }
+    trait Join { fn join2(self, o: Self) -> Self; }
+    class W<T> impl Join { v: Vec<T>; fn join2(self, o: W<T>) -> W<T> => o; }
+    pub fn run() {
+        var s: Sg<str> = Sg.default();
+        print(s.v.len(), W(Vec[1]).join2(W(Vec[2])).v);
+    }
+}
+
+// case: lo_consttext
+cat lo_consttext {
+    const S = "héllo";
+    pub fn run() {
+        print(S.len(), S.bytes().count());
+        var n = S.len();
+        print(n);
+    }
+}
+
+fn main() {
+    l8_swap.run();
+    l8_lit.run();
+    l8_child.run();
+    l8_nest.run();
+    l8_fnfield.run();
+    l8_default.run();
+    l8_infer.run();
+    l8_wrap.run();
+    l8_map.run();
+    l8_self.run();
+    l8_ctor.run();
+    l8_struct.run();
+    l8_union.run();
+    l8_static.run();
+    c12_fine.run();
+    c14_ok.run();
+    c14_ok2.run();
+    c21_plus.run();
+    c21_all.run();
+    c21_index.run();
+    lo_maybe.run();
+    lo_maybe2.run();
+    lo_default.run();
+    lo_default2.run();
+    c13_ok.run();
+    c21_mixed();
+    c21_indexmut.run();
+    c14_same.run();
+    c14_tree_ok.run();
+    c14_iterok.run();
+    lo_union_two.run();
+    lo_union_copy.run();
+    lo_default3.run();
+    lo_consttext.run();
+}

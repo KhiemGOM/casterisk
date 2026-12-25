@@ -1,0 +1,31 @@
+6
+7
+8
+3000000001
+3000000040
+2.5
+1.5
+q
+3000000
+3 1 -3
+2100000000
+circle 1 square 2 number 5 [square 2]
+c1: circle 1, c1!
+circle 3;circle 4; square 5;
+b 1
+9 z
+hi hi circle 1
+cached file cached
+Some(4) Some(1) true false
+(3, 3) ["ab", "ab"] Some("c")
+Some(2) 1
+Some("a") None
+dogdog
+Pair(left: 1, right: "x") Pair(left: "x", right: 1) true
+yes 3 no Yes("t")
+two-three [Pair(left: 1, right: 2), Pair(left: 3, right: 1)] true
+2 left 5 right y
+0
+1
+1 x
+true false true

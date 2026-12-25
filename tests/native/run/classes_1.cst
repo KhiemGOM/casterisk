@@ -1,0 +1,110 @@
+// Classes. Each case prints its own lines, in the order of `main`.
+
+// case: native_clone_rules
+// A native class can be copied unless it says `fn clone => delete;`: a class that holds a `BTree` can write `fn clone => default;`,
+// and the copy is a second tree.
+native class BTree<K impl Comparable, V> {
+    pub fn BTree.new() -> BTree<K, V>;
+    pub fn len(&self) -> usize;
+    pub fn insert(&mut self, key: K, value: V) -> Option<V>;
+}
+
+class Shelf {
+    tree: BTree<i32, i32>;
+
+    fn clone => default;
+    pub fn Shelf.new() -> Shelf {
+        return Shelf { tree: BTree<i32, i32>.new() };
+    }
+}
+
+fn native_clone_rules_case() {
+    mut shelf = Shelf.new();
+    shelf.tree.insert(1, 2);
+    mut copy = shelf.clone();
+    copy.tree.insert(3, 4);
+    print(shelf.tree.len(), copy.tree.len());
+}
+
+// case: block_body_any_receiver
+// A function with a body in a std block for `Option` or `Result` is a method on every value of that type: a variable, the
+// result of a call, the result of another method, a value written out, a borrow. It is typed from its line, as a `native fn` is.
+Option<T> {
+    pub fn has_it(&self) -> bool => match self { Some(_) => true, None => false };
+    pub fn turn<U>(self, f: mut fn(T) -> U) -> Option<U> => match self { var Some(x) => Some(f(x)), None => None };
+    pub fn both<U>(self, other: Option<U>) -> Option<(T, U)> => match (self, other) {
+        (var Some(a), var Some(b)) => Some((a, b)),
+        _ => None,
+    };
+    pub fn pick.one(self, first: bool, other: T) -> T => match self {
+        var Some(x) => if first { x } else { other },
+        None => other,
+    };
+    pub fn count(self) -> usize => match self { Some(_) => 1, None => 0 };
+}
+Option<Option<T>> {
+    pub fn flat(self) -> Option<T> => match self { var Some(x) => x, None => None };
+}
+Option<(A, B)> {
+    pub fn apart(self) -> (Option<A>, Option<B>) => match self {
+        var Some((a, b)) => (Some(a), Some(b)),
+        None => (None, None),
+    };
+}
+Result<T, E> {
+    pub fn fine(&self) -> bool => match self { Ok(_) => true, Err(_) => false };
+    pub fn turned(self) -> Result<E, T> => match self { var Ok(x) => Err(x), var Err(e) => Ok(e) };
+}
+
+class Holder {
+    pub inside: Option<i32>;
+    pub fn give(&self) -> Option<i32> => self.inside;
+}
+
+fn half(n: i32) -> Result<i32, str> {
+    if n % 2 == 0 { return Ok(n / 2); }
+    return Err("odd");
+}
+fn find(n: i32) -> Option<str> {
+    if n > 0 { return Some(f"n{n}"); }
+    return None;
+}
+fn pick<T>(x: T) -> Option<T> => Some(x);
+
+fn block_body_any_receiver_case!() {
+    var some: Option<i32> = Some(4);
+    var none: Option<i32> = None;
+    // A variable.
+    print(some.has_it(), none.has_it());
+    // The result of a call, also of a generic one.
+    print(find(1).has_it(), find(0).has_it(), pick(3).has_it(), pick("a").count());
+    // The result of another method of the block, and of a method that `Option` has.
+    print(some.both(Some("x")).has_it(), some.both(none).has_it());
+    print(some.map(fn => it + 1).has_it(), some.turn(fn => it * 2), some.both(Some(1)).both(Some(2)).count());
+    // A value written out.
+    print(Some(5).has_it(), Some(Some(6)).flat(), Some(none).flat().has_it());
+    // A block with a shape inside.
+    var (a, b) = Some((1, "one")).apart();
+    print(&a, &b);
+    var (c, d) = find(2).both(Some(2.5)).apart();
+    print(&c, &d);
+    // A name with a dot.
+    print(some.pick.one(true, 9), some.pick.one(false, 9), none.pick.one(true, 7));
+    // A field, a method of a class, an item of a list.
+    var box = Holder(Some(8));
+    print(box.inside.has_it(), box.give().has_it(), box.give().count());
+    var list = Vec[Some(1), None];
+    print(list[0].has_it(), list[1].has_it());
+    // A borrow.
+    var borrowed = &some;
+    print(borrowed.has_it(), borrowed.count());
+    // A `Result`.
+    print(half(4).fine(), half(3).fine(), half(4).turned().fine(), half(3).turned());
+    // The methods that `Option` has still work after the new ones.
+    print(some.both(Some(2)).map(fn(p) => p.0 + p.1), find(3).both(Some(1)).some?());
+}
+
+fn main!() {
+    native_clone_rules_case();
+    block_body_any_receiver_case!();
+}

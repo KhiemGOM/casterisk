@@ -1,0 +1,61 @@
+6000000000
+3000000005
+7
+7 7 9 -4 5
+21.5
+42
+true false
+21C and -4C
+21C
+color 5 color 7 color 3
+true false
+true true
+443
+3.5 2.5
+true true
+20 true
+4
+one
+5
+[5, 6]
+8080
+8080
+done 4
+bad negative
+3
+5
+one
+7
+5
+2.5
+3.5
+Err("empty")
+Ok(42)
+Err("not a number")
+Ok("héllo")
+héllo 5
+Err(Utf8Error(2))
+first bad byte at 2
+Err(Utf8Error(1))
+Err(Utf8Error(0))
+Err(Utf8Error(1))
+Ok("")
+Ok("héllo") Err(Utf8Error(2))
+Ok("ab")
+héllo
+3
+2
+["x", "y"]
+[1, 2]
+small
+6
+true false true true false
+true false true true
+true true
+true true false true
+true true
+true true
+true true
+true false false true
+Some(true) Some(Some(4))
+[false, true, true] [[1], [1, 5], [2, 1]] Some(true) Some(None)

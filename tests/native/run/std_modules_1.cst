@@ -1,0 +1,202 @@
+// Std modules. Each case prints its own lines, in the order of `main`.
+import std.files.*;
+import std.process.*;
+import std.random.*;
+
+// case: rngmt_parity
+// `Rng`, the 32 bit generator written in C* (std plan: docs/std_rng_plan.md, step R1), gives the same numbers as the Rust `Rng`.
+
+fn same_next(seed: u32, count: i32) -> i32 {
+    mut a = Rng(seed);
+    mut b = Rng(seed);
+    mut bad = 0;
+    for _ in 0..count {
+        if a.next() != b.next() { bad += 1; }
+    }
+    return bad;
+}
+
+fn rngmt_parity_case() {
+    // 2000 draws pass the 624 refill three times.
+    print(same_next(42, 2000), same_next(0, 700), same_next(4294967295, 700));
+    mut b = Rng(42);
+    print(b.next(), b.next());
+    mut a = Rng(7);
+    mut c = Rng(7);
+    print(a.int(1..=6), c.int_in(1, 6));
+    print(a.int(0..100), c.int_in(0, 99));
+    var big: i64 = 3000000000;
+    print(a.int(-big..=big), c.int_in(-3000000000, 3000000000));
+    print(a.int(5..5), c.int_in(5, 4));
+    mut f = Rng(11);
+    mut g = Rng(11);
+    print(f.float(0.0..1.0), g.float_in(0.0, 1.0));
+    print(f.normal(10.0, 2.0), f.normal(10.0, 2.0), f.exponential(1.5));
+    print(g.normal(10.0, 2.0), g.normal(10.0, 2.0), g.exponential(1.5));
+    print(f.bool(0.3), f.bool(0.3), f.bool(2.0));
+    print(g.bool(0.3), g.bool(0.3), g.bool(2.0));
+    mut h = Rng(5);
+    mut copy = h.clone();
+    print(h.next() == copy.next(), h.seed());
+}
+
+// case: rngmt_pick
+// `pick_index` and `pick_weighted_index` of `Rng` (C*) choose the same places as `pick` and `pick.weighted` of the Rust `Rng` (docs/std_rng_plan.md, step R2). A method cannot hand back a borrow of its argument, so C* gives the place.
+
+fn rngmt_pick_case!() {
+    var places = Vec[0usize, 1, 2, 3, 4];
+    var weights = Vec[1.0, 0.0, 3.5, 2.0, 0.5];
+    mut a = Rng(3);
+    mut b = Rng(3);
+    mut bad = 0;
+    for _ in 0..200 {
+        if a.pick(&places).copy() != b.pick_index(5) { bad += 1; }
+        if a.pick.weighted(&places, &weights).copy() != b.pick_weighted_index(5, &weights) { bad += 1; }
+    }
+    print(bad);
+    print(b.pick_index(5), b.pick_weighted_index(5, &weights));
+    // The corners: no items, other counts, a weight below 0, no weight at all, one item.
+    var nw: Vec<f64> = Vec[];
+    print(b.pick_index(0), b.pick_weighted_index(0, &nw));
+    print(b.pick_weighted_index(5, &Vec[1.0, 2.0]));
+    print(b.pick_weighted_index(5, &Vec[1.0, -1.0, 1.0, 1.0, 1.0]));
+    print(b.pick_weighted_index(5, &Vec[0.0, 0.0, 0.0, 0.0, 0.0]));
+    print(b.pick_weighted_index(1, &Vec[2.0]));
+}
+
+// case: rng64mt_parity
+// `Rng64`, the 64 bit generator written in C* (docs/std_rng_plan.md, step R3), gives the same numbers as the Rust `Rng64`.
+
+fn same_next2(seed: u64, count: i32) -> i32 {
+    mut a = Rng64(seed);
+    mut b = Rng64(seed);
+    mut bad = 0;
+    for _ in 0..count {
+        if a.next() != b.next() { bad += 1; }
+    }
+    return bad;
+}
+
+fn rng64mt_parity_case() {
+    // 700 draws pass the 312 refill twice.
+    print(same_next2(42, 700), same_next2(0, 700), same_next2(18446744073709551615, 700));
+    mut b = Rng64(42);
+    print(b.next(), b.next());
+    mut a = Rng64(7);
+    mut c = Rng64(7);
+    print(a.int(1..=6), c.int_in(1, 6));
+    print(a.int(0..100), c.int_in(0, 99));
+    var big: i64 = 3000000000000000000;
+    print(a.int(-big..=big), c.int_in(-3000000000000000000, 3000000000000000000));
+    print(a.int(5..5), c.int_in(5, 4));
+    mut f = Rng64(11);
+    mut g = Rng64(11);
+    print(f.float(0.0..1.0), g.float_in(0.0, 1.0));
+    print(f.normal(10.0, 2.0), f.normal(10.0, 2.0), f.exponential(1.5));
+    print(g.normal(10.0, 2.0), g.normal(10.0, 2.0), g.exponential(1.5));
+    print(f.bool(0.3), f.bool(0.3), f.bool(2.0));
+    print(g.bool(0.3), g.bool(0.3), g.bool(2.0));
+    var places = Vec[0usize, 1, 2, 3, 4];
+    var weights = Vec[1.0, 0.0, 3.5, 2.0, 0.5];
+    mut x = Rng64(3);
+    mut y = Rng64(3);
+    mut bad = 0;
+    for _ in 0..200 {
+        if x.pick(&places).copy() != y.pick_index(5) { bad += 1; }
+        if x.pick.weighted(&places, &weights).copy() != y.pick_weighted_index(5, &weights) { bad += 1; }
+    }
+    print(bad);
+    mut h = Rng64(5);
+    mut copy = h.clone();
+    print(h.next() == copy.next(), h.seed());
+}
+
+// case: files_parity
+// `file`, `folder` and `path` of `std.files`: paths in every corner, then the same steps on a folder (docs/std_files_plan.md).
+// It was a test of the C* twin against the built-in one (each line printed twice). When the C* version took the place of the
+// built-in one, every pair became one value; the expected lines are the answers of the built-in one.
+
+fn show_paths(p: &str) {
+    print(&path.name(p), &path.stem(p), &path.extension(p), &path.parent(p), &path.with_extension(p, "jpg"), &path.with_extension(p, ""));
+}
+
+fn files_parity_case!() {
+    // Paths: the corners.
+    for p in Vec["art/cat.final.png", "cat", ".hidden", "a.b.c", "dir/", "/", "", "..", "x/..", "a\\b\\c.txt", "/top.txt", "a//b.rs"] {
+        show_paths(&p);
+    }
+    print(path.join("art", "cat.png"), path.join("a/", "b"), path.join("a", "/b"));
+    // The steps on a folder.
+    var dir = path.join(env.temp_folder(), "cstar_files_old");
+    if file.folder?(&dir) { folder.remove.all!(&dir); }
+    folder.create!(path.join(&dir, "inner"));
+    var a = path.join(&dir, "notes.txt");
+    file.write!(&a, "one\n");
+    file.write.more!(&a, "two\n");
+    print(file.read!(&a).len(), file.exists?(&a), file.file?(&a), file.folder?(&a), file.size!(&a));
+    print(file.read.bytes!(&a).len());
+    file.copy!(&a, path.join(&dir, "copy.txt"));
+    file.rename!(path.join(&dir, "copy.txt"), path.join(&dir, "moved.txt"));
+    var names = folder.list!(&dir);
+    print(names.len(), path.name(&names[0]));
+    print(path.name(&names[1]), path.name(&names[2]));
+    print(file.modified!(&a).since_1970().seconds() > 1700000000.0);
+    // The errors, kind by kind.
+    var gone = path.join(&dir, "missing.txt");
+    match file.read(&gone) { Ok(_) => print("found?"), Err(NotFound(_)) => print("not found"), Err(_) => print("other") }
+    match folder.remove(&dir) { Ok(_) => print("removed?"), Err(_) => print("not empty") }
+    file.remove!(&a);
+    print(file.exists?(&a));
+    folder.remove.all!(&dir);
+    print(file.folder?(&dir));
+}
+
+// case: filec_pieces
+// `File` writes a file piece by piece and `file.read.lines` reads it (docs/std_files_plan.md, step 2). It was a test of the C* twin
+// against the built-in one; the expected lines are the answers of the built-in one.
+
+fn leave!(p: &str) {
+    mut late = File.create!(p);
+    print("written at the end", to: &mut late);
+}
+
+fn filec_pieces_case!() {
+    var dir = path.join(env.temp_folder(), "cstar_pieces_old");
+    if file.folder?(&dir) { folder.remove.all!(&dir); }
+    folder.create!(&dir);
+    var a = path.join(&dir, "scores.txt");
+    mut out = File.create!(&a);
+    for (name, score) in Vec[("ann", 7), ("bob", 12)] {
+        print(&name, score, to: &mut out);
+    }
+    print("end", to: &mut out);
+    out.close!();
+    print(file.read!(&a).len());
+    mut count = 0;
+    for line in file.read.lines!(&a) { count += line.len(); }
+    print(count);
+    mut shown = "";
+    for line in file.read.lines!(&a) { shown = f"{shown}{line}|"; }
+    print(&shown);
+    match File.open(path.join(&dir, "missing.txt")) { Ok(_) => print("found?"), Err(NotFound(_)) => print("not found"), Err(_) => print("other") }
+    mut reading = File.open!(&a);
+    print("x", to: &mut reading);
+    match reading.close() { Ok(_) => print("closed?"), Err(_) => print("kept the error") }
+    var late = path.join(&dir, "late.txt");
+    leave!(&late);
+    print(file.read!(&late).len());
+    mut again = File.create!(&a);
+    print("new", to: &mut again);
+    again.close!();
+    print(file.read!(&a).len());
+    folder.remove.all!(&dir);
+    print(file.folder?(&dir));
+}
+
+fn main!() {
+    rngmt_parity_case();
+    rngmt_pick_case!();
+    rng64mt_parity_case();
+    files_parity_case!();
+    filec_pieces_case!();
+}

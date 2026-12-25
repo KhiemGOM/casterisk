@@ -1,0 +1,65 @@
+// Mistakes of the kind "other". Every marked line is an error, and no other line is.
+
+// case: m_default_cycle
+fn f(a: i32, b: i32 = f(a)) -> i32 => a + b;    //~ cycle
+
+fn case_m_default_cycle() {
+    print(f(1));
+}
+
+// case: move_lambda
+fn apply(x: i32, f: fn(i32) -> i32) -> i32 => f(x);
+
+fn case_move_lambda() {
+    var bonus = 10;
+    print(apply(1, move fn(x) => x + bonus));    //~ move-on-lambda
+}
+
+// case: no_such_loop
+fn case_no_such_loop() {
+    for i in 0..3 {
+        break(2);    //~ no-such-loop
+    }
+}
+
+// case: u_enum_with_data
+enum Shape {
+    Circle(f64),    //~ wrong-kind
+    Dot,
+}
+
+fn case_u_enum_with_data() { }
+
+
+// case: op_bar_operator
+class V {
+    pub x: i32;
+
+    fn |(&self, other: &V) -> V => V(1);    //~ syntax
+}
+
+
+// case: pb_views_wrong
+// `.&` of a property, used wrongly.
+class A {
+    cat hp: i32 = 1 { fn get => default; }
+    cat mp: i32 = 1 {
+        fn get.& => default;
+        fn get.& => default; //~ syntax
+    }
+}
+class B {
+    cat hp: i32 = 1 { fn get.&mut => default; } //~ syntax
+}
+class C {
+    cat hp: i32 = 1 { fn set.& => default; } //~ syntax
+}
+
+
+// case: pub_in_function
+fn case_pub_in_function() {
+    pub;    //~ syntax
+    print(1);
+}
+
+fn main() { }

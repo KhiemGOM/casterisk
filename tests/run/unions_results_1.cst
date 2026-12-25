@@ -1,0 +1,171 @@
+// Unions results. Each case prints its own lines, in the order of `main`.
+
+// case: option_methods
+// Methods on Option (library.md section 4).
+fn half(x: i32) -> Option<i32> => if x % 2 == 0 { Some(x / 2) } else { None };
+
+fn option_methods_case() {
+    var a: Option<i32> = Some(4);
+    var b: Option<i32> = None;
+    print(a.some?(), a.none?(), b.some?(), a.map(fn => it * 10), b.map(fn => it * 10));
+    print(a.and_then(half), Some(3).and_then(half), a.filter(fn => it > 3), a.filter(fn => it > 5));
+    print(b.or(Some(9)), a.or(Some(9)), b.or_else(fn() => Some(1)), b.unwrap.or_else(fn() => 7), a.zip(Some("x")));
+    var nested: Option<Option<i32>> = Some(Some(2));
+    print(nested.flatten(), Some((1, "one")).unzip());
+    mut slot: Option<i32> = Some(5);
+    var old = slot.take();
+    print(old, slot);
+    var before = slot.replace(8);
+    print(before, slot);
+    mut count: Option<i32> = None;
+    var spot = count.or_insert(0);
+    spot += 1;
+    mut later: Option<i32> = None;
+    var other = later.or_insert_with(fn() => 40);
+    other += 2;
+    print(count, later);
+    var name: Option<str> = Some("Robin");
+    var length = name.get.&().map(fn => it.len());
+    print(length, &name);
+}
+
+// case: result_methods
+// Methods on Result (library.md section 4).
+fn parse(text: &str) -> Result<i32, str> {
+    match text {
+        "one" => Ok(1),
+        "two" => Ok(2),
+        else => Err(f"not a number: {text}"),
+    }
+}
+
+fn result_methods_case!() {
+    var good = parse("one");
+    var bad = parse("ten");
+    print(good.ok?(), good.err?(), bad.ok?(), bad.err?());
+    print(parse("two").map(fn => it * 10), parse("x").map(fn => it * 10));
+    print(parse("two").map.err(fn => it.len()), parse("xy").map.err(fn => it.len()));
+    print(parse("one").and_then(fn(n) => parse(if n == 1 { "two" } else { "x" })));
+    print(parse("z").to.error(), parse("one").to.error(), parse("z").unwrap.or_else(fn() => 0));
+    print(parse("z").or(Ok(5)), parse("z").or_else(fn() => Ok(6)));
+    var maybe: Option<Result<i32, str>> = Some(parse("two"));
+    print(maybe.transpose());
+    print(good.unwrap!("one is a number"));
+}
+
+// case: union_review
+// Review of LB2: an &mut Option, a borrowed Option that can be copied, and ! on a Result.
+fn union_review_case!() {
+    mut list: Vec<Option<i32>> = Vec[Some(1), None];
+    var slot = list.get.&mut!(0);
+    var old = slot.take();
+    var before = slot.replace(5);
+    print(old, before, &list);
+    var a: Option<i32> = Some(2);
+    var r = &a;
+    print(r.map(fn => it * 3), r.unwrap.or_else(fn() => 0));
+    var res: Result<i32, str> = Ok(4);
+    print(res.map!(fn => it + 1));
+}
+
+// case: unions
+// Unions (section 7): building a case bare and by its full name, with names, a match that covers every case,
+// patterns that bind and compare, if var, var ... else, and what a union gets like a struct (spec issue 75).
+union Command {
+    Hit(target: usize, damage: i32),
+    Heal(i32),
+    Enrage,
+}
+
+union Message {
+    Say(text: str),
+    Quit,
+}
+
+fn run(command: Command) -> str {
+    match command {
+        Hit(0, var damage) => f"hit the boss for {damage}",
+        var Hit(target, damage) => f"hit {target} for {damage}",
+        var Heal(amount) if amount > 50 => f"big heal",
+        Heal(_) => f"heal",
+        Enrage => f"enrage",
+    }
+}
+
+fn aimed(command: &Command, target: usize) -> bool {
+    match command {
+        Hit(target, _) => true,
+        else => false,
+    }
+}
+
+fn strongest() -> Command => Hit(1, 99);
+
+fn unions_case() {
+    var commands: Vec<Command> = Vec[Command.Hit(0, 25), Hit(target: 2, damage: 7), Heal(80), Heal(5), Command.Enrage];
+    for command in commands {
+        print(run(command));
+    }
+    var c = Command.Hit(3, 9);
+    print(aimed(&c, 3), aimed(&c, 4), aimed(&Command.Enrage, 3));
+    if var Hit(target, damage) = c {
+        print(target + damage as usize);
+    }
+    var Heal(amount) = Command.Heal(4) else { return; };
+    print(amount, run(strongest()));
+    print(c, Command.Heal(3), Command.Enrage);
+    print(c == Command.Hit(3, 9), c == Enrage, Command.Heal(1) < Command.Heal(2));
+    mut e = Command.Enrage;
+    if e == Enrage {
+        print(f"angry");
+    }
+    e = Heal(2);
+    print(e);
+    var m = Message.Say(f"hi");
+    match &m {
+        var Say(text) => print(text),
+        Quit => print(f"bye"),
+    }
+    print(&m, m.clone() == Message.Quit);
+}
+
+// case: enums
+// Enums (section 7): copying, ==, < in the order of the list, printing, all(), as i32, cast, written numbers,
+// a match that covers every case, and bare cases where the type is known.
+enum Direction { North, East, South, West }
+enum Status { Ok = 200, Missing = 404 }
+
+fn turn(d: Direction) -> Direction {
+    match d {
+        North => East,
+        East => South,
+        South => West,
+        West => North,
+    }
+}
+
+fn enums_case() {
+    mut facing = Direction.North;
+    for d in Direction.all() {
+        print(d, d as i32, turn(d));
+    }
+    facing = West;
+    var copy = facing;
+    print(facing > East, facing == West, copy == facing, Direction.North < Direction.South);
+    print(Status.Missing as i32, Status.Ok as u16, 200.cast<Status>(), 5.cast<Status>(), 2.cast<Direction>());
+    if facing == West {
+        print(f"west");
+    }
+    match Status.Ok {
+        Status.Ok => print(f"fine"),
+        Missing => print(f"gone"),
+    }
+}
+
+fn main!() {
+    option_methods_case();
+    result_methods_case!();
+    union_review_case!();
+    unions_case();
+    enums_case();
+}

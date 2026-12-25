@@ -1,0 +1,385 @@
+// Mistakes of the kind "types". Every marked line is an error, and no other line is.
+
+// case: lib_reduce_wrong_type
+fn case_lib_reduce_wrong_type() {
+    var nums = Vec[1, 2];
+    print(nums.reduce(fn(a, b) => a > b));    //~ type-mismatch
+}
+
+// case: lib_remove_entry_key
+fn case_lib_remove_entry_key() {
+    mut m = Map["a": 1];
+    print(&m.remove.entry(5));    //~ type-mismatch
+}
+
+// case: lib_remove_range_not_range
+fn case_lib_remove_range_not_range() {
+    mut v = Vec[1, 2];
+    var x = v.remove.range(1);    //~ missing-trait
+}
+
+// case: lib_replace_type
+fn case_lib_replace_type() {
+    mut v = Vec[1];
+    var old = replace(&mut v, "x");    //~ type-mismatch
+}
+
+// case: lib_set_union_type
+fn case_lib_set_union_type() {
+    var a = Set[1];
+    print(a.union(&Set["a"]).count());    //~ type-mismatch
+}
+
+// case: lib_sorted_map_vs_map
+fn case_lib_sorted_map_vs_map() {
+    var m: Map<i32, i32> = SortedMap();    //~ type-mismatch
+}
+
+// case: lib_sortedmap_by_not_bool
+// The lambda of SortedMap<K, V>.by answers "does a come first?", so it gives a bool.
+fn case_lib_sortedmap_by_not_bool() {
+    mut m = SortedMap<i32, str>.by(fn(a, b) => a + b);    //~ type-mismatch
+}
+
+// case: lib_sortedset_by_needs_two
+// The lambda of SortedSet<T>.by takes two items.
+fn case_lib_sortedset_by_needs_two() {
+    mut s = SortedSet<i32>.by(fn(a) => a < 3);    //~ type-mismatch
+}
+
+// case: lib_split_at_wrong_type
+fn case_lib_split_at_wrong_type() {
+    var nums = Vec[1, 2];
+    print(nums.split.at("x"));    //~ type-mismatch
+}
+
+// case: lib_strpos_insert_len
+fn case_lib_strpos_insert_len() {
+    mut s = "héllo";
+    var r = s.insert(s.len(), "!");    //~ type-mismatch
+}
+
+// case: lib_strpos_number_split
+fn case_lib_strpos_number_split() {
+    print("ab".split.at(1));    //~ type-mismatch
+}
+
+// case: lib_swap_types
+fn case_lib_swap_types() {
+    mut a = 1;
+    mut s = "x";
+    (a, s) = (s, a);    //~ type-mismatch
+}
+
+
+// case: lp_loop_pair_order_wrong
+// impl: loop lines in std, part 2
+// What the second group of loop lines refuses.
+class Blob { x: i32; fn Blob(x: i32) => default; }
+
+fn case_zip_a_number() {
+    print(Vec[1].zip(5).count());    //~ type-mismatch
+}
+
+fn case_chain_other_items() {
+    print(Vec[1].chain(&Vec["a"]).count());    //~ type-mismatch
+}
+
+fn case_flat_not_a_list() {
+    print(Vec[1].map.flat(fn(x) => x).count());    //~ type-mismatch
+}
+
+fn case_no_order() {
+    print(Vec[Blob(1)].sorted?());    //~ missing-trait
+}
+
+fn case_key_no_order() {
+    var v = Vec[1, 2];
+    print(v.max.by_key(fn(x) => Blob(x)).some?());    //~ missing-trait
+}
+
+fn case_not_a_bool() {
+    print(Vec[1].find(fn(x) => x + 1));    //~ type-mismatch
+}
+
+fn case_rev_of_a_filter() {
+    print(Vec[1].take(1).rev().count());    //~ no-method
+}
+
+
+// case: lp_positions_wrong
+// A position of a list method is a `usize`: another whole number needs `as usize`. `rotate` takes an `isize`.
+fn case_lp_positions_wrong() {
+    mut v: Vec<i32> = Vec[1, 2, 3];
+    var i: i32 = 1;
+    var big: i64 = 2;
+    v.swap(i, 2);                 //~ type-mismatch
+    v.rotate(big);                //~ type-mismatch
+    print(v.rotated(i));          //~ type-mismatch
+    print(v.remove.swap(i));      //~ type-mismatch
+    print(v.split.off(big));      //~ type-mismatch
+    print(v.sort.nth(i));         //~ type-mismatch
+    print(v.split.at(i).some?()); //~ type-mismatch
+    print(v.split.at.&mut(i).some?());       //~ type-mismatch
+    print(v.get.both.&mut(i, 2).some?());    //~ type-mismatch
+    print(v.swap(1).ok?());       //~ wrong-argument-count
+    mut fixed = [1, 2, 3];
+    print(fixed.remove.swap(0));  //~ no-method
+    var still = Vec[1, 2];
+    still.rotate(1);              //~ not-mutable
+}
+
+// case: lq_list_position_wrong
+// A position of `get`, `get.&mut` and `remove` is a `usize`: another whole number needs `as usize`.
+fn case_types() {
+    mut v = Vec[1, 2, 3];
+    var i: i32 = 1;
+    var big: i64 = 2;
+    print(v.get(i));    //~ type-mismatch
+    print(v.get.&mut(big).some?());    //~ type-mismatch
+    print(v.remove(i));    //~ type-mismatch
+    print(v.get(1.5));    //~ type-mismatch
+    print(v.get("a"));    //~ type-mismatch
+}
+
+fn case_negative() {
+    var v = Vec[1, 2, 3];
+    print(v.get(-1));    //~ literal-too-big
+}
+
+fn case_array_remove() {
+    mut a = [1, 2];
+    print(a.remove(0));    //~ no-method
+}
+
+fn case_not_mut() {
+    var v = Vec[1, 2];
+    print(v.remove(0));    //~ not-mutable
+    print(v.get.&mut(0).some?());    //~ not-mutable
+}
+
+fn case_counts() {
+    mut v = Vec[1, 2];
+    print(v.get());    //~ wrong-argument-count
+    print(v.get(0, 1));    //~ wrong-argument-count
+    print(v.remove());    //~ wrong-argument-count
+}
+
+
+// case: lq_loop_ends_wrong
+// impl: loop lines in std, part 3 (Plan C19)
+// What the last group of loop lines refuses.
+class Blob2 { x: i32; fn Blob2(x: i32) => default; }
+
+fn case_sum_of_text() {
+    print(Vec["a"].sum());    //~ type-mismatch
+}
+
+fn case_flatten_numbers() {
+    print(Vec[1].flatten().count());    //~ type-mismatch
+}
+
+fn case_unzip_numbers() {
+    var (a, b) = Vec[1].unzip();    //~ type-mismatch
+}
+
+fn case_collect_all_numbers() {
+    print(Vec[1].iter().collect.all().some?());    //~ type-mismatch
+}
+
+fn case_fold_all_plain() {
+    print(Vec[1].fold.all(0, fn(a, x) => a + x));    //~ type-mismatch
+}
+
+fn case_max_no_order() {
+    print(Vec[Blob2(1)].iter().max().some?());    //~ missing-trait
+}
+
+fn case_too_many() {
+    print(Vec[1].sum(1));    //~ wrong-argument-count
+}
+
+fn case_sum_mark() {
+    print(Vec[1].sum!());    //~ wrong-mark
+}
+
+
+// case: lr_outer_type
+// The lambda gives a number, the function around gives a text: `return` of a text inside the lambda is wrong.
+fn apply(x: i32, action: fn(i32) -> i32) -> i32 => action(x);
+
+fn show() -> str {
+    var n = apply(1, fn(x) {    //~ type-mismatch
+        return "no";    //~ type-mismatch
+    });
+    return "ok";
+}
+
+fn case_lr_outer_type() { print(show()); }
+
+// case: lr_wrong_type
+fn apply2(x: i32, action: fn(i32) -> i32) -> i32 => action(x);
+
+fn case_lr_wrong_type() {
+    print(apply2(1, fn(x) {    //~ type-mismatch
+        return "a";    //~ type-mismatch
+    }));
+}
+
+// case: ls_last_list_lines_wrong
+// impl: list lines in std, last part (Plan C20)
+// What the last list lines refuse.
+class Pet { name: str; fn Pet(name: str) => default; }
+
+fn case_join_numbers() {
+    print([1, 2].join("-"));    //~ type-mismatch
+}
+
+fn case_join_wrong_text() {
+    print(["a"].join(5));    //~ type-mismatch
+}
+
+fn case_push_all_item() {
+    mut v = Vec[1];
+    v.push.all(2);    //~ type-mismatch
+}
+
+fn case_push_all_array() {
+    mut v = [1, 2];
+    v.push.all(Vec[2]);    //~ no-method
+}
+
+fn case_push_all_borrowed_pets() {
+    mut v = Vec[Pet("a")];
+    v.push.all(&Vec[Pet("b")]);    //~ missing-trait
+}
+
+fn case_pick_text() {
+    print([1].pick(["a"]).count());    //~ type-mismatch
+}
+
+fn case_pick_sure_mark() {
+    print([1].pick.sure([0]).count());    //~ wrong-mark
+}
+
+fn case_pick_mark() {
+    print([1].pick!([0]).count());    //~ wrong-mark
+}
+
+fn case_get_text() {
+    print([1].get("a"));    //~ type-mismatch
+}
+
+fn case_iter_mut_fixed() {
+    var v = Vec[1];
+    for x in v.iter.&mut() { *x = 2; }    //~ not-mutable
+}
+
+fn case_iter_of_lazy() {
+    print([1].map(fn(x) => x).iter().count());    //~ no-method
+}
+
+fn case_iter_argument() {
+    print([1].iter(5).count());    //~ wrong-argument-count
+}
+
+fn case_insert_array() {
+    mut v = [1, 2];
+    v.insert(0, 3);    //~ no-method
+}
+
+fn case_insert_item() {
+    mut v = Vec[1];
+    v.insert(0, "a");    //~ type-mismatch
+}
+
+fn case_iter_copies_no_clone(pets: &[Pet]) {
+    print(pets.iter().count());    //~ missing-trait
+}
+
+fn case_binary_on_lazy() {
+    print([1, 2].filter(fn(x) => x > 1).find.binary(2));    //~ no-method
+}
+
+
+// case: map_index_needs_mark
+fn case_map_index_needs_mark() {
+    mut m: Map<i32, i32> = Map();
+    m.insert(1, 2);
+    print(m[1]);    //~ can-panic
+}
+
+// case: map_float_key
+fn case_map_float_key() {
+    var m: Map<f64, i32> = Map();    //~ missing-trait
+}
+
+// case: map_add_old_name
+fn case_map_add_old_name() {
+    mut m: Map<i32, i32> = Map();
+    m.add(1, 2);    //~ no-method
+}
+
+// case: map_add_wrong_type
+fn case_map_add_wrong_type() {
+    mut m: Map<i32, i32> = Map();
+    m.insert("x", 1);    //~ type-decided
+}
+
+// case: map_lookup_wrong_borrow
+fn case_map_lookup_wrong_borrow() {
+    mut m: Map<Vec<i32>, i32> = Map();
+    var k = Vec["a"];
+    print(m.has?(&k));    //~ type-decided
+}
+
+// case: map_lookup_wrong_key
+fn case_map_lookup_wrong_key() {
+    mut ids: Map<i32, str> = Map();
+    var name = "x";
+    print(ids.has?(&name));    //~ type-decided
+}
+
+// case: map_without_type
+fn case_map_without_type() {
+    var m = Map();    //~ type-unknown
+}
+
+
+// case: for_text_needs_borrow
+fn run(code: &str) -> usize => code.len();
+
+fn case_for_text_needs_borrow() {
+    for code in ["a", "b"] {
+        print(run(code));    //~ type-decided
+    }
+}
+
+// case: oe_not_void
+fn f() -> Result<i32, str> { Ok(1) }
+
+fn case_oe_not_void() {
+    match f() {
+        Ok() => print(1),    //~ type-decided
+        Err(var e) => print(&e),
+    }
+}
+
+// case: sb_wrong_item
+// A bag holds items of its one type.
+fn case_sb_wrong_item() {
+    mut bag: SortedBag<i32> = SortedBag();
+    bag.insert("x");    //~ type-decided
+}
+
+// case: type_decided
+fn takes_i64(x: i64) -> i64 => x;
+fn takes_usize(x: usize) -> usize => x;
+
+fn case_type_decided() {
+    var n = 5;
+    print(takes_i64(n));
+    print(takes_usize(n));    //~ type-decided
+}
+
+fn main() { }

@@ -1,0 +1,2 @@
+fn show(h: &Heap<i32>) -> i32 => 1;    //~ unknown-name
+fn main() { }

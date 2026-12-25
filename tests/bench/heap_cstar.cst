@@ -1,0 +1,64 @@
+// Speed test, step 0 of docs/std_design.md: a Heap written in C*. Same work as the old built-in heap.
+class CHeap<T impl Comparable> {
+    items: Vec<T>;
+
+    pub fn CHeap() -> CHeap<T> {
+        return CHeap { items: Vec[] };
+    }
+    pub fn push(&mut self, x: T) {
+        self.items.push(x);
+        trust {
+            mut i = self.items.len() - 1;
+            while i > 0 {
+                var parent = (i - 1) / 2;
+                if self.items[i] < self.items[parent] {
+                    self.items.swap(i, parent);
+                    i = parent;
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    pub fn pop(&mut self) -> Option<T> {
+        if self.items.empty?() { return None; }
+        var last = self.items.len() - 1;
+        self.items.swap(0, last);
+        var top = self.items.pop();
+        trust {
+            var n = self.items.len();
+            mut i = 0usize;
+            while true {
+                var left = i * 2 + 1;
+                if left >= n { break; }
+                mut child = left;
+                if left + 1 < n && self.items[left + 1] < self.items[left] { child = left + 1; }
+                if self.items[child] < self.items[i] {
+                    self.items.swap(i, child);
+                    i = child;
+                } else {
+                    break;
+                }
+            }
+        }
+        return top;
+    }
+}
+
+fn main() {
+    mut heap: CHeap<i64> = CHeap();
+    mut x = 12345i64;
+    for i in 0..1000000 {
+        x = (x * 1103515245 + 12345) % 2147483648;
+        heap.push(x);
+    }
+    mut sum = 0i64;
+    mut last = -1i64;
+    mut ok = true;
+    while var Some(top) = heap.pop() {
+        if top < last { ok = false; }
+        last = top;
+        sum = (sum + top) % 1000000007;
+    }
+    print(ok, sum);
+}

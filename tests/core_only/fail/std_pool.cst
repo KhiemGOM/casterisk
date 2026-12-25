@@ -1,0 +1,1 @@
+fn main() { var p = Pool<i32>(); }    //~ unknown-name

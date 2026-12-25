@@ -1,0 +1,832 @@
+// CRegex of std, written in C* (docs/regex_plan.md, Plan X). A Pike VM, leftmost-first like Rust's `regex`.
+// The text is turned into letters once per call (`chars`, and the byte offset of each letter in `offs`); inside, a place
+// is a letter number. The answers are byte offsets.
+
+const native fn str_cut(text: &str, a: usize, b: usize) -> &str;
+
+// One item of a class `[...]`: kind 0 is a range lo..=hi, 1 and 2 a digit and a non-digit, 3 and 4 a word letter and
+// a non-word letter, 5 and 6 a space and a non-space.
+class RxItem {
+    kind: i32;
+    lo: char;
+    hi: char;
+}
+class RxClass {
+    items: Vec<RxItem>;
+    negated: bool;
+}
+const fn rx_word(c: char) -> bool => c.alphanumeric?() || c == '_';
+const fn rx_item_has(item: &RxItem, c: char) -> bool {
+    if item.kind == 0 { return item.lo <= c && c <= item.hi; }
+    if item.kind == 1 { return c.digit?(); }
+    if item.kind == 2 { return !c.digit?(); }
+    if item.kind == 3 { return rx_word(c); }
+    if item.kind == 4 { return !rx_word(c); }
+    if item.kind == 5 { return c.space?(); }
+    return !c.space?();
+}
+const fn rx_class_has(cl: &RxClass, c: char) -> bool {
+    mut found = false;
+    for item in &cl.items {
+        if rx_item_has(item, c) { found = true; break; }
+    }
+    return found != cl.negated;
+}
+
+// The pattern as a tree kept in one list (a class that holds itself crashes the compiler today, so a node holds the
+// numbers of its kids). kind: 0 empty, 1 char, 2 any, 3 class, 4 cat, 5 alt, 6 repeat, 7 group, 8 start, 9 end, 10 word edge.
+class RxNode {
+    kind: i32;
+    ch: char;
+    cls: usize;
+    kids: Vec<usize>;
+    min: usize;
+    max: Option<usize>;
+    greedy: bool;
+    group: Option<usize>;
+}
+const fn rx_node(kind: i32) -> RxNode {
+    return RxNode { kind: kind, ch: 'a', cls: 0, kids: Vec[], min: 0, max: None, greedy: true, group: None };
+}
+
+// An instruction. op: 0 char, 1 any, 2 class, 3 split(a, b), 4 jump(a), 5 save(a), 6 start, 7 end, 8 word edge (yes), 9 match.
+class RxInst {
+    op: i32;
+    a: usize;
+    b: usize;
+    ch: char;
+    yes: bool;
+}
+const fn rx_inst(op: i32, a: usize, b: usize) -> RxInst => RxInst { op: op, a: a, b: b, ch: 'a', yes: true };
+
+class RxParser {
+    chars: Vec<char>;
+    at: usize;
+    groups: usize;
+    names: Vec<(str, usize)>;
+    classes: Vec<RxClass>;
+    nodes: Vec<RxNode>;
+
+    const fn put(&mut self, node: RxNode) -> usize {
+        self.nodes.push(node);
+        return self.nodes.len() - 1;
+    }
+    const fn peek(&self) -> Option<char> {
+        if self.at < self.chars.len() { trust { return Some(self.chars[self.at]); } }
+        return None;
+    }
+    const fn peek_is(&self, c: char) -> bool => .peek() == Some(c);
+    const fn char_at(&self, i: usize) -> Option<char> {
+        if i < self.chars.len() { trust { return Some(self.chars[i]); } }
+        return None;
+    }
+    const fn eat(&mut self, c: char) -> bool {
+        if .peek() == Some(c) {
+            self.at += 1;
+            return true;
+        }
+        return false;
+    }
+    const fn alternation(&mut self, depth: usize) -> Result<usize, str> {
+        if depth > 200 { return Err("the pattern has too many brackets inside brackets"); }
+        mut choices: Vec<usize> = Vec[.concat(depth)^];
+        while .eat('|') {
+            choices.push(.concat(depth)^);
+        }
+        if choices.len() == 1 {
+            trust { return Ok(choices[0]); }
+        }
+        mut alt = rx_node(5);
+        alt.kids = choices;
+        return Ok(.put(alt));
+    }
+    const fn concat(&mut self, depth: usize) -> Result<usize, str> {
+        mut parts: Vec<usize> = Vec[];
+        while var Some(c) = .peek() {
+            if c == '|' || c == ')' { break; }
+            var atom = .atom(depth)^;
+            parts.push(.repeats(atom)^);
+        }
+        if parts.len() == 0 { return Ok(.put(rx_node(0))); }
+        if parts.len() == 1 {
+            trust { return Ok(parts[0]); }
+        }
+        mut cat = rx_node(4);
+        cat.kids = parts;
+        return Ok(.put(cat));
+    }
+    // `*`, `+`, `?` and `{n,m}` after an atom, and `?` after them for the lazy way.
+    const fn repeats(&mut self, start: usize) -> Result<usize, str> {
+        mut node = start;
+        while true {
+            mut min = 0usize;
+            mut max: Option<usize> = None;
+            var c = .peek();
+            if c == Some('*') {
+            } else if c == Some('+') {
+                min = 1;
+            } else if c == Some('?') {
+                max = Some(1);
+            } else if c == Some('{') {
+                var pair = .braces()^;
+                if var Some((lo, hi)) = pair {
+                    // `braces` has moved past the closing brace; the lazy mark is next.
+                    var greedy = !.eat('?');
+                    mut rep = rx_node(6);
+                    rep.kids = Vec[node];
+                    rep.min = lo;
+                    rep.max = hi;
+                    rep.greedy = greedy;
+                    node = .put(rep);
+                    var next = .peek();
+                    if next == Some('*') || next == Some('+') || next == Some('?') {
+                        return Err("a repeat cannot follow a repeat, put the first one in brackets");
+                    }
+                    continue;
+                }
+                return Ok(node);
+            } else {
+                return Ok(node);
+            }
+            self.at += 1;
+            var greedy = !.eat('?');
+            mut rep = rx_node(6);
+            rep.kids = Vec[node];
+            rep.min = min;
+            rep.max = max;
+            rep.greedy = greedy;
+            node = .put(rep);
+            var next = .peek();
+            if next == Some('*') || next == Some('+') || next == Some('?') {
+                return Err("a repeat cannot follow a repeat, put the first one in brackets");
+            }
+        }
+        return Ok(node);
+    }
+    // A run of digits as a number (it stops growing at a big value), or `None` when there is no digit.
+    const fn number(&mut self) -> Option<usize> {
+        mut n = 0usize;
+        mut any = false;
+        while var Some(c) = .peek() {
+            if !c.digit?() { break; }
+            any = true;
+            var d = c.digit().unwrap.or(0);
+            if n < 100000 { n = n * 10 + d as usize; }
+            self.at += 1;
+        }
+        if any { return Some(n); }
+        return None;
+    }
+    // `{2}`, `{2,}` or `{2,3}`. When what follows `{` is not such a repeat, the brace is a letter and this gives `None`.
+    const fn braces(&mut self) -> Result<Option<(usize, Option<usize>)>, str> {
+        var start = self.at;
+        self.at += 1;
+        var low = .number();
+        mut lo = 0usize;
+        mut hi: Option<usize> = None;
+        if low != None && .peek() == Some('}') {
+            lo = low.unwrap.or(0);
+            hi = Some(lo);
+        } else if low != None && .peek() == Some(',') {
+            self.at += 1;
+            lo = low.unwrap.or(0);
+            hi = .number();
+        } else {
+            self.at = start;
+            return Ok(None);
+        }
+        if !.eat('}') {
+            self.at = start;
+            return Ok(None);
+        }
+        if lo > 1000 { return Err("a repeat can be at most 1000 times"); }
+        if var Some(h) = hi {
+            if h > 1000 { return Err("a repeat can be at most 1000 times"); }
+            if h < lo { return Err("in a repeat `{a,b}`, a must not be bigger than b"); }
+        }
+        return Ok(Some((lo, hi)));
+    }
+    const fn atom(&mut self, depth: usize) -> Result<usize, str> {
+        var c = .peek().unwrap.or('a');
+        self.at += 1;
+        if c == '.' { return Ok(.put(rx_node(2))); }
+        if c == '^' { return Ok(.put(rx_node(8))); }
+        if c == '$' { return Ok(.put(rx_node(9))); }
+        if c == '*' || c == '+' || c == '?' { return Err(f"`{c}` has nothing in front of it to repeat"); }
+        if c == '(' { return .group(depth); }
+        if c == '[' {
+            var cl = .bracket_class()^;
+            self.classes.push(cl);
+            mut node = rx_node(3);
+            node.cls = self.classes.len() - 1;
+            return Ok(.put(node));
+        }
+        if c == '\\' { return .escape(); }
+        mut node = rx_node(1);
+        node.ch = c;
+        return Ok(.put(node));
+    }
+    const fn group(&mut self, depth: usize) -> Result<usize, str> {
+        mut index: Option<usize> = None;
+        if .eat('?') {
+            if .eat(':') {
+                // A group without a number.
+            } else if .peek() == Some('<') || .peek() == Some('P') {
+                if .eat('P') && .peek() != Some('<') {
+                    return Err("`(?P` must be followed by `<name>`");
+                }
+                self.at += 1;
+                if .peek() == Some('=') || .peek() == Some('!') {
+                    return Err("looking ahead or back is not in `Regex`, so the time stays short");
+                }
+                mut name = "";
+                while true {
+                    var c = .peek();
+                    if c == Some('>') {
+                        self.at += 1;
+                        break;
+                    }
+                    if var Some(l) = c {
+                        if l.alphanumeric?() || l == '_' {
+                            name.push(l);
+                            self.at += 1;
+                            continue;
+                        }
+                    }
+                    return Err("a group name is letters, digits and `_`, then `>`");
+                }
+                if name.empty?() { return Err("a group name starts with a letter or `_`"); }
+                if var Some(first) = name.first() {
+                    if first.digit?() { return Err("a group name starts with a letter or `_`"); }
+                }
+                for pair in &self.names {
+                    if pair.0 == name { return Err(f"two groups are called `{name}`"); }
+                }
+                self.groups += 1;
+                self.names.push((name, self.groups));
+                index = Some(self.groups);
+            } else if .peek() == Some('=') || .peek() == Some('!') {
+                return Err("looking ahead is not in `Regex`, so the time stays short");
+            } else {
+                return Err("this kind of bracket `(?...)` is not in `Regex`; only `(?:...)` and `(?<name>...)` are");
+            }
+        } else {
+            self.groups += 1;
+            index = Some(self.groups);
+        }
+        var inner = .alternation(depth + 1)^;
+        if !.eat(')') { return Err("a `(` has no `)` to close it"); }
+        mut node = rx_node(7);
+        node.kids = Vec[inner];
+        node.group = index;
+        return Ok(.put(node));
+    }
+    const fn class_node(&mut self, kind: i32) -> usize {
+        mut items: Vec<RxItem> = Vec[];
+        items.push(RxItem { kind: kind, lo: 'a', hi: 'a' });
+        self.classes.push(RxClass { items: items, negated: false });
+        mut node = rx_node(3);
+        node.cls = self.classes.len() - 1;
+        return .put(node);
+    }
+    const fn escape(&mut self) -> Result<usize, str> {
+        var Some(c) = .peek() else { return Err("a `\\` at the end needs a letter after it"); };
+        self.at += 1;
+        if c == 'd' { return Ok(.class_node(1)); }
+        if c == 'D' { return Ok(.class_node(2)); }
+        if c == 'w' { return Ok(.class_node(3)); }
+        if c == 'W' { return Ok(.class_node(4)); }
+        if c == 's' { return Ok(.class_node(5)); }
+        if c == 'S' { return Ok(.class_node(6)); }
+        if c == 'b' || c == 'B' {
+            mut node = rx_node(10);
+            node.greedy = c == 'b';
+            return Ok(.put(node));
+        }
+        if c >= '1' && c <= '9' { return Err("`\\1` and the other back references are not in `Regex`, so the time stays short"); }
+        mut node = rx_node(1);
+        node.ch = .simple_escape(c)^;
+        return Ok(.put(node));
+    }
+    // `\n`, `\t`, `\r`, `\0` and a letter written with a `\` in front (`\.`, `\\`).
+    const fn simple_escape(&self, c: char) -> Result<char, str> {
+        if c == 'n' { return Ok('\n'); }
+        if c == 't' { return Ok('\t'); }
+        if c == 'r' { return Ok('\r'); }
+        if c == '0' { return Ok('\0'); }
+        if c.ascii?() && c.alphanumeric?() {
+            return Err(f"`\\{c}` is not known; write `\\\\{c}` for a `\\` and the letter");
+        }
+        return Ok(c);
+    }
+    const fn bracket_class(&mut self) -> Result<RxClass, str> {
+        var negated = .eat('^');
+        mut items: Vec<RxItem> = Vec[];
+        mut first = true;
+        while true {
+            var Some(c) = .peek() else { return Err("a `[` has no `]` to close it"); };
+            self.at += 1;
+            if c == ']' && !first { break; }
+            first = false;
+            mut low = c;
+            if c == '\\' {
+                var Some(e) = .peek() else { return Err("a `\\` at the end needs a letter after it"); };
+                self.at += 1;
+                if e == 'd' { items.push(RxItem { kind: 1, lo: 'a', hi: 'a' }); continue; }
+                if e == 'D' { items.push(RxItem { kind: 2, lo: 'a', hi: 'a' }); continue; }
+                if e == 'w' { items.push(RxItem { kind: 3, lo: 'a', hi: 'a' }); continue; }
+                if e == 'W' { items.push(RxItem { kind: 4, lo: 'a', hi: 'a' }); continue; }
+                if e == 's' { items.push(RxItem { kind: 5, lo: 'a', hi: 'a' }); continue; }
+                if e == 'S' { items.push(RxItem { kind: 6, lo: 'a', hi: 'a' }); continue; }
+                low = .simple_escape(e)^;
+            }
+            // A range `a-z`; a `-` at the end is a letter.
+            var after = .char_at(self.at + 1);
+            if .peek() == Some('-') && after != None && after != Some(']') {
+                self.at += 1;
+                mut high = .peek().unwrap.or('a');
+                self.at += 1;
+                if high == '\\' {
+                    var Some(e) = .peek() else { return Err("a `\\` at the end needs a letter after it"); };
+                    self.at += 1;
+                    high = .simple_escape(e)^;
+                }
+                if high < low { return Err(f"the range `{low}-{high}` goes backwards"); }
+                items.push(RxItem { kind: 0, lo: low, hi: high });
+            } else {
+                items.push(RxItem { kind: 0, lo: low, hi: low });
+            }
+        }
+        return Ok(RxClass { items: items, negated: negated });
+    }
+}
+
+const fn rx_emit(nodes: &[RxNode], at: usize, prog: &mut Vec<RxInst>) -> Result<void, str> {
+    if prog.len() > 100000 { return Err("the pattern is too big"); }
+    trust { return rx_emit_node(nodes, &nodes[at], prog); }
+}
+const fn rx_emit_node(nodes: &[RxNode], node: &RxNode, prog: &mut Vec<RxInst>) -> Result<void, str> {
+    var k = node.kind;
+    if k == 0 { return Ok(); }
+    if k == 1 {
+        mut i = rx_inst(0, 0, 0);
+        i.ch = node.ch;
+        prog.push(i);
+    } else if k == 2 {
+        prog.push(rx_inst(1, 0, 0));
+    } else if k == 3 {
+        prog.push(rx_inst(2, node.cls, 0));
+    } else if k == 8 {
+        prog.push(rx_inst(6, 0, 0));
+    } else if k == 9 {
+        prog.push(rx_inst(7, 0, 0));
+    } else if k == 10 {
+        mut i = rx_inst(8, 0, 0);
+        i.yes = node.greedy;
+        prog.push(i);
+    } else if k == 4 {
+        for part in &node.kids { rx_emit(nodes, *part, prog)^; }
+    } else if k == 5 {
+        mut jumps: Vec<usize> = Vec[];
+        var n = node.kids.len();
+        for (slot, choice) in node.kids.enumerate() {
+            if slot + 1 < n {
+                var split = prog.len();
+                prog.push(rx_inst(3, split + 1, 0));
+                rx_emit(nodes, *choice, prog)^;
+                jumps.push(prog.len());
+                prog.push(rx_inst(4, 0, 0));
+                var next = prog.len();
+                trust { prog[split] = rx_inst(3, split + 1, next); }
+            } else {
+                rx_emit(nodes, *choice, prog)^;
+            }
+        }
+        var end = prog.len();
+        for jump in &jumps {
+            trust { prog[*jump] = rx_inst(4, end, 0); }
+        }
+    } else if k == 7 {
+        trust {
+            if var Some(i) = node.group {
+                prog.push(rx_inst(5, 2 * i, 0));
+                rx_emit(nodes, node.kids[0], prog)^;
+                prog.push(rx_inst(5, 2 * i + 1, 0));
+            } else {
+                rx_emit(nodes, node.kids[0], prog)^;
+            }
+        }
+    } else {
+        // repeat
+        trust {
+            for _ in 0..node.min { rx_emit(nodes, node.kids[0], prog)^; }
+            if var Some(max) = node.max {
+                // Each extra copy is optional, and each one only after the one before it.
+                mut splits: Vec<usize> = Vec[];
+                for _ in node.min..max {
+                    splits.push(prog.len());
+                    prog.push(rx_inst(3, 0, 0));
+                    rx_emit(nodes, node.kids[0], prog)^;
+                }
+                var end = prog.len();
+                for split in &splits {
+                    if node.greedy { prog[*split] = rx_inst(3, *split + 1, end); } else { prog[*split] = rx_inst(3, end, *split + 1); }
+                }
+            } else {
+                // x* : L1: split(L2, L3); L2: x; jump L1; L3:
+                var split = prog.len();
+                prog.push(rx_inst(3, 0, 0));
+                rx_emit(nodes, node.kids[0], prog)^;
+                prog.push(rx_inst(4, split, 0));
+                var end = prog.len();
+                if node.greedy { prog[split] = rx_inst(3, split + 1, end); } else { prog[split] = rx_inst(3, end, split + 1); }
+            }
+        }
+    }
+    return Ok();
+}
+
+// The threads of one step: the places in the program, best first, with their groups.
+class RxThreads {
+    seen: Vec<bool>;
+    touched: Vec<usize>;
+    list: Vec<(usize, Vec<Option<usize>>)>;
+}
+const fn rx_threads(size: usize) -> RxThreads => RxThreads { seen: Vec[false; size], touched: Vec[], list: Vec[] };
+const fn rx_clear(t: &mut RxThreads) {
+    for pc in &t.touched {
+        trust { t.seen[*pc] = false; }
+    }
+    t.touched.clear();
+    t.list.clear();
+}
+const fn rx_swap(a: &mut RxThreads, b: &mut RxThreads) {
+    var seen = replace(&mut a.seen, Vec[]);
+    a.seen = replace(&mut b.seen, seen);
+    var touched = replace(&mut a.touched, Vec[]);
+    a.touched = replace(&mut b.touched, touched);
+    var list = replace(&mut a.list, Vec[]);
+    a.list = replace(&mut b.list, list);
+}
+// A step of `add`: go to a place, or put a group mark back.
+class RxStep {
+    restore: bool;
+    a: usize;
+    old: Option<usize>;
+}
+
+class CRegex {
+    prog: Vec<RxInst>;
+    classes: Vec<RxClass>;
+    ngroups: usize;
+    names: Vec<(str, usize)>;
+
+    // Compiles a pattern. The error says what is wrong, in simple words.
+    pub const fn CRegex.new(pattern: &str) -> Result<CRegex, str> {
+        mut parser = RxParser { chars: Vec[], at: 0, groups: 0, names: Vec[], classes: Vec[], nodes: Vec[] };
+        for c in pattern.iter() { parser.chars.push(c); }
+        var root = parser.alternation(0)^;
+        if parser.peek() == Some(')') { return Err("a `)` has no `(` before it"); }
+        mut prog: Vec<RxInst> = Vec[rx_inst(5, 0, 0)];
+        rx_emit(&parser.nodes, root, &mut prog)^;
+        prog.push(rx_inst(5, 1, 0));
+        prog.push(rx_inst(9, 0, 0));
+        if prog.len() > 100000 { return Err("the pattern is too big"); }
+        return Ok(CRegex { prog: prog, classes: parser.classes, ngroups: parser.groups + 1, names: parser.names });
+    }
+    pub const fn groups(&self) -> usize => self.ngroups;
+
+    // Follows the jumps, splits and marks from `pc`, and keeps the places that need a letter (or the end).
+    const fn add(&self, list: &mut RxThreads, pc0: usize, pos: usize, chars: &[char], caps: &mut Vec<Option<usize>>, stack: &mut Vec<RxStep>) {
+        stack.push(RxStep { restore: false, a: pc0, old: None });
+        while var Some(step) = stack.pop() {
+            if step.restore {
+                trust { caps[step.a] = step.old; }
+                continue;
+            }
+            var pc = step.a;
+            trust {
+                if list.seen[pc] { continue; }
+                list.seen[pc] = true;
+                list.touched.push(pc);
+                var inst = &self.prog[pc];
+                var op = inst.op;
+                if op == 4 {
+                    stack.push(RxStep { restore: false, a: inst.a, old: None });
+                } else if op == 3 {
+                    // The better way is looked at first, so it is pushed last.
+                    stack.push(RxStep { restore: false, a: inst.b, old: None });
+                    stack.push(RxStep { restore: false, a: inst.a, old: None });
+                } else if op == 5 {
+                    var old = caps[inst.a];
+                    stack.push(RxStep { restore: true, a: inst.a, old: old });
+                    caps[inst.a] = Some(pos);
+                    stack.push(RxStep { restore: false, a: pc + 1, old: None });
+                } else if op == 6 {
+                    if pos == 0 { stack.push(RxStep { restore: false, a: pc + 1, old: None }); }
+                } else if op == 7 {
+                    if pos == chars.len() { stack.push(RxStep { restore: false, a: pc + 1, old: None }); }
+                } else if op == 8 {
+                    var before = pos > 0 && rx_word(chars[pos - 1]);
+                    var after = pos < chars.len() && rx_word(chars[pos]);
+                    if (before != after) == inst.yes { stack.push(RxStep { restore: false, a: pc + 1, old: None }); }
+                } else {
+                    list.list.push((pc, caps.clone()));
+                }
+            }
+        }
+    }
+
+    // `anchor_start`: the match must start exactly at letter `start`. `anchor_end`: it must end at the end of the text.
+    // The answer: the letter numbers of each group, two for every group.
+    const fn exec(&self, chars: &[char], start: usize, anchor_start: bool, anchor_end: bool) -> Option<Vec<Option<usize>>> {
+        var n = chars.len();
+        if start > n { return None; }
+        var size = self.prog.len();
+        mut current = rx_threads(size);
+        mut next = rx_threads(size);
+        mut stack: Vec<RxStep> = Vec[];
+        mut best: Option<Vec<Option<usize>>> = None;
+        mut pos = start;
+        while true {
+            // A new try that starts here has the lowest rank, so it comes after the ones that went on.
+            if best == None && (!anchor_start || pos == start) {
+                mut caps: Vec<Option<usize>> = Vec[None; 2 * self.ngroups];
+                .add(&mut current, 0, pos, chars, &mut caps, &mut stack);
+            }
+            var at_end = pos >= n;
+            mut ch = 'a';
+            if !at_end { trust { ch = chars[pos]; } }
+            if current.list.empty?() {
+                // Nothing is running. Try again one letter further, unless that cannot help.
+                if best != None || anchor_start || at_end { break; }
+                rx_clear(&mut current);
+                pos += 1;
+                continue;
+            }
+            rx_clear(&mut next);
+            for index in 0..current.list.len() {
+                trust {
+                    var pc = current.list[index].0;
+                    var inst = &self.prog[pc];
+                    var op = inst.op;
+                    mut take = false;
+                    if op == 9 {
+                        if !anchor_end || pos == n {
+                            best = Some(current.list[index].1.clone());
+                            // The ones after it have a lower rank, so they are dropped.
+                            break;
+                        }
+                    } else if op == 0 {
+                        take = !at_end && ch == inst.ch;
+                    } else if op == 1 {
+                        take = !at_end && ch != '\n';
+                    } else if op == 2 {
+                        take = !at_end && rx_class_has(&self.classes[inst.a], ch);
+                    }
+                    if take {
+                        mut caps = current.list[index].1.clone();
+                        .add(&mut next, pc + 1, pos + 1, chars, &mut caps, &mut stack);
+                    }
+                }
+            }
+            if at_end { break; }
+            rx_swap(&mut current, &mut next);
+            pos += 1;
+        }
+        return best;
+    }
+
+    // The letters of a text and the byte offset of each one (and of the end).
+    const fn letters(text: &str) -> (Vec<char>, Vec<usize>) {
+        mut chars: Vec<char> = Vec[];
+        mut offs: Vec<usize> = Vec[];
+        for (p, c) in text.iter.positions() {
+            chars.push(c);
+            offs.push(p.byte());
+        }
+        offs.push(text.len.bytes());
+        return (chars, offs);
+    }
+    const fn to_bytes(spans: &[Option<usize>], offs: &[usize]) -> Vec<Option<usize>> {
+        mut out: Vec<Option<usize>> = Vec[];
+        for s in spans {
+            if var Some(i) = s {
+                trust { out.push(Some(offs[i])); }
+            } else {
+                out.push(None);
+            }
+        }
+        return out;
+    }
+    // Looks for the leftmost match that starts at byte `start` or later: the byte offsets of each group, two for every
+    // group, `None` for a group that did not take part.
+    pub const fn find_at(&self, text: &str, start: usize) -> Option<Vec<Option<usize>>> {
+        var (chars, offs) = CRegex.letters(text);
+        mut at = 0usize;
+        while at < offs.len() {
+            trust { if offs[at] >= start { break; } }
+            at += 1;
+        }
+        if at >= offs.len() { return None; }
+        trust { if offs[at] != start { return None; } }
+        var spans = .exec(&chars, at, false, false)^;
+        return Some(CRegex.to_bytes(&spans, &offs));
+    }
+    // Does the whole text fit?
+    pub const fn full_match(&self, text: &str) -> bool {
+        var (chars, offs) = CRegex.letters(text);
+        return .exec(&chars, 0, true, true) != None;
+    }
+    // Does a match start the text? Gives where it ends.
+    pub const fn starts(&self, text: &str) -> Option<usize> {
+        var (chars, offs) = CRegex.letters(text);
+        var spans = .exec(&chars, 0, true, false)^;
+        trust {
+            var end = spans[1].unwrap!();
+            return Some(offs[end]);
+        }
+    }
+    // Does a match end the text? Gives where the first one that does starts.
+    pub const fn ends(&self, text: &str) -> Option<usize> {
+        var (chars, offs) = CRegex.letters(text);
+        for start in 0..=chars.len() {
+            if .exec(&chars, start, true, true) != None {
+                trust { return Some(offs[start]); }
+            }
+        }
+        return None;
+    }
+    // The text with the first `limit` matches taken out and `with` put in their place. `with` is plain text.
+    pub const fn replace(&self, text: &str, with: &str, limit: usize) -> str {
+        mut out = "";
+        mut from = 0usize;
+        mut done = 0usize;
+        mut walk = RxWalk.of(text);
+        while done < limit {
+            var Some(spans) = walk.step(self) else { break; };
+            done += 1;
+            trust {
+                out.push(str_cut(text, from, spans[0].unwrap!()));
+                out.push(with);
+                from = spans[1].unwrap!();
+            }
+        }
+        out.push(str_cut(text, from, text.len.bytes()));
+        return out;
+    }
+    pub const fn find_pos(&self, text: &str) -> Option<StrPos> {
+        var spans = .find_at(text, 0)^;
+        trust { return text.at.byte(spans[0].unwrap!()); }
+    }
+    pub const fn has(&self, text: &str) -> bool => .find_at(text, 0) != None;
+}
+
+// What the compiler writes for the text methods that take a `&Regex` and give pieces of the text: a free function with one
+// borrowed argument, so the pieces come from the text (a method would tie them to the regex).
+// Where a search for every match is. Each step looks for one match, so a lazy list does no more work than it is asked for.
+class RxWalk {
+    chars: Vec<char>;
+    offs: Vec<usize>;
+    at: usize;
+    last_end: Option<usize>;
+
+    pub const fn RxWalk.of(text: &str) -> RxWalk {
+        var (chars, offs) = CRegex.letters(text);
+        return RxWalk { chars: chars, offs: offs, at: 0, last_end: None };
+    }
+
+    // The next match, left to right. An empty match is kept, but not one right after the match before it, and the search
+    // goes on one letter further after it (as in Rust).
+    pub const fn step(&mut self, re: &CRegex) -> Option<Vec<Option<usize>>> {
+        while .at <= .chars.len() {
+            var spans = re.exec(&.chars, .at, false, false)^;
+            trust {
+                var start = spans[0].unwrap!();
+                var end = spans[1].unwrap!();
+                if start == end {
+                    .at = end + 1;
+                    if .last_end == Some(end) { continue; }
+                } else {
+                    .at = end;
+                }
+                .last_end = Some(end);
+            }
+            return Some(CRegex.to_bytes(&spans, &.offs));
+        }
+        return None;
+    }
+}
+
+// `text.matches(&re)`: every match as a borrowed text.
+class RxMatches impl $Iter<&str> {
+    text: &str;
+    re: &CRegex;
+    walk: RxWalk;
+
+    const fn next(&mut self) -> Option<&str> from .text {
+        var spans = .walk.step(.re)^;
+        trust { return Some(str_cut(.text, spans[0].unwrap!(), spans[1].unwrap!())); }
+    }
+}
+
+// `text.split(&re)`: the parts between the matches.
+class RxSplit impl $Iter<&str> {
+    text: &str;
+    re: &CRegex;
+    walk: RxWalk;
+    from: usize;
+    done: bool;
+
+    const fn next(&mut self) -> Option<&str> from .text {
+        if .done { return None; }
+        var start = .from;
+        var Some(spans) = .walk.step(.re) else {
+            .done = true;
+            return Some(str_cut(.text, start, .text.len.bytes()));
+        };
+        trust {
+            .from = spans[1].unwrap!();
+            return Some(str_cut(.text, start, spans[0].unwrap!()));
+        }
+    }
+}
+
+// `text.matches.parts(&re)`: every match with its groups.
+class RxParts impl $Iter<RegexMatch> {
+    text: &str;
+    re: &CRegex;
+    walk: RxWalk;
+
+    const fn next(&mut self) -> Option<RegexMatch> {
+        var spans = .walk.step(.re)^;
+        mut groups: Vec<Option<str>> = Vec[];
+        trust {
+            for g in 0..self.re.ngroups {
+                if var Some(a) = spans[2 * g] {
+                    groups.push(Some(str_cut(.text, a, spans[2 * g + 1].unwrap!()).clone()));
+                } else {
+                    groups.push(None);
+                }
+            }
+            return Some(RegexMatch { text: str_cut(.text, spans[0].unwrap!(), spans[1].unwrap!()).clone(), groups: groups, names: self.re.names.clone() });
+        }
+    }
+}
+
+const fn rx_cut_prefix(text: &str, end: Option<usize>) -> Option<&str> {
+    var e = end^;
+    return Some(str_cut(text, e, text.len.bytes()));
+}
+const fn rx_cut_suffix(text: &str, start: Option<usize>) -> Option<&str> {
+    var s = start^;
+    return Some(str_cut(text, 0, s));
+}
+
+// One match with its groups: the text of the whole match, the text of every group (0 is the whole match), the names.
+class RegexMatch {
+    pub text: str;
+    groups: Vec<Option<str>>;
+    names: Vec<(str, usize)>;
+
+    // The group with this number; `None` for a group that did not take part, or one that is not there.
+    pub const fn get(&self, index: usize) -> Option<&str> {
+        if index >= self.groups.len() { return None; }
+        trust { return self.groups[index].get.&(); }
+    }
+    // The group with this name.
+    pub const fn get(&self, name: &str) -> Option<&str> {
+        for pair in &self.names {
+            if pair.0 == name { return .get(pair.1); }
+        }
+        return None;
+    }
+}
+
+// What a program writes (spec section 10): `Regex("...")` for a pattern known while compiling, which the compiler has
+// checked, and `cast<Regex>(text)` for any other text. The one field is the engine.
+class Regex {
+    re: CRegex;
+
+    pub const fn Regex(pattern: $Pattern) -> Regex {
+        trust { return Regex { re: CRegex.new(pattern).unwrap!() }; }
+    }
+    const fn cast<Regex>(@pattern: &str) -> Result<Regex, str> => Ok(Regex { re: CRegex.new(pattern)^ });
+}
+
+// The text methods that take a `&Regex` in the place of a text (spec section 10).
+str {
+    pub const fn has?(&self, re: &Regex) -> bool => re.re.has(self);
+    pub const fn starts?(&self, re: &Regex) -> bool => re.re.starts(self) != None;
+    pub const fn ends?(&self, re: &Regex) -> bool => re.re.ends(self) != None;
+    pub const fn find(&self, re: &Regex) -> Option<StrPos> => re.re.find_pos(self);
+    pub const fn cut.prefix(&self, re: &Regex) -> Option<&str> => rx_cut_prefix(self, re.re.starts(self));
+    pub const fn cut.suffix(&self, re: &Regex) -> Option<&str> => rx_cut_suffix(self, re.re.ends(self));
+    pub const fn split(&self, re: &Regex) -> impl $Iter<&str> from self | re => RxSplit { text: self, re: &re.re, walk: RxWalk.of(self), from: 0, done: false };
+    pub const fn replace(&self, re: &Regex, new: &str) -> str => re.re.replace(self, new, usize.MAX);
+    pub const fn replace.first(&self, re: &Regex, new: &str) -> str => re.re.replace(self, new, 1);
+    // Is the whole text a match?
+    pub const fn matches?(&self, re: &Regex) -> bool => re.re.full_match(self);
+    pub const fn matches(&self, re: &Regex) -> impl $Iter<&str> from self | re => RxMatches { text: self, re: &re.re, walk: RxWalk.of(self) };
+    pub const fn matches.parts(&self, re: &Regex) -> impl $Iter<RegexMatch> => RxParts { text: self, re: &re.re, walk: RxWalk.of(self) };
+}

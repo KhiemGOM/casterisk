@@ -1,0 +1,227 @@
+// Basics. Each case prints its own lines, in the order of `main`.
+
+// case: assert
+// `assert!` that passes (section 8, "Tests"). The function around it needs the `!`.
+fn checked_sum!(a: i32, b: i32) -> i32 {
+    assert!(a >= 0, "a must not be negative");
+    assert!(b >= 0);
+    a + b
+}
+
+fn count_calls(calls: &mut i32) -> i32 {
+    calls += 1;
+    7
+}
+
+fn assert_case!() {
+    print(checked_sum!(2, 3));
+    assert!(1 + 1 == 2);
+    assert!("a" < "b");
+    assert!(Vec[1, 2] == Vec[1, 2], "lists are equal");
+    assert!(Some(3) != None);
+    // Each side is worked out once.
+    mut calls = 0;
+    assert!(count_calls(&mut calls) == 7);
+    print(calls);
+    var ok = true;
+    assert!(ok);
+    print("done");
+}
+
+// case: review_l_m
+// Review of steps L and M: sort with named arguments in a match arm, named arguments out of order that borrow
+// a new value, and the values of a const fixed map that keep the type of their const.
+fn len2(a: &str, b: &str = "z") -> usize => a.len() + b.len();
+
+const BIG: i64 = 3000000000;
+const M = ['a': BIG];
+
+fn review_l_m_case() {
+    mut v = Vec[2, 3, 1];
+    var x = 1;
+    match x {
+        1 => v.sort(desc?: true),
+        else => v.sort(),
+    }
+    print(&v);
+    mut w = Vec[(1, 'a'), (2, 'b')];
+    match x {
+        1 => w.sort.by_key(fn(p) => p.0, desc?: x > 0),
+        else => {}
+    }
+    print(&w);
+    print(len2(b: &f"x{1}", a: &"yy".to.upper()));
+    var big: i64 = M['a'];
+    print(big);
+}
+
+// case: review_n
+// Review of step N: for a literal or a variable whose type is not decided, the version with the default type wins
+// (section 2): `f("hi")` the `str` version, and `var n = 5` the `i32` version.
+fn d(x: &str) -> str => "borrowed";
+fn d(x: str) -> str => "owned";
+
+fn s(x: i32) -> str => "i32";
+fn s(x: i64) -> str => "i64";
+
+fn review_n_case() {
+    var name = "x";
+    print(d("hi"), d(&name));
+    var n = 5;
+    print(s(n));
+    var m: i64 = 5;
+    print(s(m));
+}
+
+// case: var_kinds
+// `var mut` and `var const` are the long forms of `mut` and `const` (section 2).
+var const LIMIT = 3;
+
+fn var_kinds_case() {
+    var mut total = 0;
+    for i in 0..LIMIT {
+        total += i;
+    }
+    mut short = 1;
+    short += total;
+    print(total, short, LIMIT);
+}
+
+// case: review_round
+// Review of LB6a, LB3b and LB5c: arguments that use the list, find.last from the back, clear through a call.
+fn review_round_case!() {
+    mut c = 0;
+    var v = Vec[1, 2, 3];
+    mut w = Vec[1, 2, 3];
+    w.fill(w.len() as i32);
+    mut g = Vec[Vec[1, 2, 3], Vec[4]];
+    g[0].truncate(g[1].len() + 1);
+    g[0].resize(g[1].len() + 2, 0);
+    print(&w, &g);
+    var last = v.map(mut fn(x) { c += 1; x }).find.last(fn(x) => x > 0);
+    print(last, c);
+    mut sets = Map["a": Set[1, 2]];
+    sets.entry("a").or_default().clear();
+    print(sets["a"].len());
+}
+
+// case: values_order
+// Values and order (library.md section 7).
+fn later!() -> i32 {
+    todo!("later")
+}
+
+fn values_order_case!() {
+    mut a = 1;
+    mut b = 2;
+    (a, b) = (b, a);
+    print(a, b);
+    mut words = Vec["x"];
+    mut more = Vec["p", "q"];
+    (words, more) = (more, words);
+    var old = replace(&mut words, Vec["y", "z"]);
+    print(&old, &words, &more);
+    mut name = "Ann";
+    var taken = take(&mut name);
+    print(&taken, name.len());
+    mut n = 5;
+    print(take(&mut n), n);
+    drop(words);
+    var o = 1.cmp(2);
+    print(o, o.reverse(), 2.cmp(2).then(3.cmp(1)), 2.cmp(2).then.with(fn() => 1.cmp(0)));
+    print(size_of<i64>(), size_of<u8>(), size_of<(i32, i32)>());
+}
+
+// case: values_review
+// Review of LB8.
+cat tools {
+    pub fn drop(x: i32) -> i32 { x * 3 }
+    pub fn go() -> i32 { drop(2) }
+}
+
+fn later2!() -> i32 {
+    3 + todo!("not yet")
+}
+
+fn values_review_case!() {
+    var v = Vec[Less, Greater];
+    print(v[0].reverse(), Less.reverse(), tools.go());
+    var size_of = 3;
+    var x = 2;
+    print(size_of < x);
+    mut s = "ab";
+    var r = &mut s;
+    r.reverse();
+    print(&s);
+    mut ws = Vec["xy"];
+    ws.first.&mut!().reverse();
+    print(&ws);
+    mut a = 1;
+    (a,) = (5,);
+    print(a);
+}
+
+// case: tuples
+fn min_max(a: i32, b: i32) -> (i32, i32) {
+    if a < b { (a, b) } else { (b, a) }
+}
+
+fn tuples_case() {
+    var pair = min_max(9, 4);
+    print(pair.0, pair.1);
+    var (low, high) = pair;
+    print(low + high);
+    mut point = (1, 2);
+    point.0 = 10;
+    print(point);
+    var one = (5,);
+    print(one);
+    var mixed = (1, 2.5, 'c', true);
+    print(mixed);
+    print(f"{point}");
+    print(min_max(1, 2) == (1, 2), pair != (4, 9));
+    var nested = ((1, 2), 3);
+    print(nested.0.1, nested);
+}
+
+// case: remove_where
+// `remove.where(f)` takes out every item that fits (spec section 9, library.md section 2). Rust's `retain` keeps the
+// items that fit, which is why the library says "keep" and "remove" get mixed up.
+class Enemy {
+    pub name: str;
+    pub hp: i32;
+    fn Enemy(name: str, hp: i32) => default;
+}
+
+fn remove_where_case!() {
+    mut nums = Vec[1, 2, 3, 4, 5, 6];
+    nums.remove.where(fn(x) => x > 4);
+    print(&nums);
+    nums.remove.where(fn(x) => x % 2 == 0);
+    print(&nums);
+    mut words = Vec[a"ab", a"c", a"de"];
+    words.remove.where(fn(w) => w.len() > 1);
+    print(&words);
+    mut enemies = Vec[Enemy("rat", 0), Enemy("bat", 3), Enemy("owl", 0)];
+    enemies.remove.where(fn(e) => e.hp <= 0);
+    print(enemies.len(), &enemies[0].name);
+    mut none = Vec[1, 2, 3];
+    none.remove.where(fn(x) => false);
+    mut all = Vec[1, 2, 3];
+    all.remove.where(fn(x) => true);
+    mut empty: Vec<i32> = Vec[];
+    empty.remove.where(fn(x) => true);
+    print(none.len(), all.len(), empty.len());
+}
+
+fn main!() {
+    assert_case!();
+    review_l_m_case();
+    review_n_case();
+    var_kinds_case();
+    review_round_case!();
+    values_order_case!();
+    values_review_case!();
+    tuples_case();
+    remove_where_case!();
+}

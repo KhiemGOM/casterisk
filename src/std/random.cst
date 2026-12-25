@@ -1,0 +1,375 @@
+// Rng and Rng64 of std, written in C* (docs/std_rng_plan.md, step R1): mt19937 and the distributions of libstdc++, so the numbers are
+// the same as g++. They go into `pub cat std.random` (stdc.rs) when the program imports `std.random`. The native pieces are the `ln` of glibc and a random seed.
+native fn rng_ln(x: f64) -> f64;
+
+native fn rng_entropy() -> u64;
+
+// How far the last number of a range is from the first, `None` when it is empty, and the number so far from the first.
+native fn $range_reach<N impl Integer>(range: Range<N>) -> Option<u64>;
+
+native fn $range_at<N impl Integer>(range: Range<N>, far: u64) -> N;
+
+pub cat std.random {
+    // A made-up value, for tests.
+    pub native fn arbitrary<T impl $Made>() -> T;
+pub class Rng impl Draw {
+    s: Vec<u32>;
+    i: usize;
+    saved: Option<f64>;
+    seed: u32;
+    fn clone => default;
+
+    pub fn Rng(seed: u32) -> Rng {
+        mut s: Vec<u32> = Vec[0; 624];
+        trust { s[0] = seed; }
+        for k in 1..624 {
+            trust {
+                var prev = s[k - 1];
+                s[k] = 1812433253u32.mul.wrapping(prev.bit.xor(prev.bit.right(30))).add.wrapping(as<u32>(k));
+            }
+        }
+        return Rng { s: s, i: 624, saved: None, seed: seed };
+    }
+    // A new seed each run (the clock-free `RandomState` of Rust, a native function).
+    pub fn Rng.random() -> Rng {
+        var bits = rng_entropy();
+        return Rng(as<u32>(bits.bit.right(32).bit.xor(bits.bit.and(0xffffffffu64))));
+    }
+    pub fn seed(&self) -> u32 => self.seed;
+    pub fn draw(&mut self, top: u64) -> u64 => .urange(top);
+    pub fn next(&mut self) -> u32 {
+        if self.i >= 624 {
+            for k in 0..624 {
+                trust {
+                    var y = self.s[k].bit.and(0x80000000u32).bit.or(self.s[(k + 1) % 624].bit.and(0x7fffffffu32));
+                    mut v = self.s[(k + 397) % 624].bit.xor(y.bit.right(1));
+                    if y.bit.and(1u32) != 0 { v = v.bit.xor(0x9908b0dfu32); }
+                    self.s[k] = v;
+                }
+            }
+            self.i = 0;
+        }
+        mut y = 0u32;
+        trust { y = self.s[self.i]; }
+        self.i += 1;
+        y = y.bit.xor(y.bit.right(11));
+        y = y.bit.xor(y.bit.left(7).bit.and(0x9d2c5680u32));
+        y = y.bit.xor(y.bit.left(15).bit.and(0xefc60000u32));
+        y = y.bit.xor(y.bit.right(18));
+        return y;
+    }
+    // uniform_int_distribution of libstdc++: Lemire's product for a range that fits 32 bits.
+    fn below(&mut self, range: u32) -> u64 {
+        mut product = as<u64>(.next()) * as<u64>(range);
+        mut low = as<u32>(product.bit.and(0xffffffffu64));
+        if low < range {
+            mut threshold = 0u32;
+            trust { threshold = 0u32.sub.wrapping(range) % range; }
+            while low < threshold {
+                product = as<u64>(.next()) * as<u64>(range);
+                low = as<u32>(product.bit.and(0xffffffffu64));
+            }
+        }
+        return product.bit.right(32);
+    }
+    fn urange(&mut self, top: u64) -> u64 {
+        var full = 0xffffffffu64;
+        if full > top { return .below(as<u32>(top + 1)); }
+        if full < top {
+            while true {
+                mut part = 0u64;
+                trust { part = top / (full + 1); }
+                var tmp = (full + 1).mul.wrapping(.urange(part));
+                var ret = tmp.add.wrapping(as<u64>(.next()));
+                if !(ret > top || ret < tmp) { return ret; }
+            }
+        }
+        return as<u64>(.next());
+    }
+    // `None` for an empty range, which draws nothing.
+    pub fn int<N impl Integer>(&mut self, range: Range<N>) -> Option<N> {
+        var Some(reach) = $range_reach(range) else { return None; };
+        return Some($range_at(range, .urange(reach)));
+    }
+    // The end is not included.
+    pub fn float(&mut self, range: Range<f64>) -> f64 => .float_in(range.start, range.end);
+    // A borrow of one item, `None` when there is none.
+    pub fn pick<T>(&mut self, items: &[T]) -> Option<&T> from items {
+        var Some(at) = .pick_index(items.len()) else { return None; };
+        return items.get(at);
+    }
+    // Each item with a weight. `None` for other counts, a weight below 0, or no weight at all.
+    pub fn pick.weighted<T, W impl As<f64>>(&mut self, items: &[T], weights: &[W]) -> Option<&T> from items {
+        var numbers = weights.map(fn(w) => w as f64).collect();
+        var Some(at) = .pick_weighted_index(items.len(), &numbers) else { return None; };
+        return items.get(at);
+    }
+    // `None` for an empty range, which draws nothing.
+    pub fn int_in(&mut self, low: i64, high: i64) -> Option<i64> {
+        if high < low { return None; }
+        return Some(low + as<i64>(.urange(as<u64>(high - low))));
+    }
+    // generate_canonical<double, 53>: two numbers.
+    fn canonical(&mut self) -> f64 {
+        mut sum = 0.0;
+        mut tmp = 1.0;
+        for _ in 0..2 {
+            sum += as<f64>(.next()) * tmp;
+            tmp *= 4294967296.0;
+        }
+        var ret = sum / tmp;
+        if ret >= 1.0 { return 0.9999999999999999; }
+        return ret;
+    }
+    pub fn float_in(&mut self, low: f64, high: f64) -> f64 => .canonical() * (high - low) + low;
+    pub fn bool(&mut self, chance: f64) -> bool => .canonical() < chance;
+    // normal_distribution: the polar method makes two numbers and keeps the second.
+    pub fn normal(&mut self, mean: f64, deviation: f64) -> f64 {
+        mut ret = 0.0;
+        if var Some(x) = self.saved.take() {
+            ret = x;
+        } else {
+            mut x = 0.0;
+            mut y = 0.0;
+            mut r2 = 0.0;
+            while true {
+                x = 2.0 * .canonical() - 1.0;
+                y = 2.0 * .canonical() - 1.0;
+                r2 = x * x + y * y;
+                if !(r2 > 1.0 || !(r2 > 0.0)) { break; }
+            }
+            var mult = (-2.0 * rng_ln(r2) / r2).sqrt();
+            self.saved = Some(x * mult);
+            ret = y * mult;
+        }
+        return ret * deviation + mean;
+    }
+    pub fn exponential(&mut self, rate: f64) -> f64 => -rng_ln(1.0 - .canonical()) / rate;
+    pub fn pick_index(&mut self, count: usize) -> Option<usize> {
+        if count == 0 { return None; }
+        return Some(as<usize>(.urange(as<u64>(count - 1))));
+    }
+    // discrete_distribution of libstdc++. `None` for no items, other counts, a weight below 0, or no weight at all.
+    pub fn pick_weighted_index(&mut self, count: usize, weights: &[f64]) -> Option<usize> {
+        if count == 0 || count != weights.len() { return None; }
+        mut sum = 0.0;
+        for w in weights {
+            if !(*w >= 0.0) { return None; }
+            sum += *w;
+        }
+        if !(sum > 0.0) { return None; }
+        if count == 1 { return Some(0); }
+        mut cum: Vec<f64> = Vec[];
+        mut acc = 0.0;
+        for w in weights {
+            acc += *w / sum;
+            cum.push(acc);
+        }
+        var last = count - 1;
+        trust { cum[last] = 1.0; }
+        var p = .canonical();
+        mut at = 0usize;
+        trust { while at < last && cum[at] < p { at += 1; } }
+        return Some(at);
+    }
+}
+
+// Rng64: mt19937_64, with the rules of libstdc++ for a generator of 64 bits: the product of 128 bits for the whole number
+// distribution (written with 32 bit halves, as C* has no 128 bit number), and one number for generate_canonical<double, 53>.
+pub class Rng64 impl Draw {
+    s: Vec<u64>;
+    i: usize;
+    saved: Option<f64>;
+    seed: u64;
+    fn clone => default;
+
+    pub fn Rng64(seed: u64) -> Rng64 {
+        mut s: Vec<u64> = Vec[0; 312];
+        trust { s[0] = seed; }
+        for k in 1..312 {
+            trust {
+                var prev = s[k - 1];
+                s[k] = 6364136223846793005u64.mul.wrapping(prev.bit.xor(prev.bit.right(62))).add.wrapping(as<u64>(k));
+            }
+        }
+        return Rng64 { s: s, i: 312, saved: None, seed: seed };
+    }
+    pub fn Rng64.random() -> Rng64 => Rng64(rng_entropy());
+    pub fn seed(&self) -> u64 => self.seed;
+    pub fn draw(&mut self, top: u64) -> u64 => .urange(top);
+    pub fn next(&mut self) -> u64 {
+        if self.i >= 312 {
+            for k in 0..312 {
+                trust {
+                    var y = self.s[k].bit.and(0xffffffff80000000u64).bit.or(self.s[(k + 1) % 312].bit.and(0x7fffffffu64));
+                    mut v = self.s[(k + 156) % 312].bit.xor(y.bit.right(1));
+                    if y.bit.and(1u64) != 0 { v = v.bit.xor(0xb5026f5aa96619e9u64); }
+                    self.s[k] = v;
+                }
+            }
+            self.i = 0;
+        }
+        mut y = 0u64;
+        trust { y = self.s[self.i]; }
+        self.i += 1;
+        y = y.bit.xor(y.bit.right(29).bit.and(0x5555555555555555u64));
+        y = y.bit.xor(y.bit.left(17).bit.and(0x71d67fffeda60000u64));
+        y = y.bit.xor(y.bit.left(37).bit.and(0xfff7eee000000000u64));
+        y = y.bit.xor(y.bit.right(43));
+        return y;
+    }
+    // uniform_int_distribution of libstdc++: Lemire's product, with 128 bits. `high` and `low` are the two halves of a * b.
+    fn below(&mut self, range: u64) -> u64 {
+        mut x = .next();
+        mut low = x.mul.wrapping(range);
+        if low < range {
+            mut threshold = 0u64;
+            trust { threshold = 0u64.sub.wrapping(range) % range; }
+            while low < threshold {
+                x = .next();
+                low = x.mul.wrapping(range);
+            }
+        }
+        return high_half(x, range);
+    }
+    fn urange(&mut self, top: u64) -> u64 {
+        if top == 18446744073709551615u64 { return .next(); }
+        return .below(top + 1);
+    }
+    // `None` for an empty range, which draws nothing.
+    pub fn int<N impl Integer>(&mut self, range: Range<N>) -> Option<N> {
+        var Some(reach) = $range_reach(range) else { return None; };
+        return Some($range_at(range, .urange(reach)));
+    }
+    // The end is not included.
+    pub fn float(&mut self, range: Range<f64>) -> f64 => .float_in(range.start, range.end);
+    // A borrow of one item, `None` when there is none.
+    pub fn pick<T>(&mut self, items: &[T]) -> Option<&T> from items {
+        var Some(at) = .pick_index(items.len()) else { return None; };
+        return items.get(at);
+    }
+    // Each item with a weight. `None` for other counts, a weight below 0, or no weight at all.
+    pub fn pick.weighted<T, W impl As<f64>>(&mut self, items: &[T], weights: &[W]) -> Option<&T> from items {
+        var numbers = weights.map(fn(w) => w as f64).collect();
+        var Some(at) = .pick_weighted_index(items.len(), &numbers) else { return None; };
+        return items.get(at);
+    }
+    // `None` for an empty range, which draws nothing.
+    pub fn int_in(&mut self, low: i64, high: i64) -> Option<i64> {
+        if high < low { return None; }
+        return Some(low + as<i64>(.urange(as<u64>(high - low))));
+    }
+    // generate_canonical<double, 53>: one number, as it is 64 bits wide.
+    fn canonical(&mut self) -> f64 {
+        var ret = as<f64>(.next()) / 18446744073709551616.0;
+        if ret >= 1.0 { return 0.9999999999999999; }
+        return ret;
+    }
+    pub fn float_in(&mut self, low: f64, high: f64) -> f64 => .canonical() * (high - low) + low;
+    pub fn bool(&mut self, chance: f64) -> bool => .canonical() < chance;
+    pub fn normal(&mut self, mean: f64, deviation: f64) -> f64 {
+        mut ret = 0.0;
+        if var Some(x) = self.saved.take() {
+            ret = x;
+        } else {
+            mut x = 0.0;
+            mut y = 0.0;
+            mut r2 = 0.0;
+            while true {
+                x = 2.0 * .canonical() - 1.0;
+                y = 2.0 * .canonical() - 1.0;
+                r2 = x * x + y * y;
+                if !(r2 > 1.0 || !(r2 > 0.0)) { break; }
+            }
+            var mult = (-2.0 * rng_ln(r2) / r2).sqrt();
+            self.saved = Some(x * mult);
+            ret = y * mult;
+        }
+        return ret * deviation + mean;
+    }
+    pub fn exponential(&mut self, rate: f64) -> f64 => -rng_ln(1.0 - .canonical()) / rate;
+    pub fn pick_index(&mut self, count: usize) -> Option<usize> {
+        if count == 0 { return None; }
+        return Some(as<usize>(.urange(as<u64>(count - 1))));
+    }
+    pub fn pick_weighted_index(&mut self, count: usize, weights: &[f64]) -> Option<usize> {
+        if count == 0 || count != weights.len() { return None; }
+        mut sum = 0.0;
+        for w in weights {
+            if !(*w >= 0.0) { return None; }
+            sum += *w;
+        }
+        if !(sum > 0.0) { return None; }
+        if count == 1 { return Some(0); }
+        mut cum: Vec<f64> = Vec[];
+        mut acc = 0.0;
+        for w in weights {
+            acc += *w / sum;
+            cum.push(acc);
+        }
+        var last = count - 1;
+        trust { cum[last] = 1.0; }
+        var p = .canonical();
+        mut at = 0usize;
+        trust { while at < last && cum[at] < p { at += 1; } }
+        return Some(at);
+    }
+}
+// The high 64 bits of the 128 bit product a * b, from 32 bit halves.
+fn high_half(a: u64, b: u64) -> u64 {
+    var mask = 0xffffffffu64;
+    var a_low = a.bit.and(mask);
+    var a_high = a.bit.right(32);
+    var b_low = b.bit.and(mask);
+    var b_high = b.bit.right(32);
+    var low_low = a_low * b_low;
+    var high_low = a_high * b_low;
+    var low_high = a_low * b_high;
+    var high_high = a_high * b_high;
+    var cross = low_low.bit.right(32) + high_low.bit.and(mask) + low_high;
+    return high_high + high_low.bit.right(32) + cross.bit.right(32);
+}
+
+// What a list needs from an Rng or an Rng64 to shuffle: a whole number from 0 to `top`.
+pub trait Draw {
+    fn draw(&mut self, top: u64) -> u64;
+}
+// The block functions are called as `items.shuffle(&mut rng)`, `items.shuffled(&mut rng)` and `items.sample(k, &mut rng)`
+// (issue 116, library.md section 13). Fisher-Yates, as the Rust one did.
+Vec<T> {
+    pub fn shuffle<R impl Draw>(&mut self, rng: &mut R) {
+        mut i = self.len();
+        while i > 1 {
+            i -= 1;
+            var j = as<usize>(rng.draw(as<u64>(i)));
+            trust { self.swap(i, j); }
+        }
+    }
+}
+Vec<T impl Clone> {
+    // `self` is a borrowed slice here, so the copy is made item by item.
+    pub fn shuffle~<R impl Draw>(&self, rng: &mut R) -> Vec<T> {
+        mut out: Vec<T> = Vec[];
+        for item in self { out.push(item.clone()); }
+        out.shuffle(rng);
+        return out;
+    }
+    shuffle~ syn shuffled;
+    // The first k of a partial shuffle of the positions.
+    pub fn sample<R impl Draw>(&self, k: usize, rng: &mut R) -> Vec<T> {
+        var n = self.len();
+        var take = if k < n { k } else { n };
+        mut at: Vec<usize> = Vec[];
+        for q in 0..n { at.push(q); }
+        for q in 0..take {
+            var j = q + as<usize>(rng.draw(as<u64>(n - 1 - q)));
+            trust { at.swap(q, j); }
+        }
+        mut out: Vec<T> = Vec[];
+        for q in 0..take {
+            trust { out.push(self[at[q]].clone()); }
+        }
+        return out;
+    }
+}
+}

@@ -1,0 +1,230 @@
+// Std modules. Each case prints its own lines, in the order of `main`.
+import std.files.*;
+import std.process.*;
+import std.thread.*;
+
+// case: files
+// LB13a: files and folders (library.md section 8).
+
+fn files_case!() {
+    var dir = path.join(env.temp_folder(), "cstar_lb13_files");
+    if file.folder?(&dir) {
+        folder.remove.all!(&dir);
+    }
+    folder.create!(path.join(&dir, "inner"));
+    var notes = path.join(&dir, "notes.txt");
+    file.write!(&notes, "one\n");
+    file.write.more!(&notes, "two\n");
+    print(file.read!(&notes).len(), file.exists?(&notes), file.file?(&notes), file.folder?(&notes), file.size!(&notes));
+    file.copy!(&notes, path.join(&dir, "copy.txt"));
+    file.rename!(path.join(&dir, "copy.txt"), path.join(&dir, "moved.txt"));
+    var names = folder.list!(&dir);
+    print(names.len(), path.name(&names[0]));
+    match file.read(path.join(&dir, "missing.txt")) {
+        Ok(_) => print("found?"),
+        Err(NotFound(_)) => print("not found"),
+        var Err(e) => print(&e),
+    }
+    file.remove!(&notes);
+    print(file.exists?(&notes));
+    print(path.join("art", "cat.png"), path.name("art/cat.final.png"), path.stem("art/cat.final.png"), path.extension("art/cat.final.png"));
+    print(path.parent("art/cat.final.png"), path.with_extension("art/cat.final.png", "jpg"), path.extension("art/noext"));
+    folder.remove.all!(&dir);
+    print(file.folder?(&dir));
+}
+
+// case: reader_text
+// LB13b: a Reader over a text, and print to a text or to a class of your own (spec section 10, library.md
+// section 8).
+class Tally {
+    pub calls: i32;
+    pub letters: usize;
+
+    fn write(&mut self, text: &str) {
+        .calls += 1;
+        .letters += text.len();
+    }
+}
+
+fn reader_text_case!() {
+    mut words = Reader("3 apples 4.5\nsecond line\n  last one\nx 7");
+    var count = words.read!<i32>();
+    var name = words.read!<str>();
+    var weight = words.read!<f64>();
+    print(count, &name, weight);
+    print(&words.read.line!());
+    print(words.read<i32>());
+    print(&words.read!<str>());
+    print(&words.read.line!());
+    for line in words.read.lines() {
+        print(&line);
+    }
+    print(words.read.all());
+    print(words.read<i32>());
+
+    mut nums = Reader("1 2 3 x");
+    print(&nums.read.many!<i32>(3));
+    print(nums.read.many<i32>(1));
+    print(&nums.read.all!());
+
+    var pair = "5 6";
+    mut both = Reader(&pair);
+    print(both.read!<i32>() + both.read!<i32>());
+
+    mut text = "";
+    print("hp:", 5, to: &mut text);
+    print(1, 2, separator: ", ", end: "!", to: &mut text);
+    print(&text);
+
+    mut tally = Tally(0, 0);
+    print("abc", to: &mut tally);
+    print(12, 3, to: &mut tally);
+    print(tally.calls, tally.letters);
+}
+
+// case: command
+// LB12b: Command runs another program (library.md section 10). rustc is on every computer that runs cstar.
+
+fn command_case!() {
+    var out = Command("rustc").args(["--version"]).output!();
+    print(out.code, out.text.starts?("rustc "), out.error_text.len());
+    var flags = Vec["--no-such-flag"];
+    print(Command("rustc").args(&flags).status!());
+    match Command("cstar_no_such_program").output() {
+        Ok(_) => print("found?"),
+        var Err(NotFound(name)) => print("not found:", &name),
+        Err(_) => print("other error"),
+    }
+    var plain = Command("rustc");
+    var again = plain.args(["--version"]).output!();
+    print(again.code == Some(0));
+}
+
+// case: threads
+// LB14a: threads that own what they use: thread.spawn, join and thread.count (library.md section 11).
+
+fn answer() -> i32 => 42;
+
+fn threads_case!() {
+    print("before");
+    thread.spawn(fn() => print("inside")).join!();
+    var nums = Vec[1, 2, 3, 4];
+    var job = thread.spawn(fn(; nums) {
+        mut total = 0;
+        for n in &nums {
+            total += n;
+        }
+        total
+    });
+    print(job.join!());
+    var named = thread.spawn(answer);
+    print(named.join());
+    mut jobs: Vec<Job<i32>> = Vec[];
+    for i in 0..4 {
+        jobs.push(thread.spawn(fn(; i) => i * 10));
+    }
+    mut sum = 0;
+    for one in jobs {
+        sum += one.join!();
+    }
+    print(sum);
+    var short = Vec[1, 2];
+    var bad = thread.spawn(fn!(; short) => short[10]);
+    match bad.join() {
+        Ok(_) => print("no panic?"),
+        Err(_) => print("it panicked"),
+    }
+    print(thread.count() >= 1);
+    print("after");
+}
+
+// case: channels
+// LB14a: channels between threads (library.md section 11).
+
+fn produce(send: Sender<i32>, from: i32) {
+    for i in from..from + 3 {
+        send.send(i);
+    }
+}
+
+fn channels_case!() {
+    var (send, receive) = channel<i32>();
+    var other = send.clone();
+    var a = thread.spawn(fn(; send) => produce(send, 0));
+    var b = thread.spawn(fn(; other) => produce(other, 10));
+    a.join!();
+    b.join!();
+    mut got: Vec<i32> = Vec[];
+    for x in receive {
+        got.push(x);
+    }
+    got.sort();
+    print(&got);
+
+    var (words, heard) = channel<str>(size: 2);
+    words.send("hello");
+    words.send("world");
+    print(heard.next(), heard.next.now(), heard.next.now());
+}
+
+// case: stored_lambdas
+// Stored lambdas (spec section 3, "Keeping a lambda"): an argument that is stored, a field of function type, a lambda that is
+// returned, and functions in a Vec.
+class Timer {
+    on_end: fn(i32);
+
+    fn Timer(on_end: fn(i32)) => default;
+    fn set(&mut self, action: fn(i32)) {
+        .on_end = action;
+    }
+    fn fire(&self, x: i32) {
+        .on_end(x);
+    }
+}
+
+fn adder(n: i32) -> fn(i32) -> i32 => fn(x; n) => x + n;
+
+fn twice(x: i32, action: fn(i32) -> i32) -> i32 => action(action(x));
+
+// Passes its lambda on to `set`, which stores it, so this one keeps it too.
+fn set_later(timer: &mut Timer, action: fn(i32)) {
+    timer.set(action);
+}
+
+fn shout(x: i32) {
+    print("shout", x);
+}
+
+fn stored_lambdas_case() {
+    var bonus = 5;
+    mut timer = Timer(fn(x; bonus) => print(x + bonus));
+    timer.fire(1);
+    timer.set(shout);
+    timer.fire(2);
+    timer.set(fn(x) => print(x * 100));
+    timer.fire(3);
+    var add3 = adder(3);
+    print(add3(4));
+    print(twice(1, add3));
+    print(twice(1, fn(x) => x + bonus));
+    set_later(&mut timer, fn(x; bonus) => print(x - bonus));
+    timer.fire(10);
+    mut steps: Vec<fn(i32) -> i32> = Vec[];
+    steps.push(adder(1));
+    steps.push(fn(x) => x * 2);
+    mut value = 5;
+    for step in &steps {
+        value = step(value);
+    }
+    print(value);
+    print(bonus);
+}
+
+fn main!() {
+    files_case!();
+    reader_text_case!();
+    command_case!();
+    threads_case!();
+    channels_case!();
+    stored_lambdas_case();
+}

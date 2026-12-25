@@ -1,0 +1,25 @@
+fn islands!(map: &[ascii]) -> i32 {
+    var rows = map.len();
+    var cols = map[0].len();
+    mut seen = Grid[false; rows; cols];
+    mut count = 0;
+
+    for row in 0..rows {
+        for col in 0..cols {
+            if seen[row, col] || map[row][col] != '#' { continue; }
+            count += 1;
+
+            mut stack = Vec[(row, col)];
+            while var Some((r, c)) = stack.pop() {
+                if seen[r, c] || map[r][c] != '#' { continue; }
+                seen[r, c] = true;
+                stack.push.all(seen.neighbors(r, c));
+            }
+        }
+    }
+    count
+}
+
+fn main!() {
+    print(islands!(&["##..#", "#...#", "..#..", "....#"]));     // 4
+}

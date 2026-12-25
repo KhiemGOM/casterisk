@@ -1,0 +1,21 @@
+3 ABC true abcd true Some('a')
+a
+b
+c
+2 2
+7 1.5 1 3 6 [1, 2, 3] false 1
+3
+1
+2
+true 5 6
+true 1 2
+1 2
+1 2 3 4
+1 2 7
+1 2
+true false 1 2
+3 4
+Err(C(C())) Err(A_B(A_B())) Err(B_C(B_C())) Err(A(A()))
+Err(joined_errors_with_like_names.disk.Missing(Missing(n: 1))) Err(joined_errors_with_like_names.net.Missing(Missing(n: 2))) Ok(2)
+disk 1 net 2 sum 4
+5 50 7 mine

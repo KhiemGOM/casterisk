@@ -1,0 +1,329 @@
+// Mistakes of the kind "types". Every marked line is an error, and no other line is.
+
+// case: add_wrong_type
+fn case_add_wrong_type() {
+    var a: i32 = 5;
+    var b: i64 = 6;
+    print(a.add(b));    //~ type-mismatch
+}
+
+// case: bp_assign_wrong_type
+fn set(place: &mut Option<i32>) {
+    *place = 5; //~ type-mismatch
+}
+
+fn case_bp_assign_wrong_type() {
+    mut x: Option<i32> = None;
+    set(&mut x);
+}
+
+// case: call_value_wrong_type
+fn case_call_value_wrong_type() {
+    var triple = fn(x: i32) => x * 3;
+    print(triple(true));    //~ type-mismatch
+}
+
+// case: chain_equals
+fn case_chain_equals() {
+    var a = 1;
+    print(a == 1 == 1);    //~ type-mismatch
+}
+
+// case: chain_two_ways
+fn case_chain_two_ways() {
+    var a = 1;
+    print(a < 2 > 0);    //~ type-mismatch
+}
+
+// case: condition_not_bool
+fn case_condition_not_bool() {
+    if 5 { }    //~ type-mismatch
+}
+
+// case: copy_not_copyable
+fn case_copy_not_copyable() {
+    var lists = Vec[Vec[1]];
+    print(lists.get(0).copy());    //~ missing-trait
+}
+
+// case: ec_err_not_member
+class A inher Error { }
+class B inher Error { }
+class C inher Error { }
+
+fn f() -> Result<i32, A | B> {
+    Err(C())    //~ type-mismatch
+}
+
+fn case_ec_err_not_member() { }
+
+// case: float_for_int
+fn case_float_for_int() {
+    var x: f64 = 5;    //~ type-mismatch
+    print(&x);
+}
+
+// case: fraction_unopened
+fn case_fraction_unopened() {
+    var f: Fraction<i32> = Fraction(1, 2);    //~ type-mismatch
+}
+
+// case: gm_method_mixed
+class Bag {
+    n: i64;
+
+    fn Bag(n: i64) => default;
+    fn pair<T impl Add impl Copy>(&self, a: T, b: T) -> T => a + b;
+}
+
+fn case_gm_method_mixed() {
+    var b = Bag(1);
+    print(b.pair(1, 2.5));  //~ type-mismatch
+}
+
+// case: gq_field_type
+open class Box2<T impl Copy> {
+    pub item: T;
+    pub fn Box2(item: T) => Box2 { item };
+}
+
+class Tagged<U impl Copy> inher Box2<U> {
+    pub fn Tagged(item: U) => Tagged { item };
+}
+
+fn case_gq_field_type() {
+    var t = Tagged(5);
+    var s: str = t.item;    //~ type-mismatch
+}
+
+
+// case: gr_operator_other_class
+class Rev<T impl Copy impl Comparable> {
+    pub v: T;
+    pub fn Rev(v: T) => Rev { v };
+    pub fn <(&self, other: &i32) -> bool => other < .v; //~ type-mismatch
+}
+
+fn case_gr_operator_other_class() {
+    print(Rev(1).v);
+}
+
+// case: if_branches_differ
+fn case_if_branches_differ() {
+    var x = if true { 1 } else { "no" };    //~ type-mismatch
+}
+
+// case: int_for_float
+fn case_int_for_float() {
+    var x: i32 = 5.0;    //~ type-mismatch
+    print(x);
+}
+
+// case: iter_impl_wrong_type
+class Bag2 {
+    items: Vec<i32>;
+
+    cat fn iter {
+        fn &mut(&mut self) -> impl Iterator<&mut bool> => .items.iter.&mut();    //~ type-mismatch
+    }
+}
+
+fn case_iter_impl_wrong_type() { }
+
+// case: join_narrow
+class A3 { fn message(&self) -> str => "a"; }
+class B3 { fn message(&self) -> str => "b"; }
+class C3 { fn message(&self) -> str => "c"; }
+
+fn big(n: i32) -> Result<i32, A3 | B3 | C3> {
+    if n > 5 { return Err(A3()); }
+    Ok(n)
+}
+
+fn small(n: i32) -> Result<i32, A3 | B3> {
+    var x = big(n)^;    //~ type-mismatch
+    Ok(x)
+}
+
+fn case_join_narrow() { }
+
+// case: join_other_classes
+class A2 { fn message(&self) -> str => "a"; }
+class B2 { fn message(&self) -> str => "b"; }
+class C2 { fn message(&self) -> str => "c"; }
+class D { fn message(&self) -> str => "d"; }
+
+fn first(n: i32) -> Result<i32, A2 | D> {
+    if n > 5 { return Err(A2()); }
+    Ok(n)
+}
+
+fn second(n: i32) -> Result<i32, A2 | B2 | C2> {
+    var x = first(n)^;    //~ type-mismatch
+    Ok(x)
+}
+
+fn case_join_other_classes() { }
+
+// case: list_pattern_on_set
+fn case_list_pattern_on_set() {
+    var s: Set<i32> = Set();
+    match s {
+        Vec[] => print(0),    //~ type-mismatch
+        else => print(1),
+    }
+}
+
+// case: lr_bare_return
+fn apply(x: i32, action: fn(i32) -> i32) -> i32 => action(x);
+
+fn case_lr_bare_return() {
+    print(apply(1, fn(x) {
+        if x > 5 { return; }    //~ type-mismatch
+        x
+    }));
+}
+
+// case: match_arms_differ
+fn case_match_arms_differ() {
+    var n = 4;
+    var x = match n {
+        1 => 10,
+        else => "no",    //~ type-mismatch
+    };
+}
+
+// case: match_text_wrong_type
+fn case_match_text_wrong_type() {
+    var n = 5;
+    match n {
+        "five" => print(1),    //~ type-mismatch
+        else => print(2),
+    }
+}
+
+// case: mi_wrong_type
+fn case_mi_wrong_type() {
+    mut ages: Map<str, i32> = Map();
+    ages.insert.new(1, 2); //~ type-mismatch
+}
+
+// case: missing_value
+fn five() -> i32 {    //~ type-mismatch
+    print(5);
+}
+
+fn case_missing_value() { }
+
+
+// case: ok_empty_wrong_type
+fn f3() -> Result<i32, str> {
+    Ok()    //~ type-mismatch
+}
+
+fn case_ok_empty_wrong_type() { print(f3()); }
+
+// case: optional_as_value
+fn half(n: i32) -> Option<i32> => if n > 0 { Some(n) } else { None };
+
+fn case_optional_as_value() {
+    var x: i32 = half(4);    //~ type-mismatch
+}
+
+// case: panicking_lambda_for_fn
+fn apply_twice(x: i32, action: fn(i32) -> i32) -> i32 => action(action(x));
+
+fn case_panicking_lambda_for_fn!() {
+    print(apply_twice(5, fn!(x) => 10 / x));    //~ type-mismatch
+}
+
+// case: return_mismatch
+fn f2() -> i32 {
+    return true;    //~ type-mismatch
+}
+
+fn case_return_mismatch() { }
+
+// case: sp_sizes_differ
+fn dot<T impl Semiring impl Copy>(a: &[T; const n], b: &[T; n]) -> T => a[0] * b[0];
+fn case_sp_sizes_differ() {
+    print(dot(&[1, 2, 3], &[4, 5]));    //~ type-mismatch
+}
+
+// case: sp_vec_not_array
+fn size_of<T>(a: &[T; const n]) -> usize => n;
+fn case_sp_vec_not_array() {
+    var v = Vec[1, 2, 3];
+    print(size_of(&v));    //~ type-mismatch
+}
+
+// case: spread_vec_into_array
+fn case_spread_vec_into_array() {
+    var nums = Vec[1, 2];
+    var a = [0, nums..., 3];    //~ type-mismatch
+}
+
+// case: text_eq_rev
+fn case_text_eq_rev() {
+    var word = "level";
+    print(word == word.rev());    //~ type-mismatch
+}
+
+// case: tuple_type_mismatch
+fn case_tuple_type_mismatch() {
+    var p: (i32, i32) = (1, true);    //~ type-mismatch
+}
+
+// case: unused_param_mismatch
+class Id<T> impl Copy {
+    n: u32;
+}
+
+class User {
+    name: str;
+}
+
+class Order {
+    total: i32;
+}
+
+fn user_id(id: Id<User>) -> u32 => id.n;
+
+fn case_unused_param_mismatch() {
+    var o: Id<Order> = Id(1);
+    print(user_id(o));    //~ type-mismatch
+}
+
+// case: wrong_argument_type
+fn twice(x: i32) -> i32 => x * 2;
+
+fn case_wrong_argument_type() {
+    print(twice(true));    //~ type-mismatch
+}
+
+
+// case: item_type_unknown_yet
+fn case_item_type_unknown_yet() {
+    mut v = Vec[];
+    var f = v.first();    //~ type-unknown
+    v.push("a");
+}
+
+// case: loop_item_type_unknown_yet
+fn case_loop_item_type_unknown_yet() {
+    mut v = Vec[];
+    for x in &v { print(x); }    //~ type-unknown
+    v.push("a");
+}
+
+// case: none_without_type
+fn case_none_without_type() {
+    var x = None;    //~ type-unknown
+}
+
+// case: result_without_type
+fn case_result_without_type() {
+    var r = Ok(5);    //~ type-unknown
+}
+
+fn main() { }

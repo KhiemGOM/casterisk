@@ -1,0 +1,6 @@
+// A native fn that nobody calls is fine, and so is a program with none.
+native fn probe_add(a: i32, b: i32) -> i32;
+
+fn main() {
+    print("ok");
+}

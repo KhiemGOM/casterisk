@@ -1,0 +1,133 @@
+true false
+true false false
+Some(1) None
+true
+true false
+true Some(1)
+["1", "22", "333"]
+["a", "b", "c"] ["a", "b", "c"]
+a#b# a#b22
+true false
+true false
+Some("ab") Some("ab") None
+1
+22
+3 0
+["a", "b", "c"] a+b
+2024-05 Some("2024") Some("05")
+2024-05 Some("05") Some("2024-05") None None
+2025-12 Some("12") Some("2025-12") None None
+2 0
+None Some("b")
+true false
+a `(` has no `)` to close it
+["12", "3"]
+true false true
+true false
+true
+true
+true
+2024-05 Some("2024") Some("05") None
+1999-12 Some("1999") Some("12") None
+true false
+2 abc
+None
+0 
+0 abc
+None
+0 ñ
+1 éé
+0 a
+0 ab
+0 aaa
+0 a
+0 <a><b>
+0 <a>
+0 aab
+0 
+0 a
+0 
+0 aaa
+0 
+0 aaa
+0 aa
+0 aaaa
+None
+1 b
+0 abab
+0 aa
+0 a{x
+2 abcab
+0 xx
+2 _1_2
+3 a.b_c
+1 ]a]
+1 -a-
+1 ]
+0 ab
+0 a.b
+None
+1 \
+2 ab_9
+2  	 
+2 ab
+2 -
+2 ab
+0 a
+b
+0 a	b
+0 (x)
+0 abc
+3 abc
+0 
+None
+7 cat
+3 cat
+None
+0 
+0 ab
+0 
+["", "aaa", ""] ["", "", ""] ["", ""] ["aa", "aa"]
+["", "a"] ["a", ""] [""] ["", "a", "b", "c", ""]
+a$1\1 -a-b-
+true true true false
+Some("bc") None None Some("a") Some("") Some("")
+["1", "22", "333"] [] [] ["abc"]
+["a", "b", "c"] ["a b"] ["a", "b", "c"]
+a#b# abc
+true false false
+Some("ab") None None Some("ab") Some("ab") Some("ab")
+Some("abab") Some("b") None Some("ababc") Some("c") None Some("b") None Some("b")
+false false false
+1 0
+None None
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+false
+true
+true
+true
+true

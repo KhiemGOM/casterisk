@@ -1,0 +1,83 @@
+// works for anything with * and one(), such as ModPrime or a matrix
+fn power<T impl MulMonoid>(@base: T, exponent: u64) -> T {
+    mut result = T.one();
+    mut square = base;
+    mut left = exponent;
+    while left > 0 {
+        if left % 2 == 1 { result = result * square; }
+        square = square * square;
+        left = left / 2;
+    }
+    result
+}
+
+class ModPrime<const p: i64> impl Zero, One, Inverse, MulComm, NonzeroInverse, Copy {
+    const assert(prime?(p), f"{p} is not a prime");
+
+    value: i64;
+
+    pub fn ModPrime(value: i64) => ModPrime { value: (value % p + p) % p };
+    fn zero() => ModPrime(0);
+    fn one() => ModPrime(1);
+
+    fn == => default;
+    fn as<str>(&self) -> str => f"{.value}";
+
+    fn +(&self, other: &Self) -> Self => ModPrime(.value + other.value);
+    fn -(&self, other: &Self) -> Self => ModPrime(.value - other.value);
+    fn *(&self, other: &Self) -> Self => ModPrime(.value * other.value);
+
+    fn inverse(&self) -> Option<Self> {
+        if .value == 0 { return None; }
+        Some(.power((p - 2) as u64))
+    }
+
+    // p is a prime, so only zero has no inverse
+    trust fn invertible?(&self) -> bool => .value != 0;
+}
+
+ModPrime<1000000007> syn Num;
+
+class Matrix<T impl Semiring impl Copy, const size: usize> impl Zero, One, Copy {
+    cells: [T; size; size];
+
+    fn zero() => Matrix { cells: [T.zero(); size; size] };
+    fn one() -> Self {
+        mut result = Self.zero();
+        for i in 0..size { result.cells[i][i] = T.one(); }
+        result
+    }
+
+    fn +(&self, other: &Self) -> Self {
+        mut result = Self.zero();
+        for i in 0..size { for j in 0..size {
+            result.cells[i][j] = .cells[i][j] + other.cells[i][j];
+        } }
+        result
+    }
+    fn *(&self, other: &Self) -> Self {
+        mut result = Self.zero();
+        for i in 0..size { for j in 0..size { for k in 0..size {
+            result.cells[i][j] += .cells[i][k] * other.cells[k][j];
+        } } }
+        result
+    }
+
+    fn []!(&self, row: usize, col: usize) -> &T => &.cells[row][col];
+}
+
+// only when the numbers inside have a minus
+Matrix<T impl Ring impl Copy, const size: usize> impl Sub {
+    fn -(&self, other: &Self) -> Self {       // the same as +, with -
+        mut result = Self.zero();
+        for i in 0..size { for j in 0..size {
+            result.cells[i][j] = .cells[i][j] - other.cells[i][j];
+        } }
+        result
+    }
+}
+
+fn main!() {
+    var step = Matrix { cells: [[Num(1), Num(1)], [Num(1), Num(0)]] };
+    print(step.power(100)[0, 1]);       // 687995182, the 100th Fibonacci number mod 1000000007
+}

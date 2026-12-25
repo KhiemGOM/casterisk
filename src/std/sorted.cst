@@ -1,0 +1,410 @@
+// SortedSet<T> and SortedMap<K, V> of std, written in C* on the native BTree (plan S, docs/std_sorted_plan.md). Hidden names until they
+// take the place of `SortedSet` and `SortedMap`. The tree keeps the order, by `<` of the key or by a rule of your own (`by`).
+
+// The text of one thing, as a list shows it: a text has its quotes, a char its marks.
+const fn sorted_shown<T impl As<str>>(x: &T) -> str {
+    mut one: Vec<&T> = Vec[x];
+    mut body = f"{one}";
+    body.pop();
+    if var Some(open) = body.find("[") { body.remove(open); }
+    return body;
+}
+
+class SortedSet<T> {
+    tree: BTree<T, bool>;
+
+    pub const fn SortedSet.by(before: fn(&T, &T) -> bool) -> SortedSet<T> {
+        return SortedSet { tree: BTree.with_rule(before) };
+    }
+    pub const fn SortedSet.by_key<K impl Comparable>(key: fn(&T) -> K) -> SortedSet<T> {
+        return SortedSet { tree: BTree.with_rule(fn(a, b; key) => key(a) < key(b)) };
+    }
+    cat fn len {
+        pub const fn len(&self) -> usize { return self.tree.len(); }
+        pub const fn signed(&self) -> isize { return as<isize>(self.tree.len()); }
+    }
+    pub const fn empty?(&self) -> bool { return self.tree.len() == 0; }
+    pub const fn has?(&self, x: &T) -> bool {
+        return match self.tree.get(x) { var Some(v) => true, None => false };
+    }
+    // True when the item was not there.
+    pub const fn insert(&mut self, x: T) -> bool {
+        if self.has?(&x) { return false; }
+        self.tree.insert(x, true);
+        return true;
+    }
+    // True when the item was there.
+    cat fn remove {
+        pub const fn remove(&mut self, x: &T) -> bool {
+            return match self.tree.remove(x) { var Some(v) => true, None => false };
+        }
+        pub const fn where(&mut self, f: fn(&T) -> bool) {
+            self.tree.drop_keys_where(f);
+        }
+    }
+    pub const fn clear(&mut self) { self.tree.clear(); }
+    const fn refs(&self) -> Vec<&T> {
+        mut out: Vec<&T> = Vec[];
+        for p in self.tree.entries() { out.push(p.0); }
+        return out;
+    }
+    cat fn iter {
+        pub const fn &(&self) -> impl $Iter<&T> => vec_into_iter(.refs());
+        pub const fn iter(self) -> impl $Iter<T> {
+            mut me = self;
+            mut out: Vec<T> = Vec[];
+            while var Some((k, v)) = me.tree.pop_first() { out.push(k); }
+            return out.iter();
+        }
+    }
+    cat fn first {
+        pub const fn first(&self) -> Option<&T> { return match self.tree.first() { var Some((k, v)) => Some(k), None => None }; }
+        pub const fn from(&self, x: &T) -> Option<&T> { return match self.tree.first_from(x) { var Some((k, v)) => Some(k), None => None }; }
+        pub const fn after(&self, x: &T) -> Option<&T> { return match self.tree.first_after(x) { var Some((k, v)) => Some(k), None => None }; }
+    }
+    cat fn last {
+        pub const fn last(&self) -> Option<&T> { return match self.tree.last() { var Some((k, v)) => Some(k), None => None }; }
+        pub const fn before(&self, x: &T) -> Option<&T> { return match self.tree.last_before(x) { var Some((k, v)) => Some(k), None => None }; }
+    }
+    cat fn pop {
+        pub const fn pop(&mut self) -> Option<T> { return match self.tree.pop_last() { var Some((k, v)) => Some(k), None => None }; }
+        pub const fn first(&mut self) -> Option<T> { return match self.tree.pop_first() { var Some((k, v)) => Some(k), None => None }; }
+    }
+    cat fn split {
+        // The part from `x` on.
+        pub const fn off(&mut self, x: &T) -> SortedSet<T> { return SortedSet { tree: self.tree.split_off(x) }; }
+    }
+    const fn span(&self, lo: Option<&T>, hi: Option<&T>, incl: bool) -> Vec<&T> {
+        mut out: Vec<&T> = Vec[];
+        for p in self.tree.between(lo, hi, incl) { out.push(p.0); }
+        return out;
+    }
+    cat fn range {
+        // A range written in place becomes one of the calls below (`desugar_range`); this one is for anything else, so a value that
+        // is no range gets the error of a wrong argument type.
+        pub const fn range(&self, r: Range<T>) -> impl $Iter<&T> => vec_into_iter(.span(None, None, false));
+        pub const fn between(&self, a: &T, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), Some(b), false));
+        pub const fn between_incl(&self, a: &T, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), Some(b), true));
+        pub const fn from(&self, a: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), None, false));
+        pub const fn to(&self, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(None, Some(b), false));
+        pub const fn to_incl(&self, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(None, Some(b), true));
+        pub const fn all(&self) -> impl $Iter<&T> => vec_into_iter(.refs());
+    }
+    pub const fn subset?(&self, o: &SortedSet<T>) -> bool {
+        for x in .refs() { if !o.has?(x) { return false; } }
+        return true;
+    }
+    pub const fn superset?(&self, o: &SortedSet<T>) -> bool => o.subset?(self);
+    pub const fn disjoint?(&self, o: &SortedSet<T>) -> bool {
+        for x in .refs() { if o.has?(x) { return false; } }
+        return true;
+    }
+    pub const fn intersection(&self, o: &SortedSet<T>) -> impl $Iter<&T> {
+        mut out: Vec<&T> = Vec[];
+        for x in .refs() { if o.has?(x) { out.push(x); } }
+        return vec_into_iter(out);
+    }
+    pub const fn difference(&self, o: &SortedSet<T>) -> impl $Iter<&T> {
+        mut out: Vec<&T> = Vec[];
+        for x in .refs() { if !o.has?(x) { out.push(x); } }
+        return vec_into_iter(out);
+    }
+    // The items of both, in the order of the tree: `keep_both` says if an item that is in both goes in once.
+    const fn merged(&self, o: &SortedSet<T>, only_a: bool, only_b: bool, both: bool) -> impl $Iter<&T> from self | o {
+        var xs = .refs();
+        var ys = o.refs();
+        mut out: Vec<&T> = Vec[];
+        mut i = 0usize;
+        mut j = 0usize;
+        while i < xs.len() || j < ys.len() {
+            if i >= xs.len() {
+                trust { if only_b { out.push(ys[j]); } }
+                j += 1;
+            } else if j >= ys.len() {
+                trust { if only_a { out.push(xs[i]); } }
+                i += 1;
+            } else {
+                trust {
+                    var x = xs[i];
+                    var y = ys[j];
+                    if self.tree.less(x, y) {
+                        if only_a { out.push(x); }
+                        i += 1;
+                    } else if self.tree.less(y, x) {
+                        if only_b { out.push(y); }
+                        j += 1;
+                    } else {
+                        if both { out.push(x); }
+                        i += 1;
+                        j += 1;
+                    }
+                }
+            }
+        }
+        return vec_into_iter(out);
+    }
+    pub const fn union(&self, o: &SortedSet<T>) -> impl $Iter<&T> from self | o => .merged(o, true, true, true);
+    pub const fn symmetric_difference(&self, o: &SortedSet<T>) -> impl $Iter<&T> from self | o => .merged(o, true, true, false);
+}
+
+SortedSet<T impl Key impl Comparable> impl Default {
+    pub const fn default() -> Self { return SortedSet(); }
+    pub const fn SortedSet() -> SortedSet<T> { return SortedSet { tree: btree_new() }; }
+    pub const fn [,](items: impl $Iter<T>) -> SortedSet<T> {
+        mut out: SortedSet<T> = SortedSet();
+        for k in items { out.insert(k); }
+        return out;
+    }
+    pub const fn SortedSet.new() -> SortedSet<T> { return SortedSet { tree: btree_new() }; }
+}
+
+SortedSet<T impl Clone> {
+    const fn clone => default;
+}
+
+// Numbers and the like come back as copies (the compiler calls `$first_copy` where `first()` is written, `desugar_copy`).
+SortedSet<T impl Copy> {
+    pub const fn $first_copy(&self) -> Option<T> { return match self.tree.first() { var Some(p) => Some(*p.0), None => None }; }
+    pub const fn $last_copy(&self) -> Option<T> { return match self.tree.last() { var Some(p) => Some(*p.0), None => None }; }
+    pub const fn $first_from_copy(&self, x: &T) -> Option<T> { return match self.tree.first_from(x) { var Some(p) => Some(*p.0), None => None }; }
+    pub const fn $first_after_copy(&self, x: &T) -> Option<T> { return match self.tree.first_after(x) { var Some(p) => Some(*p.0), None => None }; }
+    pub const fn $last_before_copy(&self, x: &T) -> Option<T> { return match self.tree.last_before(x) { var Some(p) => Some(*p.0), None => None }; }
+}
+
+SortedSet<T impl Equatable> {
+    pub const fn ==(&self, o: &SortedSet<T>) -> bool {
+        if .len() != o.len() { return false; }
+        var xs = self.tree.entries();
+        var ys = o.tree.entries();
+        mut i = 0usize;
+        while i < xs.len() {
+            trust {
+                var x = xs[i];
+                var y = ys[i];
+                if x.0 != y.0 { return false; }
+            }
+            i += 1;
+        }
+        return true;
+    }
+}
+
+SortedSet<T impl As<str>> {
+    const fn as<str>(&self) -> str {
+        mut out = "{";
+        mut first = true;
+        for x in .refs() {
+            if !first { out = f"{out}, "; }
+            first = false;
+            var piece = sorted_shown(x);
+            out = f"{out}{piece}";
+        }
+        out = f"{out}}}";
+        return out;
+    }
+}
+
+class SortedMap<K, V> {
+    tree: BTree<K, V>;
+
+    pub const fn SortedMap.by(before: fn(&K, &K) -> bool) -> SortedMap<K, V> {
+        return SortedMap { tree: BTree.with_rule(before) };
+    }
+    cat fn len {
+        pub const fn len(&self) -> usize { return self.tree.len(); }
+        pub const fn signed(&self) -> isize { return as<isize>(self.tree.len()); }
+    }
+    pub const fn empty?(&self) -> bool { return self.tree.len() == 0; }
+    pub const fn has?(&self, k: &K) -> bool {
+        return match self.tree.get(k) { var Some(v) => true, None => false };
+    }
+    // `get(k)` gives a borrow. Where the values can be copied, the compiler calls `$get_copy` (below) in its place.
+    cat fn get {
+        pub const fn get(&self, k: &K) -> Option<&V> { return self.tree.get(k); }
+        cat fn both {
+            pub const fn &mut(&mut self, a: &K, b: &K) -> Option<(&mut V, &mut V)> { return self.tree.get_two_mut(a, b); }
+        }
+    }
+    // `map[key]`: the key must be there, or it panics.
+    pub const fn []!(&self, k: &K) -> &V {
+        trust { return self.tree.get(k).unwrap!(); }
+    }
+    pub const fn []!(&mut self, k: &K) -> &mut V {
+        trust { return self.tree.get_mut(k).unwrap!(); }
+    }
+    cat fn insert {
+        // Puts the value in. An old value for the same key is dropped.
+        pub const fn insert(&mut self, k: K, v: V) { self.tree.insert(k, v); }
+        // True when the key was missing; a key that is there keeps its value.
+        pub const fn new(&mut self, k: K, v: V) -> bool {
+            if self.has?(&k) { return false; }
+            self.tree.insert(k, v);
+            return true;
+        }
+    }
+    // `map.entry(key).or_insert(x)` is the call `map.entry.or_insert(key, x)` (`checker/spots.rs`, `desugar_chain`).
+    cat fn entry {
+        pub const fn or_insert(&mut self, k: K, v: V) -> &mut V { return self.tree.place(k, v); }
+        pub const fn or_insert_with(&mut self, k: K, f: fn() -> V) -> &mut V { return self.tree.place_with(k, f); }
+        // `entry(k).and_modify(f).or_insert(v)`: changes the value when the key is there, else puts `v` in.
+        cat fn and_modify {
+            pub const fn or_insert(&mut self, k: K, f: fn(&mut V), v: V) -> &mut V {
+                if var Some(x) = self.tree.get_mut(&k) { f(x); }
+                return self.tree.place(k, v);
+            }
+        }
+    }
+    cat fn remove {
+        // Gives the value back when the key was there.
+        pub const fn remove(&mut self, k: &K) -> Option<V> { return self.tree.remove(k); }
+        pub const fn where(&mut self, f: fn(&K, &V) -> bool) {
+            self.tree.drop_where(f);
+        }
+        // Gives the key and the value back when the key was there.
+        pub const fn entry(&mut self, k: &K) -> Option<(K, V)> { return self.tree.remove_pair(k); }
+    }
+    pub const fn clear(&mut self) { self.tree.clear(); }
+    cat fn iter {
+        pub const fn &(&self) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.entries());
+        pub const fn &mut(&mut self) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.entries_mut());
+        pub const fn iter(self) -> impl $Iter<(K, V)> {
+            mut me = self;
+            mut out: Vec<(K, V)> = Vec[];
+            while var Some(p) = me.tree.pop_first() { out.push(p); }
+            return out.iter();
+        }
+    }
+    pub const fn keys(&self) -> impl $Iter<&K> => vec_into_iter(.key_refs());
+    const fn key_refs(&self) -> Vec<&K> {
+        mut out: Vec<&K> = Vec[];
+        for p in self.tree.entries() { out.push(p.0); }
+        return out;
+    }
+    cat fn values {
+        pub const fn &mut(&mut self) -> impl $Iter<&mut V> {
+            mut out: Vec<&mut V> = Vec[];
+            for p in self.tree.entries_mut() { out.push(p.1); }
+            return vec_into_iter(out);
+        }
+        pub const fn values(&self) -> impl $Iter<&V> {
+            mut out: Vec<&V> = Vec[];
+            for p in self.tree.entries() { out.push(p.1); }
+            return vec_into_iter(out);
+        }
+    }
+    cat fn first {
+        pub const fn first(&self) -> Option<(&K, &V)> { return self.tree.first(); }
+        pub const fn from(&self, x: &K) -> Option<(&K, &V)> { return self.tree.first_from(x); }
+        pub const fn after(&self, x: &K) -> Option<(&K, &V)> { return self.tree.first_after(x); }
+    }
+    cat fn last {
+        pub const fn last(&self) -> Option<(&K, &V)> { return self.tree.last(); }
+        pub const fn before(&self, x: &K) -> Option<(&K, &V)> { return self.tree.last_before(x); }
+    }
+    cat fn pop {
+        pub const fn pop(&mut self) -> Option<(K, V)> { return self.tree.pop_last(); }
+        pub const fn first(&mut self) -> Option<(K, V)> { return self.tree.pop_first(); }
+    }
+    cat fn split {
+        // The part from `x` on.
+        pub const fn off(&mut self, x: &K) -> SortedMap<K, V> { return SortedMap { tree: self.tree.split_off(x) }; }
+    }
+    cat fn range {
+        pub const fn range(&self, r: Range<K>) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.entries());
+        pub const fn &mut(&mut self, r: Range<K>) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.entries_mut());
+        pub const fn between(&self, a: &K, b: &K) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.between(Some(a), Some(b), false));
+        pub const fn between_incl(&self, a: &K, b: &K) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.between(Some(a), Some(b), true));
+        pub const fn from(&self, a: &K) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.between(Some(a), None, false));
+        pub const fn to(&self, b: &K) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.between(None, Some(b), false));
+        pub const fn to_incl(&self, b: &K) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.between(None, Some(b), true));
+        pub const fn all(&self) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.entries());
+    }
+    cat fn range_mut {
+        pub const fn between(&mut self, a: &K, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(Some(a), Some(b), false));
+        pub const fn between_incl(&mut self, a: &K, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(Some(a), Some(b), true));
+        pub const fn from(&mut self, a: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(Some(a), None, false));
+        pub const fn to(&mut self, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(None, Some(b), false));
+        pub const fn to_incl(&mut self, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(None, Some(b), true));
+        pub const fn all(&mut self) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.entries_mut());
+    }
+}
+
+SortedMap<K impl Key impl Comparable, V> impl Default {
+    pub const fn default() -> Self { return SortedMap(); }
+    pub const fn SortedMap() -> SortedMap<K, V> { return SortedMap { tree: btree_new() }; }
+    // A key that is written twice keeps the last value.
+    pub const fn [:](items: impl $Iter<(K, V)>) -> SortedMap<K, V> {
+        mut out: SortedMap<K, V> = SortedMap();
+        for (k, v) in items { out.insert(k, v); }
+        return out;
+    }
+    pub const fn SortedMap.new() -> SortedMap<K, V> { return SortedMap { tree: btree_new() }; }
+}
+
+SortedMap<K impl Clone, V impl Clone> {
+    const fn clone => default;
+}
+
+// A map of numbers and the like gives its first and last pairs as copies, as a built-in map did: the compiler writes
+// `first()` as `$first_copy()` for it (`desugar_copy`).
+SortedMap<K impl Copy, V impl Copy> {
+    const fn pair_copy(p: (&K, &V)) -> (K, V) { return (*p.0, *p.1); }
+    pub const fn $first_copy(&self) -> Option<(K, V)> { return match self.tree.first() { var Some(p) => Some(pair_copy(p)), None => None }; }
+    pub const fn $last_copy(&self) -> Option<(K, V)> { return match self.tree.last() { var Some(p) => Some(pair_copy(p)), None => None }; }
+    pub const fn $first_from_copy(&self, x: &K) -> Option<(K, V)> { return match self.tree.first_from(x) { var Some(p) => Some(pair_copy(p)), None => None }; }
+    pub const fn $first_after_copy(&self, x: &K) -> Option<(K, V)> { return match self.tree.first_after(x) { var Some(p) => Some(pair_copy(p)), None => None }; }
+    pub const fn $last_before_copy(&self, x: &K) -> Option<(K, V)> { return match self.tree.last_before(x) { var Some(p) => Some(pair_copy(p)), None => None }; }
+}
+
+SortedMap<K impl Equatable, V impl Equatable> {
+    pub const fn ==(&self, o: &SortedMap<K, V>) -> bool {
+        if .len() != o.len() { return false; }
+        var xs = self.tree.entries();
+        var ys = o.tree.entries();
+        mut i = 0usize;
+        while i < xs.len() {
+            trust {
+                var x = xs[i];
+                var y = ys[i];
+                if x.0 != y.0 || x.1 != y.1 { return false; }
+            }
+            i += 1;
+        }
+        return true;
+    }
+}
+
+SortedMap<K impl As<str>, V impl As<str>> {
+    const fn as<str>(&self) -> str {
+        mut out = "{";
+        mut first = true;
+        for (k, v) in self.tree.entries() {
+            if !first { out = f"{out}, "; }
+            first = false;
+            var piece = sorted_shown(k);
+            out = f"{out}{piece}";
+            out = f"{out}: ";
+            var other = sorted_shown(v);
+            out = f"{out}{other}";
+        }
+        out = f"{out}}}";
+        return out;
+    }
+}
+
+SortedMap<K, V impl Copy> {
+    pub const fn $get_copy(&self, k: &K) -> Option<V> => self.tree.get(k).copy();
+}
+
+// The default of the values, where they have one.
+SortedMap<K impl Key impl Comparable, V impl Default> {
+    cat fn entry {
+        pub const fn or_default(&mut self, k: K) -> &mut V { return self.tree.place(k, V.default()); }
+        cat fn and_modify {
+            pub const fn or_default(&mut self, k: K, f: fn(&mut V)) -> &mut V {
+                if var Some(x) = self.tree.get_mut(&k) { f(x); }
+                return self.tree.place(k, V.default());
+            }
+        }
+    }
+}

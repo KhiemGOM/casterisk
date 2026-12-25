@@ -1,0 +1,388 @@
+// A borrowed `Box` fits `&T`, a value goes up to `Box<any X>`, and parts of a wanted type. Each case is a `cat` and prints its own lines, in the order of `main`.
+
+// case: l7_walk
+cat l7_walk {
+    union L { E, C(i32, Box<L>) }
+    fn sum(l: &L) -> i32 { match l { E => 0, var C(x, rest) => x + sum(rest) } }
+    pub fn run() {
+        print(sum(&C(1, Box(C(2, Box(E))))));
+    }
+}
+
+// case: l7_amp
+cat l7_amp {
+    union L { E, C(i32, Box<L>) }
+    fn sum(l: &L) -> i32 { match l { E => 0, var C(x, rest) => x + sum(&rest) } }
+    pub fn run() {
+        print(sum(&C(1, Box(C(2, Box(E))))));
+    }
+}
+
+// case: l7_field
+cat l7_field {
+    class P { n: i32; fn n2(&self) -> i32 => .n * 2; }
+    class W { l: Box<P>; o: Option<Box<P>>; v: Vec<Box<P>>; }
+    fn take(p: &P) -> i32 => p.n;
+    pub fn run() {
+        var w = W { l: Box(P(3)), o: Some(Box(P(4))), v: Vec[Box(P(5))] };
+        print(take(&w.l), w.l.n2());
+        if var Some(p) = &w.o { print(take(p), p.n2()); }
+        for p in &w.v { print(take(p)); }
+    }
+}
+
+// case: l7_var
+cat l7_var {
+    class P { n: i32; }
+    fn take(p: &P) -> i32 => p.n;
+    pub fn run() {
+        var b = Box(P(3));
+        var r: &P = &b;
+        var q = &b;
+        print(take(&b), take(r), take(q));
+    }
+}
+
+// case: l7_mut
+cat l7_mut {
+    class P { n: i32; }
+    fn up(p: &mut P) { p.n += 1; }
+    class W { l: Box<P>; }
+    pub fn run() {
+        mut b = Box(P(3));
+        up(&mut b);
+        mut w = W { l: Box(P(5)) };
+        up(&mut w.l);
+        print(b.n, w.l.n);
+    }
+}
+
+// case: l7_ret
+cat l7_ret {
+    class P { n: i32; }
+    class W { l: Box<P>; fn get(&self) -> &P => &.l; fn opt(&self) -> Option<&P> => Some(&.l); }
+    pub fn run() {
+        var w = W { l: Box(P(5)) };
+        print(w.get().n, w.opt().unwrap.or(&P(1)).n);
+    }
+}
+
+// case: l7_generic
+cat l7_generic {
+    fn size<T impl As<str>>(x: &T) -> usize => f"{x}".len();
+    fn nums(v: &Vec<i32>) -> usize => v.len();
+    fn sl(v: &[i32]) -> usize => v.len();
+    fn tx(v: &str) -> usize => v.len();
+    pub fn run() {
+        var b = Box(Vec[1, 2]);
+        var t = Box("abc");
+        print(nums(&b), sl(&b), tx(&t));
+    }
+}
+
+// case: l7_version
+cat l7_version {
+    class P { n: i32; }
+    fn take(p: &P) -> i32 => p.n;
+    fn take(p: &str) -> i32 => 0;
+    pub fn run() {
+        var b = Box(P(3));
+        var q = &b;
+        print(take(&b), take(q));
+    }
+}
+
+// case: l7_opt
+cat l7_opt {
+    class N { v: i32; next: Option<Box<N>>; }
+    fn sum(n: &N) -> i32 => n.v + match &n.next { Some(var r) => sum(r), None => 0 };
+    fn sum2(n: Option<&N>) -> i32 => match n { Some(var r) => r.v, None => 0 };
+    pub fn run() {
+        var n = N { v: 1, next: Some(Box(N { v: 2, next: None })) };
+        print(sum(&n));
+        if var Some(b) = &n.next { print(sum2(Some(b))); }
+    }
+}
+
+// case: l7_ref2
+cat l7_ref2 {
+    class P { n: i32; }
+    pub fn run!() {
+        var b = Box(P(3));
+        var v: Vec<&P> = Vec[&b];
+        print(v[0].n);
+        var t: (&P, i32) = (&b, 1);
+        print(t.0.n);
+    }
+}
+
+// case: l18_hand
+cat l18_hand {
+    class Bad inher Error { over fn message(&self) -> str => "bad"; }
+    fn a() -> Result<i32, Bad> => Err(Bad());
+    fn b() -> Result<i32, Box<any Error>> { var x = a()^; Ok(x) }
+    pub fn run() {
+        match b() { Ok(_) => print("ok"), Err(var e) => print(e.message()) }
+    }
+}
+
+// case: l18_err
+cat l18_err {
+    class Bad inher Error { over fn message(&self) -> str => "bad"; }
+    fn b() -> Result<i32, Box<any Error>> => Err(Box(Bad()));
+    pub fn run() {
+        match b() { Ok(_) => print("ok"), Err(var e) => print(e.message()) }
+    }
+}
+
+// case: l18_some
+cat l18_some {
+    trait Pet { fn n(&self) -> i32; }
+    class Dog impl Pet { fn n(&self) -> i32 => 4; }
+    class Cat9 impl Pet { fn n(&self) -> i32 => 9; }
+    fn mk(b: bool) -> Option<Box<any Pet>> => if b { Some(Box(Dog())) } else { Some(Box(Cat9())) };
+    pub fn run() {
+        var o: Option<Box<any Pet>> = Some(Box(Dog()));
+        if var Some(p) = &o { print(p.n()); }
+        print(mk(false).map(fn(p) => p.n()));
+    }
+}
+
+// case: l18_ok
+cat l18_ok {
+    trait Pet { fn n(&self) -> i32; }
+    class Dog impl Pet { fn n(&self) -> i32 => 4; }
+    fn mk() -> Result<Box<any Pet>, str> => Ok(Box(Dog()));
+    pub fn run() {
+        print(mk().map(fn(p) => p.n()));
+    }
+}
+
+// case: l18_tuple
+cat l18_tuple {
+    trait Pet { fn n(&self) -> i32; }
+    class Dog impl Pet { fn n(&self) -> i32 => 4; }
+    fn mk() -> (Box<any Pet>, i32) => (Box(Dog()), 1);
+    pub fn run() {
+        var t: (i32, Box<any Pet>) = (2, Box(Dog()));
+        print(t.1.n(), mk().1, mk().0.n());
+    }
+}
+
+// case: l18_list
+cat l18_list {
+    trait Pet { fn n(&self) -> i32; }
+    class Dog impl Pet { fn n(&self) -> i32 => 4; }
+    class Cat9 impl Pet { fn n(&self) -> i32 => 9; }
+    pub fn run() {
+        var v: Vec<Option<Box<any Pet>>> = Vec[Some(Box(Dog())), None, Some(Box(Cat9()))];
+        print(v.len());
+        var w: Vec<(i32, Box<any Pet>)> = Vec[(1, Box(Dog())), (2, Box(Cat9()))];
+        for x in &w { print(x.0, x.1.n()); }
+    }
+}
+
+// case: l18_var
+cat l18_var {
+    trait Pet { fn n(&self) -> i32; }
+    class Dog impl Pet { fn n(&self) -> i32 => 4; }
+    fn take(p: Box<any Pet>) -> i32 => p.n();
+    fn takeo(p: Option<Box<any Pet>>) -> i32 => 1;
+    class H { p: Box<any Pet>; o: Option<Box<any Pet>>; }
+    pub fn run() {
+        var b = Box(Dog());
+        print(take(b));
+        var o = Some(Box(Dog()));
+        print(takeo(o));
+        var h = H { p: Box(Dog()), o: Some(Box(Dog())) };
+        print(h.p.n());
+        mut m: Map<str, Box<any Pet>> = Map();
+        m.insert("a", Box(Dog()));
+        mut h2 = h;
+        h2.p = Box(Dog());
+        h2.o = Some(Box(Dog()));
+        print(m.len());
+    }
+}
+
+// case: l18_class
+cat l18_class {
+    open class Boss { open fn n(&self) -> i32 => 1; }
+    class Big inher Boss { over fn n(&self) -> i32 => 2; }
+    fn mk() -> Option<Box<any Boss>> => Some(Box(Big()));
+    pub fn run() {
+        print(mk().map(fn(p) => p.n()));
+    }
+}
+
+// case: l18_shared
+cat l18_shared {
+    trait Pet { fn n(&self) -> i32; }
+    class Dog impl Pet { fn n(&self) -> i32 => 4; }
+    fn mk() -> Option<Shared<any Pet>> => Some(Shared(Dog()));
+    pub fn run!() {
+        print(mk().unwrap!().look!().n());
+    }
+}
+
+// case: l18_match
+cat l18_match {
+    trait Pet { fn n(&self) -> i32; }
+    class Dog impl Pet { fn n(&self) -> i32 => 4; }
+    class Cat9 impl Pet { fn n(&self) -> i32 => 9; }
+    fn mk(i: i32) -> Option<Box<any Pet>> { match i { 0 => None, 1 => Some(Box(Dog())), _ => { return Some(Box(Cat9())); } } }
+    pub fn run() {
+        for i in 0..3 { print(mk(i).map(fn(p) => p.n())); }
+    }
+}
+
+// case: l18_union
+cat l18_union {
+    trait Pet { fn n(&self) -> i32; }
+    class Dog impl Pet { fn n(&self) -> i32 => 4; }
+    union U { Has(Box<any Pet>), May(Option<Box<any Pet>>), No }
+    pub fn run() {
+        var u: U = Has(Box(Dog()));
+        var w = U.May(Some(Box(Dog())));
+        match &u { Has(var p) => print(p.n()), _ => print("no") }
+        match &w { May(Some(var p)) => print(p.n()), _ => print("no") }
+    }
+}
+
+// case: l18_handmix
+cat l18_handmix {
+    class Bad inher Error { over fn message(&self) -> str => "bad"; }
+    class Worse inher Error { over fn message(&self) -> str => "worse"; }
+    fn a(i: i32) -> Result<i32, Bad> => if i > 0 { Ok(i) } else { Err(Bad()) };
+    fn c(i: i32) -> Result<i32, Worse> => if i > 1 { Ok(i) } else { Err(Worse()) };
+    fn b(i: i32) -> Result<i32, Box<any Error>> { var x = a(i)^ + c(i)^; Ok(x) }
+    pub fn run() {
+        for i in 0..3 { match b(i) { Ok(var n) => print(n), Err(var e) => print(e.message()) } }
+    }
+}
+
+// case: l18_boxhand
+cat l18_boxhand {
+    class Bad inher Error { over fn message(&self) -> str => "bad"; }
+    fn a() -> Result<i32, Box<Bad>> => Err(Box(Bad()));
+    fn b() -> Result<i32, Box<any Error>> { var x = a()^; Ok(x) }
+    pub fn run() {
+        match b() { Ok(_) => print("ok"), Err(var e) => print(e.message()) }
+    }
+}
+
+// case: l29_make
+cat l29_make {
+    trait Shape { fn area(&self) -> i32; }
+    class Sq impl Shape { n: i32; fn area(&self) -> i32 => .n * .n; }
+    fn make(n: i32) -> Box<any Shape> => Box(Sq(n));
+    pub fn run() {
+        print(make(2).area(), make(3).area() + 1);
+        var b = make(4);
+        print(b.area());
+    }
+}
+
+// case: l29_map
+cat l29_map {
+    trait Shape { fn area(&self) -> i32; }
+    class Sq impl Shape { n: i32; fn area(&self) -> i32 => .n * .n; }
+    pub fn run!() {
+        mut m: Map<str, Box<any Shape>> = Map();
+        m.insert("c", Box(Sq(3)));
+        print(m["c"].area());
+        mut v: Vec<Box<any Shape>> = Vec[Box(Sq(2))];
+        print(v[0].area());
+        mut s: SortedMap<i32, Box<any Shape>> = SortedMap();
+        s.insert(1, Box(Sq(5)));
+        print(s[&1].area());
+    }
+}
+
+// case: l29_nm
+trait Named { fn nm(&self) -> str; }
+Vec<T impl As<str>> impl Named { fn nm(&self) -> str => f"list of {self.len()}"; }
+i32 impl Named { fn nm(&self) -> str => f"int {self}"; }
+str impl Named { fn nm(&self) -> str => "text"; }
+fn l29_nm() {
+    print(Vec[1, 2].nm(), 5.nm(), "a".nm(), [1].iter().collect().nm(), (1 + 2).nm());
+    var v = Vec[1];
+    print(v.nm());
+}
+
+// case: l29_call
+cat l29_call {
+    fn adder(a: i32) -> fn(i32) -> i32 => fn(b; a) => a + b;
+    pub fn run!() {
+        print(adder(1)(2));
+        var fs = Vec[adder(1), adder(5)];
+        print(fs[1](3));
+        for f in &fs { print(f(3)); }
+    }
+}
+
+// case: l29_call2
+cat l29_call2 {
+    fn twice(x: i32) -> i32 => x * 2;
+    fn inc(x: i32) -> i32 => x + 1;
+    pub fn run!() {
+        var fs: Vec<fn(i32) -> i32> = Vec[twice, inc];
+        print(fs[0](3), fs[1](3));
+    }
+}
+
+// case: l29_mapvec
+cat l29_mapvec {
+    fn f(m: Map<str, Vec<i32>>) -> usize => m.len();
+    pub fn run() {
+        var m: Map<str, Vec<i32>> = ["x": [1]];
+        print(f(["x": [1], "y": [2, 3]]), m.get("x"));
+        var v: Vec<(str, Vec<i32>)> = [("x", [1])];
+        print(v.len());
+    }
+}
+
+// case: l29_mapnest
+cat l29_mapnest {
+    pub fn run() {
+        var m: Map<str, Map<str, i32>> = ["x": ["y": 1]];
+        var s: SortedMap<i32, Vec<Vec<i32>>> = [1: [[1], [2]]];
+        var o: Map<str, Option<i32>> = ["a": Some(1), "b": None];
+        print(m.len(), s.len(), o.len());
+        var q: Map<str, Box<i32>> = ["a": Box(1)];
+        print(q.len());
+    }
+}
+
+fn main!() {
+    l7_walk.run();
+    l7_amp.run();
+    l7_field.run();
+    l7_var.run();
+    l7_mut.run();
+    l7_ret.run();
+    l7_generic.run();
+    l7_version.run();
+    l7_opt.run();
+    l7_ref2.run!();
+    l18_hand.run();
+    l18_err.run();
+    l18_some.run();
+    l18_ok.run();
+    l18_tuple.run();
+    l18_list.run();
+    l18_var.run();
+    l18_class.run();
+    l18_shared.run!();
+    l18_match.run();
+    l18_union.run();
+    l18_handmix.run();
+    l18_boxhand.run();
+    l29_make.run();
+    l29_map.run!();
+    l29_nm();
+    l29_call.run!();
+    l29_call2.run!();
+    l29_mapvec.run();
+    l29_mapnest.run();
+}

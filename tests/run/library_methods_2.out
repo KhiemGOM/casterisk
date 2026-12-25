@@ -1,0 +1,106 @@
+[1, 2, 3]
+[3, 2, 1]
+[1, 2, 3]
+[3, 2, 1]
+[1, 2, 3]
+[1, 2, 3] [3, 2, 1] ["a", "b"]
+[7, 8, 9] [9, 7, 8]
+Some(3) Some(1) Some("pear") Some((1, "a"))
+None None
+[1, 2, 3]
+Some(3) Some(1)
+[(1, 2), (1, 5), (2, 1)]
+[1, 2, 3] [1, 2, 3] Some(3)
+[1.5, 0.5] Some(1.5) Some(true)
+Some(3) Some(1) None
+Some(1.5)
+true false true true [Less, Equal, Greater]
+[3, 2, 1]
+[1, 2, 3]
+[3, 2, 1]
+[1, 2, 3]
+[3, 2, 1]
+ace moe rex 
+moe rex ace 
+ace moe rex 
+moe rex ace 
+rex moe ace  moe rex ace 
+ace moe rex 
+["fig", "pear", "kiwi"]
+["fig", "kiwi", "pear"]
+[2, 1, 3, 5]
+[2.5, 1.5, 0.5]
+[1, 2, 5]
+rex moe 
+0
+Some([1, 2]) [0, 3, 4, 5, 6, 7, 8, 9]
+Some([0, 3]) [4, 5, 6, 7, 8, 9]
+Some([8, 9]) [4, 5, 6, 7]
+Some([4]) [5, 6, 7]
+Some([5]) [6, 7]
+Some([]) [6, 7]
+None None [6, 7]
+Some([6]) [7]
+2 ["a", "d"]
+["a", "d"] 0
+Some([1]) [7, 7, 7, 2, 3]
+Some([3]) [7, 7, 7, 2, 9]
+None [7, 7, 7, 2, 9]
+Some(["x"]) ["p", "q", "y"]
+Some(2) None Some(3)
+Some(2) Some(1) None
+Some(1) Some(1)
+Some(2) true false
+Some(5) Some(3) 2
+None None 4
+Some("bob") Some(2)
+Some(8)
+[6, 2, 8, 2, 10, 18] [2, 3] [0, 1, 4, 9]
+[false, true, false] [2, 0, 3, 0, 4, 8]
+4 [0, 3, 6, 9] 1
+true false 6 3
+[3, 1] [5, 9] [0, 4, 8] 0
+Some(4) None Some(9) None
+Some(2) None
+[3, 1, 4, 1] [5, 9] [30, 10, 40, 10]
+[4, 3, 5] 2
+Some(5) 4
+0 pear
+1 fig
+2 apple
+[3, 9] true 12 3
+[3, 1, 1] [4, 5, 9] 23 10 15
+123 3 -23 540
+[1, 2, 7, 7]
+3 a
+1 b
+3 5 2
+[3, 1, 4, 1, 5, 7, 8] 10
+[5, 1, 4, 1, 3] [3, 2, 1, 0] ['c', 'b', 'a']
+Some(4) None Some(3)
+Some(3) Some('c') None Some(2)
+[3, 1, 4, 1, 5, 3, 1] [6, 0, 2, 0]
+Some(1) Some(5) Some(5) Some(1)
+Al
+Al
+Rex
+true false true true
+Less Equal
+Some(1) Some(3) Some(4)
+Some(4) Some(4) Some(1)
+3 4 Equal
+Some(5) 2 Some(4)
+14 6 60 3.5 28
+["pear", "fig", "pear"] [0, 1, 2] [3, 4, 5] ['a', 'b', 'c'] 2
+Some(5) Some(0) Some('o') Some("b") Some(2.5)
+[1, 2, 3] [3, 1, 4, 1, 5] ["pear", "fig", "pear"]
+[1, 2] ['x', 'y']
+Some(14) None Some([1, 2])
+2 2
+[3, 4, 8, 9, 14] 10 10 6
+[3, 1, 4, 1, 5] ['a', 'b'] Some(1.5) Some("fig") [true]
+5 14
+true Some(1.0)
+true
+Some(["pear", "pear"]) Some(["b", "a"])
+Some('z') Some(1.5)

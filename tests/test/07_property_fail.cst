@@ -1,0 +1,35 @@
+// A failing test is a normal failure: the line and the message. The values that `arbitrary` made before it
+// are shown after the name, so the run can be repeated by hand. The same test name always gives the same values.
+import std.random.*;
+
+test fn always_fails() {
+    var on = arbitrary<bool>();
+    assert!(on && !on);
+}
+
+fn two() -> i32 => 2;
+
+test fn no_value_made() {
+    assert!(two() == 1);
+}
+
+test fn overflows() {
+    var a = arbitrary<i32>();
+    var b = 2147483647;
+    var total = a + b + b;
+    assert!(total == total);
+}
+
+test fn two_values_before_the_panic() {
+    var a = arbitrary<u8>();
+    var b = arbitrary<str>();
+    assert!(a == 7 && b.len() == 99);
+}
+
+test fn the_same_twice() {
+    var one = arbitrary<i64>();
+    var again = arbitrary<i64>();
+    assert!(one != again || one == again);
+}
+
+fn main() { }

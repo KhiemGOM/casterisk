@@ -1,0 +1,167 @@
+// Own names that std has too, at the top of the program. Std text never sees them, and the program never gets the one of std by them.
+// Each case prints its own lines, in the order of `main`.
+import std.time.*; import std.math.*;
+
+// case: type_names_of_the_language
+// A type of the program may have any name that is no keyword and no primitive (issue 89 of the critics, C15). `[1, 2]`, `Some` and `^`
+// still make the types of std.
+class Vec { pub x: i32; pub y: i32; fn length2(&self) -> i32 => .x * .x + .y * .y; }
+class Option { pub label: str; }
+union Result { Win(i32), Loss }
+class Range { pub low: i32; pub high: i32; fn has?(&self, n: i32) -> bool => .low <= n && n < .high; }
+class RangeTo { pub high: i32; }
+class FixedMap<K> { pub key: K; }
+class Box { pub side: i32; }
+fn say(r: &Result) -> str { match r { Win(var n) => f"win {n}", Loss => "loss" } }
+fn parsed(text: &str) => cast<i32>(text);
+fn twice(text: &str) { match parsed(text) { Ok(var n) => print(n * 2), Err(_) => print("no number") } }
+fn type_names_of_the_language_case() {
+    var v = Vec(3, 4);
+    print(v.length2(), Option("menu").label, say(&Win(2)), say(&Result.Loss));
+    print(Range(1, 5).has?(4), RangeTo(9).high, FixedMap("k").key, Box(7).side);
+    mut list = (1..=3).collect();
+    list.push(4);
+    print(&list, list.iter.&().map(fn(n) => *n * 2).collect(), list.first(), (0..3).sum());
+    twice("21");
+    twice("x");
+}
+
+// case: type_named_as_a_type_argument
+// `T` is the most used name of a type argument, in std text too (C16, L4).
+class T { pub a: i32; }
+class K { pub k: str; }
+fn empty<Item9 impl Default>(x: Item9) -> Item9 { Item9.default() }
+fn type_named_as_a_type_argument_case() {
+    var ages = Map["ann": 31, "bob": 27];
+    mut last = T(5);
+    var before = replace(&mut last, T(6));
+    print(before.a, last.a, K("key").k, ages.len(), empty(4));
+}
+
+// case: type_argument_before_a_class
+// Inside a function a type argument is nearer than a class with the same name (C16).
+class Thing9 { pub a: i32; }
+fn fresh<Thing9 impl Default>(x: Thing9) -> Thing9 => Thing9.default();
+class Holder9<Thing9 impl Default> { pub item: Thing9; pub fn reset(&mut self) { .item = Thing9.default(); } }
+fn type_argument_before_a_class_case() {
+    mut h = Holder9(8);
+    h.reset();
+    print(fresh(5), h.item, Thing9(3).a);
+}
+
+// case: function_names_of_methods
+// A function without `@` is never meant with a dot, so it hides no method (C17). Std text calls its own.
+fn map(x: i32) -> i32 => x + 1;
+fn clone(x: i32) -> i32 => x + 2;
+fn all?(x: i32) -> bool => x == 1;
+fn sum(x: i32) -> i32 => x + 3;
+fn filter(x: i32) -> i32 => x + 4;
+fn function_names_of_methods_case() {
+    print(map(1), clone(1), all?(1), sum(1), filter(1));
+    var odd = Set[1, 3];
+    print([1, 2, 3].iter().map(fn(n) => n * 2).filter(fn(n) => n > 2).sum(), odd.has?(&3), "a".clone());
+}
+
+// case: function_with_a_dot
+// With `@` it can stand before the dot. On a value that it does not take, the method of std is meant.
+class Bag9 { pub w: i32; }
+fn len(@b: &Bag9) -> i32 => b.w + 100;
+fn function_with_a_dot_case() {
+    print(Bag9(1).len(), len(&Bag9(2)), [1, 2, 3].len());
+}
+
+// case: cat_and_functions_of_std
+// `max`, `min` and `take` are functions of std. The program may have a `cat` or a function with such a name.
+cat max { pub fn of_three(a: i32, b: i32, c: i32) -> i32 { if a > b && a > c { a } else if b > c { b } else { c } } }
+fn min(a: i32, b: i32) -> str => f"min of {a} and {b}";
+fn take(n: i32) -> i32 => n - 1;
+fn cat_and_functions_of_std_case() {
+    mut heap = Heap();
+    for n in [3, 9, 4] { heap.push(n); }
+    print(max.of_three(1, 5, 2), min(2, 1), glob.min(4, 3), take(3), heap.pop(), 3.max(8));
+}
+
+// case: nearer_class_than_a_trait
+// `Add` is a trait of std, and the class in the `cat` is nearer.
+cat geo {
+    pub class Add { pub n: i32; pub fn go(&self) -> i32 => .n + 1; }
+    pub fn make(n: i32) -> Add => Add(n);
+    pub class Vec { pub n: i32; pub fn second(&self) -> i32 => .n; }
+    pub fn vec(n: i32) -> Vec => Vec(n);
+}
+fn nearer_class_than_a_trait_case() {
+    print(geo.Add(4).go(), geo.make(5).go(), geo.vec(6).second());
+}
+
+// case: own_regex
+// The pattern is looked at only for the `Regex` of std (C20).
+class Regex { pub text: str; }
+fn own_regex_case() {
+    print(Regex(f"((").text);
+}
+
+// case: own_sum_prefix
+// A catalog of the class itself is meant, not the `sum.prefix` of a list (C22).
+class Sheet {
+    pub n: i32;
+    pub cat fn sum { pub fn prefix(&self) -> i32 => .n * 10; }
+}
+fn own_sum_prefix_case() {
+    print(Sheet(4).sum.prefix(), [1, 2, 3].sum.prefix());
+}
+
+// case: same_class_name_in_two_cats
+// `a.Port` and `b.Port` are two classes (C19).
+cat a { pub class Port { pub n: i32; } }
+cat b { pub class Port { pub n: i32; } }
+class Num {
+    n: i32;
+    pub fn as<a.Port>(&self) -> a.Port => a.Port(.n);
+    pub fn as<b.Port>(&self) -> b.Port => b.Port(.n + 100);
+}
+fn same_class_name_in_two_cats_case() {
+    var x = Num(1);
+    print((x as a.Port).n, (x as b.Port).n, x.as<b.Port>().n);
+}
+
+// case: two_imports_on_one_line
+fn two_imports_on_one_line_case() {
+    print(Duration.millis(5) == Duration.micros(5000), sign(-4));
+}
+
+// case: constant_with_an_own_name
+// The value of a constant that a helper program works out is a value of std, also beside a union of the program with its cases.
+union Ordering { Less, More }
+const fn half_of(n: i32) => if n % 2 == 0 { Some(n / 2) } else { None };
+const HALF = half_of(8);
+const ORDER = 2.cmp(3);
+fn constant_with_an_own_name_case() {
+    match HALF { Some(var n) => print("half", n), None => print("none") }
+    var mine: Ordering = Less;
+    match mine { Less => print("my less"), More => print("more") }
+    print(f"{ORDER}");
+}
+
+// case: import_star_of_a_constructor_with_a_mark
+// `fn Map!` and the class `Map` have one name, also when `import game.*` brings it.
+cat game { pub class Map { pub n: i32; pub fn Map!(n: i32) { assert!(n > 0); Map { n } } } }
+cat uses_game {
+    import game.*;
+    pub fn run!() { var m = Map!(3); print("my map", m.n); }
+}
+
+fn main!() {
+    type_names_of_the_language_case();
+    type_named_as_a_type_argument_case();
+    type_argument_before_a_class_case();
+    function_names_of_methods_case();
+    function_with_a_dot_case();
+    cat_and_functions_of_std_case();
+    nearer_class_than_a_trait_case();
+    own_regex_case();
+    own_sum_prefix_case();
+    same_class_name_in_two_cats_case();
+    two_imports_on_one_line_case();
+    constant_with_an_own_name_case();
+    uses_game.run!();
+}

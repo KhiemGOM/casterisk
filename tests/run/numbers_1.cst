@@ -1,0 +1,298 @@
+// Numbers. Each case prints its own lines, in the order of `main`.
+
+// case: number_literals
+fn half(x: f64) -> f64 => x / 2.0;
+fn next(x: i64) -> i64 => x + 1;
+
+fn number_literals_case() {
+    var big: i64 = 3000000000;
+    var small = 5;
+    print(big + 1);
+    print(next(5));
+    print(next(small as i64));
+    print(half(5.0));
+    print(16777217.0 == 16777216.0);    // true only if decimals were 32-bit
+}
+
+// case: borrowed_numbers
+// A borrow of a number stands for the value (section 3), also for the bit catalog.
+fn flip(x: &mut i32) {
+    x.bit.set(1);
+    x.bit.clear(0);
+}
+
+fn look!(x: &i32, at: &mut usize, words: &[i32]) -> i32 {
+    var low = x.bit.on?(0);
+    var mask = x.bit.with(4);
+    var count = x.bit.count();
+    var item = words[at];
+    var part = &words[at..];
+    at += 1;
+    print(low, mask, count, item, part.len(), -x, at as i32);
+    item
+}
+
+fn borrowed_numbers_case!() {
+    mut n = 5;
+    flip(&mut n);
+    print(n);
+    mut at: usize = 1;
+    print(look!(&n, &mut at, &[10, 20, 30]), at);
+    mut g = Grid[0; 1; 1];
+    if var Some(c) = g.get.&mut(0, 0) { c.bit.set(2); }
+    print(g.get(0, 0));
+}
+
+// case: number_forms
+// Number forms (section 1, "Literals"): `1e9` is a whole number where one is expected, else an `f64`.
+const LIMIT: i64 = 1e9;
+const SMALL: u8 = 2e2;
+
+fn twice(x: i64) -> i64 => x * 2;
+
+fn number_forms_case() {
+    var n = 1e9;
+    var big: i64 = 2e18;
+    print(LIMIT, SMALL, n, big, 1.5e3, 1e-3, 2E3);
+    print(1_000_000, 0xff, 0b1011, 0o17, 0xFF_FF);
+    mut x: usize = 1e5;
+    x += 1;
+    print(x, twice(3e2), n / 4.0);
+}
+
+// case: limits
+// The limits of a number type (section 1): they have their type already.
+const BIG = i64.MAX;
+
+fn limits_case() {
+    mut lowest = i32.MAX;
+    for x in [5, 3, 9] { if x < lowest { lowest = x; } }
+    mut best = -f64.INFINITY;
+    for v in [1.5, -2.0] { if v > best { best = v; } }
+    print(lowest, best, i32.MIN, u8.MAX, BIG, usize.MIN);
+    print(f64.INFINITY, f64.NAN, f64.PI, f64.MIN < -1e300, f32.MAX > 1e38);
+    var i32 = 7;
+    print(i32);
+}
+
+// case: borrowed_numbers_more
+// A borrow of a number stands for its value where a number is expected (section 3).
+fn show(x: &i32) -> i32 => x + 1;
+
+fn bump(x: &mut i32) -> Option<i32> {
+    x += 1;
+    print(x);
+    var y = show(x);
+    Some(x + y)
+}
+
+fn borrowed_numbers_more_case() {
+    var nums = Vec[1, 2, 3];
+    var n = 2;
+    var r = &n;
+    print(nums.has?(&n), nums.has?(r), &Vec[n, r, 5]);
+    match r {
+        1 => print("one"),
+        2 => print("two"),
+        else => print("many"),
+    }
+    mut c = 4;
+    print(bump(&mut c), c);
+}
+
+// case: number_methods
+// Number methods on every number type (library.md section 6).
+fn number_methods_case() {
+    var h = -5;
+    print(h.max(0), h.min(0), h.abs(), h.sign(), 0.sign(), h.clamp(0, 100), 50.clamp(10, 0));
+    print(h.positive?(), h.negative?(), 0.positive?(), 3.abs.diff(10), (-3).abs.diff(4), 3.midpoint(8));
+    print(2.power(10), 2.power.checked(40), 2.power.capped(40), (-2.5).sign(), 0.0.sign(), (-0.0).abs());
+}
+
+// case: whole_number_methods
+// Methods only on whole numbers (library.md section 6).
+fn whole_number_methods_case!() {
+    print((-1).rem.positive(5), 7.rem.positive(0), (-7).div.floor(2), 7.div.ceil(2), (-7).div.ceil(2), 7.div.floor(0));
+    print(12.multiple_of?(4), 12.multiple_of?(5), 0.multiple_of?(0), 13.next_multiple_of(5), 16.sqrt.floor(), 17.sqrt.floor(), (-4).sqrt.floor());
+    print(1024.log2(), 999.log10(), 0.log2(), 81.log(3), 64.power_of_two?(), 65.power_of_two?(), 65.next_power_of_two(), (-1).rem.positive!(5));
+    var m = 3;
+    if m != 0 { print(10.rem.positive!(m)); }
+    print(6.bit.not(), 1.bit.leading_zeros(), 8.bit.trailing_zeros(), 7.bit.trailing_ones(), 12.bit.highest(), 12.bit.lowest(), 0.bit.highest(), 12.bit.width());
+    var b: u8 = 0b1000_0001;
+    print(b.bit.left.wrapping(1), b.bit.right.wrapping(1), b.bit.reverse(), b.bit.leading_ones());
+}
+
+// case: decimal_methods
+// Methods only on decimals, and rounding to whole numbers (library.md section 6, spec section 2).
+fn decimal_methods_case() {
+    var x = 2.0;
+    print(x.sqrt(), 27.0.cbrt(), 3.0.hypot(4.0), x.power(1.5) > 2.8, x.power(3), 1.0.exp() > 2.7, 1.0.ln(), 8.0.log2(), 100.0.log10(), 8.0.log(2.0) > 2.99);
+    print(0.0.sin(), 0.0.cos(), 1.0.atan2(1.0) > 0.78, 2.5.round(), (-2.5).round(), 2.7.floor(), 2.2.ceil(), (-2.7).trunc(), 2.75.fract());
+    print(2.6.to.round<i32>(), 2.6.to.floor<i32>(), 2.1.to.ceil<i64>(), 1e20.to.capped<i32>(), 300.to.capped<u8>(), (-5).to.capped<u8>());
+    print(180.0.to.radians() > 3.14, f64.NAN.nan?(), (1.0 / 0.0).infinite?(), 1.0.finite?(), (-1.0).sqrt().nan?(), 1.0.cmp.total(f64.NAN), 2.0.mul_add(3.0, 1.0), 3.0.copysign(-1.0));
+}
+
+// case: power
+// Decision on spec issue 51: power stops on overflow, as `*` does; power.wrapping wraps.
+fn power_case() {
+    print(2.power(10), 2.power.wrapping(31), 3.power.wrapping(2), 2.0.power(-1));
+}
+
+// case: power_u64
+// Decision on spec issue 51 (later): the exponent of power is a u64 for every type with `*`.
+fn power_u64_case() {
+    var e: u64 = 3;
+    var b: u8 = 3;
+    print(2.power(e), 1.power(5000000000), (-1).power(5000000001), 0.power(5000000000));
+    print(2.power.checked(5000000000), (-2).power.capped(5000000001), 2.power.capped(5000000000), 2.power.wrapping(64), b.power.wrapping(5));
+}
+
+// case: number_suffixes
+// A number can end in its type (section 2, Literals, spec issue 65). The suffix picks the version of an overload.
+fn f(x: u8) -> str => f"u8";
+fn f(x: i32) -> str => f"i32";
+fn f(x: i64) -> str => f"i64";
+fn g(x: f32) -> str => f"f32";
+fn g(x: f64) -> str => f"f64";
+
+fn number_suffixes_case() {
+    print(f(5), f(5u8), f(5i64), f(1_000i64));
+    print(g(2.5), g(2.5f32), g(5f64), g(5f32));
+    var a = 0xffu8;
+    var b = 1e9u64;
+    var c = 0x1f32;
+    var d = 0b1010u16;
+    print(a, b, c, d);
+    var e = 1_0u8;
+    var neg = -128i8;
+    print(e, neg, 5u8 as i32 + 1000);
+    var h = 5f64 / 2.0;
+    print(h);
+    mut total = 0u64;
+    for i in 0..5u64 {
+        total += i;
+    }
+    print(total);
+}
+
+// case: get_wrapping_capped
+// `get.wrapping(i)` goes around in a circle, `get.capped(i)` stops at the ends (Draft 0.24).
+fn get_wrapping_capped_case() {
+    var v = Vec[1, 2, 3];
+    print(v.get.wrapping(-1), v.get.wrapping(4), v.get.wrapping(-4), v.get.wrapping(0));
+    print(v.get.capped(-5), v.get.capped(10), v.get.capped(1));
+    var big: i64 = 3000000000;
+    var at: usize = 7;
+    print(v.get.wrapping(big), v.get.capped(at));
+    var names = ["a", "b"];
+    print(names.get.wrapping(-1), names.get.capped(9));
+    var none: Vec<i32> = Vec[];
+    print(none.get.wrapping(3), none.get.capped(0));
+}
+
+// case: checked_divisions
+// A division needs no `!` after one of the checks in section 8.
+fn safe_div(a: i32, b: i32) -> Option<i32> {
+    if b != 0 { Some(a / b) } else { None }
+}
+
+fn positive_rem(a: i32, b: i32) -> i32 {
+    if b > 0 { a % b } else { 0 }
+}
+
+fn gcd(a: i32, b: i32) -> i32 {
+    mut x = a;
+    mut y = b;
+    while y != 0 {
+        var t = y;
+        y = x % y;
+        x = t;
+    }
+    x
+}
+
+fn average(total: i32, count: i32) -> Option<i32> {
+    if count == 0 { return None; }
+    var half = count / 2;
+    Some((total + half) / count)
+}
+
+fn divides(a: i32, b: i32) -> bool => b != 0 && a % b == 0;
+
+fn first_multiple(nums: &[i32], b: i32) -> Option<i32> {
+    for x in nums {
+        if b == 0 { break; }
+        if x % b == 0 { return Some(x); }
+    }
+    None
+}
+
+fn checked_divisions_case() {
+    print(safe_div(7, 2), safe_div(7, 0));
+    print(positive_rem(7, 3), positive_rem(7, 0), positive_rem(7, -3));
+    print(gcd(12, 18), gcd(7, 0));
+    print(average(10, 4), average(10, 0));
+    print(divides(9, 3), divides(9, 0), divides(9, 2));
+    print(first_multiple(&[5, 9, 12], 3), first_multiple(&[5], 0));
+}
+
+// case: len_signed
+// `len.signed()` gives an `isize`, so `len.signed() - 1` is -1 for an empty list, not a huge number.
+fn last_index(items: &[i32]) -> isize => items.len.signed() - 1;
+
+fn len_signed_case() {
+    var empty: Vec<i32> = Vec[];
+    var arr = [1, 2, 3];
+    print(empty.len.signed(), empty.len.signed() - 1, arr.len.signed() - 1);
+    print(last_index(&arr), last_index(&empty));
+    var text = "";
+    var word: &str = "hey";
+    print(text.len.signed() - 1, word.len.signed());
+    var none = a"";
+    print(none.len.signed() - 1, a"abc".len.signed());
+    mut m: Map<i32, i32> = Map();
+    var s: Set<i32> = Set();
+    m.insert(1, 1);
+    print(m.len.signed(), s.len.signed() - 1);
+    var n: isize = arr.len.signed();
+    print(n, empty.len() == 0);
+}
+
+// case: division_checks_twice
+// Two checks of the same variable: when the inner one ends, the outer one still holds.
+fn f2(a: i32, b: i32) -> i32 {
+    if b == 0 { return 0; }
+    if b != 0 { print(1); }
+    a / b
+}
+
+fn g2(a: i32, b: i32) -> i32 {
+    if b != 0 {
+        if b != 0 { print(2); }
+        a / b
+    } else {
+        0
+    }
+}
+
+fn division_checks_twice_case() {
+    print(f2(6, 3), g2(8, 2), f2(1, 0));
+}
+
+fn main!() {
+    number_literals_case();
+    borrowed_numbers_case!();
+    number_forms_case();
+    limits_case();
+    borrowed_numbers_more_case();
+    number_methods_case();
+    whole_number_methods_case!();
+    decimal_methods_case();
+    power_case();
+    power_u64_case();
+    number_suffixes_case();
+    get_wrapping_capped_case();
+    checked_divisions_case();
+    len_signed_case();
+    division_checks_twice_case();
+}

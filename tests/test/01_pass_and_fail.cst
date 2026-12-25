@@ -1,0 +1,35 @@
+// `cstar test` runs every `test fn` in the order they are written (section 8, "Tests").
+fn double(x: i32) -> i32 => x * 2;
+
+fn share!(a: i32, b: i32) -> i32 => a / b;
+
+test fn doubles() {
+    assert!(double(2) == 4);
+    assert!(double(-3) == -6, "negative numbers");
+}
+
+test fn wrong_on_purpose() {
+    assert!(double(2) == 5);
+}
+
+test fn message_shown() {
+    var n = 12;
+    assert!(n < 10, "n is too big");
+}
+
+test fn needs_no_mark() {
+    assert!(share!(6, 3) == 2);
+}
+
+test fn panics() {
+    print(share!(1, 0));
+}
+
+test fn plain_check() {
+    var empty = Vec[1].empty?();
+    assert!(empty);
+}
+
+fn main() {
+    print(double(1));
+}

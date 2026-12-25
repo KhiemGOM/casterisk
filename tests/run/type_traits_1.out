@@ -1,0 +1,33 @@
+false true true
+2
+true
+false true true
+true 1
+Two(left: [1], right: [2])
+true true false
+true
+2
+["a", "b"]
+true true
+true false true
+2
+true true
+true
+true false
+{"a": Holds(one: One(value: 1.5), n: 1)}
+true
+2 true
+true true
+Rex says woof
+Rex says woof
+Rex says woof Some(Bo says yip)
+[Max says woof]
+House(dog: Ace says woof)
+<Rex says woof> <Bo says yip>
+Rex says woof
+Bo says yip
+Cat says ?
+[Rex says woof, Bo says yip, Cat says ?]
+base 1
+base 3
+2

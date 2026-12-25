@@ -1,0 +1,307 @@
+// Lists. Each case prints its own lines, in the order of `main`.
+
+// case: list_positions
+// The list methods that take a position: the position is a `usize`, and `rotate` takes an `isize` (it may be negative).
+fn list_positions_case!() {
+    mut v: Vec<i32> = Vec[10, 20, 30, 40, 50];
+    var i: usize = 1;
+    var j: usize = 3;
+    print(v.swap(i, j).ok?(), &v);
+    print(v.swap(0, 9).ok?());
+    v.rotate(1);
+    print(&v);
+    v.rotate(-2);
+    print(&v);
+    var back: isize = 1;
+    v.rotate(back);
+    print(&v);
+    print(v.rotated(2));
+    print(v.remove.swap(0), &v);
+    print(v.remove.swap(9));
+    print(v.split.off(2), &v);
+    print(v.split.off(9));
+    mut w: Vec<i32> = Vec[5, 3, 9, 1, 7];
+    print(w.sort.nth(2));
+    print(w.sort.nth(i + 9));
+    if var Some((left, right)) = w.split.at(j) { print(left.len(), right.len()); }
+    print(w.split.at(6).none?());
+    if var Some((left, right)) = w.split.at.&mut(i) {
+        left[0] = 100;
+        right[0] = 200;
+    }
+    print(w[0], w[1]);
+    if var Some((a, b)) = w.get.both.&mut(0, 1) {
+        a += 1;
+        b += 1;
+    }
+    print(w[0], w[1]);
+    print(w.get.both.&mut(2, 2).none?());
+    mut fixed = [1, 2, 3, 4];
+    print(fixed.swap(0, 3).ok?());
+    fixed.rotate(1);
+    print(&fixed);
+}
+
+// case: sort_decimals
+// impl: sort on decimals
+// `sort()` works on decimals, and `NaN` goes last (section 9, "Sorting"). The same for `sorted`, for a key of `by_key`,
+// for a tuple or an `Option` with a decimal inside, and for a `T impl Comparable` that is a decimal.
+fn sort_it<T impl Comparable>(v: &mut Vec<T>) {
+    v.sort();
+}
+
+fn sort_decimals_case() {
+    var zero = 0.0;
+    var nan = zero / zero;
+
+    mut plain = Vec[2.5, -1.5, 0.25];
+    plain.sort();
+    print(&plain);
+    plain.sort(desc?: true);
+    print(&plain);
+
+    mut holes = Vec[3.0, nan, 1.0, nan, 2.0];
+    holes.sort();
+    print(&holes);
+    print(Vec[nan, 1.5, -0.5].sorted());
+
+    mut small: Vec<f32> = Vec[1.5, 0.5, 1.0];
+    small.sort();
+    print(&small);
+
+    mut pairs = Vec[(1.0, 2), (0.5, 9), (1.0, 1)];
+    pairs.sort();
+    print(&pairs);
+
+    mut maybe = Vec[Some(2.5), None, Some(0.5)];
+    maybe.sort();
+    print(&maybe);
+
+    mut mixed = Vec[(nan, 1), (0.5, 2), (2.0, 3)];
+    mixed.sort();
+    print(&mixed);
+
+    // A key that is a decimal.
+    mut words = Vec["ccc", "a", "bb"];
+    words.sort.by_key(fn(w) => 1.0 / (w.len() as f64));
+    print(&words);
+    print(Vec[4, 1, 3].sorted.by_key(fn(n) => 0.0 - ((*n) as f64)));
+
+    // Through a type argument: the same order.
+    mut generic = Vec[2.0, nan, -1.0];
+    sort_it(&mut generic);
+    print(&generic);
+
+    // Whole numbers and text as before.
+    mut whole = Vec[3, 1, 2];
+    whole.sort();
+    mut text = Vec["b", "a"];
+    text.sort();
+    print(&whole, &text);
+    mut empty: Vec<f64> = Vec[];
+    empty.sort();
+    print(&empty);
+
+    // From a lazy list too.
+    print(Vec[1.5, 0.5].iter().map(fn(x) => x * 2.0).sorted());
+    print(Vec[3, 1, 2].sorted.by_key(fn(x) => 1.5));
+
+    // `max` and `min` use the order of `sort()`: `NaN` is the biggest.
+    var marks = Vec[2.5, -1.5, 0.25];
+    print(marks.max(), marks.min());
+    var broken = Vec[1.0, nan, -2.0];
+    print(broken.max(), broken.min());
+    print(empty.max(), empty.min());
+    print(marks.map(fn(x) => x * 2.0).max(), marks.map(fn(x) => x * 2.0).min());
+    print(Vec[(1.0, 2), (0.5, 9)].max(), Vec[Some(2.5), None].min());
+    print(Vec[3, 1, 2].max(), Vec["b", "a"].min());
+}
+
+// case: binary_search
+// Binary search on a sorted list: the position of the target, or None.
+fn search(nums: &[i32], target: i32) -> Option<usize> {
+    mut low = 0;
+    mut high = nums.len();
+    while low < high {
+        var middle = low + (high - low) / 2;
+        // low <= middle < high <= nums.len(), so `middle` is always inside the list.
+        var value = trust { nums[middle] };
+        if value == target { return Some(middle); }
+        if value < target { low = middle + 1; } else { high = middle; }
+    }
+    None
+}
+
+fn binary_search_case() {
+    var nums = [-1, 0, 3, 5, 9, 12];
+    print(search(&nums, 9), search(&nums, 2), search(&nums, -1), search(&nums, 12));
+    var none: Vec<i32> = Vec[];
+    print(search(&none, 1));
+}
+
+// case: borrowed_vec
+// `&Vec<T>` is a type of its own. It fits where `&[T]` is asked for, by itself (section 3).
+class Lists impl Has<Vec<i32>> {
+    n: usize;
+    fn has?(&self, item: &Vec<i32>) -> bool => item.len() == .n;
+}
+class Shelf {
+    pub items: Vec<str>;
+    pub fn look(&self) -> &Vec<str> => &.items;
+}
+class View {
+    of: &Vec<i32>;
+    pub fn size(&self) -> usize => .of.len();
+}
+fn total(items: &[i32]) -> i32 {
+    mut sum = 0;
+    for x in items { sum += x; }
+    sum
+}
+fn both(items: &Vec<i32>) -> i32 => total(items) + items.len() as i32;
+fn same<T>(item: &T) -> &T => item;
+fn has_it<T, H impl Has<T>>(all: &H, item: &T) -> bool => all.has?(item);
+fn first_of(items: &Vec<i32>) -> Option<i32> => items.first();
+fn borrowed_vec_case() {
+    var nums = Vec[3, 1, 2];
+    print(both(&nums), first_of(&nums));
+    var r: &Vec<i32> = &nums;
+    print(r, r.len(), r.sorted(), r.has?(&2), total(r));
+    for x in r { print(x); }
+    var kept: &Vec<i32> = same(&nums);
+    print(kept.last());
+    print(has_it(&Lists(3), &nums), Lists(2).has?(&nums));
+    var shelf = Shelf(Vec["a", "b"]);
+    print(shelf.look().len(), shelf.look());
+    print(View(&nums).size());
+    var maybe = Some(Vec[1, 2]);
+    var inside: Option<&Vec<i32>> = maybe.get.&();
+    match inside { Some(var list) => print(total(list)), None => {} }
+    var copy: Vec<i32> = r.clone();
+    print(copy == nums);
+}
+
+// case: text_lists
+// Lazy methods on text: count vowels, find the largest letter, number the letters.
+fn vowels(text: &str) -> usize {
+    text.filter(fn(c) => c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u').collect().len()
+}
+
+fn text_lists_case() {
+    var word = "education";
+    print(vowels(&word), vowels("rhythm"));
+    print(word.max(), word.first(), "".last());
+    var code = a"c3po";
+    print(code.any?(fn(c) => c == a'3'), code.first(), &code.map(fn(c) => c == a'o').collect());
+    for (i, c) in a"hey".enumerate() { print(i, c, end: " "); }
+    print("");
+}
+
+// case: lambda_lists
+fn apply(x: i32, f: fn(i32) -> i32) -> i32 => f(x);
+
+fn each(items: &[i32], visit: mut fn(i32)) {
+    for x in items { visit(x); }
+}
+
+fn lambda_lists_case() {
+    var bonus = 10;
+    print(apply(1, fn(x; bonus) => x + bonus));
+    var name = "ann";
+    var greet = fn(; name) => f"hi {name}";
+    print(&greet());
+    var limit = 3;
+    print(apply(5, fn(x; &limit) => if x > limit { limit } else { x }));
+    mut total = 0;
+    each(&[1, 2, 3], mut fn(x; &mut total) => total += x);
+    print(total);
+    var word = "bee";
+    var shout = fn(; word.clone()) => f"{word}!";
+    print(&shout(), &word);
+    var nums = Vec[1, 2, 3, 4];
+    var cut = 2;
+    print(&nums.filter(fn(x; cut) => x > cut).collect(), nums.map(fn(x; &cut) => x * cut).sum());
+    mut people = Vec[("b", 1), ("a", 2), ("c", 3)];
+    var flip = true;
+    people.sort.by_key(fn(p; flip) => if flip { 0 - p.1 } else { p.1 });
+    print(&people);
+    people.sort.by(fn(a, b; flip) => flip && a.1 < b.1);
+    print(&people);
+    var count = 0;
+    var counter = mut fn(; mut count) { count += 1; count };
+    print(counter(), counter(), count);
+    var x = 100;
+    print(apply(1, fn(x; bonus) => x + bonus), x);
+    var double = fn(n: i32;) => n * 2;
+    print(double(4));
+}
+
+// case: binary_search
+// Binary search on lists and ranges (section 9).
+fn hours_needed(piles: &[i64], speed: i64) -> i64 {
+    mut hours = 0;
+    if speed > 0 {
+        for p in piles { hours += (p + speed - 1) / speed; }
+    }
+    hours
+}
+
+fn slowest(piles: &[i64], hours: i64) -> Option<i64> {
+    var most: i64 = piles.max()^;
+    (1..=most).find.binary.first(fn(speed) => hours_needed(piles, speed) <= hours)
+}
+
+fn binary_search_case_2() {
+    var nums = Vec[1, 3, 5, 7, 9];
+    print(nums.find.binary(7), nums.find.binary(4));
+    print(nums.find.binary.first(fn(x) => x >= 4), nums.find.binary.last(fn(x) => x <= 4), nums.find.binary.split(fn(v) => v >= 5));
+    print(nums.find.binary.first(fn(x) => x > 100), nums.find.binary.split(fn(v) => v > 100));
+    print(slowest(&[3, 6, 7, 11], 8), slowest(&[30, 11, 23, 4, 20], 5));
+    print((0..100).find.binary.split(fn(x) => x * x >= 50), (10..20).find.binary.last(fn(x) => x < 13));
+    var words = Vec["ant", "bee", "cat"];
+    print(words.find.binary.first(fn(w) => w >= "b"));
+    print(nums.find.binary.first(fn(x) => x % 2 == 0));
+}
+
+// case: list_patterns
+// Patterns for lists (section 7).
+fn describe(words: Vec<str>) -> str {
+    match words {
+        Vec[] => "nothing",
+        Vec["hit", var target, var damage] => f"hit {target} for {damage}",
+        Vec[var only] => f"just {only}",
+        Vec[var first, var rest...] => f"{first} and {rest.len()} more",
+    }
+}
+
+fn ends(nums: &[i32]) -> i32 {
+    match nums {
+        &[] => 0,
+        &[var one] => one,
+        &[var first, var middle..., var last] => first + last + middle.len() as i32,
+    }
+}
+
+fn list_patterns_case() {
+    print(&describe(Vec[]), &describe(Vec["hit", "orc", "5"]), &describe(Vec["run"]), &describe(Vec["a", "b", "c"]));
+    print(ends(&[]), ends(&[7]), ends(&[1, 2, 3, 4]));
+    var var_list = [1, 2, 3];
+    var [head, tail...] = var_list;
+    print(head, &tail);
+    var words: Vec<&str> = "go north now".split.words().collect();
+    match words {
+        Vec["go", var way, var rest...] => print(way, rest.len()),
+        else => print("no"),
+    }
+}
+
+fn main!() {
+    list_positions_case!();
+    sort_decimals_case();
+    binary_search_case();
+    borrowed_vec_case();
+    text_lists_case();
+    lambda_lists_case();
+    binary_search_case_2();
+    list_patterns_case();
+}

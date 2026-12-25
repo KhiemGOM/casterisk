@@ -1,0 +1,6 @@
+3 -7 [10, 20, 30]
+Err(WrongValue("x")) Ok("x")
+hello world
+Name? Robin
+2 3 
+Err(Ended) Err(Ended)

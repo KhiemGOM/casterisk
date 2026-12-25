@@ -1,0 +1,47 @@
+// Mistakes in the writing of the program, or in its `main`.
+// Each part after a line `//====` is a program of its own, because the compiler stops at its first mistake.
+
+//==== gbn_private_std_name
+// A name that std keeps for itself starts with `$`. A program cannot write it.
+fn total(items: impl $Iter<i32>) -> i32 => 1;    //~ syntax
+fn main() { print(1); }
+
+//==== k_octal_digit
+fn main() {
+    print(0o8);    //~ syntax
+}
+
+//==== unclosed_string
+fn main() {
+    print("hello);    //~ syntax
+}
+
+//==== x_prefix_order
+fn main() {
+    var t = ra"x";    //~ syntax
+}
+
+//==== x_suffix_unknown
+fn main() {
+    var x = 5u7;    //~ syntax
+}
+
+//==== pb2_view_of_view
+// A view is one level deep: a view holds no other view.
+class P {
+    pub;
+
+    cat a: i32 {
+        fn get => a;
+        cat b: i32 {
+            fn get => a;
+            cat c: i32 { fn get => a; }    //~ syntax
+        }
+    }
+}
+
+fn main() { }
+
+//==== unclosed_brace
+fn main() {    //~ syntax
+    print("hello");

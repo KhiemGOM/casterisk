@@ -1,0 +1,58 @@
+// Program 11 of docs/programs.md, "with spots": objects that point at each other. Ann and Bob fight each other, and
+// Cat is cursed, so she targets herself. `turn` is as the program writes it; `add`, `aim`, `report` and `main` are
+// added so that it runs.
+class Unit {
+    name: str;
+    hp: i32;
+    power: i32;
+    target: Option<Spot<Unit>> = None;
+}
+
+class Battle {
+    units: Pool<Unit>;
+
+    fn add(&mut self, name: str, hp: i32, power: i32) -> Spot<Unit> => .units.insert(Unit(name, hp, power, None));
+
+    fn aim(&mut self, from: Spot<Unit>, to: Spot<Unit>) -> Option<void> {
+        .units.get.&mut(from)^.target = Some(to);
+        Some()
+    }
+
+    fn turn(&mut self, attacker: Spot<Unit>) -> Option<void> {
+        var unit = .units.get(attacker)^;
+        var (power, target) = (unit.power, unit.target^);
+
+        var enemy = .units.get.&mut(target)^;
+        enemy.hp -= power;
+        if enemy.hp <= 0 {
+            var dead = .units.remove(target)^;
+            print(f"{dead.name} dies");
+        }
+
+        .units.get.&mut(attacker)^.hp += power / 2;     // steals some life
+        Some()
+    }
+
+    fn report(&self) {
+        for spot in .units.spots() {
+            var Some(unit) = .units.get(spot) else { continue; };
+            print(f"{unit.name} {unit.hp}hp");
+        }
+    }
+}
+
+fn main() {
+    mut battle = Battle(Pool());
+    var ann = battle.add("Ann", 20, 6);
+    var bob = battle.add("Bob", 10, 4);
+    var cat = battle.add("Cat", 5, 3);
+    battle.aim(ann, bob);
+    battle.aim(bob, ann);
+    battle.aim(cat, cat);
+    for _ in 0..3 {
+        for who in [ann, bob, cat] {
+            battle.turn(who);
+        }
+    }
+    battle.report();
+}

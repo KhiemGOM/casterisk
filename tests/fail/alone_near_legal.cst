@@ -1,0 +1,259 @@
+// Mistakes near the code that became legal in docs/critic_fix_plan.md, F4.
+// Each part after a line `//====` is a program of its own, because the compiler stops at its first mistake.
+
+//==== l6_ifvar
+enum Color { Red, Green, Blue }
+fn main() {
+    var c: Color = Green;
+    if var Red | Green = c { print("y"); } else { print("n"); }    //~ name-taken
+}
+
+//==== l6_missing
+enum Color { Red, Green, Blue }
+fn f(c: Color) -> i32 => match c { Red | Green => 1 };    //~ not-covered
+fn main() {
+    print(f(Red));
+}
+
+//==== l6_typo
+enum Color { Red, Green, Blue }
+fn f(c: Color) -> i32 => match c { Red | Gren => 1, else => 2 };    //~ unknown-name
+fn main() {
+    print(f(Red));
+}
+
+//==== l7_wrong
+class P { n: i32; }
+class Q { n: i32; }
+fn take(p: &P) -> i32 => p.n;
+fn main() {
+    var b = Box(Q(3));
+    print(take(&b));    //~ type-mismatch
+}
+
+//==== l5_param
+fn len_of<T>(x: Option<&T>, d: &T) -> &T from x | d => x.unwrap.or(d);
+fn main() {
+    var m = Map["a": "x"];
+    print(len_of(m.get("a"), "z"));    //~ not-supported
+}
+
+//==== l6_vars
+fn main() {
+    var a = 1;
+    var b = 2;
+    match 2 { a | b => print("y"), else => print("n") }    //~ not-supported
+}
+
+//==== l8_deep
+class P<A, B> { a: A; b: B; fn nest(self) -> P<P<B, A>, Vec<A>> impl Clone; }    //~ syntax
+fn main() {
+}
+
+//==== l9_assign
+fn h(a: i32, b0: i32) -> i32 { mut b = b0; if b != 0 { b = 0; return a / b; } 0 }    //~ can-panic
+fn main() {
+    print(h(9, 2));
+}
+
+//==== l9_assign2
+fn h(a: i32, b0: i32) -> i32 { mut b = b0; if b == 0 { return 0; } b -= 1; a / b }    //~ can-panic
+fn main() {
+    print(h(9, 2));
+}
+
+//==== l9_loop
+fn h(a: i32, b0: i32) -> i32 { mut b = b0; if b == 0 { return 0; } mut s = 0; while s < 5 { s += a / b; b -= 1; } s }    //~ can-panic
+fn main() {
+    print(h(9, 2));
+}
+
+//==== l9_noexit
+fn h(a: i32, b: i32) -> i32 { if b == 0 { print("zero"); } a / b }    //~ can-panic
+fn main() {
+    print(h(9, 2));
+}
+
+//==== l9_oror
+fn h(a: i32, b: i32) -> i32 => if a > 3 || b != 0 { a / b } else { 0 };    //~ can-panic
+fn main() {
+    print(h(9, 2));
+}
+
+//==== l9_field
+class P { n: i32; fn half(&self, a: i32) -> i32 => if .n != 0 { a / .n } else { 0 }; }    //~ can-panic
+fn main() {
+    print(P(3).half(9));
+}
+
+//==== l9_match
+fn h(a: i32, b: i32) -> i32 => match b { 0 => 0, _ => a / b };    //~ can-panic
+fn main() {
+    print(h(9, 2));
+}
+
+//==== l12_no
+class P { n: f64; }
+fn main() {
+    print(Map["a": P(1.0)] == Map["a": P(1.0)]);    //~ missing-trait
+}
+
+//==== l10_lack
+trait N { fn n(&self) -> i32; }
+fn g(x: &any N) { print(x); }    //~ no-method
+fn main() {
+}
+
+//==== l13_lack
+class P { x: i32; }
+fn main() {
+    print(P(1) as str);    //~ no-method
+}
+
+//==== l13_fnlack
+fn main() {
+    var f = fn(x: i32) => x + 1;
+    print(f as str);    //~ not-supported
+}
+
+//==== c10_13
+fn main() {
+    var a = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13);    //~ not-supported
+    print(a.12);
+}
+
+//==== c10_type13
+fn f(a: (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32)) { }    //~ not-supported
+fn main() {
+}
+
+//==== c10_many
+fn main() {
+    var a = (1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1);    //~ not-supported
+    print(a);
+}
+
+//==== c12_loop
+trait A impl B { fn a(&self) -> i32; }    //~ cycle
+trait B impl A { fn b(&self) -> i32; }
+fn main() {
+    print(1);
+}
+
+//==== c12_self
+trait A impl A { fn a(&self) -> i32; }    //~ cycle
+fn main() {
+    print(1);
+}
+
+//==== c12_three
+trait A impl B { fn a(&self) -> i32; }    //~ cycle
+trait B impl C { fn b(&self) -> i32; }
+trait C impl A { fn c(&self) -> i32; }
+fn main() {
+    print(1);
+}
+
+//==== c12_syn
+impl A syn B2;    //~ cycle
+trait A impl B2 { fn a(&self) -> i32; }
+fn main() {
+    print(1);
+}
+
+//==== c14_type
+struct L<T> { next: Vec<L<Vec<T>>>; }    //~ recursive-type
+fn main() {
+    var l: L<i32> = L { next: Vec[] };
+    print(l.next.len());
+}
+
+//==== c14_fn
+fn deep<T impl Clone>(x: T, n: i32) -> i32 => if n == 0 { 0 } else { deep(Vec[x], n - 1) };    //~ recursive-type
+fn main() {
+    print(deep(1, 3));
+}
+
+//==== c14_fn2
+fn a<T>(x: T, n: i32) -> i32 => if n == 0 { 0 } else { b(Some(x), n - 1) };    //~ recursive-type
+fn b<T>(x: T, n: i32) -> i32 => a(x, n);
+fn main() {
+    print(a(1, 3));
+}
+
+//==== c14_iter
+fn f() -> impl Iterator<i32> => f().map(fn(x) => x + 1);    //~ recursive-type
+fn main() {
+    print(1);
+}
+
+//==== l18_wrong
+trait Pet { fn n(&self) -> i32; }
+class Dog { x: i32; }
+fn mk() -> Option<Box<any Pet>> => Some(Box(Dog(1)));    //~ type-mismatch
+fn main() {
+}
+
+//==== l18_boxmsg
+trait Box { fn n(&self) -> i32; }
+fn f(x: Box<any Box>) { }    //~ wrong-kind
+fn main() {
+}
+
+//==== c13_tuple
+import std.thread.*;
+fn main!() {
+    var s = Shared(5);
+    var deep = ((((((((((s, 1), 2), 3), 4), 5), 6), 7), 8), 9), 10);
+    thread.spawn(fn(; deep) { var d = deep; }).join!();    //~ missing-trait
+}
+
+//==== c21_marked
+trait P2 { fn +(&self, o: &Self) -> Self; }
+fn one<T impl P2>(a: &T, b: &T) -> Option<T> => a.add!(b);    //~ wrong-mark
+fn main() {
+    print(1);
+}
+
+//==== c21_index_none
+trait Named { fn name(&self) -> i32; }
+fn go<T impl Named>(a: &T) -> i32 => a[1];    //~ not-supported
+fn main() {
+    print(1);
+}
+
+//==== c14_mutual
+fn ping<T impl Clone>(x: T, n: i32) -> i32 => if n == 0 { 0 } else { pong(Some(x), n - 1) };    //~ recursive-type
+fn pong<T impl Clone>(x: T, n: i32) -> i32 => ping(x, n);
+fn main() {
+    print(ping(1, 3));
+}
+
+//==== c14_method
+class Bx<T> { v: T; fn deep(self, n: i32) -> i32 => if n == 0 { 0 } else { Bx(self).deep(n - 1) }; }    //~ recursive-type
+fn main() {
+    print(Bx(1).deep(3));
+}
+
+//==== c14_union
+union Tr<T> { Leaf(T), Node(Box<Tr<Option<T>>>) }    //~ recursive-type
+fn main() {
+    var t: Tr<i32> = Leaf(1);
+    print(1);
+}
+
+//==== l5_vec
+fn pick<T>(x: &Vec<&T>, d: &T) -> &T from x | d => d;
+fn main() {
+    var a = "q";
+    var v = Vec[&a];
+    print(pick(&v, "z"));    //~ not-supported
+}
+
+//==== l5_struct
+struct H<T> { x: Option<&T>; }    //~ not-supported
+fn main() {
+    var m = Map["a": "x"];
+    var h = H { x: m.get("a") };
+    print(h.x);
+}

@@ -1,0 +1,8 @@
+// The import forms of std.ds: one name, and an alias. A program with its own UnionFind and no import is left alone.
+import std.ds.UnionFind syn Groups;
+
+fn main() {
+    mut g = Groups(3);
+    g.union(0, 2);
+    print(g.same?(0, 2), g.count);
+}

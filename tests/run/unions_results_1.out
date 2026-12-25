@@ -1,0 +1,41 @@
+true false false Some(40) None
+Some(2) None Some(4) None
+Some(9) Some(4) Some(1) 7 Some((4, "x"))
+Some(2) (Some(1), Some("one"))
+Some(5) None
+None Some(8)
+Some(1) Some(42)
+Some(5) Some("Robin")
+true false false true
+Ok(20) Err("not a number: x")
+Ok(2) Err(16)
+Ok(2)
+Some("not a number: z") None 0
+Ok(5) Ok(6)
+Ok(Some(2))
+1
+Some(1) None [Some(5), None]
+Some(6) 2
+5
+hit the boss for 25
+hit 2 for 7
+big heal
+heal
+enrage
+true false false
+12
+4 hit 1 for 99
+Hit(target: 3, damage: 9) Heal(3) Enrage
+true false true
+angry
+Heal(2)
+hi
+Say(text: "hi") false
+North 0 East
+East 1 South
+South 2 West
+West 3 North
+true true true true
+404 200 Some(Ok) None Some(South)
+west
+fine

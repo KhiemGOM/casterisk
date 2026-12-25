@@ -1,0 +1,169 @@
+// A generic hash table written in C* (docs/native_plan.md, N2e): open addressing, linear probing, tombstones.
+// The one primitive it needs is `native fn hash_key`.
+native fn hash_key<K impl Key>(k: &K) -> u64;
+
+// `Vec[None; n]` needs `Clone` in Rust, which a type argument does not have, so the empty slots are built by hand.
+fn nones<T>(n: usize) -> Vec<Option<T>> {
+    mut out: Vec<Option<T>> = Vec[];
+    mut i = 0usize;
+    while i < n { out.push(None); i += 1; }
+    return out;
+}
+
+class HTable<K impl Key, V> {
+    keys: Vec<Option<K>>;
+    vals: Vec<Option<V>>;
+    state: Vec<u8>;       // 0 empty, 1 full, 2 removed
+    live: usize;          // full slots
+    used: usize;          // full and removed slots
+
+    pub fn HTable.new() -> HTable<K, V> {
+        return HTable { keys: nones(8), vals: nones(8), state: Vec[0u8; 8], live: 0, used: 0 };
+    }
+    pub fn len(&self) -> usize {
+        return self.live;
+    }
+    // The slot that holds `k`, or the slot where it goes (the first removed one on the way, else the empty one).
+    fn slot_of(&self, k: &K) -> usize {
+        var cap = self.state.len();
+        mut i = 0usize;
+        mut first_removed = cap;
+        trust {
+            i = as<usize>(hash_key(k) % as<u64>(cap));
+            while self.state[i] != 0 {
+                if self.state[i] == 2 {
+                    if first_removed == cap { first_removed = i; }
+                } else if var Some(existing) = &self.keys[i] {
+                    if existing == k { return i; }
+                }
+                i = (i + 1) % cap;
+            }
+        }
+        if first_removed != cap { return first_removed; }
+        return i;
+    }
+    pub fn has?(&self, k: &K) -> bool {
+        var i = .slot_of(k);
+        trust { return self.state[i] == 1; }
+    }
+    pub fn get(&self, k: &K) -> Option<&V> {
+        var i = .slot_of(k);
+        trust {
+            if self.state[i] != 1 { return None; }
+            if var Some(v) = &self.vals[i] { return Some(v); }
+        }
+        return None;
+    }
+    // Gives the old value back when the key was there.
+    pub fn insert(&mut self, k: K, v: V) -> Option<V> {
+        if (self.used + 1) * 2 > self.state.len() { .grow(); }
+        var i = .slot_of(&k);
+        trust {
+            var was = self.state[i];
+            if was == 1 {
+                self.keys[i] = Some(k);
+                return replace(&mut self.vals[i], Some(v));
+            }
+            if was == 0 { self.used += 1; }
+            self.live += 1;
+            self.keys[i] = Some(k);
+            self.vals[i] = Some(v);
+            self.state[i] = 1;
+        }
+        return None;
+    }
+    pub fn remove(&mut self, k: &K) -> Option<V> {
+        var i = .slot_of(k);
+        trust {
+            if self.state[i] != 1 { return None; }
+            self.state[i] = 2;
+            self.live -= 1;
+            self.keys[i] = None;
+            return self.vals[i].take();
+        }
+    }
+    fn grow(&mut self) {
+        var cap = if self.live * 4 >= self.state.len() { self.state.len() * 2 } else { self.state.len() };
+        mut old_keys = replace(&mut self.keys, nones(cap));
+        mut old_vals = replace(&mut self.vals, nones(cap));
+        var old_state = replace(&mut self.state, Vec[0u8; cap]);
+        self.live = 0;
+        self.used = 0;
+        mut j = 0usize;
+        while j < old_state.len() {
+            trust {
+                if old_state[j] == 1 {
+                    var k = old_keys[j].take();
+                    var v = old_vals[j].take();
+                    if var Some(key) = k {
+                        if var Some(val) = v { .insert(key, val); }
+                    }
+                }
+            }
+            j += 1;
+        }
+    }
+}
+
+class Pair { a: i32; b: i32; fn == => default; }
+
+fn main() {
+    // the basics: numbers
+    mut t: HTable<i32, str> = HTable.new();
+    print(t.len(), t.has?(&1));
+    print(t.insert(1, "one"));
+    print(t.insert(2, "two"));
+    print(t.len(), t.has?(&1), t.has?(&3));
+    print(t.get(&2));
+    print(t.get(&9));
+    // overwrite gives the old value back and keeps the size
+    print(t.insert(1, "uno"), t.len(), t.get(&1));
+
+    // growing: many keys, all still there
+    mut big: HTable<i64, i64> = HTable.new();
+    mut i = 0i64;
+    while i < 1000 { big.insert(i * 31, i); i += 1; }
+    mut ok = true;
+    i = 0;
+    while i < 1000 {
+        if big.get(&(i * 31)) != Some(&i) { ok = false; }
+        i += 1;
+    }
+    print(big.len(), ok, big.has?(&1), big.has?(&(-31)));
+
+    // remove: gone, size down, remove again gives None, and the key can come back
+    print(big.remove(&31), big.len(), big.has?(&31));
+    print(big.remove(&31), big.remove(&5));
+    big.insert(31, 99);
+    print(big.get(&31), big.len());
+
+    // many removes and inserts do not fill the table with removed slots
+    mut churn: HTable<i32, i32> = HTable.new();
+    mut n = 0;
+    while n < 5000 {
+        churn.insert(n, n);
+        churn.remove(&n);
+        n += 1;
+    }
+    churn.insert(7, 7);
+    print(churn.len(), churn.get(&7), churn.has?(&1234));
+
+    // other key types: text, tuple, Vec, class, bool
+    mut words: HTable<str, usize> = HTable.new();
+    words.insert("apple", 5);
+    words.insert("fig", 3);
+    print(words.get("apple"), words.has?("fig"), words.has?("kiwi"));
+    mut cells: HTable<(i32, i32), char> = HTable.new();
+    cells.insert((1, 2), 'x');
+    print(cells.get(&(1, 2)), cells.get(&(2, 1)));
+    mut lists: HTable<Vec<i32>, i32> = HTable.new();
+    lists.insert(Vec[1, 2], 12);
+    print(lists.get(&Vec[1, 2]), lists.get(&Vec[2, 1]));
+    mut pairs: HTable<Pair, bool> = HTable.new();
+    pairs.insert(Pair { a: 1, b: 2 }, true);
+    print(pairs.get(&Pair { a: 1, b: 2 }), pairs.get(&Pair { a: 2, b: 1 }));
+    mut flags: HTable<bool, i32> = HTable.new();
+    flags.insert(true, 1);
+    flags.insert(false, 0);
+    print(flags.len(), flags.get(&true));
+}

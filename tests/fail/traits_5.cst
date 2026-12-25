@@ -1,0 +1,370 @@
+// Mistakes of the kind "traits". Every marked line is an error, and no other line is.
+import std.random.*;
+import std.thread.*;
+
+// case: rs_range_search_wrong
+// impl: range and search lines in std
+// What the range and search lines refuse.
+class Blob { x: i32; fn Blob(x: i32) => default; }
+
+fn case_not_a_range() {
+    mut v = Vec[1, 2, 3];
+    var x = v.remove.range(1);    //~ missing-trait
+}
+
+fn case_range_of_other_type() {
+    mut v = Vec[1, 2, 3];
+    var a: i32 = 1;
+    var x = v.remove.range(a..2);    //~ missing-trait
+}
+
+fn case_range_array() {
+    mut v = [1, 2, 3];
+    var x = v.remove.range(0..1);    //~ no-method
+}
+
+fn case_replace_wrong_items() {
+    mut v = Vec[1, 2, 3];
+    var x = v.replace.range(0..1, &["a"]);    //~ type-mismatch
+}
+
+fn case_find_no_order() {
+    var v = Vec[Blob(1)];
+    var x = v.find.binary(&Blob(1));    //~ missing-trait
+}
+
+fn case_find_wrong_type() {
+    var v = Vec[1, 2];
+    var x = v.find.binary("a");    //~ type-mismatch
+}
+
+fn case_first_not_bool() {
+    var v = Vec[1, 2];
+    var x = v.find.binary.first(fn(x) => 3);    //~ type-mismatch
+}
+
+class Mine impl Span<usize> { }    //~ not-supported
+
+
+// case: rx_get_args
+const R = Regex("(a)");
+
+fn case_rx_get_args() {
+    var Some(m) = "a".matches.parts(&R).first() else { return; };
+    print(m.get());   //~ no-match
+}
+
+// case: rx_matches_args
+fn case_rx_matches_args() {
+    print(&"a".matches().collect());   //~ wrong-argument-count
+}
+
+
+// case: rz_regex_cast_bound
+// Only a text has `Cast<Regex>`: a number does not.
+fn good<T impl Cast<Regex>>(v: T) -> bool => cast<Regex>(v).to.option().some?();
+
+fn case_rz_regex_cast_bound() {
+    print(good(5));   //~ missing-trait
+}
+
+// case: sd_sort_decimals_wrong
+// impl: sort on decimals
+// Decimals sort, but what has no order still does not.
+class Blob2 { x: f64; fn Blob2(x: f64) => default; }
+
+fn case_class_without_order() {
+    mut d = Vec[Blob2(2.0), Blob2(1.0)];
+    d.sort();    //~ missing-trait
+}
+
+fn case_key_without_order() {
+    mut d = Vec[1.0, 2.0];
+    d.sort.by_key(fn(x) => Blob2(*x));    //~ missing-trait
+}
+
+fn case_not_mutable() {
+    var d = Vec[1.0, 2.0];
+    d.sort();    //~ not-mutable
+}
+
+fn case_sort_gives_nothing() {
+    mut d = Vec[1.0, 2.0];
+    var x = d.sort();    //~ gives-nothing
+}
+
+// A sorted set still needs a full order: a decimal has none.
+fn case_sorted_set() {
+    mut s: SortedSet<f64> = SortedSet[];    //~ bad-key
+    s.insert(1.0);
+}
+
+
+// case: sl_sort_lines_wrong
+// impl: sort lines in std
+// What the sort lines refuse.
+class Blob3 { x: i32; fn Blob3(x: i32) => default; }
+
+fn case_no_order() {
+    mut d = Vec[Blob3(2), Blob3(1)];
+    d.sort();    //~ missing-trait
+}
+
+fn case_max_no_order() {
+    var d = Vec[Blob3(2), Blob3(1)];
+    var most = d.max();    //~ missing-trait
+}
+
+fn case_no_bound<T>(v: &mut Vec<T>) {
+    v.sort();    //~ missing-trait
+}
+
+fn case_unknown_name() {
+    mut v = Vec[2, 1];
+    v.sort(down?: true);    //~ unknown-name
+}
+
+fn case_name_twice() {
+    mut v = Vec[2, 1];
+    v.sort(desc?: true, desc?: false);    //~ name-taken
+}
+
+fn case_wrong_type() {
+    mut v = Vec[2, 1];
+    v.sort(desc?: 1);    //~ type-mismatch
+}
+
+fn case_by_position() {
+    mut v = Vec[2, 1];
+    v.sort(true);    //~ wrong-argument-count
+}
+
+fn case_named_on_a_method_without() {
+    var v = Vec[2, 1];
+    print(v.max(desc?: true));    //~ unknown-name
+}
+
+fn case_nth_position() {
+    mut v = Vec[2, 1];
+    var i: i32 = 0;
+    print(v.sort.nth(i));    //~ type-mismatch
+}
+
+fn case_not_mutable2() {
+    var v = Vec[2, 1];
+    v.sort(desc?: true);    //~ not-mutable
+}
+
+
+// case: tc_condition_wrong
+// A trait under a condition: the type argument must fit, and the block must write the methods of its trait.
+trait Drawable { fn draw(&self) -> str; }
+trait Named { fn name(&self) -> str; }
+class Stack<T> {
+    pub items: Vec<T>;
+}
+Stack<T impl Drawable> impl Drawable {
+    fn draw(&self) -> str => "s";
+}
+class Heap2<T> {
+    pub items: Vec<T>;
+}
+Heap2<T impl Drawable> impl Named {    //~ missing-method
+}
+fn show<D impl Drawable>(d: &D) -> str => d.draw();
+fn case_tc_condition_wrong() {
+    var s = Stack { items: Vec["a"] };
+    print(show(&s));    //~ missing-trait
+}
+
+// case: th_send_wrong
+// What cannot go to another thread, and the types of a call (docs/core_sig_plan.md, C21).
+
+fn on_thread<T impl Send>(value: T) -> T => value;
+fn both<T impl Sync>(value: &T) { }
+fn make<T impl Default>() -> T => T.default();
+union Holder { Full(it: Shared<i32>), Empty }
+
+fn any_type<T>(value: T) {
+    var job = thread.spawn(fn(; value) => print(1));    //~ missing-trait
+}
+
+// Each function here is one case.
+fn case_1() {
+    var one = on_thread(Shared(1));    //~ missing-trait
+}
+fn case_2() {
+    var text = "abc";
+    var two = on_thread(&text);    //~ missing-trait
+}
+fn case_3() {
+    var three = on_thread(Holder.Full(Shared(1)));    //~ missing-trait
+}
+fn case_4() {
+    var four = on_thread(Vec[Some(Shared(1))]);    //~ missing-trait
+}
+fn case_5() {
+    var (send, receive) = channel<i32>();
+    both(&receive);    //~ missing-trait
+}
+fn case_6() {
+    var (a, b) = channel<Shared<i32>>();    //~ missing-trait
+}
+fn case_7() {
+    var five = make<i32, i32>();    //~ wrong-argument-count
+}
+fn case_8() {
+    var six: str = make<i32>();    //~ type-mismatch
+}
+fn case_9() {
+    var seven = Atomic(true).add(true);    //~ missing-trait
+}
+fn case_10() {
+    var eight = Lock(1).frob();    //~ no-method
+}
+fn case_11() {
+    var (send, receive) = channel<i32>();
+    var nine = send.send(1, 2);    //~ wrong-argument-count
+}
+
+
+// case: tp_class
+// `arbitrary` makes numbers, `bool`, `char`, `str`, `Vec`, `Option` and tuples. A class is built by hand.
+class Point {
+    x: i32;
+    fn Point(x: i32) => Point { x };
+}
+
+test fn moves() {
+    var p = arbitrary<Point>();    //~ missing-trait
+    assert!(true);
+}
+
+
+// case: tp_parent_trait_self_wrong
+// A method that takes or gives the class itself is about the parent, so a child does not get that trait from it.
+trait Same { fn same(&self, other: &Self) -> bool; }
+trait Fresh { fn fresh() -> Self; }
+open class Animal impl Same, Fresh {
+    age: i32;
+    fn same(&self, other: &Self) -> bool => .age == other.age;
+    fn fresh() -> Self => Animal { age: 0 };
+}
+class Dog inher Animal { }
+fn both2<T impl Same>(a: &T, b: &T) -> bool => a.same(b);
+fn new<T impl Fresh>(x: &T) -> T => T.fresh();
+fn one() {
+    var d = Dog { Animal { age: 1 }... };
+    print(both2(&d, &d));    //~ missing-trait
+}
+fn two() {
+    var d = Dog { Animal { age: 1 }... };
+    var e = new(&d);        //~ missing-trait
+}
+fn case_tp_parent_trait_self_wrong() { one(); two(); }
+
+// case: ts_trait_on_struct_wrong
+// A trait on a `struct` or a union: the block writes the methods of the trait and nothing else.
+trait Named2 { fn name(&self) -> str; }
+struct Point2 { x: i32; y: i32; }
+union Shape { Circle(i32), Dot }
+struct Plain { n: i32; }
+Point2 impl Named2 { }    //~ missing-method
+Shape impl Named2 {
+    fn name(&self) -> str => "s";
+    fn other(&self) -> i32 => 1;    //~ wrong-kind
+}
+fn show2<N impl Named2>(n: &N) -> str => n.name();
+fn case_ts_trait_on_struct_wrong() {
+    print(show2(&Plain(1)));    //~ missing-trait
+}
+
+// case: tv_trait_on_list_wrong
+// A trait on a list: the block holds the methods of the trait, and the items must fit its condition.
+trait Drawable2 {
+    fn draw(&self) -> str;
+}
+trait Sized2 {
+    fn size(&self) -> usize;
+}
+i32 impl Drawable2 { fn draw(&self) -> str => f"<{self}>"; }
+Vec<T impl Drawable2> impl Drawable2 {
+    fn draw(&self) -> str => "list";
+    fn other(&self) -> i32 => 1;  //~ wrong-kind
+}
+Option<T impl Drawable2> impl Sized2 { }  //~ missing-method
+fn show3<D impl Drawable2>(d: &D) -> str => d.draw();
+fn by_bound() -> str {
+    var words = ["a", "b"];
+    show3(&words)  //~ missing-trait
+}
+fn by_method() -> str {
+    var words = ["a", "b"];
+    words.draw()  //~ missing-trait
+}
+// A method that changes the list needs a list that can grow. One with a fixed size does not have the trait.
+trait Resets {
+    fn reset(&mut self);
+}
+Vec<T> impl Resets {
+    fn reset(&mut self) { self.clear(); }
+}
+fn reset_it<R impl Resets>(r: &mut R) { r.reset(); }
+fn fixed_size() {
+    mut a = [1, 2, 3];
+    reset_it(&mut a);  //~ missing-trait
+}
+// The block names the type arguments of the type, and the trait is one of the program. A trait with type arguments
+// is checked as on a class.
+trait Holds<X> {
+    fn held(&self) -> X;
+}
+Result<T> impl Drawable2 { }  //~ wrong-argument-count
+Result<T, E> impl Holds<usize> { }  //~ missing-method
+Option<T> impl Holds<usize> {
+    fn held(&self) -> i32 => 1;  //~ type-mismatch
+}
+fn ask<H impl Holds<str>>(h: &H) -> str => h.held();
+fn wrong_argument() -> str {
+    var maybe: Option<i32> = Some(1);
+    ask(&maybe)  //~ missing-trait
+}
+Vec<T> impl Default { }  //~ not-owned
+fn case_tv_trait_on_list_wrong() {
+    print(by_bound(), by_method());
+    fixed_size();
+    print(wrong_argument());
+}
+
+// case: vs_lerp_wrong
+// `lerp` and `mean` need a type that a decimal, or another `Field`, can scale (section 5, "Algebra").
+class Step impl Copy, Zero {
+    n: i32;
+
+    fn zero() -> Self => Step(0);
+    fn +(&self, other: &Step) -> Step => Step(.n + other.n);
+    fn -(&self, other: &Step) -> Step => Step(.n - other.n);
+    fn *(&self, times: i32) -> Step => Step(.n * times);
+}
+
+class Plain2 impl Copy { n: f64; }
+
+fn whole() {
+    print(lerp(1, 5, 2));    //~ missing-trait
+}
+
+fn steps() {
+    print(lerp(Step(1), Step(5), 2).n);    //~ missing-trait
+}
+
+fn plain() {
+    print(lerp(Plain2(1.0), Plain2(2.0), 0.5).n);    //~ missing-trait
+}
+
+fn whole_mean() {
+    print(mean(&[1, 2, 3]));    //~ no-match
+}
+
+fn case_vs_lerp_wrong() { whole(); steps(); plain(); whole_mean(); }
+
+fn main() { }

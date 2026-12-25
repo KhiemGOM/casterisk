@@ -1,0 +1,185 @@
+// Mistakes of the kind "other". Every marked line is an error, and no other line is.
+import std.files.*;
+
+// case: as_keyword_name
+fn case_as_keyword_name() {
+    var as = 5;    //~ syntax
+}
+
+// case: as_less_needs_brackets
+// `n as i64 < limit`: the `<` could start types, so the cast needs brackets. An array turns into a `Vec` only.
+fn case_as_less_needs_brackets() {
+    var n = 3;
+    var limit: i64 = 10;
+    if n as i64 < limit { print(1); }    //~ syntax
+}
+
+fn other() {
+    var array = [1, 2, 3];
+    var table = array as Map<str, i32>;    //~ not-supported
+}
+
+// case: ca_variable
+fn roll(const sides: i32) -> i32 => sides;
+fn case_ca_variable() {
+    var n = 6;
+    print(roll(n));    //~ not-const
+}
+
+// case: cf_not_const_fn
+fn plain(n: i64) -> i64 => n + 1;
+const X = plain(3);    //~ not-const
+fn case_cf_not_const_fn() { print(X); }
+
+// case: cf_runtime_arg
+const fn sq(n: i64) -> i64 => n * n;
+fn roll2(const sides: i64) -> i64 => sides;
+fn case_cf_runtime_arg() {
+    var n = 3;
+    print(roll2(sq(n)));    //~ not-const
+}
+
+// case: cf_too_deep
+const fn loop_forever(n: i64) -> i64 => loop_forever(n + 1);    //~ not-const
+const X2 = loop_forever(0);
+fn case_cf_too_deep() { print(X2); }
+
+// case: cx_assert_false
+const fn sq2(n: i64) -> i64 => n * n;
+fn case_cx_assert_false() {
+    assert!(sq2(3) == 8);    //~ assert-false
+}
+
+// case: dc_for_variant_not_iterator
+class Bag {
+    n: i32;
+
+    cat fn iter {
+        fn &(&self) -> i32 => .n;    //~ bad-variant
+    }
+}
+
+fn case_dc_for_variant_not_iterator() {
+    var b = Bag(1);
+    for x in &b { print(x); }    //~ not-supported
+}
+
+// case: ga_not_a_parameter
+Vec<T> syn Bad<i32>;  //~ syntax
+
+
+// case: hand_up_none_in_result
+fn half(n: i32) -> Option<i32> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn quarter(n: i32) -> Result<i32, str> {
+    var h = half(n)^;    //~ cannot-hand-up
+    Ok(h / 2)    //~ type-mismatch
+}
+
+fn case_hand_up_none_in_result() {
+    print(quarter(8));
+}
+
+// case: i_struct_inher
+struct Q {
+    x: i32;
+}
+
+struct P inher Q {    //~ syntax
+    y: i32;
+}
+
+
+// case: lambda_list_call_changes_type
+fn case_lambda_list_call_changes_type() {
+    var nums = Vec[1, 2];
+    var f = fn(; nums.len()) => nums;    //~ bad-list-entry
+    print(f());    //~ type-mismatch
+}
+
+// case: lambda_list_constant
+const LIMIT = 3;
+
+fn case_lambda_list_constant() {
+    var f = fn(x: i32; LIMIT) => x + LIMIT;    //~ bad-list-entry
+    print(f(1));    //~ type-mismatch
+}
+
+// case: lambda_list_function
+fn double(x: i32) -> i32 => x * 2;
+
+fn case_lambda_list_function() {
+    var f = fn(x: i32; double) => double(x);    //~ bad-list-entry
+    print(f(1));    //~ type-mismatch
+}
+
+// case: lambda_list_missing
+fn case_lambda_list_missing() {
+    var bonus = 10;
+    var extra = 1;
+    var f = fn(x: i32; bonus) => x + bonus + extra;    //~ not-in-list
+    print(f(1));    //~ type-mismatch
+}
+
+// case: lf_move_fn_local
+// There is no move: a lambda says what it owns with its list (spec section 3).
+fn case_lf_move_fn_local() {
+    var f: move fn(i32) = fn(x) => print(x);    //~ syntax
+}
+
+// case: lib_file_embed_later
+// file.embed needs the file next to the C* file while compiling (LB13b; this test pinned not-supported before).
+fn case_lib_file_embed_later() {
+    var t = file.embed("no_such_level.txt");    //~ no-file
+}
+
+// case: loop_as_name
+fn loop() {    //~ syntax
+    print(1);
+}
+
+fn case_loop_as_name() {
+    print(2);
+}
+
+// case: lz_counts_float
+fn case_lz_counts_float() {
+    var v = Vec[1.5, 2.5];
+    var c = v.counts(); //~ bad-key
+    print(&c.len());
+}
+
+// case: lz_group_key_float
+fn case_lz_group_key_float() {
+    var v = Vec[1, 2, 3];
+    var g = v.group.by_key(fn(x) => 0.5); //~ bad-key
+    print(&g.len());
+}
+
+// case: lz_collect_all_plain
+fn case_lz_collect_all_plain() {
+    var v = Vec[1, 2, 3];
+    print(&v.iter().collect.all()); //~ type-mismatch
+}
+
+// case: lz_scan_type
+fn case_lz_scan_type() {
+    var v = Vec[1, 2, 3];
+    print(&v.scan("a", fn(t, x) => t + x).count()); //~ type-mismatch
+}
+
+// case: lz_combinations_args
+fn case_lz_combinations_args() {
+    var v = Vec[1, 2, 3];
+    print(&v.combinations().count()); //~ wrong-argument-count
+}
+
+// case: lz_pairs_args
+fn case_lz_pairs_args() {
+    var v = Vec[1, 2, 3];
+    print(&v.pairs(2).count()); //~ wrong-argument-count
+}
+
+fn main() { }

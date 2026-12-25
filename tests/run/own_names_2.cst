@@ -1,0 +1,188 @@
+// Own names. Each case prints its own lines, in the order of `main`.
+
+// case: algebra_near_names
+// GB5 S5
+// A name of the program that only starts like a library trait (`Adder`, `Zeroth`) does not hide the library trait.
+trait Adder { fn add_to(&self, n: i32) -> i32; }
+class Step impl Adder {
+    pub by: i32;
+    fn add_to(&self, n: i32) -> i32 => n + .by;
+}
+class Zeroth { pub n: i32; }
+fn twice<T impl Add impl Copy>(a: T) -> T => a + a;
+fn total<T impl AddMonoid impl Copy>(items: &[T]) -> T {
+    mut out = T.zero();
+    for item in items { out = out + item; }
+    out
+}
+fn algebra_near_names_case() {
+    print(twice(4));
+    print(Step { by: 2 }.add_to(5));
+    print(total(&[1, 2, 3]));
+    print(Zeroth { n: 1 }.n);
+}
+
+// case: own_error_and_optional
+// A program may write its own class called `Error` or `Optional`. The library gives such a class nothing: no `message`
+// is added to it or to the classes below it.
+open class Error { pub code: i32; }
+
+class Bad inher Error { }
+
+open class Loud inher Error {
+    pub open fn message(&self) -> str => f"loud {self.code}";
+}
+
+class Louder inher Loud { }
+
+cat geo {
+    pub open class Error {
+        pub open fn message(&self) -> str => f"geo";
+    }
+    pub class Lost inher Error { }
+}
+
+class Far inher geo.Error { }
+
+class Optional<T> { pub item: T; }
+
+fn own_error_and_optional_case() {
+    var b = Bad(4);
+    print(b.code);
+    print(&Louder(7).message());
+    print(&geo.Lost().message());
+    print(&Far().message());
+    var o: Optional<i32> = Optional<i32>(3);
+    print(o.item);
+}
+
+// case: own_trait_iterator_argument
+// GB5 S6
+// A trait of the program may be called `Iterator`. As the type of an argument, `impl Iterator<i32>` then means the
+// program's trait, as `impl` of any other trait does.
+trait Iterator<T> { fn peek(&self) -> T; }
+class One impl Iterator<i32> {
+    pub n: i32;
+    fn peek(&self) -> i32 => .n;
+}
+fn look(it: &impl Iterator<i32>) -> i32 => it.peek();
+fn take(it: impl Iterator<i32>) -> i32 => it.peek() + 1;
+fn own_trait_iterator_argument_case() {
+    var o = One { n: 7 };
+    print(look(&o));
+    print(take(o));
+}
+
+// case: own_name_beside_library
+// A program may give a library name to something of its own, and still use library classes that do not need that name.
+trait Has<T> { fn holds(&self, item: &T) -> bool; }
+class Evens impl Has<i32> {
+    fn Evens() => default;
+    fn holds(&self, item: &i32) -> bool => item % 2 == 0;
+}
+class Pool {
+    pub n: i32;
+}
+fn own_name_beside_library_case() {
+    mut d: Deque<i32> = Deque();
+    d.push(4);
+    mut h: Heap<i32> = Heap();
+    h.push(3);
+    print(Evens().holds(&4), d.len(), h.len(), Pool { n: 2 }.n);
+}
+
+// case: own_name_and_library_name
+// A name of the program and the same name of the library both live: library text has a scope of its own.
+trait Default { fn make() -> Self; }
+trait Key { fn key(&self) -> i32; }
+trait Has2<T> { fn has_it(&self, t: T) -> bool; }
+class Pool2 {
+    pub n: i32;
+}
+class Tag impl Default, Key, Has2<i32> {
+    pub n: i32;
+    fn make() -> Self => Tag { n: 7 };
+    fn key(&self) -> i32 => self.n;
+    fn has_it(&self, t: i32) -> bool => t == self.n;
+}
+fn keyed<K impl Key>(k: &K) -> i32 => k.key();
+
+fn own_name_and_library_name_case() {
+    mut m: Map<str, i32> = Map();
+    m.insert("a", 1);
+    mut s: Set<i32> = Set[1, 2];
+    mut l: List<i32> = List();
+    l.push(1);
+    var t = Tag.make();
+    print(m.len(), s.len(), l.len(), Pool2 { n: 1 }.n);
+    print(t.key(), t.has_it(7), keyed(&t), s.has?(&2), m.get("a"));
+}
+
+// case: library_name_inside_cat
+// A name inside a `cat` or a class of the program has a longer name. It takes no name of the library.
+cat geo2 {
+    pub class Map { pub size: i32; }
+    pub trait Key { fn id(&self) -> i32; }
+    pub fn area(m: &Map) -> i32 => m.size * 2;
+    pub fn gcd(a: i32, b: i32) -> i32 => a + b;
+}
+class Shape {
+    pub n: i32;
+    fn len(&self) -> i32 => self.n;
+    fn gcd(&self, o: i32) -> i32 => o;
+}
+fn library_name_inside_cat_case() {
+    mut m: Map<str, i32> = Map();
+    m.insert("a", 1);
+    var g = geo2.Map { size: 4 };
+    var words = ["a", "b", "a"];
+    var text = "class Set { fn lcm }";
+    print(m.len(), geo2.area(&g), words.counts().len(), Shape { n: 3 }.len(), gcd(12, 18), geo2.gcd(1, 2), lcm(4, 6), text.len());
+}
+
+// case: own_writer_beside_std
+// A program with its own trait `Writer`: `print(.., to: ..)` still finds the one of std (docs/core_sig_plan.md, C26).
+trait Writer { fn pen(&self) -> str; }
+class Author impl Writer { fn pen(&self) -> str => "blue"; }
+fn own_writer_beside_std_case() {
+    mut text = "";
+    print("a", 1, to: &mut text);
+    print(Author().pen(), &text, end: "");
+}
+
+// case: two_traits_one_name
+// Two traits that each ask for a method of the same name: one reads, the other changes (docs/core_sig_plan.md, C26).
+trait Reads { fn mark(&self, n: i32) -> i32; }
+trait Changes { fn mark(&mut self, text: &str); }
+class Pen impl Changes, Reads {
+    used: i32;
+    pub fn mark(&self, n: i32) -> i32 => n + self.used;
+    pub fn mark(&mut self, text: &str) { .used += text.len() as i32; }
+}
+str impl Reads { fn mark(&self, n: i32) -> i32 => n; }
+str impl Changes { fn mark(&mut self, text: &str) { self.push(text); } }
+class Twice { n: i32; pub fn go(&self) -> i32 => .n; pub fn go(&mut self, by: i32) { .n += by; } }
+fn two_traits_one_name_case() {
+    mut pen = Pen(1);
+    pen.mark("abc");
+    print(pen.mark(10));
+    mut text = "x";
+    text.mark("yz");
+    print(&text, text.mark(5));
+    mut two = Twice(3);
+    two.go(4);
+    print(two.go());
+    var still = Pen(7);
+    print(still.mark(1));
+}
+
+fn main() {
+    algebra_near_names_case();
+    own_error_and_optional_case();
+    own_trait_iterator_argument_case();
+    own_name_beside_library_case();
+    own_name_and_library_name_case();
+    library_name_inside_cat_case();
+    own_writer_beside_std_case();
+    two_traits_one_name_case();
+}

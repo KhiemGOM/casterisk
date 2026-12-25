@@ -1,0 +1,21 @@
+//==== warnings_come_once
+2_messages_once.cst:16: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
+2_messages_once.cst:17: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
+2_messages_once.cst:18: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
+2_messages_once.cst:19: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
+6
+3 9
+10
+exit 0
+//==== error_deep_in_a_chain
+2_messages_once.cst:25: error[no-method]: `P` has no method `nope`
+2_messages_once.cst:26: error[unknown-name]: there is no variable called `missing`
+2_messages_once.cst:27: error[no-method]: `P` has no method `nope`
+exit 1
+//==== error_in_a_lambda_in_a_chain
+2_messages_once.cst:33: error[unknown-name]: there is no variable called `nope1`
+2_messages_once.cst:34: error[unknown-name]: there is no function called `nope2`
+exit 1
+//==== types_that_come_late
+2_messages_once.cst:41: error[literal-too-big]: `300` does not fit in `u8`; use a type that is big enough, such as `var x: i64 = ...`
+exit 1

@@ -1,0 +1,29 @@
+// Program 10 of docs/programs.md: errors joined with `|`, matching on the error's class.
+class Missing inher Error { pub key: str; }
+class BadNumber inher Error { pub key: str; }
+
+fn number(settings: &Map<str, str>, key: &str) -> Result<i32, Missing | BadNumber> {
+    var text = settings.get(key).to.result(Missing(key.clone()))^;
+    var Ok(value) = text.cast<i32>() else { return Err(BadNumber(key.clone())); };
+    Ok(value)
+}
+
+fn area(settings: &Map<str, str>) -> Result<i32, Missing | BadNumber> {
+    var width = number(settings, "width")^;
+    var height = number(settings, "height")^;
+    Ok(width * height)
+}
+
+fn show(settings: Map<str, str>) {
+    match area(&settings) {
+        var Ok(size) => print(size),
+        var Err(e: Missing) => print(f"missing {e.key}"),
+        var Err(e: BadNumber) => print(f"{e.key} is not a number"),
+    }
+}
+
+fn main() {
+    show(Map["width": "4", "height": "5"]);     // 20
+    show(Map["width": "4"]);                      // missing height
+    show(Map["width": "x", "height": "5"]);     // width is not a number
+}

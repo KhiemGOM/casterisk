@@ -1,0 +1,47 @@
+[1, 2, 3] [3, 1, 2]
+[2, 3, 1] [1, 2, 3] [3, 1, 2]
+[1, 2, 3, 9] 3
+8 8 4
+b a
+6 101 7 1
+false
+[1, 2, 3] [1, 2, 3] [3, 2, 1] [3, 1, 2]
+[3, 2, 1] [3, 2, 1]
+[3, 2, 1] [3, 2, 1]
+[2, 3, 1] [2, 3, 1]
+[0, 1, 2, 3] 5
+[1, 2]
+7 4 7 5
+Rex barks Rex barks! Rex barks!
+Rex barks Rex barks! Rex barks!
+Bub speaks Bub speaks!
+Rex barks Rex barks!
+Rex barks Rex barks!
+Bub speaks Bub speaks!
+meow meow!
+5 6
+a c
+machine 7 machine 7!
+square 4 square 4!
+number 3 text bone cat 103
+number 2 number 2 text egg text egg
+number 5 text fish number 7 number 7
+number 1, text milk, cat 527
+number 9 text tea
+2 None Some(5) Some(1)
+short 3 long three
+Some(42) Some(40) Some(43) Some(40)
+Some(2) Some(1) 0.5
+Some(2) Some(-1)
+cat 1
+i32: 5 by 2 i32: 5 to x
+str: a true str: ab
+point 5 point left point: point 6 point: point right
+coin: coin 5 coin: coin up
+vec: 3 items by 5 vec: 1 items to up
+6 1.5 9 3 18 27
+0 true 1 2 true 7 3
+Kids(kids: [Kids(kids: [])])
+Left(right: Some(Right(left: None)))
+T1[T2[]] T1[T2[]]
+4

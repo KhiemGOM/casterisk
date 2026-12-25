@@ -1,0 +1,30 @@
+Some(V(n: 3))
+None
+None
+None
+Some(3)
+3
+None
+Some(inf)
+M(n: 3)
+None
+Some(M(n: 2))
+V(n: -1)
+V(n: -1)
+V(n: 0.5)
+V(n: 0.5) Some(V(n: 0.5))
+V(n: 2) V(n: 1) Some(V(n: 2)) Some(V(n: 1))
+2 1 Some(2) Some(1)
+V(n: 3) V(n: 1) None
+Bag(items: 3)
+Some(Bag(items: 6))
+6
+Some(P(x: 3))
+Some(P(x: 3.5))
+P(x: 3)
+Some(Q(x: 2)) Q(x: 2)
+None Q(x: 4)
+Some(A(n: 4)) 3
+true
+None
+Some(6)

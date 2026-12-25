@@ -1,0 +1,6 @@
+0
+None
+None
+Some("two")
+Some("one") None
+2 Some((1, "one"))

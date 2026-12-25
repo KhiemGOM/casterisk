@@ -1,0 +1,34 @@
+// The native sorted tree of the runtime crate (cstar_rt::Tree), for the sorted collections of std (native plan, N2d).
+// The class has no bound on the key: a tree made with `with_rule` orders by a rule of your own. `btree_new` makes one that
+// orders by `<`, so it wants a key that has one.
+const native fn vec_into_iter<T>(v: Vec<T>) -> impl $Iter<T>;
+const native fn btree_new<K impl Comparable, V>() -> BTree<K, V>;
+
+native class BTree<K, V> {
+    pub const fn BTree.with_rule(before: $kept fn(&K, &K) -> bool) -> BTree<K, V>;
+    pub const fn len(&self) -> usize;
+    pub const fn insert(&mut self, key: K, value: V) -> Option<V>;
+    pub const fn get(&self, key: &K) -> Option<&V>;
+    pub const fn get_mut(&mut self, key: &K) -> Option<&mut V>;
+    pub const fn remove(&mut self, key: &K) -> Option<V>;
+    pub const fn remove_pair(&mut self, key: &K) -> Option<(K, V)>;
+    pub const fn first(&self) -> Option<(&K, &V)>;
+    pub const fn last(&self) -> Option<(&K, &V)>;
+    pub const fn first_from(&self, key: &K) -> Option<(&K, &V)>;
+    pub const fn first_after(&self, key: &K) -> Option<(&K, &V)>;
+    pub const fn last_before(&self, key: &K) -> Option<(&K, &V)>;
+    pub const fn pop_first(&mut self) -> Option<(K, V)>;
+    pub const fn pop_last(&mut self) -> Option<(K, V)>;
+    pub const fn clear(&mut self);
+    pub const fn split_off(&mut self, key: &K) -> BTree<K, V>;
+    pub const fn entries(&self) -> Vec<(&K, &V)>;
+    pub const fn entries_mut(&mut self) -> Vec<(&K, &mut V)>;
+    pub const fn between(&self, lo: Option<&K>, hi: Option<&K>, incl: bool) -> Vec<(&K, &V)>;
+    pub const fn between_mut(&mut self, lo: Option<&K>, hi: Option<&K>, incl: bool) -> Vec<(&K, &mut V)>;
+    pub const fn drop_where(&mut self, f: fn(&K, &V) -> bool);
+    pub const fn drop_keys_where(&mut self, f: fn(&K) -> bool);
+    pub const fn place(&mut self, key: K, value: V) -> &mut V;
+    pub const fn place_with(&mut self, key: K, f: fn() -> V) -> &mut V;
+    pub const fn less(&self, a: &K, b: &K) -> bool;
+    pub const fn get_two_mut(&mut self, a: &K, b: &K) -> Option<(&mut V, &mut V)>;
+}

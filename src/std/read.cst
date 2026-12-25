@@ -1,0 +1,48 @@
+// Reading input (spec section 10, docs/core_sig_plan.md C25). The Rust of each `native` line is in src/native.rs. It gives
+// `Err(None)` when the input ended, and `Err(Some(text))` for a text that does not fit; nothing is taken then.
+
+pub union ReadError {
+    Ended,
+    WrongValue(str),
+}
+
+fn $read_done<T>(found: Result<T, Option<str>>) -> Result<T, ReadError> {
+    match found {
+        Ok(var value) => { return Ok(value); },
+        Err(Some(var text)) => { return Err(WrongValue(text)); },
+        Err(None) => { return Err(Ended); },
+    }
+}
+
+// The keyboard, or what stands in for it.
+pub cat fn read {
+    native fn $value<T impl $Read>() -> Result<T, Option<str>>;
+    native fn $many<T impl $Read>(n: usize) -> Result<Vec<T>, Option<str>>;
+    native fn $line() -> Result<str, Option<str>>;
+    native fn $ask(question: &str) -> Result<str, Option<str>>;
+    native fn $all() -> Result<str, Option<str>>;
+    // The next value; spaces and new lines before it do not matter.
+    pub fn read<T impl $Read>() -> Result<T, ReadError> => $read_done($value());
+    pub fn many<T impl $Read>(n: usize) -> Result<Vec<T>, ReadError> => $read_done($many(n));
+    pub fn line() -> Result<str, ReadError> => $read_done($line());
+    pub fn line(question: &str) -> Result<str, ReadError> => $read_done($ask(question));
+    pub native fn lines() -> impl $Iter<str>;
+    pub fn all() -> Result<str, ReadError> => $read_done($all());
+}
+
+// The same on a text or a file.
+pub native class Reader {
+    fn clone => delete;
+    // Copies the text.
+    pub fn Reader(text: &str) -> Reader;
+    pub fn Reader(file: std.files.File) -> Reader;
+    fn $value<T impl $Read>(&mut self) -> Result<T, Option<str>>;
+    fn $many<T impl $Read>(&mut self, n: usize) -> Result<Vec<T>, Option<str>>;
+    fn $line(&mut self) -> Result<str, Option<str>>;
+    fn $all(&mut self) -> Result<str, Option<str>>;
+    pub fn read<T impl $Read>(&mut self) -> Result<T, ReadError> => $read_done(.$value());
+    pub fn read.many<T impl $Read>(&mut self, n: usize) -> Result<Vec<T>, ReadError> => $read_done(.$many(n));
+    pub fn read.line(&mut self) -> Result<str, ReadError> => $read_done(.$line());
+    pub fn read.lines(&mut self) -> impl $Iter<str>;
+    pub fn read.all(&mut self) -> Result<str, ReadError> => $read_done(.$all());
+}

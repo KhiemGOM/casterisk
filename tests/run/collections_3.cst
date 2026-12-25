@@ -1,0 +1,366 @@
+// Collections. Each case prints its own lines, in the order of `main`.
+
+// case: map_set
+fn map_set_case!() {
+    mut ages: Map<str, i32> = Map();
+    ages.insert("Minh", 20);
+    ages.insert("Lan", 30);
+    print(ages.get("Minh"), ages.get("Bao"), ages.has?("Lan"), ages.len());
+    ages["Minh"] += 1;
+    print(ages["Minh"]);
+    print(ages.remove("Lan"), ages.remove("Lan"), ages.len(), ages.empty?());
+    print(&ages);
+    mut seen: Set<(i32, i32)> = Set();
+    seen.insert((1, 2));
+    seen.insert((1, 2));
+    print(seen.has?(&(1, 2)), seen.has?(&(2, 1)), seen.len());
+    print(seen.remove(&(1, 2)), seen.empty?());
+}
+
+// case: map_places
+fn lookup!(m: &Map<str, i32>, key: &str) -> i32 {
+    m[key]
+}
+
+fn map_places_case!() {
+    mut groups: Map<str, Vec<i32>> = Map();
+    groups.insert("a", Vec[1]);
+    groups["a"].push(2);
+    groups["a"][0] = 9;
+    groups["a"].sort();
+    var r = &mut groups["a"];
+    r.push(0);
+    print(&groups["a"]);
+    mut pairs: Map<i32, (i32, i32)> = Map();
+    pairs.insert(1, (0, 0));
+    pairs[1].0 = 5;
+    pairs[1].1 += 1;
+    print(pairs[1]);
+    mut ages: Map<str, i32> = Map();
+    ages.insert("x", 3);
+    var name: &str = "x";
+    print(lookup!(&ages, name), ages.get(name), ages.has?(name));
+}
+
+// case: heap_edit
+// Heap: first.&mut() changes the top where it is, and heapify() puts the heap in order again afterwards
+// (spec issue 110). The heap does not see a change in place, so the program says when it is done.
+class Job { cost: i32; name: str; }
+
+fn heap_edit_case!() {
+    mut queue = Heap<Job>.by(fn(a, b) => a.cost < b.cost);
+    queue.push(Job(5, "a"));
+    queue.push(Job(2, "b"));
+    queue.push(Job(8, "c"));
+    if var Some(job) = queue.first.&mut() { job.cost = 10; }
+    queue.heapify();
+    var Some(next) = queue.pop() else { return; };
+    print(next.name, next.cost);
+    print(queue.len());
+    while var Some(job) = queue.pop() { print(job.name, job.cost); }
+}
+
+// case: heap_replace
+// Heap: replace.first(x) takes the top out, puts x in and gives the old top back (spec issue 110, the name is [P]).
+// On an empty heap it only puts x in and gives None.
+fn heap_replace_case() {
+    mut h: Heap<i32> = Heap();
+    h.push.all(&Vec[5, 1, 4]);
+    var old = h.replace.first(9);
+    print(old, &h);
+    mut e: Heap<i32> = Heap();
+    var none = e.replace.first(3);
+    print(none, &e);
+    mut words: Heap<str> = Heap();
+    words.push("pear");
+    words.push("fig");
+    var before = words.replace.first("zebra");
+    print(&before, &words);
+}
+
+// case: heap_class_order
+// Heap<T> where T has == and < (spec issue 109): the class is Comparable, so Heap() works without .by.
+class Task {
+    due: i32;
+    name: str;
+    fn == => default;
+    fn <(&self, other: &Task) -> bool => .due < other.due;
+}
+
+fn heap_class_order_case() {
+    mut h: Heap<Task> = Heap();
+    h.push(Task(3, "c"));
+    h.push(Task(1, "a"));
+    h.push(Task(2, "b"));
+    while var Some(t) = h.pop() { print(t.name); }
+}
+
+// case: heap_clone_and_args
+// A Heap can be cloned (the copy is separate) and handed to a function as &mut.
+fn drain(h: &mut Heap<i32>) -> Vec<i32> {
+    mut out: Vec<i32> = Vec[];
+    while var Some(x) = h.pop() { out.push(x); }
+    return out;
+}
+
+fn heap_clone_and_args_case() {
+    mut h: Heap<i32> = Heap();
+    h.push.all(&Vec[3, 1, 2]);
+    mut copy = h.clone();
+    var first = drain(&mut h);
+    print(&first, h.len(), copy.len());
+    print(&drain(&mut copy));
+}
+
+// case: heap_decimal
+// Heap<f64> works: items are ordered with <, like any class with an order (it was refused before Heap was written in C*).
+fn heap_decimal_case() {
+    mut h: Heap<f64> = Heap();
+    h.push(2.5);
+    h.push(0.5);
+    h.push(1.5);
+    print(h.pop(), h.pop(), h.pop(), h.pop());
+}
+
+// case: remove_where_maps
+// `remove.where(f)` on `Map`, `SortedMap`, `Set` and `SortedSet` (spec section 9, library.md section 3).
+// A map lambda gets the key and the value, a set lambda gets the item. It takes out what fits, never what does not.
+fn remove_where_maps_case!() {
+    mut ages: Map<str, i32> = Map();
+    ages.insert("ann", 5);
+    ages.insert("bob", 30);
+    ages.insert("cat", 41);
+    ages.remove.where(fn(k, v) => v > 40);
+    print(ages.len(), ages.has?("cat"), ages.has?("bob"));
+    ages.remove.where(fn(k, v) => k == "ann");
+    print(ages.len(), ages.has?("ann"));
+    ages.remove.where(fn(k, v) => false);
+    print(ages.len());
+    ages.remove.where(fn(k, v) => true);
+    print(ages.len(), ages.empty?());
+
+    mut ranks: SortedMap<i32, str> = SortedMap();
+    ranks.insert(3, "c");
+    ranks.insert(1, "a");
+    ranks.insert(2, "b");
+    ranks.insert(4, "d");
+    ranks.remove.where(fn(k, v) => k % 2 == 1);
+    print(ranks.len(), ranks.has?(&2), ranks.has?(&3));
+    ranks.remove.where(fn(k, v) => v == "d");
+    print(ranks.len(), ranks.has?(&2));
+
+    mut seen: Set<i32> = Set();
+    seen.insert(1);
+    seen.insert(2);
+    seen.insert(3);
+    seen.remove.where(fn(x) => x > 1);
+    print(seen.len(), seen.has?(&1));
+
+    mut words: SortedSet<str> = SortedSet();
+    words.insert("pear");
+    words.insert("fig");
+    words.insert("apple");
+    words.remove.where(fn(w) => w.len() < 4);
+    print(words.len(), words.has?("fig"), words.has?("pear"));
+
+    mut none: Map<i32, i32> = Map();
+    none.remove.where(fn(k, v) => true);
+    print(none.len());
+}
+
+// case: deque_list_methods
+// A `Deque` has the list methods that are not about slices (library.md section 2): the same names, the same answers.
+fn shrink(d: &mut Deque<i32>) {
+    d.remove.where(fn(x) => x > 4);
+}
+
+fn deque_list_methods_case!() {
+    mut d: Deque<i32> = Deque();
+    for x in Vec[5, 3, 8, 1, 9, 2] { d.push(x); }
+    print(d.get(1), d.get(9));
+
+    d.swap!(0, 5);
+    print(&d);
+    d.sort();
+    print(&d);
+    d.reverse();
+    print(&d);
+    d.rotate(2);
+    print(&d);
+
+    print(d.remove(1), d.remove(9), &d);
+    shrink(&mut d);
+    print(&d);
+    d.truncate(1);
+    print(&d, d.len());
+    d.fill(7);
+    d.push(7);
+    d.push(7);
+    d.dedup();
+    print(&d);
+
+    mut runs: Deque<i32> = Deque();
+    for x in Vec[1, 1, 2, 2, 2, 1] { runs.push(x); }
+    runs.dedup();
+    print(&runs);
+
+    // The front of a Deque is not at the start of its memory after a push at the front.
+    mut mixed: Deque<i32> = Deque();
+    mixed.push(3);
+    mixed.push.first(2);
+    mixed.push.first(1);
+    mixed.push(4);
+    mixed.reverse();
+    print(&mixed);
+    mixed.sort();
+    print(&mixed);
+
+    d.clear();
+    print(d.len(), d.empty?());
+    var bad = d.swap(0, 1);
+    print(&bad);
+}
+
+// case: list_pool_edges
+// Spots after a slot is reused, spots as keys, a copy of a List or Pool, and the loops (spec section 9).
+fn list_pool_edges_case!() {
+    mut a: Pool<str> = Pool();
+    var s1 = a.insert("x");
+    print(&s1);
+    print(a.remove(s1), a.remove(s1), a.len());
+    var s2 = a.insert("y");
+    print(a.get(s1), a.get(s2), s1 == s2);
+
+    mut seen: Set<Spot<str>> = Set();
+    seen.insert(s1);
+    seen.insert(s2);
+    seen.insert(s2);
+    print(seen.len(), seen.has?(&s1));
+
+    var b = a.clone();
+    print(b.get(s2), b.len());
+    mut more: Pool<str> = Pool();
+    var s3 = more.insert("z");
+    print(a.get(s3), more.get(s3));
+    for x in &a {
+        print(x);
+    }
+    print(&a);
+
+    mut l: List<i32> = List();
+    var t = l.push(1);
+    l.push(2);
+    l.push.first(0);
+    var copy = l.clone();
+    print(copy.get(t), l.get(t), &copy);
+    print(l.at(t).insert_after(9), &l);
+    print(l.at(t).move_last(), l.last(), l.first());
+    for x in &l {
+        print(x);
+    }
+    l.clear();
+    print(l.get(t), l.len(), l.empty?(), &l.pop());
+    mut total = 0;
+    for x in copy {
+        total += x;
+    }
+    print(total);
+}
+
+// case: map_lookup_borrowed
+// A lookup can take a borrowed key, for any key type (library.md, `has?(&self, item: &T)`): `m.has?(&k)`.
+fn map_lookup_borrowed_case() {
+    mut m: Map<Vec<i32>, i32> = Map();
+    var k = Vec[1, 2];
+    m.insert(Vec[1, 2], 5);
+    print(m.has?(&k), m.has?(&Vec[9]));
+    print(k.len());
+
+    mut pairs: Set<(i32, i32)> = Set();
+    var p = (3, 4);
+    pairs.insert(p);
+    print(pairs.has?(&p), pairs.has?(&(0, 0)));
+
+    mut names: Map<str, i32> = Map();
+    names.insert("ann", 1);
+    var who = "ann";
+    print(names.has?(&who), names.has?("bob"));
+}
+
+// case: class_key
+// A class with `fn == => default` is a key of a Set or a Map when its fields can be keys (spec section 9, "Keys").
+class Point impl Copy {
+    x: i32;
+    y: i32;
+    fn == => default;
+}
+
+class Cell {
+    at: Point;
+    tag: str;
+    fn == => default;
+    fn clone => default;
+}
+
+fn class_key_case() {
+    mut seen: Set<Point> = Set();
+    seen.insert(Point(1, 2));
+    seen.insert(Point(1, 2));
+    seen.insert(Point(2, 1));
+    print(seen.len(), seen.has?(&Point(2, 1)), seen.has?(&Point(0, 0)));
+    mut names: Map<Point, str> = Map();
+    names.insert(Point(0, 0), "origin");
+    print(names.get(&Point(0, 0)), names.get(&Point(9, 9)));
+    mut cells: Set<Cell> = Set();
+    cells.insert(Cell(Point(1, 1), "a"));
+    cells.insert(Cell(Point(1, 1), "a"));
+    cells.insert(Cell(Point(1, 1), "b"));
+    print(cells.len());
+}
+
+// case: sorted_bag_use
+// SortedBag in a class, a copy, text and letters, `remove.all`, and popping until it is empty.
+class Shelf {
+    books: SortedBag<str>;
+    pub fn Shelf.new() -> Shelf => Shelf { books: SortedBag() };
+}
+
+fn sorted_bag_use_case!() {
+    mut s = Shelf.new();
+    s.books.insert("b");
+    s.books.insert("a");
+    s.books.insert("b");
+    print(&s.books, s.books.count("b"));
+    var copy = s.books.clone();
+    s.books.clear();
+    print(&copy, copy.len(), s.books.len());
+    for w in &copy {
+        print(w);
+    }
+    mut letters: SortedBag<char> = SortedBag();
+    for c in "banana".iter() {
+        letters.insert(c);
+    }
+    print(&letters, letters.remove.all(&'a'), &letters);
+    mut r: SortedBag<i32> = SortedBag();
+    r.insert(5);
+    r.insert(1);
+    r.insert(5);
+    print(r.pop(), r.pop(), r.pop(), r.pop());
+}
+
+fn main!() {
+    map_set_case!();
+    map_places_case!();
+    heap_edit_case!();
+    heap_replace_case();
+    heap_class_order_case();
+    heap_clone_and_args_case();
+    heap_decimal_case();
+    remove_where_maps_case!();
+    deque_list_methods_case!();
+    list_pool_edges_case!();
+    map_lookup_borrowed_case();
+    class_key_case();
+    sorted_bag_use_case!();
+}

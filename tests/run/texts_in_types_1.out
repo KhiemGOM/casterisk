@@ -1,0 +1,26 @@
+x z
+true
+Some("x")
+x
+x none
+x true
+Some(("a", "x"))
+a
+Some("a") true
+a true
+a true b
+a true
+a true
+c n None
+t true
+x
+Some([1, 2])
+1 true
+1
+[Some("x"), Some("lit"), None]
+(Some("x"), 1)
+Some("x")
+Some("x")
+Ok("x")
+Some(1) Some("X")
+[4]

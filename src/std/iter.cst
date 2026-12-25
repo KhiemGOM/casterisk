@@ -1,0 +1,9 @@
+// std.iter (docs/core_sig_plan.md, C22): places where the items of a loop come from.
+pub cat std.iter {
+    // The same one, forever.
+    pub const native fn repeat<T impl Clone>(value: T) -> impl $Iter<T>;
+    // `first`, `f(first)`, `f` of that, until `f` gives `None`.
+    pub const native fn successors<T>(first: T, f: mut fn(&T) -> Option<T>) -> impl $Iter<T>;
+    // What `f` gives, until it gives `None`.
+    pub const native fn from_fn<T>(f: mut fn() -> Option<T>) -> impl $Iter<T>;
+}

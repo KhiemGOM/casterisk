@@ -1,0 +1,95 @@
+// Modules. Each case prints its own lines, in the order of `main`.
+
+// case: catalogs
+// Function catalogs (section 4): the default member, variants, calling with a dot, adding a variant from
+// outside, a variant of a library catalog, and a variant named after a type.
+cat fn grow {
+    // n.grow(), the default member
+    pub fn grow(@x: i32) -> i32 => x + 1;
+    // n.grow.by(10)
+    pub fn by(@x: i32, n: i32) -> i32 => x + n;
+    pub fn twice(@x: i32) -> i32 => x * 2;
+}
+
+// The catalog is open: more variants can be added later (rule 4).
+cat fn grow {
+    pub fn square(@x: i32) -> i32 => x * x;
+}
+
+// A variant for the library's `sort`.
+cat fn sort {
+    pub fn reversed(@numbers: &mut Vec<i32>) {
+        numbers.sort(desc?: true);
+    }
+}
+
+// Every cat has a default member.
+cat game {
+    pub fn game(level: i32) -> i32 => level * 10;
+    pub fn reset() -> i32 => game(0);
+}
+
+cat fn head {
+    pub fn &(@names: &[str]) -> Option<&str> => names.get(0);
+}
+
+fn catalogs_case() {
+    var n = 4;
+    print(n.grow(), n.grow.by(10), 3.grow.twice(), n.grow.square(), grow(1), grow.by(1, 2));
+    mut v = Vec[3, 1, 2];
+    v.sort.reversed();
+    print(&v);
+    v.sort();
+    print(&v, game(2), game.reset());
+    var names = Vec[f"ann", f"bo"];
+    if var Some(first) = names.head.&() {
+        print(first.len());
+    }
+}
+
+// case: catalog_three_deep
+// A catalog inside a catalog of a class: `b.get.both.&mut(4)` is a method with a path of three parts.
+class Box {
+    n: i32;
+    cat fn get {
+        pub fn get(&self) -> i32 => .n;
+        cat fn both {
+            pub fn &mut(&mut self, k: i32) -> &mut i32 { .n += k; return &mut self.n; }
+        }
+    }
+}
+
+fn catalog_three_deep_case() {
+    mut b = Box(1);
+    print(b.get());
+    var r = b.get.both.&mut(4);
+    r += 1;
+    print(b.get());
+}
+
+// case: option_names_like_args
+// A variable may have the name that std uses for an argument of an `Option` method (`f`, `other`, `self`).
+fn half(n: i32) -> Result<i32, str> {
+    if n % 2 == 0 { return Ok(n / 2); }
+    return Err("odd");
+}
+fn option_names_like_args_case() {
+    var f: Option<i32> = Some(1);
+    var fa: Option<i32> = Some(2);
+    var other: Option<i32> = Some(3);
+    var others: Option<i32> = None;
+    var self_made: Option<i32> = Some(5);
+    print(f.map(fn => it + 1), fa.map(fn => it + 1), other.or(f), f.or(other));
+    print(others.or(other), other.zip(others), self_made.or(f), f.and_then(fn => Some(it * 2)));
+    var value = half(4);
+    var why = half(3);
+    print(value.map(fn => it + 1), why.or_else(fn() => Ok(0)), f.unwrap.or_else(fn() => 0));
+    var place: Option<i32> = Some(7);
+    print(place.filter(fn => it > 1), f.filter(fn => it > 1));
+}
+
+fn main() {
+    catalogs_case();
+    catalog_three_deep_case();
+    option_names_like_args_case();
+}

@@ -1,0 +1,40 @@
+ab
+Some("ann") 2
+why
+4
+[6]
+x
+long > t
+<1> <1> <1> Some(<1>)
+Usual(a: 2) Usual(a: 2)
+Point(x: 3) Point(x: 3)
+-5 -2 5
+251 -5 -6
+1 6 5
+10 -5
+7
+18446744073709551615 255
+1 0 97
+5
+-1294967296 0
+2
+-2 2147483647 0 0
+true
+7
+2
+Err(OutOfRange) Ok(3000000000) Ok(255) Err(OutOfRange)
+Ok(5) Err(OutOfRange) Err(OutOfRange) Err(OutOfRange)
+Ok(40) 42
+Ok(6) Err(OutOfRange)
+does not fit: OutOfRange
+Err(OutOfRange)
+3 true
+4 2
+15
+3 [3]
+42 2 2.5 5 true x -3
+0-1-2-3
+Some(["b", "c", "d"]) Some(["a", "b"]) None Some(["b", "c"])
+["c", "d"] ["a"] ["b", "c"] 2
+[2, 3] 2
+ello Some("he")

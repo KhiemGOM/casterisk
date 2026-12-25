@@ -1,0 +1,17 @@
+0 false
+None
+None
+2 true false
+Some("two")
+None
+Some("one") 2 Some("uno")
+1000 true false false
+Some(1) 999 false
+None None
+Some(99) 1000
+1 Some(7) false
+Some(5) true false
+Some('x') None
+Some(12) None
+Some(true) None
+2 Some(1)

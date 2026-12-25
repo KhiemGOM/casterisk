@@ -1,0 +1,135 @@
+// Mistakes that are found last: moved values, borrows, texts that are not ascii.
+// Each part after a line `//====` is a program of its own, because the compiler stops at its first mistake.
+
+//==== borrow_e0503
+fn f(b: i32) -> i32 {
+    mut d = b;
+    mut set = mut fn() => d = 0;
+    var x = d + 1;    //~ borrow
+    set();
+    x
+}
+
+fn main() {
+    print(f(3));
+}
+
+//==== c_self_moved
+class Counter {
+    count: i32 = 0;
+    fn Counter() => default;
+    fn into_value(self) -> i32 => .count;
+    fn value(&self) -> i32 => .count;
+}
+
+fn main() {
+    var c = Counter();
+    var a = c.into_value();
+    print(c.value());    //~ moved
+}
+
+//==== db_outlives
+class Cursor {
+    items: &[i32];
+    pos: usize;
+}
+
+fn main() {
+    var outer = Vec[1];
+    mut c = Cursor(&outer, 0);
+    {
+        var inner = Vec[2];
+        c = Cursor(&inner, 0);    //~ borrow
+    }
+    print(c.pos);
+}
+
+//==== fr_lambda_gives_own_borrow
+// A lambda that gives back a borrow of what it holds: a borrow error on that line, not a report of a bug.
+import std.iter.*;
+fn main() {
+    mut left = 3;
+    print(from_fn(mut fn(; &mut left) => { if *left < 0 { None } else { Some(left) } }).count());    //~ borrow
+}
+
+//==== gc_used_up
+fn total(numbers: impl Iterator<i32>) -> i32 => numbers.sum();
+
+fn main() {
+    var nums = Vec[1, 2];
+    print(total(nums));
+    print(nums.len());    //~ moved
+}
+
+//==== iterator_used_twice
+fn main() {
+    var it: Iterator<i32> = (0..3).map(fn(x) => x);
+    var a = it.sum();
+    var b = it.sum();    //~ moved
+    print(a, b);
+}
+
+//==== lambda_borrow_conflict
+fn main() {
+    mut total = 0;
+    var add = mut fn(x: i32) => total += x;
+    print(total);    //~ borrow
+    add(1);
+}
+
+//==== lambda_list_moved
+fn main() {
+    var name = "ann";
+    var greet = fn(; name) => f"hi {name}";
+    print(&greet());
+    print(&name);    //~ moved
+}
+
+//==== mp_iter_used_up
+fn main() {
+    mut m: Map<i32, i32> = Map();
+    m.insert(1, 2);
+    var pairs: Vec<(i32, i32)> = m.iter().collect();
+    print(pairs.len());
+    print(m.len()); //~ moved
+}
+
+//==== mp_loop_used_up
+fn main() {
+    mut m: Map<i32, i32> = Map();
+    m.insert(1, 2);
+    for (k, v) in m {
+        print(k, v);
+    }
+    print(m.len()); //~ moved
+}
+
+//==== s_moved
+struct Named { name: str; score: f64; }
+
+fn keep(n: Named) { }
+
+fn main() {
+    var n = Named(f"a", 1.0);
+    keep(n);
+    print(&n);    //~ moved
+}
+
+//==== use_after_move
+fn main() {
+    var a = "x";
+    var b = a;
+    print(&a);    //~ moved
+    print(&b);
+}
+
+//==== l_af_not_ascii
+fn main() {
+    var n = 1;
+    print(af"chào {n}");    //~ not-ascii
+}
+
+//==== x_afr_not_ascii
+fn main() {
+    var t = afr"hé";    //~ not-ascii
+}

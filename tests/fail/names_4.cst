@@ -1,0 +1,276 @@
+// Mistakes of the kind "names". Every marked line is an error, and no other line is.
+
+// case: cb_no_class
+Nothing<T impl Ring> impl Sub {
+    fn -(&self, other: &Self) -> Self => other;    //~ unknown-name
+}
+fn case_cb_no_class() { }
+
+// case: cset_hidden
+// `CSet` is for std only until it takes the place of `Set`.
+fn case_cset_hidden() {
+    var s: CSet<i32> = CSet.new();    //~ unknown-name
+}
+
+// case: ds_no_import
+// UnionFind lives in std.ds: without the import it is not there.
+fn case_ds_no_import() {
+    mut uf = UnionFind(3);    //~ unknown-name
+    uf.union(0, 1);
+}
+
+// case: generic_type_call_unknown
+// The type argument before `.by` must be a type that exists.
+class Queue2<T> {
+    items: Vec<T>;
+    before: fn(&T, &T) -> bool;
+    pub fn Queue2.by(before: fn(&T, &T) -> bool) -> Queue2<T> {
+        return Queue2 { items: Vec[], before: before };
+    }
+}
+
+fn case_generic_type_call_unknown() {
+    var q = Queue2<Nope>.by(fn(x, y) => true);    //~ unknown-name
+}
+
+// case: htable_hidden
+// `HTable` is for std only (spec issue 118): user code does not see it.
+fn case_htable_hidden() {
+    var t: HTable<i32, i32> = HTable.new();    //~ unknown-name
+}
+
+// case: optional_old_name
+fn case_optional_old_name() {
+    var x: Optional<i32> = None;    //~ unknown-name
+}
+
+// case: pb_field_gone
+// There is no `field` word: in a property it is a name like any other, so this one is unknown.
+class P {
+    pub;
+
+    cat n: i32 { fn get => field; }    //~ unknown-name
+}
+
+fn case_pb_field_gone() { }
+
+// case: sp_n_not_declared
+fn size_of<T>(a: &[T; n]) -> usize => 1;    //~ unknown-name
+fn case_sp_n_not_declared() {}
+
+// case: sv_no_such_function
+// `Self.f()` needs a function `f` in the class.
+class P2 {
+    pub x: i32;
+    fn make() -> Self => Self.nope();    //~ unknown-name
+}
+fn case_sv_no_such_function() { }
+
+// case: sv_outside_class
+// `Self` is the class around it, so it is known only inside a class.
+fn zero() -> i32 => Self.zero();    //~ unknown-name
+fn case_sv_outside_class() { }
+
+// case: tp_needs_import
+// `arbitrary<T>()` is in `std.random`. It needs the import, in a test or anywhere else.
+fn case_tp_needs_import() {
+    var n = arbitrary<i32>();    //~ unknown-name
+    print(n);
+}
+
+// case: unknown_case
+fn case_unknown_case() {
+    var n = 4;
+    match n {
+        Enrgae => print("x"),    //~ unknown-name
+        else => print("y"),
+    }
+}
+
+
+// case: unknown_function
+fn case_unknown_function() {
+    print("a");
+    pritn("b");    //~ unknown-name
+}
+
+// case: unknown_variable
+fn case_unknown_variable() {
+    print(missing);    //~ unknown-name
+}
+
+
+// case: o_dot_ambiguous
+fn mix(@a: i32, @b: i64) -> i64 => a as i64 + b;
+
+fn case_o_dot_ambiguous() {
+    print(5.mix(5));    //~ ambiguous
+}
+
+// case: o_dot_slot_twice
+fn limit(@value: i32, low: i32, high: i32) -> i32 => max(low, min(value, high));
+
+fn case_o_dot_slot_twice() {
+    var hp = 5;
+    print(hp.limit(0, 100, value: 3));    //~ name-taken
+}
+
+// case: o_library_name
+fn len(@items: &[i32]) -> usize => 0;    //~ name-taken
+
+fn case_o_library_name() {
+    print(len(&[1]));
+}
+
+// case: o_library_number_name
+fn clamp(@value: i32, low: i32, high: i32) -> i32 => max(low, min(value, high));    //~ name-taken
+
+fn case_o_library_number_name() {
+    var hp = 150;
+    print(hp.clamp(0, 100));
+}
+
+// case: o_library_union_name
+fn or(@value: Option<i32>, other: Option<i32>) -> Option<i32> => other;    //~ name-taken
+
+fn case_o_library_union_name() {
+    print(Some(1).or(None));
+}
+
+// case: o_not_marked
+fn twice(x: i32) -> i32 => x * 2;
+
+fn case_o_not_marked() {
+    print(5.twice());    //~ no-method
+}
+
+// case: o_needs_mut
+fn grow(@items: &mut Vec<i32>, extra: i32) { items.push(extra); }
+
+fn case_o_needs_mut() {
+    var v = Vec[1];
+    v.grow(5);    //~ not-mutable
+}
+
+// case: o_marks_overlap
+fn add(@a: i32, @b: i32) -> i32 => a + b;    //~ overlap
+
+fn case_o_marks_overlap() {
+    print(add(1, 2));
+}
+
+// case: o_wrong_type
+fn limit2(@value: i32, low: i32, high: i32) -> i32 => max(low, min(value, high));
+
+fn case_o_wrong_type() {
+    print("x".limit(0, 1));    //~ type-mismatch
+}
+
+
+// case: p_var_mut_global
+var mut count = 0;    //~ mut-global
+
+fn case_p_var_mut_global() {
+    print(1);
+}
+
+// case: p_var_const_changes
+var const LIMIT = 3;
+
+fn case_p_var_const_changes() {
+    LIMIT = 4;    //~ not-mutable
+}
+
+// case: p_cat_class
+cat class shapes {    //~ not-supported
+}
+
+fn case_p_cat_class() {
+    print(1);
+}
+
+// case: p_outer_cannot_see_inner
+cat game {
+    pub cat inner {
+        fn secret() -> i32 => 1;
+    }
+    pub fn peek() -> i32 => inner.secret();    //~ not-visible
+}
+
+fn case_p_outer_cannot_see_inner() {
+    print(game.peek());
+}
+
+// case: p_private_cat
+cat game2 {
+    cat inner {
+        pub fn f() -> i32 => 1;
+    }
+}
+
+fn case_p_private_cat() {
+    print(game2.inner.f());    //~ not-visible
+}
+
+// case: p_private_const
+cat var settings {
+    const WIDTH = 120;
+}
+
+fn case_p_private_const() {
+    print(settings.WIDTH);    //~ not-visible
+}
+
+// case: p_private_fn
+cat game3 {
+    fn bonus() -> i32 => 100;
+}
+
+fn case_p_private_fn() {
+    print(game3.bonus());    //~ not-visible
+}
+
+// case: p_path_stops
+cat enemies {
+    pub fn spawn() -> i32 => 1;
+}
+
+cat game4 {
+    pub cat enemies {
+        pub fn count() -> i32 => 0;
+    }
+    pub fn start() -> i32 => enemies.spawn();    //~ unknown-name
+}
+
+fn case_p_path_stops() {
+    print(game4.start());
+}
+
+// case: p_unknown_member
+cat game5 {
+    pub fn spawn() -> i32 => 1;
+}
+
+fn case_p_unknown_member() {
+    print(game5.nothing());    //~ unknown-name
+}
+
+// case: p_cat_fn_kind
+cat fn sort {
+    const X = 1;    //~ wrong-kind
+}
+
+fn case_p_cat_fn_kind() {
+    print(1);
+}
+
+// case: p_cat_var_kind
+cat var settings2 {
+    fn f() -> i32 => 1;    //~ wrong-kind
+}
+
+fn case_p_cat_var_kind() {
+    print(1);
+}
+
+fn main() { }

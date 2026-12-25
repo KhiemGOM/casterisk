@@ -1,0 +1,34 @@
+// Program 8 of docs/programs.md: a class that holds a borrow, `iter.&`, the `Iterator` trait.
+class History<T> {
+    items: Vec<T>;
+    limit: usize;
+
+    fn History(limit: usize) => default;
+
+    fn add(&mut self, item: T) {
+        .items.push(item);
+        if .items.len() > .limit { .items.remove(0); }
+    }
+
+    cat fn iter {
+        fn &(&self) -> HistoryIter<T> => HistoryIter { history: self, left: .items.len() };
+    }
+}
+
+// newest first
+class HistoryIter<T> impl Iterator<&T> {
+    history: &History<T>;
+    left: usize;
+
+    fn next(&mut self) -> Option<&T> from .history {
+        if .left == 0 { return None; }
+        .left -= 1;
+        .history.items.get(.left)
+    }
+}
+
+fn main() {
+    mut history = History<str>(3);
+    for page in ["a", "b", "c", "d"] { history.add(page); }
+    for page in &history { print(page); }       // d, c, b
+}

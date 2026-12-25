@@ -1,0 +1,302 @@
+// Iterators. Each case prints its own lines, in the order of `main`.
+
+// case: scan_class
+// Z2 (scan is a C* class of std)
+// `scan` keeps its function, so the function owns what it uses (`; bonus`). What it reads stays lazy and may borrow.
+fn add(total: i32, x: i32) -> i32 => total + x;
+
+fn scan_class_case() {
+    var bonus = 10;
+    var nums = Vec[1, 2, 3];
+    // A list with a name is read, not used up.
+    print(&nums.scan(0, fn(t, x; bonus) => t + x + bonus).collect());
+    print(nums.len());
+    // What is read may borrow, and may have no end.
+    var k = 3;
+    print(&(1..).map(fn(x) => x * k).scan(0, fn(t, x) => t + x).take(3).collect());
+    // A function with a name, and a total that is a text.
+    print(&(1..5).scan(0, add).collect());
+    print(&Vec["a", "b", "c"].scan("", fn(t, x) => f"{t}{x}").collect());
+    // The function may keep something of its own between the steps.
+    print(&(1..4).scan(0, mut fn(t, x; mut calls = 0) { calls += 1; t + x * calls }).collect());
+    // A chain goes on after it.
+    print((1..=4).scan(1, fn(t, x) => t * x).filter(fn(t) => t % 2 == 0).sum());
+    for total in Vec[5, 5].scan(0, fn(t, x) => t + x) { print(total); }
+}
+
+// case: lazy_lists
+fn lazy_lists_case() {
+    var numbers = Vec[1, 2, 3, 4, 5];
+    print(&numbers.map(fn(x) => x * x).collect());
+    print(&numbers.filter(fn(x) => x % 2 == 1).collect());
+    print(numbers.fold(0, fn(acc, x) => acc + x));
+    print(numbers.sum(), numbers.map(fn(x) => x * 2).sum());
+    print(numbers.any?(fn(x) => x > 4), numbers.all?(fn(x) => x > 4));
+    print(numbers.filter(fn(x) => x > 2).max(), numbers.map(fn(x) => 0 - x).min());
+    print(numbers.find(fn(x) => x > 3), numbers.find(fn(x) => x > 9));
+    print(&numbers.map(fn(x) => x * 10).take(2).collect(), &numbers.skip(3).collect());
+    print(&numbers.step(2).collect(), &numbers.step(0).collect());
+    print(numbers.map(fn(x) => x + 1).first(), numbers.filter(fn(x) => x < 3).last());
+    var words = Vec["ant", "bee", "cat"];
+    print(&words.zip(&numbers).collect());
+    for (i, n) in numbers.map(fn(x) => x * 100).take(2).enumerate() { print(i, n); }
+    var limit = 3;
+    for x in numbers.filter(fn(x) => x <= limit) { print(x, end: " "); }
+    print("");
+    var arr = [3, 1, 2];
+    print(arr.map(fn(x) => x * 2).sum(), arr.fold(1, fn(acc, x) => acc * x));
+    print(&words.map(fn(w) => f"{w}!").collect());
+    var lengths: Vec<usize> = words.map(fn(w) => 3).collect();
+    print(&lengths);
+    var empty: Vec<i64> = Vec[];
+    print(empty.sum(), empty.map(fn(x) => x + 1).max());
+}
+
+// case: sorted_entry_range
+// SortedMap<K, V> of std: entry, range, range.&mut, remove forms and get.both.&mut.
+fn sorted_entry_range_case!() {
+    mut m: SortedMap<str, i32> = SortedMap();
+    m.entry("b").or_insert(1);
+    m.entry("a").or_insert_with(fn() => 5);
+    m.entry("c").or_default();
+    m.entry("b").and_modify(fn(v) => v += 10).or_insert(0);
+    print("entry", &m, m.len());
+    *m.entry("a").or_insert(0) += 100;
+    print("entry mut", &m);
+    mut n: SortedMap<i32, i32> = SortedMap();
+    for i in 1..=8 { n.insert(i, i * i); }
+    print("range", &n.range(2..5).collect(), &n.range(..=2).collect(), &n.range(7..).collect());
+    for (_, v) in n.range.&mut(3..6) { *v += 1000; }
+    print("range mut", &n);
+    for v in n.values.&mut() { *v += 1; }
+    print("values mut", &n);
+    n.remove.where(fn(k, v) => k % 2 == 0);
+    print("where", &n);
+    print("remove", &n.remove(&1), &n.remove(&1));
+    print("remove entry", &n.remove.entry(&3), &n.remove.entry(&3));
+    if var Some((x, y)) = n.get.both.&mut(&5, &7) { replace(x, 0); *y += 1; }
+    print("both", &n, f"{n.get.both.&mut(&5, &5)}");
+    print("keys", &n.keys().collect(), &n.values().collect());
+    print("first", f"{n.first()} {n.last()}");
+    print("index", n[5], n.get(&7), n.get(&8));
+}
+
+// case: iterator_class_lazy
+// IB2 (a class with impl Iterator<T> is a lazy list everywhere)
+// Spec section 9: a class with `impl Iterator<T>` and a `next()` works where a lazy list works: a spread, an `impl Iterator<T>` argument,
+// and the lazy methods. It also fits a `P impl Iterator<T>`.
+class Countdown impl Iterator<i32> {
+    left: i32;
+    fn next(&mut self) -> Option<i32> {
+        if .left == 0 { return None; }
+        .left -= 1;
+        Some(.left + 1)
+    }
+}
+
+class Wrap<T impl Clone> impl Iterator<T> {
+    item: T;
+    times: i32;
+    fn next(&mut self) -> Option<T> {
+        if .times == 0 { return None; }
+        .times -= 1;
+        Some(.item.clone())
+    }
+}
+
+// Its own `count` wins over the lazy `count`.
+class Odd impl Iterator<i32> {
+    at: i32;
+    fn next(&mut self) -> Option<i32> {
+        .at += 2;
+        Some(.at)
+    }
+    fn count(&self) -> i32 => 99;
+}
+
+fn total(numbers: impl Iterator<i32>) -> i32 => numbers.sum();
+
+fn size<P impl Iterator<i32>>(items: P) -> usize => items.count();
+
+class Take<P impl Iterator<i32>> {
+    src: P;
+    fn first(&mut self) -> Option<i32> => .src.next();
+}
+
+fn iterator_class_lazy_case() {
+    print(Vec[Countdown(3)..., 0]);
+    print(total(Countdown(3)));
+    print(Vec[Countdown(3).map(fn(x) => x * x)...]);
+    print(Countdown(4).sum());
+    print(size(Countdown(4)));
+    mut t = Take { src: Countdown(2) };
+    print(t.first());
+    print(t.first());
+    print(t.first());
+    print(Wrap(7, 3).sum());
+    var c = Countdown(3);
+    print(total(c));
+    print(Odd(1).count());
+    print(Odd(1).take(3).sum());
+    mut d = Countdown(5);
+    print(d.next());
+    print(d.sum());
+    print(Countdown(3).zip(Countdown(2)).count());
+}
+
+// case: lazy_sorted
+// LS1 (sorted() on a lazy list)
+// Spec section 9: `sorted()` also works on a lazy list. It collects the items by itself and gives a `Vec`, so a chain can go on.
+class Countdown2 impl Iterator<i32> {
+    left: i32;
+    fn next(&mut self) -> Option<i32> {
+        if .left == 0 { return None; }
+        .left -= 1;
+        Some(.left + 1)
+    }
+}
+
+fn lazy_sorted_case() {
+    var nums = Vec[3, 1, 2];
+    var words = Vec["bb", "a", "ccc"];
+    print(nums.map(fn(x) => x * 2).sorted());
+    print(Countdown2(3).map(fn(x) => x * x).sorted());
+    print((1..7).filter(fn(x) => x % 2 == 0).map(fn(x) => 10 - x).sorted());
+    print(words.map(fn(w) => w.len()).sorted());
+    print(words.iter().sorted());
+    print(Countdown2(3).sorted());
+    print(nums.map(fn(x) => x + 1).sorted().len());
+    print(nums.map(fn(x) => 10 - x).sorted().first());
+    print(nums.map(fn(x) => x * 2).collect().sorted());
+    print(&nums);
+}
+
+// case: list_lazy_slices
+// impl: C4-3
+// List methods that give a lazy list of parts: `windows`, `chunks`, `chunks.exact`, `chunks.from_end`, `chunks.&mut`,
+// `chunks.by` and `split`.
+fn sums(part: &[i32]) -> Vec<i32> => part.windows(2).map(fn => it.iter().sum()).collect();
+fn list_lazy_slices_case!() {
+    var v: Vec<i32> = Vec[1, 2, 3, 4, 5, 6, 7];
+    for w in v.windows(3) { print(w); }
+    print(v.windows(0).count(), v.windows(9).count(), sums(&v));
+    for c in v.chunks(3) { print(c); }
+    print(v.chunks.exact(3).count(), v.chunks(0).count());
+    for c in v.chunks.from_end(3) { print(c); }
+    mut m: Vec<i32> = Vec[1, 2, 3, 4, 5];
+    for part in m.chunks.&mut(2) { part[0] = 0; }
+    print(&m);
+    var runs = Vec[1, 1, 2, 3, 3, 3, 1];
+    for run in runs.chunks.by(fn(a, b) => a == b) { print(run); }
+    for part in runs.split(fn => it == 2) { print(part); }
+    var words = Vec["a", "b", "", "c"];
+    print(words.split(fn => it.empty?()).count(), words.chunks.by(fn(a, b) => a.len() == b.len()).count());
+    var arr = [1, 2, 3, 4];
+    var pairs: Vec<i32> = arr.chunks(2).map(fn => it.len() as i32).collect();
+    print(&pairs, arr.windows(2).count());
+    var n: usize = 2;
+    print(v.chunks(n).count(), v.windows(n).count());
+}
+
+// case: print_to_a_writer
+// `to:` of `print` takes anything with the trait `Writer` of std, or with its method (docs/core_sig_plan.md, C26).
+class Tally impl Writer {
+    calls: i32;
+    pub fn write(&mut self, text: &str) { .calls += 1; }
+}
+class Loud {
+    text: str;
+    pub fn write(&mut self, text: &str) { .text.push(text.to.upper()); }
+}
+class Pair<W impl Writer> {
+    out: W;
+    pub fn both(&mut self, x: i32) { print(x, x + 1, to: &mut self.out); }
+}
+fn report<W impl Writer>(out: &mut W, n: i32) { print("n is", n, to: out); print(n, end: ";", to: out); }
+fn any_report(out: &mut any Writer) { print("any", 1.5, to: out); }
+fn direct(out: &mut impl Writer) { out.write("raw"); }
+
+fn print_to_a_writer_case() {
+    mut text = "";
+    report(&mut text, 4);
+    any_report(&mut text);
+    direct(&mut text);
+    print(&text);
+    mut tally = Tally(0);
+    report(&mut tally, 1);
+    any_report(&mut tally);
+    print("x", to: &mut tally);
+    print(tally.calls);
+    mut loud = Loud("");
+    print("quiet", Some(2), separator: "-", to: &mut loud);
+    print(loud.text.trim());
+    mut pair = Pair("");
+    pair.both(7);
+    print(pair.out.trim());
+}
+
+// case: lazy_class_result
+// A class with `impl Iterator<T>` can be given back as an `impl Iterator<T>`, and it borrows what its fields borrow.
+class Count impl Iterator<i32> {
+    n: i32;
+    fn next(&mut self) -> Option<i32> { if .n == 0 { return None; } .n -= 1; return Some(.n); }
+}
+fn down(n: i32) -> impl Iterator<i32> => Count { n: n };
+fn down_far(n: i32) -> impl Iterator<i32> { if n < 0 { return Count { n: 0 }; } return Count { n: n * 2 }; }
+
+class Prefixes impl Iterator<&str> {
+    words: &Vec<str>;
+    at: usize;
+    fn next(&mut self) -> Option<&str> from .words {
+        print(f"look {.at}");
+        .at += 1;
+        return .words.get(.at - 1);
+    }
+}
+fn prefixes(words: &Vec<str>) -> impl Iterator<&str> => Prefixes { words: words, at: 0 };
+
+fn lazy_class_result_case() {
+    print(down(3).collect(), down_far(-1).count(), down_far(2).sum());
+    var words = Vec["a", "b", "c"];
+    // Lazy: only the first is looked at.
+    print(prefixes(&words).first());
+
+    // The matches of a `Regex` are looked for one at a time (section 10).
+    var word = Regex(r"\w+");
+    var text = "one two  three";
+    print(text.matches(&word).first(), text.matches(&word).collect());
+    print(text.split(&Regex(r"\s")).collect());
+    print("".matches(&Regex("a*")).count(), "baaac".matches(&Regex("a*")).collect(), "aXbX".split(&Regex("X")).collect());
+    for part in text.matches.parts(&Regex(r"(\w)(\w+)")).skip(1) { print(part.text, part.get(1), part.get(2)); }
+    print(text.replace.first(&word, "1"), text.replace(&word, "n"));
+}
+
+// case: ranges_and_rev
+// Ranges as values and `rev()` (section 9, example 16.2).
+fn ranges_and_rev_case!() {
+    print((1..=5).sum(), &(0..4).map(fn(i) => i * i).collect());
+    for i in (0..3).rev() { print(i, end: " "); }
+    print("");
+    var nums = Vec[1, 2, 3];
+    print(&nums.rev().collect(), &nums.map(fn(x) => x * 10).rev().collect(), &nums);
+    print(&"abc".rev().collect(), &a"xyz".rev().collect());
+    var word = a"level";
+    var palindrome? = (0..word.len() / 2).all?(fn!(i) => word[i] == word[word.len() - 1 - i]);
+    print(palindrome?);
+    mut d: Deque<i32> = Deque();
+    d.push(1);
+    d.push(2);
+    print(&d.rev().collect(), &(1..=3).rev().map(fn(x) => x * 2).collect());
+}
+
+fn main!() {
+    scan_class_case();
+    lazy_lists_case();
+    sorted_entry_range_case!();
+    iterator_class_lazy_case();
+    lazy_sorted_case();
+    list_lazy_slices_case!();
+    print_to_a_writer_case();
+    lazy_class_result_case();
+    ranges_and_rev_case!();
+}

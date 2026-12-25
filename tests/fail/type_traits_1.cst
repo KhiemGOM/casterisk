@@ -1,0 +1,73 @@
+// What a type lacks because one of its parts lacks it (spec sections 5, 6 and 9).
+
+class Bare { n: i32; }
+struct Wrap<T> { items: Vec<T>; }
+
+// case: class_in_a_generic_field
+fn case_class_in_a_generic_field() {
+    var a = Wrap(Vec[Bare(1)]);
+    print(&a);    //~ no-method
+    var b = a.clone();    //~ no-method
+    print(a == a);    //~ no-method
+}
+
+// case: class_as_a_value_of_a_map
+fn case_class_as_a_value_of_a_map() {
+    var all = Map["a": Bare(1)];
+    print(&all);    //~ no-method
+    var more = all.clone();    //~ no-method
+}
+
+// case: bound_as_text
+fn shown<T impl As<str>>(x: &T) -> str => f"{x}";
+fn case_bound_as_text() {
+    print(shown(&Bare(1)));    //~ missing-trait
+}
+fn case_bound_as_text_inside() {
+    print(shown(&Some(Bare(1))));    //~ missing-trait
+}
+
+// case: clone_of_a_plain_argument
+fn copy_of<T impl Clone>(x: &T) -> T => x.clone();
+fn lends<T>(x: T) {
+    var y = copy_of(&x);    //~ missing-trait
+}
+fn opens<T>(x: Wrap<T>) {
+    var y = x.clone();    //~ no-method
+}
+fn case_clone_of_a_plain_argument() { }
+
+// case: tree_across_threads
+fn sent<T impl Send>(x: T) { }
+fn case_tree_across_threads() {
+    sent(SortedSet[1]);    //~ missing-trait
+}
+
+// case: child_of_a_default_text
+// `=> default` shows the fields of the parent, so a child writes its own.
+open class Base { n: i32; fn as<str> => default; }
+class Up inher Base { m: i32; }
+fn case_child_of_a_default_text() {
+    print(&Up(1, 2));    //~ no-method
+}
+
+// case: divide_that_may_panic_has_no_div
+class Half { n: i32; fn /!(&self, o: &Half) -> Half => Half(.n / o.n); }
+fn halves!<T impl Div!>(a: &T, b: &T) { var c = a / b; }
+fn case_divide_that_may_panic_has_no_div!() {
+    halves!(&Half(6), &Half(3));    //~ missing-trait
+}
+
+// case: operator_header_without_a_method
+class NoDiv impl Div! { n: i32; }    //~ missing-method
+class NoFunction impl Div! { n: i32; fn /!(&self, o: &NoFunction) -> NoFunction => NoFunction(.n); }    //~ missing-method
+class OnlyAdd impl Add { n: i32; fn add(&self, o: &OnlyAdd) -> Option<OnlyAdd> => None; }    //~ missing-method
+
+// case: entry_default_without_default
+class Plain { n: i32; }
+fn case_entry_default_without_default() {
+    mut plain: Map<str, Plain> = Map();
+    plain.entry("a").or_default();    //~ missing-trait
+}
+
+fn main() { }

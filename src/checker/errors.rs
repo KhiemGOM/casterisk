@@ -1,0 +1,83 @@
+//! Error classes (slice 4, step E): errors joined with `|`, as in `Result<Config, IoError | ParseError>` (spec section 8).
+//!
+//! A joined type is a union with one case for each error class (`UnionInfo::joined`). A value of one of the
+//! classes is put in its case by itself where the error goes: `Err(Missing(..))`, and `^` through `From` in the Rust.
+
+use super::*;
+use crate::types::{CaseInfo, UnionInfo};
+
+impl Checker {
+    /// `A | B`: the union of these classes, the same one wherever the same classes are joined.
+    pub(super) fn joined_union(&mut self, alts: &[TypeName], line: usize) -> Result<Ty> {
+        let mut classes: Vec<(String, Ty)> = Vec::new();
+        for alt in alts {
+            let ty = self.resolve_type(alt)?;
+            if !matches!(self.types.parts(ty), Some((Head::Struct(id), _)) if self.types.structs[id].class) {
+                return Err(Error::not_supported(alt.line, "joining types that are not classes of errors with `|` is"));
+            }
+            if !classes.iter().any(|(_, other)| self.types.describe(*other) == self.types.describe(ty)) {
+                classes.push((crate::own::plain(alt.name.rsplit('.').next().unwrap_or(&alt.name)).to_string(), ty));
+            }
+        }
+        if classes.len() < 2 {
+            return Err(Error::new(line, "wrong-kind", "`|` joins two errors or more"));
+        }
+        classes.sort_by_key(|(name, ty)| (name.clone(), self.types.describe(*ty)));
+        // Two classes with one name, in two `cat`s or with other type arguments: their cases get the full name.
+        let short: Vec<String> = classes.iter().map(|(name, _)| name.clone()).collect();
+        for (name, ty) in &mut classes {
+            if short.iter().filter(|other| *other == name).count() > 1 {
+                *name = self.types.describe(*ty).trim_matches('`').to_string();
+            }
+        }
+        let same = |union: &UnionInfo| union.joined && union.cases.len() == classes.len() && union.cases.iter().zip(&classes).all(|(case, (_, ty))| self.types.describe(case.fields[0].1) == self.types.describe(*ty));
+        if let Some(id) = self.types.unions.iter().position(same) {
+            return Ok(self.types.con(Head::Union(id), Vec::new()));
+        }
+        let names: Vec<String> = classes.iter().map(|(name, _)| name.clone()).collect();
+        let rust = crate::names::joined_name(&names, self.types.unions.len());
+        let cases = classes.iter().enumerate().map(|(at, (name, ty))| CaseInfo { name: name.clone(), fields: vec![(None, *ty)], value: at as i128 }).collect();
+        self.types.unions.push(UnionInfo { name: names.join(" | "), rust, cases, is_enum: false, params: Vec::new(), good: None, joined: true });
+        Ok(self.types.con(Head::Union(self.types.unions.len() - 1), Vec::new()))
+    }
+
+    /// The joined union and the case of it that holds this class, if `union_ty` is one.
+    pub(super) fn joined_case(&self, union_ty: Ty, class: Ty) -> Option<(usize, usize)> {
+        let id = match self.types.parts(self.peel(union_ty).0) {
+            Some((Head::Union(id), _)) => id,
+            _ => return None,
+        };
+        if !self.types.unions[id].joined {
+            return None;
+        }
+        let wanted = self.types.describe(class);
+        let case = self.types.unions[id].cases.iter().position(|case| case.fields.first().is_some_and(|(_, ty)| self.types.describe(*ty) == wanted))?;
+        Some((id, case))
+    }
+
+    /// `A | B` handed up into `A | B | C`: every case of the small joined error is a case of the big one (the Rust has a `From`).
+    pub(super) fn joined_subset(&self, small: Ty, big: Ty) -> bool {
+        let ids = (self.types.parts(self.peel(small).0), self.types.parts(self.peel(big).0));
+        let (Some((Head::Union(small), _)), Some((Head::Union(big), _))) = ids else { return false };
+        let (small, big) = (&self.types.unions[small], &self.types.unions[big]);
+        self.types.joined_place(small, big).is_some()
+    }
+
+    /// `Err(Missing(..))` where the error type is a joined union: the value goes into its case. True when it did.
+    pub(super) fn into_joined(&mut self, inner: &mut Expr, target: Ty) -> bool {
+        let Some((union, case)) = self.joined_case(target, inner.ty) else { return false };
+        let line = inner.line;
+        let value = std::mem::replace(inner, Expr::new(ExprKind::Unit, line));
+        *inner = Expr::typed(ExprKind::CaseLit { union, case, args: vec![value] }, line, target);
+        true
+    }
+
+    /// `Err(e: Missing)` on a joined error: the pattern is the case `Missing(var e)`.
+    pub(super) fn joined_pattern(&mut self, pat: &mut Pattern, expected: Ty) {
+        let PatKind::Down { name, mutable, ty, .. } = &pat.kind else { return };
+        let Ok(class) = self.resolve_type(&TypeName { borrowed: false, mutable: false, ..ty.clone() }) else { return };
+        let Some((union, case)) = self.joined_case(expected, class) else { return };
+        let item = Pattern { kind: PatKind::Bind { name: name.clone(), mutable: *mutable }, line: pat.line, ty: pat.ty };
+        pat.kind = PatKind::Case { path: String::new(), items: vec![item], union, case };
+    }
+}

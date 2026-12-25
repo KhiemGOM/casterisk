@@ -1,0 +1,332 @@
+// Lists. Each case prints its own lines, in the order of `main`.
+
+// case: sort_named
+// Named arguments of the library: `desc?` and `stable?` on `sort` (section 4).
+fn sort_named_case() {
+    mut nums = Vec[3, 1, 2];
+    nums.sort(desc?: true);
+    print(&nums);
+    nums.sort(desc?: false, stable?: false);
+    print(&nums);
+    var flag = true;
+    nums.sort(desc?: flag);
+    print(&nums);
+    mut pairs = Vec[(1, 'a'), (2, 'b'), (1, 'c'), (2, 'd')];
+    pairs.sort.by_key(fn => it.0, desc?: true);
+    print(&pairs);
+    pairs.sort.by_key(fn => it.0, stable?: true);
+    print(&pairs);
+    pairs.sort.by(fn(a, b) => a.1 > b.1, stable?: false);
+    print(&pairs);
+    mut words = Vec["pear", "fig", "kiwi"];
+    words.sort(desc?: true);
+    print(&words);
+}
+
+// case: list_methods
+// Methods that change a list (library.md section 2).
+fn list_methods_case!() {
+    mut nums = Vec[5, 3, 8, 1, 9, 2];
+    var good = nums.swap(0, 5);
+    var bad = nums.swap(0, 9);
+    print(&good, &bad, &nums);
+    nums.swap!(1, 2);
+    print(&nums, nums.starts?(&[2, 8]), nums.ends?(&[5]), nums.ends?(&[9]));
+    var third = nums.sort.nth(2);
+    var none = nums.sort.nth(10);
+    print(third, none);
+    nums.sort();
+    var tail = nums.split.off(4);
+    var nothing = nums.split.off(9);
+    print(&nums, &tail, &nothing);
+    var middle = nums.remove.range(1..3);
+    print(&nums, &middle);
+    var swapped = nums.replace.range(0..1, &[7, 7, 7]);
+    print(&nums, &swapped);
+    nums.dedup();
+    print(&nums);
+    nums.resize(4, 0);
+    print(&nums);
+    nums.truncate(3);
+    nums.fill(4);
+    print(&nums, &nums.repeat(2));
+    mut count = 0;
+    nums.fill.with(mut fn() { count += 1; count });
+    print(&nums);
+    var copied = nums.fill.from(&[9, 8, 7]);
+    var wrong = nums.fill.from(&[1]);
+    print(&copied, &wrong, &nums);
+    var last = nums.pop.where(fn => it < 8);
+    var kept = nums.pop.where(fn => it > 100);
+    print(last, kept, &nums);
+    nums.resize.with(4, fn() => 1);
+    nums.reserve(10);
+    print(&nums);
+    mut words = Vec["fig", "kiwi", "pear", "plum", "apple"];
+    words.dedup.by_key(fn => it.len());
+    print(&words);
+    words.clear();
+    print(&words, words.len());
+}
+
+// case: list_slices
+// Slices of a list (library.md section 2, spec section 9).
+fn list_slices_case!() {
+    var nums = Vec[1, 2, 3, 4, 5];
+    print(&nums.windows(2).collect(), &nums.chunks(2).collect(), &nums.chunks.exact(2).collect(), &nums.chunks.from_end(2).collect());
+    var runs = Vec[1, 1, 2, 3, 3];
+    print(&nums.windows(0).collect(), &runs.chunks.by(fn(a, b) => a == b).collect(), &nums.split(fn => it % 2 == 0).collect());
+    print(nums.split.at(2), nums.split.at(9), nums.split.first(), nums.split.last());
+    print(nums.cut.prefix(&[1, 2]), nums.cut.suffix(&[9]));
+    mut grid = Vec[10, 20, 30];
+    if var Some((a, b)) = grid.get.both.&mut(0, 2) {
+        a += 1;
+        b += 2;
+    }
+    print(&grid, grid.get.both.&mut(1, 1).none?());
+    for part in grid.chunks.&mut(2) {
+        part[0] = 0;
+    }
+    print(&grid);
+    mut big: Vec<i32> = Vec.with_capacity(10);
+    big.push(1);
+    print(&big, big.len());
+}
+
+// case: list_review
+// Review of LB5: arguments that use the list, lists behind &mut, dedup with a borrowed key.
+fn turn!(v: &mut Vec<i32>) {
+    v.swap!(0, v.len() - 1);
+    if var Some((a, b)) = v.get.both.&mut(0, 1) {
+        a += b;
+    }
+    var tail = v.split.off(v.len() - 1);
+    print(&tail);
+}
+
+fn list_review_case!() {
+    mut v = Vec[5, 1, 4, 2, 3];
+    var m = v.sort.nth(v.len() / 2);
+    print(m);
+    mut w = Vec[1, 2, 3];
+    turn!(&mut w);
+    print(&w);
+    var gone = w.remove.range(w.len() - 1..);
+    print(&gone, &w);
+    mut words = Vec[" a", "a ", "b"];
+    words.dedup.by_key(fn(s) => s.trim());
+    print(&words);
+}
+
+// case: list_review
+// Review of LB6b3a. a clone is a new list, so old spots find nothing in it; Vec[List(); 3] is 3 lists.
+fn list_review_case_2!() {
+    mut a: Vec<List<i32>> = Vec[List(); 3];
+    var s = a[1].push(5);
+    a[0].push(9);
+    print(a[1].get(s), a[0].get(s), a[2].get(s));
+    mut p: Pool<str> = Pool();
+    var t = p.insert("x");
+    var q = p.clone();
+    print(p.get(t), q.get(t), q.len());
+}
+
+// case: arrays_and_vecs
+fn arrays_and_vecs_case!() {
+    var cells = [10, 20, 30];
+    print(cells[0], cells[2]);
+    var zeros = [0; 4];
+    print(zeros);
+    var nested = [[1, 2], [3, 4]];
+    print(nested[1][0], nested);
+    mut list = Vec[5, 6];
+    list.push(7);
+    list[0] = 50;
+    list[1] += 1;
+    print(&list, list.len());
+    var filled = Vec[1; 3];
+    print(&filled);
+    var empty: Vec<i32> = Vec[];
+    print(&empty, empty.empty?());
+    var words = Vec["a", "b"];
+    print(&words);
+    print(cells == [10, 20, 30]);
+    var count = list.len();
+    print(f"{list} has {count}");
+}
+
+// case: slices_and_borrows
+fn total(items: &[i32]) -> i32 {
+    mut sum = 0;
+    for i in 0..items.len() { sum += items[i]; }
+    sum
+}
+
+fn double_all(items: &mut [i32]) {
+    for i in 0..items.len() { items[i] *= 2; }
+}
+
+fn add_one(items: &mut Vec<i32>) {
+    items.push(1);
+}
+
+fn slices_and_borrows_case() {
+    var fixed = [1, 2, 3];
+    mut growing = Vec[4, 5];
+    print(total(&fixed), total(&growing));
+    double_all(&mut growing);
+    add_one(&mut growing);
+    print(&growing);
+    mut copy = fixed;
+    double_all(&mut copy);
+    print(copy, fixed);
+}
+
+// case: index_marks
+fn middle(items: &[i32]) -> Option<i32> {
+    if items.empty?() { return None; }
+    // not empty, so len / 2 is always below len
+    trust { Some(items[items.len() / 2]) }
+}
+
+fn at!(items: &[i32], i: usize) -> i32 {
+    items[i]
+}
+
+fn corner(cells: [i32; 3]) -> i32 {
+    cells[0] + cells[2]
+}
+
+fn loops() -> i32 {
+    var cells = [1, 2, 3];
+    mut total = 0;
+    for i in 0..3 { total += cells[i]; }
+    for i in 0..=2 { total += cells[i]; }
+    total
+}
+
+fn index_marks_case!() {
+    var data = Vec[7, 8, 9];
+    print(middle(&data), middle(&Vec[]));
+    print(at!(&data, 1));
+    print(corner([1, 2, 3]), loops());
+}
+
+// case: vec_methods
+fn vec_methods_case() {
+    mut stack = Vec[1, 2];
+    stack.push(3);
+    print(stack.pop(), stack.len());
+    print(stack.first(), stack.last(), stack.get(1), stack.get(9));
+    print(stack.has?(2), stack.has?(7));
+    mut nums = Vec[3, 1, 2];
+    nums.sort();
+    print(&nums);
+    nums.reverse();
+    print(&nums);
+    print(nums.max(), nums.min());
+    print(nums.remove(0), &nums);
+    mut none: Vec<i32> = Vec[];
+    print(none.max(), none.pop());
+}
+
+// case: vec_fill_count
+fn vec_fill_count_case() {
+    var a = Vec['x'; 2];
+    var n = 3;
+    var b = Vec[7; n];
+    var c = Vec[0; a.len()];
+    print(&a, &b, &c);
+}
+
+// case: binary_search_tree
+// The binary search tree of section 16.5: a cursor of type `&mut Tree` that moves down the tree.
+Option<Box<Node>> syn Tree;
+class Node { value: i32; left: Tree; right: Tree; }
+
+fn insert(tree: &mut Tree, value: i32) {
+    mut place = tree;
+    while var Some(node) = place {
+        if value == node.value { return; }
+        place = if value < node.value { &mut node.left } else { &mut node.right };
+    }
+    *place = Some(Box(Node(value, None, None)));
+}
+
+fn remove(tree: Tree, value: i32) -> Tree {
+    mut Some(node) = tree else { return None; };
+    if value < node.value {
+        node.left = remove(node.left, value);
+        return Some(node);
+    }
+    if value > node.value {
+        node.right = remove(node.right, value);
+        return Some(node);
+    }
+    match (node.left, node.right) {
+        (None, var other) => other,
+        (var other, None) => other,
+        var (left, Some(right)) => {
+            var (smallest, rest) = take_first(right);
+            Some(Box(Node(smallest, left, rest)))
+        }
+    }
+}
+
+// takes the smallest value out of a tree
+fn take_first(tree: Box<Node>) -> (i32, Tree) {
+    mut node = tree;
+    match node.left {
+        None => (node.value, node.right),
+        var Some(left) => {
+            var (smallest, rest) = take_first(left);
+            node.left = rest;
+            (smallest, Some(node))
+        }
+    }
+}
+
+fn inorder(tree: &Tree, out: &mut Vec<i32>) {
+    if var Some(node) = tree {
+        inorder(&node.left, out);
+        out.push(node.value);
+        inorder(&node.right, out);
+    }
+}
+
+fn binary_search_tree_case() {
+    mut tree: Tree = None;
+    for v in Vec[5, 3, 8, 1, 4, 7, 9, 3] {
+        insert(&mut tree, v);
+    }
+    mut out: Vec<i32> = Vec[];
+    inorder(&tree, &mut out);
+    print(&out);
+
+    tree = remove(tree, 5);
+    tree = remove(tree, 1);
+    tree = remove(tree, 100);
+    mut after: Vec<i32> = Vec[];
+    inorder(&tree, &mut after);
+    print(&after);
+
+    mut empty: Tree = None;
+    insert(&mut empty, 2);
+    mut one: Vec<i32> = Vec[];
+    inorder(&empty, &mut one);
+    print(&one);
+}
+
+fn main!() {
+    sort_named_case();
+    list_methods_case!();
+    list_slices_case!();
+    list_review_case!();
+    list_review_case_2!();
+    arrays_and_vecs_case!();
+    slices_and_borrows_case();
+    index_marks_case!();
+    vec_methods_case();
+    vec_fill_count_case();
+    binary_search_tree_case();
+}

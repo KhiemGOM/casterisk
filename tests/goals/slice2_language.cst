@@ -1,0 +1,139 @@
+// A small programming language, run by C*. One command on each line:
+//   let NAME = SUM     print SUM     while SUM ... end     if SUM ... end
+// A sum has + - * / % < > == and brackets, with spaces between everything.
+
+fn number(words: &[&str], at: &mut usize, vars: &Map<str, i64>) -> Result<i64, str> {
+    var Some(word) = words.get(at) else { return Err("the line ends too early"); };
+    at += 1;
+    if word == "(" {
+        var value = compare(words, at, vars)^;
+        if words.get(at) != Some(")") { return Err("a `(` is never closed"); }
+        at += 1;
+        return Ok(value);
+    }
+    if word == "-" { return Ok(-number(words, at, vars)^); }
+    if word.digit?() {
+        var Ok(value) = word.cast<i64>() else { return Err(f"`{word}` is too big"); };
+        return Ok(value);
+    }
+    vars.get(word).copy().to.result(f"there is no `{word}`")
+}
+
+fn product(words: &[&str], at: &mut usize, vars: &Map<str, i64>) -> Result<i64, str> {
+    mut total = number(words, at, vars)^;
+    while var Some(sign) = words.get(at) {
+        if sign != "*" && sign != "/" && sign != "%" { break; }
+        at += 1;
+        var right = number(words, at, vars)^;
+        var result = match sign {
+            "*" => total.mul(right),
+            "/" => total.div(right),
+            else => total.rem(right),
+        };
+        total = result.to.result(f"cannot work out {total} {sign} {right}")^;
+    }
+    Ok(total)
+}
+
+fn plus(words: &[&str], at: &mut usize, vars: &Map<str, i64>) -> Result<i64, str> {
+    mut total = product(words, at, vars)^;
+    while var Some(sign) = words.get(at) {
+        if sign != "+" && sign != "-" { break; }
+        at += 1;
+        var right = product(words, at, vars)^;
+        if sign == "+" { total += right; } else { total -= right; }
+    }
+    Ok(total)
+}
+
+fn compare(words: &[&str], at: &mut usize, vars: &Map<str, i64>) -> Result<i64, str> {
+    var left = plus(words, at, vars)^;
+    var Some(sign) = words.get(at) else { return Ok(left); };
+    if sign != "<" && sign != ">" && sign != "==" { return Ok(left); }
+    at += 1;
+    var right = plus(words, at, vars)^;
+    var answer = match sign {
+        "<" => left < right,
+        ">" => left > right,
+        else => left == right,
+    };
+    Ok(answer as i64)
+}
+
+fn value(sum: &str, vars: &Map<str, i64>) -> Result<i64, str> {
+    var words: Vec<&str> = sum.split.words().collect();
+    mut at: usize = 0;
+    var result = compare(&words, &mut at, vars)^;
+    match words.get(at) {
+        Some(var extra) => Err(f"did not expect `{extra}`"),
+        None => Ok(result),
+    }
+}
+
+// for each `while` and `if` the line of its `end`, and the other way round
+fn partners(lines: &[&str]) -> Result<Map<usize, usize>, str> {
+    mut found: Map<usize, usize> = Map();
+    mut open: Vec<usize> = Vec[];
+    for (i, line) in lines.enumerate() {
+        match line.split.words().first() {
+            Some("while" | "if") => open.push(i),
+            Some("end") => {
+                var start = open.pop().to.result(f"line {i + 1}: an `end` too many")^;
+                found.insert(start, i);
+                found.insert(i, start);
+            }
+            else => {}
+        }
+    }
+    match open.last() {
+        Some(var start) => Err(f"line {start + 1}: never ended"),
+        None => Ok(found),
+    }
+}
+
+fn run(code: &str) -> Result<usize, str> {
+    var lines: Vec<&str> = code.split.lines().collect();
+    var partner = partners(&lines)^;
+    mut vars: Map<str, i64> = Map();
+    mut i: usize = 0;
+    mut steps: usize = 0;
+
+    while var Some(line) = lines.get(i) {
+        steps += 1;
+        var jump = partner.get(&i).unwrap.or(i);
+        match line.trim() {
+            "" => {}
+            f"let {var name} = {var rest}" => vars.insert(name.clone(), value(rest, &vars)^),
+            f"print {var rest}" => print(value(rest, &vars)^),
+            f"while {var rest}" | f"if {var rest}" => if value(rest, &vars)^ == 0 { i = jump; },
+            "end" => if lines.get(jump).unwrap.or("").trim().starts?("while") { i = jump; continue; },
+            else => return Err(f"line {i + 1}: what is `{line}`?"),
+        }
+        i += 1;
+    }
+    Ok(steps)
+}
+
+fn main() {
+    var primes = """let n = 2
+while n < 30
+  let d = 2
+  let prime = 1
+  while d * d < n + 1
+    if n % d == 0
+      let prime = 0
+    end
+    let d = d + 1
+  end
+  if prime
+    print n
+  end
+  let n = n + 1
+end""";
+    for code in [primes, "print ( 1 + 2 ) * - 4", "print 1 / 0", "let a = b", "while 1", "end", "print 2 3", "print 99999999999999999999", "dance"] {
+        match run(&code) {
+            Ok(var steps) => print(f"done in {steps} steps"),
+            Err(var problem) => print(f"error: {problem}"),
+        }
+    }
+}

@@ -1,0 +1,65 @@
+// Std modules. Each case prints its own lines, in the order of `main`.
+import std.process.*;
+import std.random.*;
+import std.time.*;
+
+// case: random
+// LB10: random numbers (library.md section 13). The numbers are the same as g++'s <random> (GCC 11).
+
+fn random_case!() {
+    mut rng = Rng(42);
+    print(rng.next(), rng.next());
+    mut dice = Rng(7);
+    print(dice.int!(1..=6), dice.int!(1..=6), dice.int!(1..=6), dice.int!(1..=6));
+    print(dice.int(0..100), dice.int(5..5));
+    var big: i64 = 3000000000;
+    print(dice.int!(-big..=big));
+    mut f = Rng(11);
+    print(f.float(0.0..1.0));
+    print(f.normal(10.0, 2.0), f.normal(10.0, 2.0), f.exponential(1.5));
+    print(f.bool(0.3), f.bool(0.3), f.bool(2.0));
+    var deck = Vec["a", "b", "c"];
+    print(f.pick(&deck));
+    var empty: Vec<i32> = Vec[];
+    print(f.pick(&empty));
+    mut copy = f.clone();
+    print(f.next() == copy.next());
+    mut nums = Vec[1, 2, 3, 4, 5];
+    nums.shuffle(&mut f);
+    print(nums.len(), &nums.sorted());
+    print(f.int!(7..=7));
+}
+
+// case: time
+// LB11: time (library.md section 9).
+
+fn time_case() {
+    var a = Duration.millis(1500);
+    var b = Duration.seconds(0.25);
+    print(a.seconds(), b.millis(), (a + b).millis(), (b - a).millis(), (a * 2).seconds());
+    print(a > b, a == Duration.micros(1500000), Duration.minutes(2).seconds(), Duration.hours(1).millis());
+    print(Duration.nanos(3).nanos(), Duration.seconds(-1.0).millis());
+    var start = Instant.now();
+    sleep(Duration.millis(2));
+    var waited = start.elapsed();
+    print(waited >= Duration.millis(2), Instant.now() - start >= waited);
+    print(SystemTime.now().since_1970().seconds() > 1700000000.0);
+}
+
+// case: process
+// LB12: the program around you (library.md section 10).
+
+fn process_case() {
+    print(args().len());
+    print(env.get("PATH").some?(), env.get("CSTAR_SURELY_NOT_SET_7731"));
+    print(env.folder().some?(), env.temp_folder().len() > 0, env.all().len() > 0);
+    print("before");
+    exit(0);
+    print("after");
+}
+
+fn main!() {
+    random_case!();
+    time_case();
+    process_case();
+}

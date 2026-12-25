@@ -1,0 +1,1353 @@
+//! Operators on classes (slice 4, step Oa): `fn +` and the others, what comes for free, `=> default` and
+//! `impl Copy` (section 5, "Operators" and "Default and delete").
+//!
+//! A written operator is a method with a fixed name, `op_add` for `+`, and `a + b` is a call of it. A class with
+//! `=> default` gets the Rust `derive`, and `a == b` stays a Rust `==`.
+
+use super::*;
+
+/// The method names of the operators that `=> default` can write on a class with one field.
+const ARITHMETIC: &[&str] = &["op_add", "op_sub", "op_mul", "op_div", "op_rem", "op_neg"];
+
+impl Checker {
+    /// `fn == => default` and the others, before the functions are declared: a flag for `==`, the orderings,
+    /// `clone` and `as<str>`, and a written body for `+` and the others on a class with one field.
+    pub(super) fn default_ops(&mut self, program: &mut Program) {
+        let mut keep = Vec::new();
+        for mut function in std::mem::take(&mut program.functions) {
+            let class = function.scope.join(".");
+            let found = self.struct_ids.get(&class).copied().filter(|id| self.types.structs[*id].class);
+            let (Some(id), true) = (found, function.default_body) else {
+                keep.push(function);
+                continue;
+            };
+            let short = function.name.rsplit('.').next().unwrap_or_default().to_string();
+            let ops = &mut self.types.tree.ops[id];
+            // `=> delete` (step Obc1): a note for each use, and no function.
+            if matches!(&function.body.tail, Some(tail) if matches!(&tail.kind, ExprKind::Name(marker) if marker == "#delete")) {
+                if short == "clone" || short.ends_with('~') || (short.starts_with("op_") && op_symbol(&short) != "?") {
+                    ops.deleted.push(short);
+                } else {
+                    let message = format!("`{short}` is not something a class gets by itself, so there is nothing to delete (section 5)");
+                    self.errors.push(Error::new(function.line, "no-method", message));
+                }
+                continue;
+            }
+            match short.as_str() {
+                "op_eq" => ops.eq_default = true,
+                "op_lt" | "op_gt" | "op_le" | "op_ge" => ops.ord_default = true,
+                "clone" => ops.clone_default = true,
+                "op_as_str" => ops.show_default = true,
+                name if ARITHMETIC.contains(&name) => match self.one_field_body(&mut function, id, name) {
+                    Ok(()) => keep.push(function),
+                    Err(error) => self.errors.push(error),
+                },
+                _ => keep.push(function),
+            }
+        }
+        program.functions = keep;
+    }
+
+    /// `fn + => default` on a class with one field: `Meters(.value + other.value)`.
+    fn one_field_body(&self, function: &mut Function, id: usize, op: &str) -> Result<()> {
+        let decl = &self.struct_decls[id];
+        let symbol = op_symbol(op);
+        if decl.fields.len() != 1 || decl.parent.is_some() {
+            let message = format!("`{symbol}` has no obvious body for a class with more than one field, so write it (section 5, \"Default and delete\")");
+            return Err(Error::new(function.line, "no-default", message));
+        }
+        let line = function.line;
+        let field = decl.fields[0].name.clone();
+        let short = decl.name.rsplit('.').next().unwrap_or_default().to_string();
+        let ty = |borrowed: bool| TypeName { name: short.clone(), borrowed, mutable: false, args: Vec::new(), size: None, line };
+        let param = |name: &str, dot: bool| Param { name: name.to_string(), ty: ty(true), line, default: None, dot, resolved: Ty::Prim(Prim::Void) };
+        let part = |name: &str| Expr::new(ExprKind::Dot(Box::new(Expr::new(ExprKind::Name(name.to_string()), line)), field.clone()), line);
+        let value = match op {
+            "op_neg" => Expr::new(ExprKind::Unary(UnOp::Neg, Box::new(part("self"))), line),
+            _ => {
+                let bin = match op {
+                    "op_add" => BinOp::Add,
+                    "op_sub" => BinOp::Sub,
+                    "op_mul" => BinOp::Mul,
+                    "op_div" => BinOp::Div,
+                    _ => BinOp::Rem,
+                };
+                Expr::new(ExprKind::Binary(bin, Box::new(part("self")), Box::new(part("other"))), line)
+            }
+        };
+        function.params = if op == "op_neg" { vec![param("self", true)] } else { vec![param("self", true), param("other", false)] };
+        function.ret = Some(ty(false));
+        let literal = ExprKind::StructLit { name: short.clone(), fields: vec![FieldInit { name: field, value, line }], id: 0, spread: None, own: Ty::Never };
+        function.body = Block { stmts: Vec::new(), tail: Some(Box::new(Expr::new(literal, line))), line };
+        function.default_body = false;
+        Ok(())
+    }
+
+    /// The value between the `[]`, as an argument. `wants`: the operator takes a borrow.
+    fn index_arg(&mut self, arg: &Expr, wants: bool, line: usize) -> Arg {
+        let already = matches!(arg.kind, ExprKind::Unary(UnOp::Borrow | UnOp::BorrowMut, _))
+            || self.peek_type(arg).is_some_and(|ty| matches!(self.types.parts(ty), Some((Head::Ref | Head::RefMut, _))));
+        let value = if wants && !already { Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(arg.clone())), line) } else { arg.clone() };
+        Arg { name: None, value }
+    }
+
+    /// `items[i]` on a `T` with a bound that has the `[]`: which values it takes as a borrow, and whether it can panic.
+    fn bound_index(&mut self, base: &Expr, name: &str, count: usize, line: usize) -> Result<Option<(Vec<bool>, bool)>> {
+        let Some(ty) = self.peek_type(base).map(|ty| self.peel(ty).0) else { return Ok(None) };
+        let Some((Head::Param(id), _)) = self.types.parts(ty) else { return Ok(None) };
+        let info = self.types.params[id].clone();
+        let ways = self.bound_ways(&info, ty, name, line)?;
+        Ok(ways.into_iter().find(|way| way.method.params.len() == count).map(|way| {
+            let wants = way.method.params.iter().map(|param| matches!(self.types.parts(*param), Some((Head::Ref, _)))).collect();
+            (wants, way.method.panics && way.marked)
+        }))
+    }
+
+    /// `g[i]`, `g[row, col]`, `&g[i]`, `&mut g[i]` and `g[i] = v` on a class with `fn []`: calls of `op_index` and
+    /// `op_index_mut` (step Obb). A read gives the item itself, as `scores[0]` does.
+    pub(super) fn index_calls(&mut self, expr: &mut Expr) -> Result<()> {
+        let line = expr.line;
+        // What is written through: an assignment, or `&mut`; a plain `&` borrows what the operator gives.
+        let (slot, write, borrow): (&mut Expr, bool, bool) = match &mut expr.kind {
+            // `g[i].x = v`, `g[i].0 += 1`: the item is reached through the `&mut` the operator gives.
+            ExprKind::Assign { target, .. } => match &mut target.kind {
+                ExprKind::Field(inner, _) | ExprKind::Dot(inner, _) => (&mut **inner, true, true),
+                _ => (&mut **target, true, false),
+            },
+            ExprKind::Unary(UnOp::BorrowMut, inner) => (&mut **inner, true, true),
+            ExprKind::Unary(UnOp::Borrow, inner) => (&mut **inner, false, true),
+            // `g[i].len()` and `g[i].name`: the item is reached through the borrow the operator gives.
+            // A method that changes its receiver reaches the item through `op_index_mut`.
+            ExprKind::Method { target, path, .. } => {
+                let changes = self.item_changes(target, &path.join("."));
+                (&mut **target, changes, true)
+            }
+            ExprKind::Dot(inner, _) | ExprKind::Field(inner, _) => (&mut **inner, false, true),
+            ExprKind::Index(..) | ExprKind::Index2(..) => (expr, false, false),
+            _ => return Ok(()),
+        };
+        // `g[a][b] = v`, `g[a][b].push(x)`: the inner `g[a]` is turned into a call first, written through when the outer is.
+        if matches!(&slot.kind, ExprKind::Index(..) | ExprKind::Index2(..)) {
+            let inner: Option<&mut Box<Expr>> = match &mut slot.kind {
+                ExprKind::Index(base, _) | ExprKind::Index2(base, _, _) => Some(base),
+                _ => None,
+            };
+            if let Some(inner) = inner {
+                if matches!(&inner.kind, ExprKind::Index(..) | ExprKind::Index2(..)) {
+                    let op = if write { UnOp::BorrowMut } else { UnOp::Borrow };
+                    let mut probe = Expr::new(ExprKind::Unary(op, inner.clone()), line);
+                    self.index_calls(&mut probe)?;
+                    if let ExprKind::Unary(_, call) = probe.kind {
+                        if matches!(&call.kind, ExprKind::Method { .. }) {
+                            **inner = Expr::new(ExprKind::Unary(UnOp::Deref, call), line);
+                        }
+                    }
+                }
+            }
+        }
+        let (base, args): (&Expr, Vec<&Expr>) = match &slot.kind {
+            ExprKind::Index(base, index) => (base, vec![&**index]),
+            ExprKind::Index2(base, row, col) => (base, vec![&**row, &**col]),
+            _ => return Ok(()),
+        };
+        if let Some((wants, panics)) = self.bound_index(base, if write { "op_index_mut" } else { "op_index" }, args.len(), line)? {
+            let args = args.into_iter().zip(wants).map(|(arg, wants)| self.index_arg(arg, wants, line)).collect();
+            let path = vec![if write { "op_index_mut" } else { "op_index" }.to_string()];
+            let call = Expr::new(ExprKind::Method { target: Box::new(base.clone()), path, marked: panics, args, opens: false }, line);
+            *slot = if borrow { call } else { Expr::new(ExprKind::Unary(UnOp::Deref, Box::new(call)), line) };
+            return Ok(());
+        }
+        let Some(class) = self.method_class(base) else { return Ok(()) };
+        let Some(&id) = self.struct_ids.get(&class) else { return Ok(()) };
+        if !self.types.structs[id].class {
+            return Ok(());
+        }
+        let short = class.rsplit('.').next().unwrap_or(&class).to_string();
+        let name = if write { "op_index_mut" } else { "op_index" };
+        let found = self.op_method(&class, name);
+        // A `get` that gives an `Option` gives `[]` for free: it opens the `Option` or panics (section 5).
+        if found.is_none() && !write && !borrow && args.len() == 1 {
+            if let Some((full, _)) = self.op_method(&class, "get") {
+                let gives_option = self.versions[&full].iter().any(|key| matches!(self.types.parts(self.fns[key].ret), Some((Head::Optional, _))));
+                if gives_option {
+                    let (base, index) = (base.clone(), args[0].clone());
+                    let get = self.op_expr(base, &full, "get", Some(index), line);
+                    *slot = Expr::new(ExprKind::Method { target: Box::new(get), path: vec!["unwrap".to_string()], marked: true, args: Vec::new(), opens: false }, line);
+                    return Ok(());
+                }
+            }
+        }
+        if found.is_none() {
+            let message = if self.op_method(&class, "op_index").is_some() {
+                format!("`{short}` has only the read version of `[]`; changing an item needs `fn []!(&mut self, ...) -> &mut T`")
+            } else {
+                format!("`{short}` has no `[]`; a class has only what is written (section 5)")
+            };
+            return Err(Error::new(line, "no-method", message));
+        }
+        // `g[r, c]` in a `for (r, c) in g.neighbors(..)` loop: the position is inside (spec section 8), so the call that
+        // gives no panic mark is written, the `$index_inside` of the class.
+        let safe = args.len() == 2 && self.fns.contains_key(&format!("{class}.$index_inside")) && self.grid_safe(base, args[0], args[1]);
+        // `m[key]` borrows the key by itself, as `x in a` does: the operator is the short way (spec section 2, "Copying").
+        let args: Vec<Arg> = args.into_iter().enumerate().map(|(at, arg)| {
+            let wants = found.as_ref().is_some_and(|(full, _)| self.versions[full].iter().any(|key| self.fns[key].params.get(at + 1).is_some_and(|ty| matches!(self.types.parts(*ty), Some((Head::Ref, _))))));
+            self.index_arg(arg, wants, line)
+        }).collect();
+        let target = base.clone();
+        let panics = found.is_some_and(|(full, _)| self.versions[&full].iter().any(|key| self.fns[key].panics)) && !safe;
+        let name = if safe { if write { "$index_inside_mut" } else { "$index_inside" } } else { name };
+        let call = Expr::new(ExprKind::Method { target: Box::new(target), path: vec![name.to_string()], marked: panics, args, opens: false }, line);
+        if borrow {
+            *slot = call;
+        } else {
+            *slot = Expr::new(ExprKind::Unary(UnOp::Deref, Box::new(call)), line);
+        }
+        Ok(())
+    }
+
+    /// A use of what `=> delete` forbids: `a.clone()`, `-a`, `a + b`, `a == b` and the like (step Obc1).
+    fn deleted_uses(&mut self, expr: &Expr) -> Result<()> {
+        let line = expr.line;
+        let (target, name): (&Expr, String) = match &expr.kind {
+            ExprKind::Method { target, path, .. } if path.last().is_some_and(|name| name == "clone" && path.len() == 1 || name.ends_with('~')) => (target, path.join(".")),
+            ExprKind::Unary(UnOp::Neg, inner) => (inner, "op_neg".to_string()),
+            ExprKind::Binary(op, left, _) if !matches!(op, BinOp::And | BinOp::Or) => (left, match op {
+                BinOp::Add => "op_add".to_string(),
+                BinOp::Sub => "op_sub".to_string(),
+                BinOp::Mul => "op_mul".to_string(),
+                BinOp::Div => "op_div".to_string(),
+                BinOp::Rem => "op_rem".to_string(),
+                BinOp::Eq | BinOp::Ne => "op_eq".to_string(),
+                _ => "op_lt".to_string(),
+            }),
+            _ => return Ok(()),
+        };
+        let Some(class) = self.method_class(target) else { return Ok(()) };
+        let Some(&id) = self.struct_ids.get(&class) else { return Ok(()) };
+        let ops = &self.types.tree.ops[id];
+        let hit = ops.deleted.iter().any(|gone| *gone == name || (name == "op_lt" && matches!(gone.as_str(), "op_gt" | "op_le" | "op_ge")));
+        if hit {
+            let short = class.rsplit('.').next().unwrap_or(&class);
+            let what = if op_symbol(&name) == "?" { name.clone() } else { op_symbol(&name).to_string() };
+            let message = format!("`{short}` has `{what}` deleted (`=> delete`), so it cannot be used (section 5)");
+            return Err(Error::new(line, "deleted", message));
+        }
+        Ok(())
+    }
+
+    /// `for x in &coll`: when the class has `iter.&`, the loop goes over what that gives (step Dc3).
+    pub(super) fn for_class_iter(&mut self, iter: &mut Expr) {
+        // `for x in list` (moved) calls `list.iter.iter()` of a class that has that member, as the `List` of std does.
+        if !matches!(&iter.kind, ExprKind::Unary(UnOp::Borrow | UnOp::BorrowMut, _) | ExprKind::Method { .. } | ExprKind::Call { .. } | ExprKind::RangeIter(_)) {
+            if let Some(class) = self.method_class(iter) {
+                // A name that holds a borrow (`m: &CMap<K, V>`) is looped over by borrow: `m.iter.&()` or `m.iter.&mut()`.
+                let held = self.peek_type(iter).and_then(|ty| self.peel(ty).1);
+                let which = match held {
+                    Some(true) => "&mut",
+                    Some(false) => "&",
+                    None => "",
+                };
+                if !which.is_empty() && self.versions.contains_key(&format!("{class}.iter.{which}")) {
+                    let line = iter.line;
+                    let inner = std::mem::replace(&mut iter.kind, ExprKind::Unit);
+                    iter.kind = ExprKind::Method { target: Box::new(Expr::new(inner, line)), path: vec!["iter".to_string(), which.to_string()], marked: false, args: Vec::new(), opens: false };
+                    return;
+                }
+                if self.versions.contains_key(&format!("{class}.iter.iter")) && self.types.tree.ops.get(self.struct_ids.get(&class).copied().unwrap_or(usize::MAX)).is_some_and(|ops| ops.iter_item.is_none()) {
+                    let line = iter.line;
+                    let inner = std::mem::replace(&mut iter.kind, ExprKind::Unit);
+                    iter.kind = ExprKind::Method { target: Box::new(Expr::new(inner, line)), path: vec!["iter".to_string(), "iter".to_string()], marked: false, args: Vec::new(), opens: false };
+                }
+            }
+            return;
+        }
+        let (ExprKind::Unary(UnOp::Borrow | UnOp::BorrowMut, inner), mutable) = (&iter.kind, matches!(&iter.kind, ExprKind::Unary(UnOp::BorrowMut, _))) else { return };
+        let Some(class) = self.method_class(inner) else { return };
+        let which = if mutable { "&mut" } else { "&" };
+        if !self.versions.contains_key(&format!("{class}.iter.{which}")) {
+            return;
+        }
+        let line = iter.line;
+        let ExprKind::Unary(_, inner) = std::mem::replace(&mut iter.kind, ExprKind::Unit) else { unreachable!() };
+        iter.kind = ExprKind::Method { target: inner, path: vec!["iter".to_string(), which.to_string()], marked: false, args: Vec::new(), opens: false };
+        iter.line = line;
+    }
+
+    /// `a.add(b)`, `a.neg()`, `a.equals(b)` and `a.cmp(b)` on a class that wrote the operator (section 5, "Every operator has a
+    /// function"): a call of the operator. A function the class wrote itself is used as it is. (the name is `cmp`.)
+    fn named_op_calls(&mut self, expr: &mut Expr) -> Result<()> {
+        let line = expr.line;
+        let ExprKind::Method { target, path, args, .. } = &mut expr.kind else { return Ok(()) };
+        if path.len() != 1 {
+            return Ok(());
+        }
+        let name = path[0].clone();
+        // The function of `op_add` is `add`.
+        let known = name == "equals" || name == "cmp" || ARITHMETIC.contains(&format!("op_{name}").as_str());
+        if !known || args.len() != usize::from(name != "neg") {
+            return Ok(());
+        }
+        let Some(class) = self.method_class(target) else { return Ok(()) };
+        let Some(&id) = self.struct_ids.get(&class) else { return Ok(()) };
+        if !self.types.structs[id].class || self.op_method(&class, &name).is_some() {
+            return Ok(());
+        }
+        let op = match name.as_str() {
+            "cmp" => "op_lt".to_string(),
+            "equals" => "op_eq".to_string(),
+            other => format!("op_{other}"),
+        };
+        let ops = self.types.tree.ops[id].clone();
+        let known = if name == "cmp" { ops.ord_written.is_some() } else { self.op_method(&class, &op).is_some() };
+        // A `-` with one side that comes for free (`operator_call`) has its function too.
+        if name == "neg" && !known && self.has_user_fn(&class, "zero") && self.op_method(&class, "op_sub").is_some() {
+            let ExprKind::Method { target, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+            expr.kind = ExprKind::Unary(UnOp::Neg, target);
+            return Ok(());
+        }
+        if !known {
+            return Ok(());
+        }
+        let ExprKind::Method { target, mut args, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+        let value = args.pop().map(|arg| arg.value);
+        if name == "cmp" {
+            // `if a < b { Less } else if b < a { Greater } else { Equal }`: both sides must be plain names, so they can be read twice.
+            let strip = |value: Expr| match value.kind {
+                ExprKind::Unary(UnOp::Borrow, inner) => *inner,
+                _ => value,
+            };
+            let left = *target;
+            let right = strip(value.expect("one argument"));
+            let plain = |value: &Expr| matches!(&value.kind, ExprKind::Name(_)) || matches!(&value.kind, ExprKind::Dot(inner, _) if matches!(&inner.kind, ExprKind::Name(_)));
+            if !plain(&left) || !plain(&right) {
+                return Err(Error::not_supported(line, "`cmp` on a class, with something that is not a plain name on a side, is"));
+            }
+            let name_of = |word: &str| Expr::new(ExprKind::Name(word.to_string()), line);
+            let block = |value: Expr| Block { stmts: Vec::new(), tail: Some(Box::new(value)), line };
+            let less = Expr::new(ExprKind::Binary(BinOp::Lt, Box::new(left.clone()), Box::new(right.clone())), line);
+            let greater = Expr::new(ExprKind::Binary(BinOp::Lt, Box::new(right), Box::new(left)), line);
+            let tail = Expr::new(ExprKind::Block(block(name_of("Equal"))), line);
+            let second = Expr::new(ExprKind::If { cond: Box::new(greater), then: block(name_of("Greater")), otherwise: Some(Box::new(tail)) }, line);
+            expr.kind = ExprKind::If { cond: Box::new(less), then: block(name_of("Less")), otherwise: Some(Box::new(second)) };
+            return Ok(());
+        }
+        let (full, _) = self.op_method(&class, &op).expect("checked");
+        expr.kind = self.op_expr(*target, &full, &op, value, line).kind;
+        Ok(())
+    }
+
+    /// The word for the target of a conversion in the name of its function: `a_Port` for the class `a.Port`, wherever it is
+    /// written and however (`Port` inside `cat a`). So two classes with the same last name are two targets.
+    fn conversion_to(&self, scope: &[String], written: &str) -> String {
+        (0..=scope.len())
+            .rev()
+            .find_map(|depth| {
+                let wanted = mangle_type(&Self::alias_full(&scope[..depth], written));
+                let declared = self.struct_ids.keys().chain(self.union_ids.keys()).filter(|full| mangle_type(full) == wanted).min();
+                declared.or_else(|| self.type_imports.iter().filter(|(full, _)| mangle_type(full) == wanted).min().map(|(_, target)| target))
+            })
+            .map_or_else(|| written.to_string(), |full| mangle_type(full))
+    }
+
+    /// Gives each conversion that is written its name: `fn as<a.Port>` is `op_as_a_Port`.
+    pub(super) fn conversion_names(&self, program: &mut crate::ast::Program) {
+        let mut renamed: HashMap<String, String> = HashMap::new();
+        for function in &mut program.functions {
+            let Some((owner, last)) = function.name.rsplit_once('.') else { continue };
+            let Some((op, target)) = ["op_as_", "op_cast_"].iter().find_map(|op| last.strip_prefix(op).map(|target| (op, target))) else { continue };
+            let new = format!("{owner}.{op}{}", self.conversion_to(&function.scope, target));
+            if new != function.name {
+                renamed.insert(std::mem::replace(&mut function.name, new.clone()), new);
+            }
+        }
+        for name in program.cond_impls.iter_mut().flat_map(|block| &mut block.functions).chain(program.impls.iter_mut().flat_map(|block| &mut block.functions)) {
+            if let Some(new) = renamed.get(name) {
+                name.clone_from(new);
+            }
+        }
+    }
+
+    /// A conversion you wrote (issue 87): `x as Color`, `cast<Port>(x)` and `x.as<Color>()` call the `fn as<Color>(@code: i32)` or
+    /// `fn cast<Port>(@number: i32)` of the class that is the target.
+    fn conversion_calls(&mut self, expr: &mut Expr) -> Result<()> {
+        let line = expr.line;
+        // `x.as<str>()` is `x as str`, also where no function was written for it: a number, a list, a `T impl As<str>`.
+        if let ExprKind::Method { target, path, marked: false, args, opens: false } = &mut expr.kind {
+            if path.len() == 1 && path[0] == "op_as_str" && args.is_empty() && !self.has_user_method(target, "op_as_str") {
+                let value = std::mem::replace(target, Box::new(Expr::new(ExprKind::Unit, line)));
+                expr.kind = ExprKind::Cast(value, TypeName { name: "str".to_string(), borrowed: false, mutable: false, args: Vec::new(), size: None, line });
+            }
+        }
+        // On a type argument with `impl As<T>` or `impl Cast<T>` the bound answers, when the types are known (step GB3).
+        let value = match &expr.kind {
+            ExprKind::Cast(inner, _) => Some(&**inner),
+            ExprKind::CheckedCast { value, .. } => Some(&**value),
+            _ => None,
+        };
+        if let Some(ty) = value.and_then(|value| self.peek_type(value)) {
+            if let Some((Head::Param(id), _)) = self.types.parts(self.peel(ty).0) {
+                if self.types.params[id].bound_args.iter().any(|(name, _)| name == "#As" || name == "#Cast") {
+                    return Ok(());
+                }
+            }
+        }
+        let marked = matches!(&expr.kind, ExprKind::CheckedCast { marked: true, .. });
+        let (op, written, value) = match &mut expr.kind {
+            ExprKind::Cast(inner, name) if !name.borrowed && name.args.is_empty() => ("op_as_", name.name.clone(), std::mem::replace(inner, Box::new(Expr::new(ExprKind::Unit, line)))),
+            ExprKind::CheckedCast { value, to, .. } if !to.borrowed && to.args.is_empty() => ("op_cast_", to.name.clone(), std::mem::replace(value, Box::new(Expr::new(ExprKind::Unit, line)))),
+            ExprKind::Method { target, path, args, .. } if path.len() == 1 && args.is_empty() && path[0].starts_with("op_as_") && path[0] != "op_as_str" => {
+                let to = self.conversion_to(&self.scope, &path[0]["op_as_".len()..]);
+                path[0] = format!("op_as_{to}");
+                if self.has_user_method(target, &path[0]) {
+                    return Ok(());
+                }
+                let class = self.struct_ids.keys().filter(|full| mangle_type(full) == to).min().cloned();
+                let Some(class) = class else { return Ok(()) };
+                let Some((full, _)) = self.op_method(&class, &path[0]) else { return Ok(()) };
+                let ExprKind::Method { target, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+                expr.kind = Self::conversion_call(&full, *target);
+                return Ok(());
+            }
+            _ => return Ok(()),
+        };
+        let ty = self.resolve_type(&TypeName { name: written.clone(), borrowed: false, mutable: false, args: Vec::new(), size: None, line });
+        let Some((Head::Struct(id), _)) = ty.ok().and_then(|ty| self.types.parts(ty)) else {
+            // `c as f64` or `as<f64>(c)` on a class that wrote `fn as<f64>(&self)`: a call of that function.
+            if op == "op_as_" {
+                let name = format!("op_as_{}", self.conversion_to(&self.scope, &written));
+                if self.has_user_method(&value, &name) {
+                    expr.kind = ExprKind::Method { target: value, path: vec![name], marked: false, args: Vec::new(), opens: false };
+                    return Ok(());
+                }
+            }
+            self.restore_conversion(expr, value);
+            return Ok(());
+        };
+        let class = self.types.structs[id].name.clone();
+        let short = class.rsplit('.').next().unwrap_or(&class).to_string();
+        let name = format!("{op}{}", mangle_type(&class));
+        // The class of the value may write it too: `fn as<Port>(&self)`.
+        if op == "op_as_" && self.op_method(&class, &name).is_none() && self.has_user_method(&value, &name) {
+            expr.kind = ExprKind::Method { target: value, path: vec![name], marked: false, args: Vec::new(), opens: false };
+            return Ok(());
+        }
+        let Some((full, _)) = self.op_method(&class, &name) else {
+            let what = if op == "op_as_" { "as" } else { "cast" };
+            let message = format!("`{short}` has no `fn {what}<{short}>`; a conversion is only what is written (section 5, \"Conversions\")");
+            return Err(Error::new(line, "no-method", message));
+        };
+        let call = Self::conversion_call(&full, *value);
+        // `cast!<Port>(x)` opens the answer or panics, like `unwrap!` (Rust: `Port::try_from(x).unwrap()`).
+        expr.kind = if marked {
+            ExprKind::Method { target: Box::new(Expr::new(call, line)), path: vec!["unwrap".to_string()], marked: true, args: Vec::new(), opens: false }
+        } else {
+            call
+        };
+        Ok(())
+    }
+
+    /// `nums.second()` where std text wrote `Vec<T> { pub fn second(&self) .. }`: a call of the function `Vec.second`, with the list
+    /// borrowed as the first argument (spec issue 116). A method that lists already have is never replaced.
+    fn vec_block_call(&mut self, expr: &mut Expr) -> Result<()> {
+        let ExprKind::Method { target, path, marked, args, opens } = &mut expr.kind else { return Ok(()) };
+        if path.len() != 1 || *opens {
+            return Ok(());
+        }
+        // A block for `Option` or `Result` works the same way (docs/core_sig_plan.md, C3b): the owner is read off the receiver.
+        // The receiver may also be the result of a plain call, `half(4).fine()`: a function that is not generic says its type.
+        let mut seen = self.peek_type(target).or_else(|| match &target.kind {
+            ExprKind::Call { name, .. } => self.fns.get(name).filter(|sig| sig.generics.is_empty()).map(|sig| sig.ret),
+            _ => None,
+        });
+        // Any other value, `Vec[1].draw()`, `Some(1).draw()` or `xs.sorted().draw()`: its type is found by a check that is undone
+        // again. This runs only when such a block has a function with this name.
+        let looked = seen.is_none();
+        let name = path[0].clone();
+        let in_block = |key: &String| {
+            let mut parts = key.trim_end_matches('!').rsplit('.');
+            parts.next() == Some(name.as_str()) && parts.next().is_some_and(|owner| self.native_types.contains_key(owner))
+        };
+        let mut head = None;
+        let mut borrowed = false;
+        let is_lambda = matches!(&target.kind, ExprKind::Lambda { .. });
+        if looked && !is_lambda && self.fns.keys().any(in_block) {
+            let (snapshot, errors) = (self.snapshot(), self.errors.len());
+            let mut probe = (**target).clone();
+            self.place_ok = true;
+            seen = self.expr(&mut probe, None).ok();
+            if let Some(ty) = seen {
+                borrowed = matches!(self.types.parts(ty), Some((Head::Ref | Head::RefMut, _)));
+                head = self.types.parts(self.peel(ty).0).map(|(head, _)| head);
+            }
+            self.restore(snapshot);
+            self.errors.truncate(errors);
+        } else if let Some(ty) = seen {
+            borrowed = matches!(self.types.parts(ty), Some((Head::Ref | Head::RefMut, _)));
+            head = self.types.parts(self.peel(ty).0).map(|(head, _)| head);
+        }
+        // An array and a borrowed list have what a `Vec` has.
+        let owner = head.and_then(|head| self.native_types.iter().find(|(_, (have, _))| *have == head)).map_or("Vec", |(name, _)| name.as_str()).to_string();
+        // The block may sit in a catalog of std (`std.random.Vec.shuffle`): the key ends with `Vec.name`.
+        let plain = format!("{owner}.{}", path[0]);
+        // A `native fn` of such a block is typed as a method, and its Rust goes at the call (`union_sig_method`).
+        if crate::native::has(&plain) {
+            return Ok(());
+        }
+        // A function with a body in a block for `Option` or `Result` of std is typed as a method too (`union_sig_method`),
+        // so the receiver can be anything. The writer makes the call of the function.
+        // A list whose block has the method too is not one of these: the name may be in a block for each type.
+        let on_list = owner == "Vec" && self.fns.contains_key(&plain);
+        if path.len() == 1 && !on_list && (self.fns.contains_key(&format!("Option.{}", path[0])) || self.fns.contains_key(&format!("Result.{}", path[0]))) {
+            return Ok(());
+        }
+        // A `cat Vec` of the program, `geo.Vec.second`, is no block for lists.
+        let ends = |key: &str, tail: &str| key.strip_suffix(tail).is_some_and(|front| front.is_empty() || front.starts_with("std."));
+        let found = |this: &Self, tail: &str| this.fns.keys().filter(|key| ends(key, tail)).min().cloned();
+        let key = match found(self, &plain) {
+            Some(key) => key,
+            None if *marked => match found(self, &format!("{plain}!")) {
+                Some(key) => key,
+                None => return Ok(()),
+            },
+            None => return Ok(()),
+        };
+        let Some(sig) = self.fns.get(&key).filter(|sig| sig.names.first().is_some_and(|name| name == "self")) else { return Ok(()) };
+        let Some(first) = sig.params.first().copied() else { return Ok(()) };
+        if head.is_none() || owner == "Vec" && !matches!(head, Some(Head::Vec | Head::Array(_) | Head::Slice)) {
+            return Ok(());
+        }
+        let borrow = match self.types.parts(first) {
+            Some((Head::RefMut, _)) => Some(UnOp::BorrowMut),
+            Some((Head::Ref, _)) => Some(UnOp::Borrow),
+            _ => None,
+        };
+        let marked_call = marked;
+        let line = expr.line;
+        let receiver = std::mem::replace(target, Box::new(Expr::new(ExprKind::Unit, line)));
+        let first_arg = match borrow {
+            Some(op) if !borrowed => Expr::new(ExprKind::Unary(op, receiver), line),
+            _ => *receiver,
+        };
+        let mut all = vec![Arg { name: None, value: first_arg }];
+        all.append(args);
+        expr.kind = ExprKind::Call { name: format!("glob.{key}"), marked: *marked_call, args: all, opens: false, fills: Vec::new() };
+        Ok(())
+    }
+
+    /// Does this type have `As<target>` (or, with `cast`, `Cast<target>`)? It has what `x as T` and `cast<T>(x)` take today: a
+    /// class that writes `fn as<T>(&self)`, a type that the target class takes with `fn as<T>(@x: Src)` or `fn cast<T>(@x: Src)`,
+    /// a number to a number, a `bool` or a letter to a whole number, and a type argument with the same bound (spec section 5).
+    pub(super) fn has_conversion(&mut self, ty: Ty, target: Ty, cast: bool) -> bool {
+        if let Some((Head::Param(id), _)) = self.types.parts(ty) {
+            let own = self.types.params[id].bound_args.clone();
+            return own.iter().any(|(name, args)| (name == "#As" || cast && name == "#Cast") && self.same_type(args[0], target));
+        }
+        let found = self.conversions_to(target);
+        // A conversion that takes a borrowed text is had by the owned text too: the call lends it.
+        if found.iter().any(|conv| (cast || conv.kind < 2) && (self.same_type(conv.from, ty) || self.owned_text(conv.from).is_some_and(|(_, owned)| self.same_type(owned, ty)))) {
+            return true;
+        }
+        if let (Ty::Prim(from), Ty::Prim(to)) = (self.types.resolved(ty), self.types.resolved(target)) {
+            return if cast { crate::types::number_cast(from, to) } else { crate::types::number_as(from, to) };
+        }
+        false
+    }
+
+    /// The conversions that classes wrote to this type: `fn as<T>(&self)` in any class, and `fn as<T>(@x: Src)` or
+    /// `fn cast<T>(@x: Src)` in the class `T` itself. A generic class is left out (not built yet).
+    pub(super) fn conversions_to(&mut self, target: Ty) -> Vec<crate::types::ConvRust> {
+        use crate::types::ConvRust;
+        let text = match (self.types.resolved(target), self.types.parts(target)) {
+            (Ty::Prim(prim), _) => prim.name().to_string(),
+            (_, Some((Head::Struct(id), parts))) if parts.is_empty() => mangle_type(&self.types.structs[id].name),
+            _ => return Vec::new(),
+        };
+        let own = |this: &Self, ty: Ty, id: usize| matches!(this.types.parts(ty), Some((Head::Ref, inner)) if matches!(this.types.parts(inner[0]), Some((Head::Struct(have), _)) if have == id));
+        let mut found = Vec::new();
+        let classes: Vec<(usize, String)> = self.types.structs.iter().enumerate().filter(|(_, info)| info.params.is_empty()).map(|(id, info)| (id, info.name.clone())).collect();
+        for (id, class) in classes {
+            let Some(key) = self.versions.get(&format!("{class}.op_as_{text}")).and_then(|keys| keys.first().cloned()) else { continue };
+            let Some(first) = self.fns.get(&key).and_then(|sig| sig.params.first().copied()) else { continue };
+            if own(self, first, id) {
+                found.push(ConvRust { from: self.types.con(Head::Struct(id), Vec::new()), to: target, key, kind: 0 });
+            }
+        }
+        if let Some((Head::Struct(id), _)) = self.types.parts(target) {
+            let class = self.types.structs[id].name.clone();
+            for (op, cast) in [("op_as_", false), ("op_cast_", true)] {
+                for key in self.versions.get(&format!("{class}.{op}{text}")).cloned().unwrap_or_default() {
+                    let Some((first, ret)) = self.fns.get(&key).and_then(|sig| sig.params.first().map(|first| (*first, sig.ret))) else { continue };
+                    if own(self, first, id) {
+                        continue;
+                    }
+                    let kind = match (cast, self.types.parts(ret)) {
+                        (false, _) => 1,
+                        (true, Some((Head::Optional, _))) => 3,
+                        (true, _) => 2,
+                    };
+                    found.push(ConvRust { from: first, to: target, key, kind });
+                }
+            }
+        }
+        found
+    }
+
+    /// `v as T`, `v.as<T>()`, `cast<T>(v)` and `v.cast<T>()` where `v` is a type argument with `impl As<T>` or `impl Cast<T>`: the
+    /// type argument and the target, when the bounds give that target. `None` when `v` is no such type argument.
+    pub(super) fn bound_target(&mut self, from: Ty, to: &TypeName, cast: bool, line: usize) -> Result<Option<(Ty, Ty)>> {
+        let owner = self.peel(from).0;
+        let Some((Head::Param(id), _)) = self.types.parts(owner) else { return Ok(None) };
+        if !self.types.params[id].bound_args.iter().any(|(name, _)| name == "#As" || name == "#Cast") {
+            return Ok(None);
+        }
+        let target = self.resolve_type(to)?;
+        if !self.has_conversion(owner, target, cast) {
+            let what = if cast { "Cast" } else { "As" };
+            let message = format!("`{}` does not have `{what}<{}>`; only its bounds give conversions (section 6)", self.types.params[id].name, self.types.type_text(target));
+            return Err(Error::new(line, "missing-trait", message));
+        }
+        Ok(Some((owner, target)))
+    }
+
+    /// The call of the Rust trait for such a conversion, and its type. A `cast` gives something with `Unwrap<T>`: what it is
+    /// behind that is not known to the program (spec section 5), so `x^` does not work on it.
+    pub(super) fn bound_conversion(&mut self, value: Expr, from: Ty, owner: Ty, target: Ty, cast: bool, line: usize) -> (ExprKind, Ty) {
+        let borrowed = matches!(self.types.parts(from), Some((Head::Ref | Head::RefMut, _)));
+        let arg = if borrowed {
+            value
+        } else {
+            let mut made = Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(value)), line);
+            made.ty = self.types.con(Head::Ref, vec![from]);
+            made
+        };
+        let rust = self.types.rust_type(target);
+        if !cast {
+            return (ExprKind::BoundStatic { owner, trait_rust: format!("CAs<{rust}>"), trait_args: Vec::new(), method: "=c_as".to_string(), args: vec![arg] }, target);
+        }
+        let opened = crate::types::ParamInfo { name: format!("impl Unwrap<{}>", self.types.type_text(target)), rust: format!("Option<{rust}>"), bound_args: vec![("#Unwrap".to_string(), vec![target])], ..Default::default() };
+        self.types.params.push(opened);
+        let ty = self.types.con(Head::Param(self.types.params.len() - 1), Vec::new());
+        (ExprKind::BoundStatic { owner, trait_rust: format!("CCast<{rust}>"), trait_args: Vec::new(), method: "=c_cast".to_string(), args: vec![arg] }, ty)
+    }
+
+    /// The expression is not a conversion of a class after all: put its value back.
+    fn restore_conversion(&mut self, expr: &mut Expr, value: Box<Expr>) {
+        match &mut expr.kind {
+            ExprKind::Cast(inner, _) => *inner = value,
+            ExprKind::CheckedCast { value: slot, .. } => *slot = value,
+            _ => {}
+        }
+    }
+
+    /// `Color.op_as_Color(code)`: a call of the function of the class.
+    fn conversion_call(full: &str, value: Expr) -> ExprKind {
+        ExprKind::Call { name: format!("glob.{full}"), marked: false, args: vec![Arg { name: None, value }], opens: false, fills: Vec::new() }
+    }
+
+    /// `x in a` is `a.has?(x)`. A class needs `impl Has<T>`; a text borrows a variable on the left (step Oba).
+    fn in_call(&mut self, expr: &mut Expr) -> Result<()> {
+        let line = expr.line;
+        let ExprKind::Method { target, path, args, .. } = &mut expr.kind else { return Ok(()) };
+        if path.len() != 1 || path[0] != "#in" {
+            return Ok(());
+        }
+        path[0] = "has?".to_string();
+        // A type argument with `impl Has<T>`, or `any Has<T>`: its `has?` takes `&T`, so the left side is borrowed by itself.
+        if self.peek_type(target).is_some_and(|ty| matches!(self.types.parts(self.peel(ty).0), Some((Head::Param(_) | Head::AnyTrait(_), _)))) {
+            let borrowed = self.peek_type(&args[0].value).is_some_and(|ty| matches!(self.types.parts(ty), Some((Head::Ref | Head::RefMut, _))));
+            if !borrowed {
+                let item = std::mem::replace(&mut args[0].value, Expr::new(ExprKind::Unit, line));
+                args[0].value = Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(item)), line);
+            }
+            return Ok(());
+        }
+        if let Some(class) = self.method_class(target).filter(|class| !crate::native::TEXT_TYPES.contains(&class.as_str())) {
+            if let Some(&id) = self.struct_ids.get(&class) {
+                // The class has a trait that asks for `has?`: `Has<T>` of the library, or a trait that builds on it.
+                let asked = self.owner_traits.get(&class).is_some_and(|traits| traits.iter().any(|(have, _)| self.trait_decls.get(have).is_some_and(|decl| decl.functions.iter().any(|function| function.name == "has?"))));
+                if self.types.structs[id].class && !asked {
+                    let short = class.rsplit('.').next().unwrap_or(&class);
+                    let message = format!("`x in {short}` needs `impl Has<T>` in the header of `{short}`, because `has?` is a name and not a symbol (section 5)");
+                    return Err(Error::new(line, "no-method", message));
+                }
+            }
+            // The class takes `&T`, so the left side is borrowed by itself, unless it is a borrow already.
+            let borrowed = self.peek_type(&args[0].value).is_some_and(|ty| matches!(self.types.parts(ty), Some((Head::Ref | Head::RefMut, _))));
+            if !borrowed {
+                let item = std::mem::replace(&mut args[0].value, Expr::new(ExprKind::Unit, line));
+                args[0].value = Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(item)), line);
+            }
+            return Ok(());
+        }
+        // A text takes `&str`, so a `str` variable on the left is borrowed by itself.
+        let text = self.peek_type(target).is_some_and(|ty| matches!(self.kind(self.peel(ty).0), K::Str | K::RefStr));
+        // `'a' in word`: a letter is looked for as a text of one letter.
+        let letter = matches!(args[0].value.kind, ExprKind::Char(_)) || self.peek_type(&args[0].value).is_some_and(|ty| self.kind(ty) == K::Char);
+        if text && letter {
+            let item = std::mem::replace(&mut args[0].value, Expr::new(ExprKind::Unit, line));
+            let one = Expr::new(ExprKind::FStr(vec![FPart::Code(Box::new(item))]), line);
+            args[0].value = Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(one)), line);
+            return Ok(());
+        }
+        let plain_text = matches!(args[0].value.kind, ExprKind::FStr(_)) || self.peek_type(&args[0].value).is_some_and(|ty| self.kind(ty) == K::Str);
+        if text && plain_text {
+            let item = std::mem::replace(&mut args[0].value, Expr::new(ExprKind::Unit, line));
+            args[0].value = Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(item)), line);
+        }
+        Ok(())
+    }
+
+    /// `class Countdown impl Iterator<i32>`: the class writes `fn next(&mut self) -> Option<i32>` (step Dc2).
+    pub(super) fn class_iterator(&mut self, program: &Program, full: &str, line: usize, arg: &TypeName) -> Result<()> {
+        let wanted = arg;
+        let arg = crate::parser::trait_arg_text(arg);
+        let short = full.rsplit('.').next().unwrap_or(full).to_string();
+        let found = program.functions.iter().find(|function| function.scope.join(".") == full && function.name.rsplit('.').next() == Some("next"));
+        let Some(function) = found else {
+            let message = format!("`{short}` has `impl Iterator<{arg}>`, but does not write `fn next(&mut self) -> Option<{arg}>`");
+            return Err(Error::new(line, "missing-method", message));
+        };
+        let borrowed = wanted.borrowed;
+        let shape = function.params.len() == 1 && function.params[0].ty.borrowed && function.params[0].ty.mutable;
+        let item = function.ret.as_ref().filter(|ret| ret.name == "Option" && ret.args.len() == 1).map(|ret| &ret.args[0]);
+        if !shape || !item.is_some_and(|item| crate::parser::trait_arg_text(item) == arg) {
+            let message = format!("`next` of `{short}` must be `fn next(&mut self) -> Option<{arg}>`, the shape of `Iterator<{arg}>`");
+            return Err(Error::new(function.line, "type-mismatch", message));
+        }
+        // Items that are borrows must outlive the iterator, so they say what they borrow from (step Dc4).
+        if borrowed && function.from.is_empty() {
+            let message = format!("an `Iterator<{arg}>` hands out borrows that outlive the iterator, so `next` says what they borrow from: `... from .field`");
+            return Err(Error::new(function.line, "needs-from", message));
+        }
+        if let Some(&id) = self.struct_ids.get(full) {
+            self.types.tree.ops[id].iterator = true;
+        }
+        Ok(())
+    }
+
+    /// `class Guard impl Drop`: the class writes `fn drop(&mut self)`, without `!`, and is not `Copy` (step Da).
+    pub(super) fn class_drop(&mut self, program: &Program, full: &str, line: usize) -> Result<()> {
+        let short = full.rsplit('.').next().unwrap_or(full).to_string();
+        let found = program.functions.iter().find(|function| function.scope.join(".") == full && function.name.rsplit('.').next() == Some("drop"));
+        let Some(function) = found else {
+            let message = format!("`{short}` has `impl Drop`, but does not write `fn drop(&mut self)`");
+            return Err(Error::new(line, "missing-method", message));
+        };
+        if function.panics {
+            return Err(Error::new(function.line, "wrong-mark", "`drop` cannot be marked `!`; if cleaning up can fail, add a normal `close()` that gives a `Result`"));
+        }
+        let shape = function.params.len() == 1 && function.params[0].ty.borrowed && function.params[0].ty.mutable && function.ret.as_ref().is_none_or(|ret| ret.name == "void");
+        if !shape {
+            let message = format!("`drop` of `{short}` must be `fn drop(&mut self)`, with nothing else and no result");
+            return Err(Error::new(function.line, "type-mismatch", message));
+        }
+        let Some(&id) = self.struct_ids.get(full) else { return Ok(()) };
+        if self.types.tree.ops[id].copy {
+            return Err(Error::new(line, "has-drop", format!("`{short}` has a `drop`, so it cannot be `Copy` (section 5, \"Cleaning up\")")));
+        }
+        self.types.tree.ops[id].drop = true;
+        Ok(())
+    }
+
+    /// Whether an object of this class, or of a parent, has a `drop`.
+    pub(super) fn has_drop(&self, id: usize) -> bool {
+        let mut at = Some(id);
+        while let Some(class) = at {
+            if self.types.tree.ops.get(class).is_some_and(|ops| ops.drop) {
+                return true;
+            }
+            at = self.parent_of(class);
+        }
+        false
+    }
+
+    /// `class Point impl Copy`: every field must be copied.
+    pub(super) fn class_copy(&mut self, id: usize, line: usize) -> Result<()> {
+        if self.types.tree.ops[id].drop {
+            let short = self.types.structs[id].name.rsplit('.').next().unwrap_or_default().to_string();
+            return Err(Error::new(line, "has-drop", format!("`{short}` has a `drop`, so it cannot be `Copy` (section 5, \"Cleaning up\")")));
+        }
+        self.types.tree.ops[id].copy = true;
+        for (name, ty) in self.types.structs[id].fields.clone() {
+            if !self.types.copyable(ty) {
+                self.types.tree.ops[id].copy = false;
+                let short = self.types.structs[id].name.rsplit('.').next().unwrap_or_default().to_string();
+                let field = if name == classes::BASE { "its parent".to_string() } else { format!("the field `{name}`") };
+                let message = format!("`{short}` cannot be `Copy`: {field} is {}, which cannot be copied", self.types.describe(ty));
+                return Err(Error::new(line, "missing-trait", message));
+            }
+        }
+        Ok(())
+    }
+
+    /// After the functions are declared: the fixed shape of each written operator (section 5, "Operators").
+    pub(super) fn operator_checks(&mut self, program: &Program) {
+        for function in &program.functions {
+            let class = function.scope.join(".");
+            let Some(&id) = self.struct_ids.get(&class) else { continue };
+            let short = function.name.rsplit('.').next().unwrap_or_default().to_string();
+            // `fn next` of an iterator: the Rust `Iterator` calls it, and the items have its type (step Dc2).
+            if short == "next" && self.types.tree.ops[id].iterator {
+                if let Some(sig) = self.fns.get(&function.key).cloned() {
+                    if let Some((Head::Optional, parts)) = self.types.parts(sig.ret) {
+                        self.types.tree.ops[id].iter_item = Some(parts[0]);
+                        self.types.tree.ops[id].iter_key = Some(function.key.clone());
+                        // `from .history`: the items live as long as what that field borrows (step Dc4).
+                        if let Some(name) = function.from.first() {
+                            self.types.tree.ops[id].iter_life = self.types.field_lifetime_start(id, name);
+                        }
+                    }
+                }
+            }
+            // `fn drop`: the Rust `Drop` calls it, and it may not call an `open` method of `self` (step Da).
+            if short == "drop" && self.types.tree.ops[id].drop {
+                self.types.tree.ops[id].drop_key = Some(function.key.clone());
+                let mut found = None;
+                function.body.walk(&mut |expr| {
+                    if let ExprKind::Method { target, path, .. } = &expr.kind {
+                        if matches!(&target.kind, ExprKind::Name(name) if name == "self") && path.len() == 1 && found.is_none() {
+                            let key = format!("{}.{}", self.types.structs[id].name, path[0]);
+                            if self.types.tree.virtuals.contains_key(&key) {
+                                found = Some((expr.line, path[0].clone()));
+                            }
+                        }
+                    }
+                    true
+                });
+                if let Some((line, name)) = found {
+                    let message = format!("`{name}` is an `open` method, so it cannot be called inside `drop`: the child's part is already gone (section 5, \"Cleaning up\")");
+                    self.errors.push(Error::new(line, "open-in-drop", message));
+                }
+            }
+            // A written `fn clone(&self) -> Self`, for every class without type arguments. A pool and a list use it to
+            // give a copy a new owner.
+            if short == "clone" && function.params.len() == 1 && !function.params[0].name.is_empty() {
+                // A class with type arguments is the class with its own arguments.
+                let own: Vec<Ty> = self.types.structs[id].params.clone().iter().map(|param| self.types.con(Head::Param(*param), Vec::new())).collect();
+                let class = self.types.con(Head::Struct(id), own);
+                let class_name = self.types.describe(class);
+                let Some(sig) = self.fns.get(&function.key).cloned() else { continue };
+                if self.types.describe(sig.ret) != class_name {
+                    let message = format!("`clone` takes nothing else and gives {class_name}, but this gives {}", self.types.describe(sig.ret));
+                    self.errors.push(Error::new(function.line, "type-mismatch", message));
+                } else {
+                    self.types.tree.ops[id].clone_written = Some(function.key.clone());
+                    self.types.tree.ops[id].clone_generics = sig.generics.clone();
+                }
+                continue;
+            }
+            if !(short.starts_with("op_") && (op_symbol(&short) != "?" || short.starts_with("op_as_") || short.starts_with("op_cast_"))) {
+                continue;
+            }
+            let Some(sig) = self.fns.get(&function.key).cloned() else { continue };
+            if let Err(error) = self.operator_shape(id, &short, &function.key, &sig) {
+                self.errors.push(error);
+            }
+        }
+    }
+
+    fn operator_shape(&mut self, id: usize, short: &str, key: &str, sig: &Sig) -> Result<()> {
+        let symbol = op_symbol(short);
+        // A class with type arguments is the class with its own arguments (step C14).
+        let own: Vec<Ty> = self.types.structs[id].params.clone().iter().map(|param| self.types.con(Head::Param(*param), Vec::new())).collect();
+        let class = self.types.con(Head::Struct(id), own);
+        let class_name = self.types.describe(class);
+        let wrong = |message: String| Err(Error::new(sig.line, "type-mismatch", message));
+        let self_kind = sig.params.first().and_then(|ty| self.types.parts(*ty)).map(|(head, _)| head);
+        let other_is_class = sig.params.get(1).is_some_and(|ty| self.types.describe(self.peel(*ty).0) == class_name);
+        match short {
+            "op_eq" | "op_lt" | "op_gt" | "op_le" | "op_ge" => {
+                if sig.params.len() != 2 || !other_is_class || self.types.describe(sig.ret) != self.types.describe(BOOL) {
+                    return wrong(format!("`{symbol}` takes another {class_name} and gives `bool` (section 5, \"Operators\")"));
+                }
+                // The type arguments of the block that the operator stands in: their bounds go on the Rust impl.
+                let ops = &mut self.types.tree.ops[id];
+                if short == "op_eq" {
+                    ops.eq_written = Some(key.to_string());
+                    ops.eq_generics = sig.generics.clone();
+                } else if ops.ord_written.is_none() {
+                    ops.ord_written = Some((short.to_string(), key.to_string()));
+                    ops.ord_generics = sig.generics.clone();
+                }
+            }
+            "op_neg" => {
+                if sig.params.len() != 1 {
+                    return wrong(format!("`-` with one side takes nothing else"));
+                }
+            }
+            "op_as_str" => {
+                if sig.params.len() != 1 || self.kind(sig.ret) != K::Str {
+                    return wrong("`as<str>` takes nothing else and gives `str`".to_string());
+                }
+                self.types.tree.ops[id].show_written = Some(key.to_string());
+                self.types.tree.ops[id].show_generics = sig.generics.clone();
+            }
+            // `fn cast<T>`: it can fail, so it gives an `Option` or a `Result` with a `T` in the good case.
+            _ if short.starts_with("op_cast_") => {
+                let target = &short["op_cast_".len()..];
+                if sig.params.len() != 1 {
+                    return wrong(format!("`cast<{target}>` takes one value and nothing else"));
+                }
+                if mangle_type(&self.types.type_text(sig.ret)) == target {
+                    return wrong(format!("`cast<{target}>` that gives a plain `{target}` always works, so write `fn as<{target}>` (section 5)"));
+                }
+                match self.types.parts(sig.ret) {
+                    Some((Head::Optional | Head::Result, parts)) => {
+                        if mangle_type(&self.types.type_text(parts[0])) != target {
+                            return wrong(format!("the good case of `cast<{target}>` must hold a `{target}` (section 5)"));
+                        }
+                    }
+                    // A union of your own with `fn ^ => Done;`: its good case must hold a `T`.
+                    Some((Head::Union(union_id), _)) if self.types.unions[union_id].good.is_some() => {
+                        let good = self.types.unions[union_id].good.expect("a good case");
+                        let fields = self.types.case_fields(sig.ret, good);
+                        if fields.len() != 1 || mangle_type(&self.types.type_text(fields[0].1)) != target {
+                            return wrong(format!("the good case of `cast<{target}>` must hold exactly a `{target}` (section 5)"));
+                        }
+                    }
+                    _ => {
+                        return wrong(format!("`cast<{target}>` can fail, so it gives an `Option`, a `Result` or a union of your own with `fn ^` and a `{target}` in its good case (section 5)"));
+                    }
+                }
+            }
+            // `fn as<T>` for any other `T`: it takes `self` and gives exactly a `T`.
+            _ if short.starts_with("op_as_") => {
+                let target = &short["op_as_".len()..];
+                if sig.params.len() != 1 || mangle_type(&self.types.type_text(sig.ret)) != target {
+                    return wrong(format!("`as<{target}>` takes nothing else and gives `{target}`, with no `Option`, `Result` or panic (section 5)"));
+                }
+            }
+            _ if short.ends_with("_assign") => {
+                if sig.params.len() != 2 || self_kind != Some(Head::RefMut) || !matches!(self.kind(sig.ret), K::Void) {
+                    return wrong(format!("`{symbol}` takes `&mut self` and one value, and gives nothing"));
+                }
+            }
+            "op_index" | "op_index_mut" => {
+                let want = if short == "op_index" { Head::Ref } else { Head::RefMut };
+                if !(2..=3).contains(&sig.params.len()) {
+                    return wrong("`[]` takes one or two indexes besides `self`".to_string());
+                }
+                let text_borrow = short == "op_index" && matches!(self.kind(sig.ret), K::RefStr | K::RefAscii);
+                if !text_borrow && self.types.parts(sig.ret).map(|(head, _)| head) != Some(want) {
+                    let shape = if short == "op_index" { "a borrow, `&T`" } else { "a borrow that can be changed, `&mut T`" };
+                    return wrong(format!("`[]` gives {shape}, so the item is not copied or moved out (section 5)"));
+                }
+            }
+            _ => {
+                if sig.params.len() != 2 {
+                    return wrong(format!("`{symbol}` takes one value besides `self`"));
+                }
+                if matches!(self.kind(sig.ret), K::Con(Head::Optional | Head::Result)) {
+                    return wrong(format!("`{symbol}` gives a plain value, never an `Option` or a `Result`; a check that may fail is a named method"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Does the class write this function itself?
+    fn has_user_fn(&self, class: &str, name: &str) -> bool {
+        self.versions.contains_key(&format!("{class}.{name}"))
+    }
+
+    /// The method of a class for an operator, its own or a parent's: the full name and how many steps up.
+    fn op_method(&self, class: &str, name: &str) -> Option<(String, usize)> {
+        let own = format!("{class}.{name}");
+        if self.versions.contains_key(&own) {
+            return Some((own, 0));
+        }
+        self.inherited_method(class, name)
+    }
+
+    /// `a + b`, `-a`, `a == b`, `a < b` and `a += b` on a class with written operators: a call of the method
+    /// (step Oa). The orderings that are not written come from the one that is.
+    pub(super) fn operator_call(&mut self, expr: &mut Expr) -> Result<()> {
+        let line = expr.line;
+        self.in_call(expr)?;
+        self.deleted_uses(expr)?;
+        self.index_calls(expr)?;
+        self.conversion_calls(expr)?;
+        self.vec_block_call(expr)?;
+        self.named_op_calls(expr)?;
+        self.open_boxes(expr);
+        match &mut expr.kind {
+            ExprKind::Binary(op, left, _) => {
+                let op = *op;
+                if matches!(op, BinOp::And | BinOp::Or) {
+                    return Ok(());
+                }
+                if op == BinOp::Div && self.has_operators(left, &["inverse", "op_mul"]) {
+                    let class = self.method_class(left);
+                    let ExprKind::Binary(_, left, right) = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+                    expr.kind = self.divide_by_inverse(class, *left, *right, line);
+                    return Ok(());
+                }
+                if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem) && self.is_type_argument(left) {
+                    // `/` and `%` of a `T impl Div!` or `T impl Rem!` may panic, so the call carries the mark (section 6).
+                    let marked = matches!(op, BinOp::Div | BinOp::Rem) && self.bound_has_mark(left, if op == BinOp::Div { "Div" } else { "Rem" });
+                    let ExprKind::Binary(_, left, right) = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+                    let value = if self.is_borrow_value(&right) { *right } else { Expr::new(ExprKind::Unary(UnOp::Borrow, right), line) };
+                    let args = vec![Arg { name: None, value }];
+                    expr.kind = ExprKind::Method { target: left, path: vec![arith_name(op).to_string()], marked, args, opens: false };
+                    return Ok(());
+                }
+                let Some(class) = self.method_class(left) else { return Ok(()) };
+                let Some(&id) = self.struct_ids.get(&class) else { return Ok(()) };
+                if !self.types.structs[id].class {
+                    return Ok(());
+                }
+                let ExprKind::Binary(_, left, right) = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+                let (left, right) = (*left, *right);
+                let ops = self.types.tree.ops[id].clone();
+                let (name, swap, negate) = match op {
+                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => (arith_name(op).to_string(), false, false),
+                    BinOp::Eq | BinOp::Ne if ops.eq_written.is_some() => ("op_eq".to_string(), false, op == BinOp::Ne),
+                    _ if ops.ord_written.is_some() => {
+                        let (written, _) = ops.ord_written.clone().expect("checked");
+                        let (swap, negate) = ordering(op, &written);
+                        (written, swap, negate)
+                    }
+                    // A default `==` or `<` stays the Rust one; a missing one is reported later.
+                    _ => {
+                        expr.kind = ExprKind::Binary(op, Box::new(left), Box::new(right));
+                        return Ok(());
+                    }
+                };
+                let Some((full, _)) = self.op_method(&class, &name) else {
+                    // A `div` or `rem` that gives an `Option` gives `/` and `%` for free: it opens the `Option` or panics.
+                    let named = if matches!(op, BinOp::Div | BinOp::Rem) { name.trim_start_matches("op_") } else { "" };
+                    if let Some((full, _)) = (!named.is_empty()).then(|| self.op_method(&class, named)).flatten() {
+                        let gives_option = self.versions[&full].iter().any(|key| matches!(self.types.parts(self.fns[key].ret), Some((Head::Optional, _))));
+                        if gives_option {
+                            let call = self.op_expr(left, &full, named, Some(right), line);
+                            expr.kind = ExprKind::Method { target: Box::new(call), path: vec!["unwrap".to_string()], marked: true, args: Vec::new(), opens: false };
+                            return Ok(());
+                        }
+                    }
+                    let short = class.rsplit('.').next().unwrap_or(&class);
+                    let message = format!("`{short}` has no `{}`; a class has only what is written (section 5)", op_symbol(&name));
+                    return Err(Error::new(line, "no-method", message));
+                };
+                let (target, value) = if swap { (right, left) } else { (left, right) };
+                let call = self.op_expr(target, &full, &name, Some(value), line);
+                expr.kind = if negate { ExprKind::Unary(UnOp::Not, Box::new(call)) } else { call.kind };
+            }
+            ExprKind::Method { target, path, args, .. } if path.as_slice() == ["div"] && args.len() == 1 && self.has_operators(target, &["inverse", "op_mul"]) && !self.has_user_method(target, "div") => {
+                let class = self.method_class(target);
+                let ExprKind::Method { target, mut args, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+                let divisor = args.remove(0).value;
+                // `a.div(b)` is `b.inverse().map(fn(i) => a * i)`.
+                let inverse = Expr::new(ExprKind::Method { target: Box::new(divisor), path: vec!["inverse".to_string()], marked: false, args: Vec::new(), opens: false }, line);
+                let product = self.times(class, *target, Expr::new(ExprKind::Name("__inv".to_string()), line), line);
+                let lambda = ExprKind::Lambda {
+                    params: vec![LambdaParam { name: "__inv".to_string(), ty: None, line }],
+                    captures: None,
+                    panics: false,
+                    mutable: false,
+                    body: Block { stmts: Vec::new(), tail: Some(Box::new(product)), line },
+                };
+                let args = vec![Arg { name: None, value: Expr::new(lambda, line) }];
+                expr.kind = ExprKind::Method { target: Box::new(inverse), path: vec!["map".to_string()], marked: false, args, opens: false };
+            }
+            // `xs.sum.prefix()` is `sum_prefix(&xs)`, a function of the library.
+            ExprKind::Method { target, path, args, .. } if path.as_slice() == ["sum", "prefix"] && args.is_empty() && !self.has_user_method(target, "sum.prefix") => {
+                let ExprKind::Method { target, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+                let value = if self.is_borrow_value(&target) { *target } else { Expr::new(ExprKind::Unary(UnOp::Borrow, target), line) };
+                expr.kind = ExprKind::Call { name: crate::own::std_fn("sum_prefix"), marked: false, args: vec![Arg { name: None, value }], opens: false, fills: Vec::new() };
+            }
+            ExprKind::Method { target, path, args, .. } if path.as_slice() == ["invertible?"] && args.is_empty() && self.has_operators(target, &["inverse"]) && !self.has_user_method(target, "invertible?") => {
+                // Every value but zero has an inverse: compare with zero, which is faster than to work out the inverse.
+                let ty = self.type_before_dot(target).map(|ty| self.peel(ty).0);
+                let compare = ty.is_some_and(|ty| self.can(ty, Ask::Eq) && self.traits_of(ty).iter().any(|(name, _)| name == "NonzeroInverse"));
+                let ExprKind::Method { target, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+                if compare {
+                    let value = if self.is_borrow_value(&target) { *target } else { Expr::new(ExprKind::Unary(UnOp::Borrow, target), line) };
+                    expr.kind = ExprKind::Call { name: format!("glob.{}", crate::own::std_fn("invertible_nonzero?")), marked: false, args: vec![Arg { name: None, value }], opens: false, fills: Vec::new() };
+                    return Ok(());
+                }
+                let inverse = Expr::new(ExprKind::Method { target, path: vec!["inverse".to_string()], marked: false, args: Vec::new(), opens: false }, line);
+                expr.kind = ExprKind::Method { target: Box::new(inverse), path: vec!["some?".to_string()], marked: false, args: Vec::new(), opens: false };
+            }
+            ExprKind::Unary(UnOp::Neg, inner) => {
+                if self.is_type_argument(inner) {
+                    let ExprKind::Unary(_, inner) = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+                    expr.kind = ExprKind::Method { target: inner, path: vec!["op_neg".to_string()], marked: false, args: Vec::new(), opens: false };
+                    return Ok(());
+                }
+                let Some(class) = self.method_class(inner) else { return Ok(()) };
+                let Some(&id) = self.struct_ids.get(&class) else { return Ok(()) };
+                if !self.types.structs[id].class {
+                    return Ok(());
+                }
+                // `-x` from a `-` with two sides and `zero()`: it is `zero() - x` (spec section 5, "Algebra").
+                if self.op_method(&class, "op_neg").is_none() && self.has_user_fn(&class, "zero") {
+                    if let Some((sub, _)) = self.op_method(&class, "op_sub") {
+                        let ExprKind::Unary(_, inner) = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+                        let zero = Expr::new(ExprKind::Call { name: format!("glob.{class}.zero"), marked: false, args: Vec::new(), opens: false, fills: Vec::new() }, line);
+                        expr.kind = self.op_expr(zero, &sub, "op_sub", Some(*inner), line).kind;
+                        return Ok(());
+                    }
+                }
+                let Some((full, _)) = self.op_method(&class, "op_neg") else {
+                    let short = class.rsplit('.').next().unwrap_or(&class);
+                    return Err(Error::new(line, "no-method", format!("`{short}` has no `-` with one side")));
+                };
+                let ExprKind::Unary(_, inner) = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+                expr.kind = self.op_expr(*inner, &full, "op_neg", None, line).kind;
+            }
+            ExprKind::Assign { op: Some(op), target, .. } => {
+                let op = *op;
+                // `x += y` on a `T` with `+`: it is `x = x + y`, and the `+` comes from the bound (step N6).
+                if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul) && self.is_type_argument(target) {
+                    let ExprKind::Assign { target, value, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+                    let sum = Expr::new(ExprKind::Binary(op, Box::new((*target).clone()), value), line);
+                    expr.kind = ExprKind::Assign { op: None, target, value: Box::new(sum) };
+                    return self.operator_call(expr);
+                }
+                let Some(class) = self.method_class(target) else { return Ok(()) };
+                let Some(&id) = self.struct_ids.get(&class) else { return Ok(()) };
+                if !self.types.structs[id].class {
+                    return Ok(());
+                }
+                let name = format!("{}_assign", arith_name(op));
+                let ExprKind::Assign { target, value, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+                if let Some((full, _)) = self.op_method(&class, &name) {
+                    expr.kind = self.op_expr(*target, &full, &name, Some(*value), line).kind;
+                    return Ok(());
+                }
+                // `+=` from a `+` that gives the same type: `a = a + b`.
+                let plain = arith_name(op);
+                let own = format!("`{}`", self.types.structs[id].name);
+                let gives_self = self.op_method(&class, plain).is_some_and(|(full, _)| self.versions[&full].iter().any(|key| self.types.describe(self.fns[key].ret) == own));
+                if !gives_self {
+                    let short = class.rsplit('.').next().unwrap_or(&class);
+                    let message = format!("`{short}` has no `{}`, and no `{}` that gives a `{short}`", op_symbol(&name), op_symbol(plain));
+                    return Err(Error::new(line, "no-method", message));
+                }
+                let sum = Expr::new(ExprKind::Binary(op, Box::new((*target).clone()), value), line);
+                expr.kind = ExprKind::Assign { op: None, target, value: Box::new(sum) };
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Does the class (or the type argument) of this value have all of these? `inverse` and `op_mul` are looked up as
+    /// methods of a class, and as the traits `Inverse` and `Mul` of a type argument.
+    fn has_operators(&mut self, value: &Expr, names: &[&str]) -> bool {
+        if let Some(ty) = self.peek_type(value) {
+            let ty = self.peel(ty).0;
+            if matches!(self.types.parts(ty), Some((Head::Param(_), _))) {
+                let has = self.traits_of(ty);
+                return names.iter().all(|name| {
+                    let want = match *name { "inverse" => "Inverse", "op_mul" => "Mul", _ => return false };
+                    has.iter().any(|(have, _)| have == want)
+                });
+            }
+        }
+        let Some(class) = self.method_class(value) else { return false };
+        let Some(&id) = self.struct_ids.get(&class) else { return false };
+        self.types.structs[id].class && names.iter().all(|name| self.op_method(&class, name).is_some()) && self.op_method(&class, "op_div").is_none()
+    }
+
+    /// The type of a value before its dot. A call such as `Mod(3)` is checked for it, and nothing of that check stays.
+    fn type_before_dot(&mut self, value: &Expr) -> Option<Ty> {
+        if let Some(ty) = self.peek_type(value) {
+            return Some(ty);
+        }
+        let snapshot = self.snapshot();
+        let mut probe = value.clone();
+        self.place_ok = true;
+        let found = self.expr(&mut probe, None).ok().map(|ty| self.types.resolved(ty));
+        self.restore(snapshot);
+        found
+    }
+
+    /// Did the class write this method itself?
+    fn has_user_method(&mut self, value: &Expr, name: &str) -> bool {
+        match self.method_class(value) {
+            Some(class) => self.op_method(&class, name).is_some(),
+            None => false,
+        }
+    }
+
+    /// `a * b`, as the call of the method that the class (or the bound) gives.
+    fn times(&self, class: Option<String>, left: Expr, right: Expr, line: usize) -> Expr {
+        if let Some(class) = class {
+            if let Some((full, _)) = self.op_method(&class, "op_mul") {
+                return self.op_expr(left, &full, "op_mul", Some(right), line);
+            }
+        }
+        let value = if self.is_borrow_value(&right) { right } else { Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(right)), line) };
+        Expr::new(ExprKind::Method { target: Box::new(left), path: vec!["op_mul".to_string()], marked: false, args: vec![Arg { name: None, value }], opens: false }, line)
+    }
+
+    /// `a / b` is `a * b.inverse()!`. When `b.invertible?()` was checked, the `!` cannot fail and needs no mark.
+    fn divide_by_inverse(&self, class: Option<String>, left: Expr, right: Expr, line: usize) -> ExprKind {
+        let guarded = matches!(&right.kind, ExprKind::Name(name) if self.lookup(name).is_some_and(|local| self.nonzero.iter().any(|(id, _)| *id == local.id)));
+        let inverse = Expr::new(ExprKind::Method { target: Box::new(right), path: vec!["inverse".to_string()], marked: false, args: Vec::new(), opens: false }, line);
+        let mut unwrap = Expr::new(ExprKind::Method { target: Box::new(inverse), path: vec!["unwrap".to_string()], marked: true, args: Vec::new(), opens: false }, line);
+        if guarded {
+            unwrap = Expr::new(ExprKind::Trust(Block { stmts: Vec::new(), tail: Some(Box::new(unwrap)), line }), line);
+        }
+        self.times(class, left, unwrap, line).kind
+    }
+
+    /// Is this value a `T` of a generic function, or a borrow of one? Its operators come from its bounds (step N1).
+    fn is_type_argument(&self, expr: &Expr) -> bool {
+        // The operators are looked at before their sides are checked: `a * b` on a `T` is again a `T`.
+        match &expr.kind {
+            _ if expr.kept => {}
+            ExprKind::Binary(BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem, left, _) | ExprKind::Unary(UnOp::Neg | UnOp::Borrow, left) => return self.is_type_argument(left),
+            _ => {}
+        }
+        let Some(ty) = self.peek_type(expr) else { return false };
+        matches!(self.types.parts(self.peel(ty).0), Some((Head::Param(_), _)))
+    }
+
+    /// Does the type argument of this value have the trait (or a trait made of it) with a `!`, as in `T impl Rem!`?
+    fn bound_has_mark(&mut self, expr: &Expr, trait_name: &str) -> bool {
+        let Some(ty) = self.peek_type(expr) else { return false };
+        let Some((Head::Param(id), _)) = self.types.parts(self.peel(ty).0) else { return false };
+        let bounds = self.types.params[id].bounds.clone();
+        bounds.iter().any(|(bound, marked)| *marked && self.trait_family(bound, 0).map(|family| family.iter().any(|member| member == trait_name)).unwrap_or(false))
+    }
+
+    /// Is this value already a borrow, so `+` need not borrow it again?
+    fn is_borrow_value(&self, value: &Expr) -> bool {
+        matches!(value.kind, ExprKind::Unary(UnOp::Borrow | UnOp::BorrowMut, _))
+            || self.peek_type(value).is_some_and(|ty| matches!(self.types.parts(ty), Some((Head::Ref | Head::RefMut, _))))
+    }
+
+    /// A `Box` stands for its value in `+`, `==`, `<` and the others, as a borrow does (issue 84): `b + 1` opens it.
+    fn open_boxes(&self, expr: &mut Expr) {
+        let open = |side: &mut Box<Expr>| {
+            let Some(ty) = self.peek_type(side) else { return };
+            let Some((Head::Box, parts)) = self.types.parts(self.peel(ty).0) else { return };
+            let line = side.line;
+            let inner = std::mem::replace(side, Box::new(Expr::new(ExprKind::Unit, line)));
+            *side = Box::new(Expr::typed(ExprKind::Unbox(inner), line, parts[0]));
+        };
+        match &mut expr.kind {
+            ExprKind::Binary(op, left, right) if !matches!(op, BinOp::And | BinOp::Or) => {
+                open(left);
+                open(right);
+            }
+            ExprKind::Unary(UnOp::Neg, inner) => open(inner),
+            ExprKind::Chain { items, .. } => {
+                for item in items {
+                    let line = item.line;
+                    let mut boxed = Box::new(std::mem::replace(item, Expr::new(ExprKind::Unit, line)));
+                    open(&mut boxed);
+                    *item = *boxed;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `target.op_add(&value)`: the value is borrowed when the operator takes a borrow (section 5).
+    fn op_expr(&self, target: Expr, full: &str, name: &str, value: Option<Expr>, line: usize) -> Expr {
+        let mut args = Vec::new();
+        if let Some(value) = value {
+            let wants_borrow = self.versions[full].iter().any(|key| self.fns[key].params.get(1).is_some_and(|ty| matches!(self.types.parts(*ty), Some((Head::Ref, _)))));
+            let already = matches!(value.kind, ExprKind::Unary(UnOp::Borrow | UnOp::BorrowMut, _))
+                || self.peek_type(&value).is_some_and(|ty| matches!(self.types.parts(ty), Some((Head::Ref | Head::RefMut, _))));
+            let value = if wants_borrow && !already { Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(value)), line) } else { value };
+            args.push(Arg { name: None, value });
+        }
+        Expr::new(ExprKind::Method { target: Box::new(target), path: vec![name.to_string()], marked: false, args, opens: false }, line)
+    }
+}
+
+/// The method name of an arithmetic operator.
+fn arith_name(op: BinOp) -> &'static str {
+    match op {
+        BinOp::Add => "op_add",
+        BinOp::Sub => "op_sub",
+        BinOp::Mul => "op_mul",
+        BinOp::Div => "op_div",
+        _ => "op_rem",
+    }
+}
+
+/// How an ordering is made from the written one: swap the sides, then maybe negate. `a > b` is `b < a`, `a <= b`
+/// is `!(b < a)`, `a >= b` is `!(a < b)`.
+fn ordering(wanted: BinOp, written: &str) -> (bool, bool) {
+    // Each one in terms of `<`: (swap, negate).
+    let as_lt = |op: BinOp| match op {
+        BinOp::Lt => (false, false),
+        BinOp::Gt => (true, false),
+        BinOp::Le => (true, true),
+        _ => (false, true),
+    };
+    // `<` in terms of the written one.
+    let lt_as = match written {
+        "op_lt" => (false, false),
+        "op_gt" => (true, false),
+        "op_le" => (true, true),
+        _ => (false, true),
+    };
+    let (swap_a, neg_a) = as_lt(wanted);
+    (swap_a ^ lt_as.0, neg_a ^ lt_as.1)
+}
+
+/// The function of an operator that a trait asks for: `fn add(&self, other: &Self) -> Option<Self> => Some(self + other);` for
+/// `fn +(&self, other: &Self) -> Self;`. None for one that may panic, and for one that gives something else.
+pub(super) fn function_of(operator: &Function) -> Option<Function> {
+    let itself = |ty: &TypeName, lent: bool| ty.name == "Self" && ty.args.is_empty() && ty.borrowed == lent && !ty.mutable;
+    let takes = operator.params.iter().all(|param| param.name == "self" && param.ty.borrowed && !param.ty.mutable || itself(&param.ty, true));
+    if operator.panics || !ARITHMETIC.contains(&operator.name.as_str()) || !takes || operator.params.first()?.name != "self" || !operator.ret.as_ref().is_some_and(|ret| itself(ret, false)) {
+        return None;
+    }
+    let line = operator.line;
+    let mut function = operator.clone();
+    function.name = operator.name.trim_start_matches("op_").to_string();
+    function.key = function.name.clone();
+    function.no_body = false;
+    let name = |name: &str| Box::new(Expr::new(ExprKind::Name(name.to_string()), line));
+    let value = match operator.name.as_str() {
+        "op_neg" => ExprKind::Unary(UnOp::Neg, name("self")),
+        "op_add" => ExprKind::Binary(BinOp::Add, name("self"), name(&operator.params.get(1)?.name)),
+        "op_sub" => ExprKind::Binary(BinOp::Sub, name("self"), name(&operator.params.get(1)?.name)),
+        "op_mul" => ExprKind::Binary(BinOp::Mul, name("self"), name(&operator.params.get(1)?.name)),
+        "op_div" => ExprKind::Binary(BinOp::Div, name("self"), name(&operator.params.get(1)?.name)),
+        _ => ExprKind::Binary(BinOp::Rem, name("self"), name(&operator.params.get(1)?.name)),
+    };
+    let some = ExprKind::Some(Box::new(Expr::new(value, line)));
+    function.body = Block { stmts: Vec::new(), tail: Some(Box::new(Expr::new(some, line))), line };
+    let ret = operator.ret.clone()?;
+    function.ret = Some(TypeName { name: "Option".to_string(), args: vec![ret], borrowed: false, mutable: false, size: None, line });
+    Some(function)
+}
+
+/// The symbol of an operator's method name, for messages. `?` for a name that is no operator.
+pub(super) fn op_symbol(name: &str) -> &'static str {
+    match name {
+        "op_add" => "+",
+        "op_sub" => "-",
+        "op_mul" => "*",
+        "op_div" => "/",
+        "op_rem" => "%",
+        "op_neg" => "-",
+        "op_eq" => "==",
+        "op_lt" => "<",
+        "op_gt" => ">",
+        "op_le" => "<=",
+        "op_ge" => ">=",
+        "op_add_assign" => "+=",
+        "op_sub_assign" => "-=",
+        "op_mul_assign" => "*=",
+        "op_div_assign" => "/=",
+        "op_rem_assign" => "%=",
+        "op_as_str" => "as<str>",
+        "op_index" | "op_index_mut" => "[]",
+        _ => "?",
+    }
+}
+
+/// A type as part of a function name: every sign is a `_` and spaces go (`Vec<i32>` is `Vec_i32_`). The parser does the same for
+/// `fn as<Vec<i32>>` (step U5).
+fn mangle_type(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace()).map(|c| if c.is_alphanumeric() { c } else { '_' }).collect()
+}

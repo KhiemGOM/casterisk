@@ -1,0 +1,368 @@
+// Conversions. Each case prints its own lines, in the order of `main`.
+
+// case: type_from_later_use
+fn add_big(a: i64, b: i64) -> i64 => a + b;
+
+fn type_from_later_use_case() {
+    var big: i64 = 3000000000;
+
+    mut total = 0;          // an i64, because of the next line
+    total += big;
+    total += big;
+    print(total);
+
+    var n = 5;              // an i64, because of the call
+    print(add_big(n, big));
+
+    var plain = 7;          // nothing decides it, so an i32
+    print(plain);
+}
+
+// case: usize_casts
+fn usize_casts_case() {
+    var items: usize = 7;
+    var a = items as i64;
+    var b = items as u64;
+    var c: u32 = 9;
+    var d = c as usize;
+    var e: i32 = -4;
+    var f = e as isize;
+    var g: isize = 5;
+    var h = g as i64;
+    print(a, b, d, f, h);
+}
+
+// case: as_user_conversion
+// `as` counts as a function name after `fn` (decided 20 December): a class can write `fn as<T>` for any T.
+class Celsius {
+    degrees: i32;
+
+    fn as<str>(&self) -> str => f"{.degrees}C";
+    fn as<f64>(&self) -> f64 => .degrees as f64;
+    fn as<i32>(&self) -> i32 => .degrees;
+    fn as<bool>(&self) -> bool => .degrees > 0;
+}
+
+fn as_user_conversion_case() {
+    var t = Celsius(21);
+    var cold = Celsius(-4);
+    print(t.as<f64>() + 0.5);
+    print(t.as<i32>() * 2);
+    print(t.as<bool>(), cold.as<bool>());
+    print(f"{t} and {cold}");
+    print(t.as<str>());
+}
+
+// case: user_as_cast
+// Conversions you write (section 5, "Conversions"): `fn as<T>` always works, `fn cast<T>` may not.
+class Color {
+    code: i32;
+
+    fn as<Color>(@code: i32) -> Color => Color(code);
+    fn as<str>(&self) -> str => f"color {.code}";
+}
+
+class Port {
+    number: u16;
+
+    fn cast<Port>(@number: i32) -> Result<Port, OutOfRange> {
+        var small = cast<u16>(number)^;
+        Ok(Port(small))
+    }
+}
+
+fn user_as_cast_case() {
+    var a = 5.as<Color>();
+    var b = 7 as Color;
+    var n = 3;
+    print(f"{a} {b} {n.as<Color>()}");
+    print(cast<Port>(8080).ok?(), cast<Port>(70000).ok?());
+    print(8080.cast<Port>().ok?(), (-1).cast<Port>().err?());
+    if var Ok(p) = cast<Port>(443) {
+        print(p.number);
+    }
+}
+
+// case: ops_from_functions
+// A function that can fail gives its operator for free, which opens the Option or panics (section 5): `/`, `%` and `[]`.
+class Frac {
+    n: f64;
+
+    fn div(&self, o: &Frac) -> Option<Frac> => if o.n == 0.0 { None } else { Some(Frac(.n / o.n)) };
+    fn rem(&self, o: &Frac) -> Option<Frac> => if o.n == 0.0 { None } else { Some(Frac(.n % o.n)) };
+}
+
+class Deck {
+    items: Vec<i32>;
+
+    fn get(&self, i: usize) -> Option<i32> => .items.get(i);
+}
+
+fn ops_from_functions_case!() {
+    var a = Frac(17.5);
+    var b = Frac(5.0);
+    var c = a / b;
+    var d = a % b;
+    print(c.n, d.n);
+    print(a.div(&Frac(0.0)).none?(), a.div(&b).some?());
+    var deck = Deck(Vec[10, 20, 30]);
+    print(deck[1], deck.get(7).none?());
+}
+
+// case: from_argument
+// `from` on an argument (section 13): the argument is kept in a field, so it must live as long as what that field borrows.
+class Index {
+    words: Vec<&str>;
+
+    fn add(&mut self, word: &str from .words) { .words.push(word); }
+    fn count(&self) -> usize => .words.len();
+    fn first(&self) -> Option<&str> => .words.first();
+}
+
+fn from_argument_case() {
+    var text = "one two three";
+    mut index = Index(Vec[]);
+    for w in text.split.words() { index.add(w); }
+    index.add("four");
+    print(index.count());
+    print(index.first().unwrap.or("none"));
+}
+
+// case: conversions_more
+// More of "Conversions" (section 5): `as<T>(x)` as a call, `cast!<T>` on your own conversion, a compound target `as<Vec<i32>>`,
+// and a `cast<T>` that gives a union of your own with a `fn ^` (its good case holds exactly a `T`).
+union Parsed<T> {
+    Done(T),
+    Bad(reason: str),
+
+    fn ^ => Done;
+}
+
+class Color2 {
+    code: i32;
+
+    fn as<Color2>(@code: i32) -> Color2 => Color2(code);
+    fn as<Vec<i32>>(&self) -> Vec<i32> => Vec[.code, .code + 1];
+}
+
+class Port2 {
+    number: i32;
+
+    fn cast<Port2>(@number: i32) -> Result<Port2, OutOfRange> {
+        var small = cast<u16>(number)^;
+        Ok(Port2(small as i32))
+    }
+}
+
+class Level {
+    n: i32;
+
+    fn cast<Level>(@n: i32) -> Parsed<Level> {
+        if n < 0 { return Parsed.Bad(f"negative"); }
+        Parsed.Done(Level(n))
+    }
+}
+
+fn level_plus(n: i32) -> Parsed<i32> {
+    var level = cast<Level>(n)^;
+    Parsed.Done(level.n + 1)
+}
+
+fn show(p: Parsed<i32>) -> str {
+    match p {
+        Done(var v) => f"done {v}",
+        Bad(var r) => f"bad {r}",
+    }
+}
+
+fn conversions_more_case!() {
+    var c = 5 as Color2;
+    print(c.code);
+    print(c.as<Vec<i32>>());
+    print(cast!<Port2>(8080).number);
+    print(8080.cast!<Port2>().number);
+    print(show(level_plus(3)));
+    print(show(level_plus(-3)));
+}
+
+// case: from_other_argument
+// `word: &str from out` (section 13): the argument is kept in another argument, so it lives as long as what that argument borrows.
+fn put(out: &mut Vec<&str>, word: &str from out) {
+    out.push(word);
+}
+
+fn put_twice(out: &mut Vec<&str>, a: &str from out, b: &str from out) {
+    out.push(a);
+    out.push(b);
+}
+
+fn from_other_argument_case!() {
+    var text = f"one two three";
+    var four = f"four";
+    var five = f"five";
+    mut words: Vec<&str> = Vec[];
+    for w in text.split(&f" ") {
+        put(&mut words, w);
+    }
+    print(words.len());
+    put_twice(&mut words, &four, &five);
+    print(words.len());
+    print(words[0]);
+}
+
+// case: as_call
+// `as<T>(x)` as a call (section 5, "Conversions"), the same as `x as T`: numbers, a class that wrote `fn as<Color>`,
+// and a class that converts itself with `fn as<f64>(&self)`. It lets library code in C* write the conversion by name.
+class Color3 {
+    code: i32;
+
+    fn as<Color3>(@code: i32) -> Color3 => Color3(code);
+    fn as<f64>(&self) -> f64 => .code as f64 / 2.0;
+}
+
+fn as_call_case() {
+    var n: i64 = 7;
+    print(as<f64>(n));
+    var c = as<Color3>(5);
+    print(c.code);
+    print(as<f64>(c));
+    print(as<f64>(c) + 1.0);
+}
+
+// case: cast_text_from_generic_borrow
+// `.cast<i32>()` on a text that came out of a generic as `&V` with `V = str`.
+class Shelf<V> {
+    items: Vec<V>;
+    pub fn Shelf() => default;
+    pub fn put(&mut self, v: V) { self.items.push(v); }
+    pub fn first(&self) -> Option<&V> => self.items.get(0);
+}
+
+fn number(shelf: &Shelf<str>) -> Result<i32, str> {
+    var text = shelf.first().to.result("empty")^;
+    var Ok(n) = text.cast<i32>() else { return Err("not a number"); };
+    Ok(n)
+}
+
+fn cast_text_from_generic_borrow_case() {
+    mut s: Shelf<str> = Shelf();
+    print(number(&s));
+    s.put("42");
+    print(number(&s));
+    mut t: Shelf<str> = Shelf();
+    t.put("x4");
+    print(number(&t));
+}
+
+// case: cast_str_from_bytes
+// `cast<str>(bytes)` (library.md section 5, spec issue 112): bytes to text. A `Result` with `Utf8Error`. The error
+// holds the position of the first bad byte, `valid_up_to` (Rust's `from_utf8`).
+fn decode(b: &[u8]) -> Result<str, Utf8Error> => cast<str>(b);
+
+fn cast_str_from_bytes_case!() {
+    var good: Vec<u8> = "héllo".bytes().collect();
+    print(cast<str>(&good));
+    var Ok(text) = good.cast<str>() else { return; };
+    print(&text, text.len());
+
+    var bad: Vec<u8> = Vec[97, 98, 255, 99];
+    print(cast<str>(&bad));
+    match cast<str>(&bad) {
+        Ok(_) => print("good"),
+        Err(var e) => print("first bad byte at", e.valid_up_to()),
+    }
+
+    var cut: Vec<u8> = Vec[104, 226, 130];
+    print(cast<str>(&cut));
+    var overlong: Vec<u8> = Vec[192, 128];
+    print(cast<str>(&overlong));
+    var surrogate: Vec<u8> = Vec[65, 237, 160, 128];
+    print(cast<str>(&surrogate));
+    var empty: Vec<u8> = Vec[];
+    print(cast<str>(&empty));
+
+    print(decode(&good), decode(&bad));
+    var slice = &bad[0..2];
+    print(cast<str>(slice));
+    print(cast!<str>(&good));
+}
+
+// case: as_type_arguments
+// After `as`, any type may take its type arguments: `array as Vec<i32>` (spec section 9), not only `Map`.
+// A comparison after a cast needs brackets around the cast.
+fn as_type_arguments_case() {
+    var array = [1, 2, 3];
+    var list = array as Vec<i32>;
+    print(list.len());
+    var scores = ["a": 1, "b": 2];
+    var table = scores as Map<str, i32>;
+    print(table.len());
+    var words = [f"x", f"y"];
+    var moved = words as Vec<str>;
+    print(&moved);
+    var wide = [1, 2] as Vec<i64>;
+    print(&wide);
+    var n = 3;
+    var limit: i64 = 10;
+    if (n as i64) < limit { print("small"); }
+    var twice = n as i64 * 2;
+    print(twice);
+}
+
+// case: order_as_rust
+// impl: order as Rust
+// `bool`, a list and an `Option` have `<`, as in Rust: `false < true`, a list compares item by item, and `None` is
+// before every `Some`. So what `sort()` takes and what has `Comparable` are the same.
+fn first<T impl Comparable>(a: T, b: T) -> bool => a < b;
+
+fn biggest<T impl Comparable impl Copy>(items: &[T]) -> Option<T> {
+    mut best: Option<T> = None;
+    for item in items {
+        if var Some(have) = best {
+            if have < *item {
+                best = Some(*item);
+            }
+        } else {
+            best = Some(*item);
+        }
+    }
+    best
+}
+
+fn order_as_rust_case() {
+    print(false < true, true < false, true <= true, true > false, false >= true);
+    print(Vec[1, 2] < Vec[1, 3], Vec[1, 2] < Vec[1, 2], Vec[1] < Vec[1, 0], Vec[2] > Vec[1, 9]);
+    print([1, 2] < [1, 3], [3, 0] >= [2, 9]);
+    var none: Option<i32> = None;
+    print(none < Some(1), Some(1) < Some(2), Some(2) <= none, none >= none);
+    print(Vec["a", "b"] < Vec["a", "c"], Some("a") < Some("b"));
+    print((false, 1) < (true, 0), (Some(1), Vec[2]) < (Some(1), Vec[3]));
+    print(Vec[1.5] < Vec[2.5], Some(0.5) > Some(0.25));
+
+    // Through a type argument.
+    print(first(false, true), first(Vec[2], Vec[1]), first(Some(1), None), first([1, 2], [1, 3]));
+    print(biggest(&[false, true, false]), biggest(&[Some(1), None, Some(4)]));
+
+    // Sorting agrees with `<`.
+    mut flags = Vec[true, false, true];
+    flags.sort();
+    mut rows = Vec[Vec[2, 1], Vec[1, 5], Vec[1]];
+    rows.sort();
+    print(&flags, &rows, Vec[true, false].max(), Vec[Some(3), None].min());
+}
+
+fn main!() {
+    type_from_later_use_case();
+    usize_casts_case();
+    as_user_conversion_case();
+    user_as_cast_case();
+    ops_from_functions_case!();
+    from_argument_case();
+    conversions_more_case!();
+    from_other_argument_case!();
+    as_call_case();
+    cast_text_from_generic_borrow_case();
+    cast_str_from_bytes_case!();
+    as_type_arguments_case();
+    order_as_rust_case();
+}

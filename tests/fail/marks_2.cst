@@ -1,0 +1,384 @@
+// Mistakes of the kind "marks". Every marked line is an error, and no other line is.
+import std.files.*;
+
+// case: lib_sorted_float_key
+fn case_lib_sorted_float_key() {
+    var m: SortedMap<f64, i32> = SortedMap();    //~ bad-key
+}
+
+// case: lib_next_multiple_needs_mark
+fn up(a: i32) -> i32 => a.next_multiple_of!(2);    //~ can-panic
+
+fn case_lib_next_multiple_needs_mark() { print(up(3)); }
+
+// case: lib_order_index_panics
+fn case_lib_order_index_panics() {
+    var a = Vec[Less, Greater];
+    var i = 5;
+    print(a[i].reverse());    //~ can-panic
+}
+
+// case: lib_rem_positive_needs_mark
+fn f(a: i32, b: i32) -> i32 => a.rem.positive!(b);    //~ can-panic
+
+fn case_lib_rem_positive_needs_mark() { print(f(1, 2)); }
+
+// case: lib_swap_needs_mark
+fn turn(v: &mut Vec<i32>) {
+    v.swap!(0, 1);    //~ can-panic
+}
+
+fn case_lib_swap_needs_mark() { mut v = Vec[1, 2]; turn(&mut v); }
+
+// case: lib_power_negative
+fn case_lib_power_negative() {
+    print(2.power(-1));    //~ literal-too-big
+}
+
+// case: lib_todo_needs_mark
+fn case_lib_todo_needs_mark() {
+    var x: i32 = todo("not yet");    //~ missing-mark
+}
+
+// case: lib_unwrap_why_needs_mark
+fn case_lib_unwrap_why_needs_mark() {
+    var a: Option<i32> = Some(1);
+    print(a.unwrap("why"));    //~ missing-mark
+}
+
+// case: lib_heap_no_order
+// Heap() orders with <, so items without one need Heap<T>.by(f). Checked when the types are final.
+class Step { node: usize; }
+fn case_lib_heap_no_order() {
+    mut h = Heap();    //~ missing-trait
+    h.push(Step(1));
+}
+
+// case: lib_swap_items_hint
+// Spec issue 63, point 1: swapping two items that cannot be copied is needs-borrow; the message points to swap!.
+fn case_lib_swap_items_hint() {
+    mut v = Vec["a", "b"];
+    (v[0], v[1]) = (v[1], v[0]);    //~ needs-borrow
+}
+
+// case: lib_clear_on_array
+fn case_lib_clear_on_array() {
+    mut a = [1, 2];
+    a.clear();    //~ no-method
+}
+
+// case: lib_map_err_on_option
+fn case_lib_map_err_on_option() {
+    var a: Option<i32> = Some(1);
+    print(a.map.err(fn => it));    //~ no-method
+}
+
+
+// case: lib_file_bang_mark
+// file.read! panics on an error, so the function needs the mark.
+fn load() -> str => file.read!("x.txt");    //~ can-panic
+fn case_lib_file_bang_mark() {}
+
+// case: lib_embed_not_literal
+// file.embed reads the file while compiling, so the path is a text literal (LB13b).
+fn case_lib_embed_not_literal() {
+    var name = "a.txt";
+    var t = file.embed(&name);    //~ not-const
+}
+
+// case: lib_file_read_needs_text
+// file.read takes a path as text.
+fn case_lib_file_read_needs_text() {
+    print(file.read(5));    //~ type-mismatch
+}
+
+// case: lib_folder_unknown
+// folder has no such function.
+fn case_lib_folder_unknown() {
+    print(folder.frob("x"));    //~ unknown-name
+}
+
+
+// case: ascii_index_needs_mark
+fn first(t: &ascii) -> achar {
+    t[0]    //~ can-panic
+}
+
+fn case_ascii_index_needs_mark() {
+    print(first("ab"));
+}
+
+// case: assert_runtime_needs_mark2
+// A condition that is only known while running still needs the `!` on the function (spec section 8 [P]).
+fn check(n: i32) {
+    assert!(n > 1);    //~ can-panic
+}
+fn case_assert_runtime_needs_mark2() { check(5); }
+
+// case: call_bang_needs_mark
+fn half(n: i32) -> Option<i32> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn quarter(n: i32) -> i32 {
+    half!(n) / 2    //~ can-panic
+}
+
+fn case_call_bang_needs_mark() {
+    print(quarter(8));
+}
+
+// case: can_panic_call
+fn share!(a: i32, b: i32) -> i32 => a / b;
+
+fn go() -> i32 {
+    share!(4, 2)    //~ can-panic
+}
+
+fn case_can_panic_call!() { print(go()); }
+
+// case: can_panic_div
+fn share2(total: i32, people: i32) -> i32 {
+    total / people    //~ can-panic
+}
+
+fn case_can_panic_div!() { print(share2(1, 1)); }
+
+// case: copied_arg_marks
+fn outer(g: fn!(i32) -> i32, v: &[i32]) -> i32 {
+    var h = g;
+    v.copied().map(h).sum()    //~ can-panic
+}
+
+fn case_copied_arg_marks() {
+    print(outer(fn(x) => x, &[1]));
+}
+
+// case: deque_index_needs_mark
+fn case_deque_index_needs_mark() {
+    mut d: Deque<i32> = Deque();
+    d.push(1);
+    print(d[0]);    //~ can-panic
+}
+
+// case: euclidean_unmarked
+fn bad<T impl Euclidean impl Copy>(a: T, b: T) -> T => a % b;    //~ can-panic
+fn case_euclidean_unmarked() { }
+
+// case: first_bang_needs_mark
+fn top(items: &[i32]) -> i32 {
+    items.first!()    //~ can-panic
+}
+
+fn case_first_bang_needs_mark() {
+    print(top(&[1]));
+}
+
+// case: fraction_bang_unmarked
+fn case_fraction_bang_unmarked() {
+    var f = Fraction!(1, 2);    //~ can-panic
+}
+
+// case: letter_index_needs_mark
+fn counts(word: &ascii) -> [i32; 26] {
+    mut count = [0; 26];
+    for letter in word {
+        count[letter - a'a'] += 1;    //~ can-panic
+    }
+    count
+}
+
+fn case_letter_index_needs_mark() {
+    print(&counts(a"ab"));
+}
+
+// case: local_lambda_calls_arg_marks
+fn twice(g: fn!(i32) -> i32) -> i32 {
+    var k = fn!(x: i32) => g!(x);
+    k!(1)    //~ can-panic
+}
+
+fn case_local_lambda_calls_arg_marks() {
+    print(twice(fn(x) => x));
+}
+
+
+// case: passes_named_bang_needs_mark
+fn apply(x: i32, action: fn!(i32) -> i32) -> i32 => action!(x);
+
+fn ten_over!(x: i32) -> i32 => 10 / x;
+
+fn f2(x: i32) -> i32 => apply(x, ten_over);    //~ can-panic
+
+fn case_passes_named_bang_needs_mark() {
+    print(f2(5));
+}
+
+// case: pc_get_bang_caller
+// A `get!` can panic, so a function that reads the property needs the mark, as for `fn []!`.
+class Share {
+    pub;
+
+    people: i32;
+
+    cat each: i32 { fn get! => 100 / .people; }
+
+    fn Share(people: i32) => default;
+}
+
+fn case_pc_get_bang_caller() {
+    var s = Share(4);
+    print(s.each);    //~ can-panic
+}
+
+// case: read_needs_mark
+fn case_read_needs_mark() {
+    var n = read!<i32>();    //~ can-panic
+}
+
+// case: rem_call_unmarked
+fn bad2<T impl Rem! impl Copy>(a: T, b: T) -> T => a % b;    //~ can-panic
+fn case_rem_call_unmarked() { }
+
+// case: slice_range_needs_mark
+fn case_slice_range_needs_mark() {
+    var words = ["a", "b"];
+    var tail = &words[1..];    //~ can-panic
+    print(tail);
+}
+
+// case: unwrap_needs_mark
+fn take_value(m: Option<i32>) -> i32 {
+    m.unwrap!()    //~ can-panic
+}
+
+fn case_unwrap_needs_mark() {
+    print(take_value(Some(1)));
+}
+
+// case: writes_bang_lambda_needs_mark
+fn apply2(x: i32, action: fn!(i32) -> i32) -> i32 => action!(x);
+
+fn half2(x: i32) -> i32 => apply2(x, fn!(x) => 10 / x);    //~ can-panic
+
+fn case_writes_bang_lambda_needs_mark() {
+    print(half2(5));
+}
+
+
+// case: missing_mark
+fn share3!(a: i32, b: i32) -> i32 => a / b;
+
+fn case_missing_mark!() {
+    print(share3(4, 2));    //~ missing-mark
+}
+
+// case: unwrap_without_mark
+fn case_unwrap_without_mark!() {
+    var m = Some(4);
+    print(m.unwrap());    //~ missing-mark
+}
+
+
+// case: bang_on_plain_method
+fn case_bang_on_plain_method!() {
+    var scores = Vec[3, 4];
+    print(scores.len!());    //~ wrong-mark
+}
+
+// case: g_mark_on_safe_bound
+trait Loader {
+    fn load!(&self) -> str;
+}
+
+fn load_safe<T impl Loader>(x: &T) -> str => x.load!();    //~ wrong-mark
+
+fn case_g_mark_on_safe_bound() { }
+
+// case: lib_with_capacity_mark
+fn case_lib_with_capacity_mark() {
+    mut v: Vec<i32> = Vec.with_capacity!(3);    //~ wrong-mark
+}
+
+// case: u3_with_bang
+fn bad3<T impl Add>(a: &T, b: &T) -> Option<T> => a.add!(b);    //~ wrong-mark
+fn case_u3_with_bang() { }
+
+// case: wrong_mark
+fn plain() -> i32 => 1;
+
+fn case_wrong_mark() {
+    print(plain!());    //~ wrong-mark
+}
+
+
+// case: mk_methods_that_keep_wrong
+// A method that can shorten a list ends the proof that an index is safe, and one that keeps a borrow needs `from`: both are read
+// from its signature (docs/core_sig_plan.md, C27).
+fn a(items: &mut Vec<i32>) -> i32 { mut t = 0; for i in 0..items.len() { items.split.off(1); t += items[i]; } t }    //~ can-panic
+fn b(items: &mut Vec<i32>) -> i32 { mut t = 0; for i in 0..items.len() { items.remove.where(fn(x) => *x > 1); t += items[i]; } t }    //~ can-panic
+fn c(items: &mut Vec<i32>) -> i32 { mut t = 0; for i in 0..items.len() { items.remove.range(0..1); t += items[i]; } t }    //~ can-panic
+fn d(items: &mut Vec<i32>) -> i32 { mut t = 0; for i in 0..items.len() { items.push(1); t += items[i]; } t }    //~ can-panic
+class Words {
+    all: Vec<&str>;
+    pub fn fill(&mut self, w: &str) { .all.resize(3, w); }    //~ needs-from
+}
+fn e(out: &mut Vec<&str>, w: &str) { out.resize(3, w); }    //~ needs-from
+fn f3(out: &mut Vec<&str>, w: &str) { out.insert(0, w).ok(); }    //~ needs-from
+fn shrink(@items: &mut Vec<i32>) { items.clear(); }
+fn g(items: &mut Vec<i32>) -> i32 { mut t = 0; for i in 0..items.len() { items.shrink(); t += items[i]; } t }    //~ can-panic
+
+
+// case: obb_caller_needs_bang
+class Row {
+    items: Vec<i32>;
+
+    fn []!(&self, i: usize) -> &i32 => &.items[i];
+}
+
+fn case_obb_caller_needs_bang() {
+    var r = Row(Vec[1]);
+    print(r[0]);    //~ can-panic
+}
+
+// case: obb_no_bang
+class Row2 {
+    items: Vec<i32>;
+
+    fn [](&self, i: usize) -> &i32 => &.items[i];    //~ can-panic
+}
+
+fn case_obb_no_bang() { }
+
+// case: obb_no_index
+class Row3 {
+    n: i32;
+}
+
+fn case_obb_no_index!() {
+    var r = Row3(1);
+    print(r[0]);    //~ no-method
+}
+
+// case: obb_no_write_version
+class Row4 {
+    items: Vec<i32>;
+
+    fn []!(&self, i: usize) -> &i32 => &.items[i];
+}
+
+fn case_obb_no_write_version!() {
+    mut r = Row4(Vec[1]);
+    r[0] = 5;    //~ no-method
+}
+
+// case: obb_gives_value
+class Row5 {
+    items: Vec<i32>;
+
+    fn []!(&self, i: usize) -> i32 => .items[i];    //~ type-mismatch
+}
+
+fn case_obb_gives_value() { }
+
+fn main() { }

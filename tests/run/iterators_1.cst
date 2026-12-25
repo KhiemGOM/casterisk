@@ -1,0 +1,248 @@
+// Iterators. Each case prints its own lines, in the order of `main`.
+
+// case: lazy_more
+// More on everything that can be looped over (library.md section 1).
+fn small(x: i32) -> Option<i32> => if x < 5 { Some(x * 10) } else { None };
+
+fn lazy_more_case() {
+    var nums = Vec[3, 1, 4, 1, 5, 9, 2, 6];
+    var empty: Vec<i32> = Vec[];
+    var words = Vec["pear", "fig", "apple"];
+    print(nums.count(), nums.filter(fn => it > 3).count(), nums.product(), nums.copied().reduce(fn(a, b) => a.max(b)), empty.copied().reduce(fn(a, b) => a + b));
+    print(&nums.chain(&empty).chain(Vec[7]).collect(), &nums.copied().map.some(small).collect(), nums.find.map(fn(x) => if x > 4 { Some(x * 2) } else { None }));
+    print(nums.find.index(fn => it == 1), nums.find.last_index(fn => it == 1), nums.find.last(fn => it < 4), nums.find.index(fn => it > 100));
+    print(&nums.take_while(fn => it < 5).collect(), &nums.skip_while(fn => it < 5).collect(), &nums.copied().map_while(small).collect());
+    var (big, rest) = nums.filter.split(fn => it > 3);
+    print(&big, &rest);
+    var pairs = Vec[(1, 'a'), (2, 'b')];
+    var (numbers, letters) = pairs.unzip();
+    print(&numbers, &letters, &Vec[1, 2].cycle().take(5).collect());
+    var grid = Vec[Vec[1, 2], Vec[3]];
+    print(&grid.flatten().collect(), &words.map.flat(fn(w) => Vec[w.len(), 0]).collect(), &words.cloned().collect());
+    print(Vec[1, 2, 2, 5].sorted?(), nums.sorted?(), words.sorted?.by_key(fn => it.len()), Vec[3, 2, 2].sorted?.by(fn(a, b) => a > b));
+    print(words.min.by_key(fn => it.len()), words.max.by_key(fn => it.len()), nums.max.by(fn(a, b) => a < b), nums.nth(2), nums.nth(20));
+    print(nums.fold.all(0, fn(sum, x) => sum.add(x)), Vec[i32.MAX, 1].fold.all(0, fn(sum, x) => sum.add(x)));
+    mut seen = 0;
+    var total = nums.inspect(mut fn(x) => seen += x).sum();
+    print(total, seen, nums.map(fn => it) < nums.rev(), "ab".iter() > "b".iter(), "ab".iter().cmp("b".iter()));
+}
+
+// case: lazy_review
+// Review of LB3: borrowed items, keys that are text, ties in sorted?.by, find.last from the back.
+fn lazy_review_case!() {
+    var g = Vec[Vec[1, 2], Vec[3]];
+    var (long, short) = g.filter.split(fn => it.len() > 1);
+    print(&long, &short);
+    var words = Vec["b", "a", "ccc"];
+    print(words.min.by_key(fn(w) => w), words.max.by_key(fn(w) => (w.len(), w)));
+    print(Vec[1, 1].sorted?.by(fn(a, b) => a <= b), Vec[2, 1].sorted?.by(fn(a, b) => a <= b));
+    mut calls = 0;
+    var nums = Vec[0, 5, 1];
+    var last = nums.find.last(mut fn(x) { calls += 1; x > 0 });
+    var at = nums.find.last_index(mut fn(x) { calls += 1; x == 5 });
+    print(last, at, calls);
+    print(nums.fold.all!(0, fn(s, x) => if x > 9 { Err("big") } else { Ok(s + x) }));
+}
+
+// case: lazy_kept
+// LB4a: a lazy list kept in a variable (library.md section 1).
+fn lazy_kept_case() {
+    var nums = Vec[1, 2, 3, 4, 5];
+    mut it = nums.iter();
+    print(it.next(), it.next());
+    print(it.nth(1));
+    for x in it {
+        print(x);
+    }
+    var text = "a b c";
+    mut parts = text.split(" ");
+    print(parts.next());
+    var rest = parts.collect();
+    print(&rest);
+    var squares = Vec[1, 2, 3].iter().map(fn(x) => x * x);
+    print(squares.sum());
+    var words = Vec["x", "yy"];
+    mut lens = words.iter.&().map(fn(w) => w.len());
+    print(lens.next(), lens.next(), lens.next());
+    print(words.len());
+}
+
+// case: peekable
+// LB4b: peekable(), peek(), peek.&mut() and next.where(f) (library.md section 1).
+fn peekable_case() {
+    var nums = Vec[1, 2, 3, 10, 11];
+    mut it = nums.iter().peekable();
+    print(it.peek(), it.next(), it.peek());
+    while var Some(x) = it.next.where(fn(x) => x < 5) {
+        print(x);
+    }
+    print(it.next());
+    var words = Vec["a", "b"];
+    mut w = words.iter().peekable();
+    print(w.peek());
+    mut m = Vec[5, 6].iter().peekable();
+    var Some(first) = m.peek.&mut() else { return; };
+    *first += 100;
+    print(m.next(), m.next());
+}
+
+// case: by_ref
+// LB4c: (&mut it) uses a kept lazy list without using it up (library.md section 1, Rust's by_ref).
+fn by_ref_case() {
+    var nums = Vec[1, 2, 3, 4, 5];
+    mut it = nums.iter();
+    var first = (&mut it).take(2).collect();
+    print(&first);
+    for x in (&mut it).take(1) {
+        print(x);
+    }
+    print(&it.collect());
+}
+
+// case: iterator_class
+// `impl Iterator<T>` on a class (section 5, "Classes that hold a borrow"): a `for` goes over the object. `for n in c`
+// moves it, `for n in &mut c` borrows it, so `break` leaves it half used.
+class Countdown impl Iterator<i32> {
+    left: i32;
+
+    fn next(&mut self) -> Option<i32> {
+        if .left == 0 { return None; }
+        .left -= 1;
+        Some(.left + 1)
+    }
+}
+
+class Letters impl Iterator<str> {
+    done: bool;
+
+    fn next(&mut self) -> Option<str> {
+        if .done { return None; }
+        .done = true;
+        Some(f"only")
+    }
+}
+
+fn iterator_class_case() {
+    var c = Countdown(3);
+    for n in c { print(n); }
+    mut d = Countdown(5);
+    for n in &mut d {
+        if n == 3 { break; }
+    }
+    print(d.left);
+    for word in Letters(false) { print(&word); }
+    mut total = 0;
+    for n in Countdown(4) { total += n; }
+    print(total);
+}
+
+// case: iterator_borrows
+// `Iterator<&T>` on a generic class that holds a borrow, with `from .items` (spec section 13, "Returning what a field
+// borrows"): the items live as long as the list, so two of them can be kept while the iterator goes on. The field
+// that is borrowed is the second one, after a count.
+class Walk<T> impl Iterator<&T> {
+    taken: usize;
+    items: &[T];
+    at: usize;
+
+    fn next(&mut self) -> Option<&T> from .items {
+        var item = .items.get(.at);
+        .at += 1;
+        .taken += 1;
+        item
+    }
+}
+
+fn iterator_borrows_case() {
+    var words = Vec[f"x", f"y", f"z"];
+    mut walk = Walk<str>(0, &words, 0);
+    var a = walk.next();
+    var b = walk.next();
+    if var Some(first) = a { print(first); }
+    if var Some(second) = b { print(second); }
+    for word in walk { print(word); }
+}
+
+// case: text_iter_ref
+// On text, `iter.&` hands out the letters themselves (section 9, "Lazy lists"). It is `iter` for text.
+fn palindrome?(text: &str) -> bool {
+    var clean = text.to.alphanumeric().to.lower();
+    clean.iter.&() == clean.rev()
+}
+
+fn text_iter_ref_case() {
+    print(palindrome?("A man, a plan, a canal: Panama"));
+    print(palindrome?("race a car"));
+    var word = "level";
+    print(word.iter.&() == word.rev());
+    for c in "abc".iter.&() {
+        print(c);
+    }
+    var letters = a"hello";
+    print(letters.iter.&().count());
+    var shown: Vec<char> = "xyz".iter.&().collect();
+    print(shown.len());
+}
+
+// case: map_iter
+// `iter()` and `iter.&()` on maps and sets. A `Map` has no order, so the tests sort or add up.
+fn map_iter_case() {
+    mut counts: Map<str, i32> = Map();
+    for word in Vec["b", "a", "c", "a", "b", "a"] {
+        counts.entry(word).or_insert(0) += 1;
+    }
+    // `iter.&()` borrows, so the map is still there.
+    var total = counts.iter.&().map(fn(p) => p.1).sum();
+    print(total, counts.len());
+
+    var big: Vec<i32> = counts.iter.&().filter(fn(p) => p.1 > 1).map(fn(p) => p.1).collect();
+    print(big.len());
+
+    // `iter()` uses the map up. The example of section 14: the most used words first, then by name.
+    mut words = counts.iter().collect();
+    words.sort.by_key(fn(w) => (Reverse(w.1), &w.0));
+    for (word, count) in words.take(3) {
+        print(f"{word} {count}");
+    }
+
+    // A sorted map is in order.
+    mut order: SortedMap<i32, str> = SortedMap();
+    order.insert(3, "c");
+    order.insert(1, "a");
+    order.insert(2, "b");
+    for (k, v) in order.iter.&() {
+        print(k, v);
+    }
+    var all: Vec<(i32, str)> = order.iter().collect();
+    print(all.len());
+
+    // Sets.
+    mut seen: Set<i32> = Set();
+    seen.insert(4);
+    seen.insert(5);
+    seen.insert(4);
+    print(seen.iter.&().sum(), seen.len());
+    mut sorted: SortedSet<str> = SortedSet();
+    sorted.insert("pear");
+    sorted.insert("apple");
+    for fruit in sorted.iter.&() {
+        print(fruit);
+    }
+    var lengths: Vec<usize> = sorted.iter().map(fn(f) => f.len()).collect();
+    print(lengths.len());
+
+    var empty: Map<i32, i32> = Map();
+    print(empty.iter.&().count());
+}
+
+fn main!() {
+    lazy_more_case();
+    lazy_review_case!();
+    lazy_kept_case();
+    peekable_case();
+    by_ref_case();
+    iterator_class_case();
+    iterator_borrows_case();
+    text_iter_ref_case();
+    map_iter_case();
+}

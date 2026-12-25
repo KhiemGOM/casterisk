@@ -1,0 +1,45 @@
+// Std text adds methods to `Vec` with a block (spec issue 116). Run with --allow-native.
+Vec<T> {
+    pub fn second(&self) -> Option<&T> => self.get(1);
+    pub fn swap_ends(&mut self) {
+        if self.len() > 1 {
+            var last = self.len() - 1;
+            self.swap(0, last);
+        }
+    }
+    pub fn rotate_by(&mut self, k: usize) {
+        for _ in 0..k {
+            self.rotate(1);
+        }
+    }
+    pub fn tail_len(&self) -> usize {
+        match self.second() {
+            Some(_) => self.len() - 1,
+            None => 0,
+        }
+    }
+}
+
+Vec<T impl Comparable> {
+    pub fn is_ascending!(&self) -> bool {
+        for i in 1..self.len() {
+            if self[i] < self[i - 1] { return false; }
+        }
+        true
+    }
+}
+
+fn main!() {
+    mut nums = Vec[1, 2, 3, 4];
+    print(&nums.second());
+    nums.swap_ends();
+    print(&nums);
+    nums.rotate_by(2);
+    print(&nums);
+    var flat = [1, 2, 2];
+    print(&nums.is_ascending!(), &flat.is_ascending!());
+    var words = ["b", "a"];
+    print(&words.second(), &words.is_ascending!());
+    var none: Vec<i32> = Vec[];
+    print(&none.second(), &none.tail_len(), &nums.tail_len());
+}

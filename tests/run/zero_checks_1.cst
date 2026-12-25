@@ -1,0 +1,149 @@
+// Every form of a check that makes a division safe (section 8). Each case is a `cat` and prints its own lines, in the order of `main`.
+
+// case: l9_and3
+cat l9_and3 {
+    fn h(a: i32, b: i32) -> i32 { if a > 3 && b != 0 { return a / b; } 0 }
+    pub fn run() {
+        print(h(9, 2), h(9, 0), h(1, 1));
+    }
+}
+
+// case: l9_and3rev
+cat l9_and3rev {
+    fn h(a: i32, b: i32) -> i32 { if b != 0 && a > 3 { return a / b; } 0 }
+    pub fn run() {
+        print(h(9, 2));
+    }
+}
+
+// case: l9_three
+cat l9_three {
+    fn h(a: i32, b: i32, c: i32) -> i32 => if b != 0 && a > 0 && c != 0 { a / b + a % c } else { 0 };
+    pub fn run() {
+        print(h(9, 2, 4));
+    }
+}
+
+// case: l9_else
+cat l9_else {
+    fn h(a: i32, b: i32) -> i32 => if b == 0 { 0 } else { a / b };
+    pub fn run() {
+        print(h(9, 2), h(1, 0));
+    }
+}
+
+// case: l9_early
+cat l9_early {
+    fn h(a: i32, b: i32) -> i32 { if b == 0 { return 0; } a / b }
+    pub fn run() {
+        print(h(9, 2), h(1, 0));
+    }
+}
+
+// case: l9_earlyor
+cat l9_earlyor {
+    fn h(a: i32, b: i32) -> i32 { if a < 0 || b == 0 { return 0; } a / b }
+    pub fn run() {
+        print(h(9, 2), h(1, 0));
+    }
+}
+
+// case: l9_break
+cat l9_break {
+    fn h(v: &Vec<i32>) -> i32 { mut s = 0; for x in v { if *x == 0 { continue; } s += 12 / *x; } s }
+    pub fn run() {
+        print(h(&Vec[1, 0, 3]));
+    }
+}
+
+// case: l9_orshort
+cat l9_orshort {
+    fn h(a: i32, b: i32) -> bool => b == 0 || a % b == 0;
+    pub fn run() {
+        print(h(9, 3), h(1, 0), h(9, 2));
+    }
+}
+
+// case: l9_not
+cat l9_not {
+    fn h(a: i32, b: i32) -> i32 => if !(b == 0) { a / b } else { 0 };
+    pub fn run() {
+        print(h(9, 2));
+    }
+}
+
+// case: l9_flip
+cat l9_flip {
+    fn h(a: i32, b: i32) -> i32 => if 0 != b { a / b } else { 0 };
+    pub fn run() {
+        print(h(9, 2));
+    }
+}
+
+// case: l9_gt
+cat l9_gt {
+    fn h(a: i32, b: i32) -> i32 => if b > 0 { a / b } else { 0 };
+    pub fn run() {
+        print(h(9, 2));
+    }
+}
+
+// case: l9_while
+cat l9_while {
+    fn gcd2(a: i32, b: i32) -> i32 { mut x = a; mut y = b; while y != 0 { var r = x % y; x = y; y = r; } x }
+    pub fn run() {
+        print(gcd2(12, 18));
+    }
+}
+
+// case: l9_elseif
+cat l9_elseif {
+    fn h(a: i32, b: i32) -> i32 { if b == 0 { 0 } else if a > 5 { a / b } else { a % b } }
+    pub fn run() {
+        print(h(9, 2), h(3, 2));
+    }
+}
+
+// case: l9_nested
+cat l9_nested {
+    fn h(a: i32, b: i32) -> i32 { if b == 0 { return 0; } if a > 3 { var c = a / b; return c; } a % b }
+    pub fn run() {
+        print(h(9, 2));
+    }
+}
+
+// case: l9_lambda
+cat l9_lambda {
+    pub fn run() {
+        var b = 3;
+        if b == 0 { return; }
+        print(Vec[6, 9].map(fn(x) => x / b).collect());
+    }
+}
+
+// case: l9_u
+cat l9_u {
+    fn h(a: usize, b: usize) -> usize => if b > 0 { a / b } else { 0 };
+    pub fn run() {
+        print(h(9, 2));
+    }
+}
+
+fn main() {
+    l9_and3.run();
+    l9_and3rev.run();
+    l9_three.run();
+    l9_else.run();
+    l9_early.run();
+    l9_earlyor.run();
+    l9_break.run();
+    l9_orshort.run();
+    l9_not.run();
+    l9_flip.run();
+    l9_gt.run();
+    l9_while.run();
+    l9_elseif.run();
+    l9_nested.run();
+    l9_lambda.run();
+    l9_u.run();
+}

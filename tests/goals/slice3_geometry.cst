@@ -1,0 +1,38 @@
+// Slice 3 goal: overloads, defaults with names, `@`, cats, `pub` and `import`.
+cat geometry {
+    // Overloads of `area` and `perimeter` for a rectangle as a tuple and a polygon as a list of sides.
+    pub fn area(rect: (f64, f64)) -> f64 => rect.0 * rect.1;
+    pub fn area(side: f64) -> f64 => side * side;
+    pub fn perimeter(rect: (f64, f64)) -> f64 => 2.0 * (rect.0 + rect.1);
+    pub fn perimeter(sides: &[f64]) -> f64 => sides.sum();
+
+    // `x.limit(low, high)` with a mark, and a default for the upper end.
+    pub fn limit(@value: f64, low: f64 = 0.0, high: f64 = 100.0) -> f64 {
+        if value < low {
+            return low;
+        }
+        if value > high {
+            return high;
+        }
+        value
+    }
+
+    // Round to some digits; the default is two.
+    pub fn round(x: f64, digits: i32 = 2) -> f64 {
+        var scale = 10.0.power(digits);
+        (x * scale).round() / scale
+    }
+
+    fn secret() -> f64 => 42.0;
+    pub fn uses_secret() -> f64 => secret() / 2.0;
+}
+
+import geometry.*;
+
+fn main() {
+    var rect = (3.0, 4.5);
+    print(area(rect), area(2.0), perimeter(rect), perimeter(&[1.0, 2.0, 3.5]));
+    print(150.0.limit(), (-3.0).limit(), 42.5.limit(high: 40.0), 7.0.limit(10.0, 20.0));
+    print(round(3.14159), round(3.14159, digits: 3), round(2.0 / 3.0, 1));
+    print(uses_secret());
+}

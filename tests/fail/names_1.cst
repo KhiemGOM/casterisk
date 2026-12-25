@@ -1,0 +1,353 @@
+// Mistakes of the kind "names". Every marked line is an error, and no other line is.
+
+// case: c_default_no_value
+class Boss {
+    alive: bool;
+    fn Boss() => default;    //~ missing-field
+}
+
+fn case_c_default_no_value() { }
+
+// case: c_method_without_caller
+class Boss2 {
+    hp: i32 = 60;
+    fn Boss2() => default;
+    fn hit(&mut self, damage: i32) { .hp -= damage; }
+}
+
+fn case_c_method_without_caller() {
+    mut b = Boss2();
+    Boss2.hit(&mut b, 5);    //~ needs-caller
+}
+
+// case: c_default_unknown_argument
+class Boss3 {
+    hp: i32 = 60;
+    fn Boss3(size: i32) => default;    //~ no-field
+}
+
+fn case_c_default_unknown_argument() { }
+
+// case: c_no_equals
+class Boss4 {
+    hp: i32 = 60;
+    fn Boss4() => default;
+}
+
+fn case_c_no_equals() {
+    var a = Boss4();
+    var b = Boss4();
+    print(a == b);    //~ no-method
+}
+
+// case: c_no_printing
+class Boss5 {
+    hp: i32 = 60;
+    fn Boss5() => default;
+}
+
+fn case_c_no_printing() {
+    var b = Boss5();
+    print(&b);    //~ no-method
+}
+
+// case: c_static_on_object
+class Boss6 {
+    hp: i32 = 60;
+    fn Boss6() => default;
+    fn make() -> Boss6 => Boss6();
+}
+
+fn case_c_static_on_object() {
+    var b = Boss6();
+    var c = b.make();    //~ no-method
+}
+
+// case: c_dot_without_self
+class Boss7 {
+    hp: i32 = 60;
+    fn make() -> i32 => .hp;    //~ no-self
+}
+
+fn case_c_dot_without_self() { }
+
+// case: c_needs_mut
+class Boss8 {
+    hp: i32 = 60;
+    fn Boss8() => default;
+    fn hit(&mut self, damage: i32) { .hp -= damage; }
+}
+
+fn case_c_needs_mut() {
+    var b = Boss8();
+    b.hit(5);    //~ not-mutable
+}
+
+// case: c_braces_outside
+cat game {
+    pub class Boss {
+        hp: i32;
+    }
+}
+
+fn case_c_braces_outside() {
+    var b = game.Boss { hp: 1 };    //~ not-visible
+}
+
+// case: c_free_constructor_outside
+cat game2 {
+    pub class Boss {
+        hp: i32;
+    }
+}
+
+fn case_c_free_constructor_outside() {
+    var b = game2.Boss(5);    //~ not-visible
+}
+
+// case: c_private_field
+cat game3 {
+    pub class Boss {
+        hp: i32 = 60;
+        pub fn Boss() => default;
+    }
+}
+
+fn case_c_private_field() {
+    var b = game3.Boss();
+    print(b.hp);    //~ not-visible
+}
+
+// case: c_private_method
+cat game4 {
+    pub class Boss {
+        hp: i32 = 60;
+        pub fn Boss() => default;
+        fn secret(&self) -> i32 => .hp;
+    }
+}
+
+fn case_c_private_method() {
+    var b = game4.Boss();
+    print(b.secret());    //~ not-visible
+}
+
+
+// case: cy_const_places_wrong
+// A constant that does not fit the place, and a name that is no constant (docs/const_fn_plan.md).
+const N: i32 = 7;
+const TEXT = "a";
+const LOW = -1;
+const ZERO = 0;
+const BIG = 300;
+
+class Mod<const n: i64> {
+    pub v: i64;
+    pub fn Mod(v: i64) => Mod { v: v % n };
+}
+class Tiny<const n: u8> {
+    pub v: i64;
+    pub fn Tiny(v: i64) => default;
+}
+class Own<const n: i64> {
+    pub const DOUBLE = n * 2;    //~ not-const
+    pub v: i64;
+    pub fn Own(v: i64) => default;
+}
+class Shut {
+    const HIDDEN = 1;
+    pub v: i64;
+    pub fn Shut(v: i64) => default;
+}
+class Kept { prot const K = 1; pub v: i32; }    //~ not-supported
+cat shut { pub class Box { const INSIDE = 1; pub v: i32; } }
+
+class Loop { pub const ROUND = Loop.ROUND + 1; pub v: i32; }    //~ cycle
+
+fn typed() { print(Mod<N>(1).v); }    //~ type-mismatch
+fn text() { print(Mod<TEXT>(1).v); }    //~ type-mismatch
+fn zero() { print(Mod<ZERO>(1).v); }    //~ bad-const
+fn big() { print(Tiny<BIG>(1).v); }    //~ literal-too-big
+fn nothing() { print(Mod<GONE>(1).v); }    //~ unknown-name
+fn variable() {
+    var n = 7;
+    print(Mod<n>(1).v);    //~ not-const
+}
+fn kind(xs: Vec<LOW>) { }    //~ unknown-name
+fn minus(xs: &[i32; LOW]) { }    //~ literal-too-big
+fn gone(xs: &[i32; GONE]) { }    //~ unknown-name
+fn hidden() { print(shut.Box.INSIDE); }    //~ not-visible
+fn twice() { var m = ["a": 1, TEXT: 2]; }    //~ bad-key
+
+fn changes() {
+    const M = 1;
+    M = 2;    //~ not-mutable
+}
+fn asks(k: i64) {
+    const M = k + 1;    //~ not-const
+}
+fn gone_after() {
+    { const M = 1; print(M); }
+    print(M);    //~ unknown-name
+}
+fn fits() {
+    const M: u8 = 300;    //~ literal-too-big
+}
+fn roll(const sides: i64) -> i64 => sides;
+fn other(const k: i32) -> i64 => roll(k);    //~ type-mismatch
+
+
+// case: da_drop_and_copy
+class G impl Copy, Drop {    //~ has-drop
+    n: i32;
+
+    fn drop(&mut self) { }
+}
+
+fn case_da_drop_and_copy() { }
+
+// case: da_drop_spread
+class P impl Drop {
+    a: i32;
+    b: i32;
+
+    fn drop(&mut self) { }
+}
+
+fn case_da_drop_spread() {
+    var p = P(1, 2);
+    var q = P { p..., b: 5 };    //~ has-drop
+}
+
+// case: da_drop_missing
+class G2 impl Drop {    //~ missing-method
+    n: i32;
+}
+
+fn case_da_drop_missing() { }
+
+// case: da_drop_open_call
+open class G3 impl Drop {
+    n: i32;
+
+    open fn name(&self) -> str => f"g";
+
+    fn drop(&mut self) {
+        print(&.name());    //~ open-in-drop
+    }
+}
+
+fn case_da_drop_open_call() { }
+
+// case: da_drop_shape
+class G4 impl Drop {
+    n: i32;
+
+    fn drop(&self) { }    //~ type-mismatch
+}
+
+fn case_da_drop_shape() { }
+
+// case: da_const_prefix
+// A constant is not a function, a cat or a class, so it cannot get a variant.
+const LIMIT: i32 = 5;
+fn LIMIT.low() -> i32 => 1;    //~ unknown-name
+
+fn case_da_const_prefix() { print(LIMIT); }
+
+// case: da_deep_missing
+// The middle part must exist too: sort.quick does not, so sort.quick.safe is an error.
+fn sort(x: i32) -> i32 => x;
+fn sort.quick.safe(x: i32) -> i32 => x;    //~ unknown-name
+
+fn case_da_deep_missing() { print(sort(1)); }
+
+// case: da_missing_prefix
+// Every part before the last must exist already, so a typo cannot start a new catalog.
+fn sort2(x: i32) -> i32 => x;
+fn sortt.quick(x: i32) -> i32 => x;    //~ unknown-name
+
+fn case_da_missing_prefix() { print(sort2(1)); }
+
+// case: da_cat_class_name
+// A function with the name of its class is always a constructor, so the catalog of that name holds only functions.
+class Boss9 {
+    pub;
+    hp: i32;
+    fn Boss9() => default;
+}
+
+cat Boss9 {    //~ wrong-kind
+    fn extra() -> i32 => 1;
+}
+
+fn case_da_cat_class_name() { print(Boss9().hp); }
+
+// case: da_cat_var_class_name
+class Boss22 {
+    pub;
+    hp: i32;
+    fn Boss22() => default;
+}
+
+cat var Boss22 {    //~ wrong-kind
+    const LIMIT: i32 = 5;
+}
+
+fn case_da_cat_var_class_name() { print(Boss22().hp); }
+
+// case: da_drop_bang
+class G5 impl Drop {
+    n: i32;
+
+    fn drop!(&mut self) { }    //~ wrong-mark
+}
+
+fn case_da_drop_bang() { }
+
+
+// case: fstring_var_after_var
+fn case_fstring_var_after_var() {
+    var f"{var a}!" = "x!" else { return; };    //~ already-var
+}
+
+// case: fstring_pattern_touching
+fn case_fstring_pattern_touching() {
+    match "ab" {
+        f"{var a}{var b}" => print(a, b),    //~ bad-pattern
+        else => print(0),
+    }
+}
+
+// case: fstring_pattern_different_names
+fn case_fstring_pattern_different_names() {
+    match "if x" {
+        f"if {var a}" | f"while {var b}" => print(1),    //~ name-taken
+        else => print(0),
+    }
+}
+
+// case: fstring_pattern_needs_else
+fn case_fstring_pattern_needs_else() {
+    match "let x" {    //~ not-covered
+        f"let {var name}" => print(name),
+    }
+}
+
+// case: fstring_pattern_on_number
+fn case_fstring_pattern_on_number() {
+    match 5 {
+        f"{var a}!" => print(a),    //~ type-mismatch
+        else => print(0),
+    }
+}
+
+// case: fstring_plain_name_unknown
+fn case_fstring_plain_name_unknown() {
+    match "x!" {
+        f"{nobody}!" => print(1),    //~ unknown-name
+        else => print(0),
+    }
+}
+
+fn main() { }

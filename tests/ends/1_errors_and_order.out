@@ -1,0 +1,53 @@
+//==== main_gives_an_error
+first
+error: boom
+exit 1
+//==== main_gives_a_class_error
+1
+error: no b
+exit 1
+//==== main_is_fine
+fine
+exit 0
+//==== error_text_in_order
+a
+b
+c
+d-1.
+exit 0
+//==== error_text_before_a_panic
+one
+two
+1_errors_and_order.cst:23: panic: index out of bounds: the len is 0 but the index is 3
+exit 101
+//==== panic_with_two_lines
+1_errors_and_order.cst:26: panic: first
+second
+exit 101
+//==== panic_in_std_text_is_at_the_call
+1_errors_and_order.cst:31: panic: there is no value, it is None
+exit 101
+//==== unused_result
+1_errors_and_order.cst:39: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
+1_errors_and_order.cst:40: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
+1_errors_and_order.cst:41: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
+1_errors_and_order.cst:46: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
+[1] true
+exit 0
+//==== moved_names_the_variable
+1_errors_and_order.cst:51: error[moved]: `names` is used here, but its value was moved earlier; use `.clone()` there to copy it
+exit 1
+//==== nothing_follows_from_a_broken_case
+1_errors_and_order.cst:54: error[unknown-name]: there is no type called `Nope`
+exit 1
+//==== nothing_follows_from_a_broken_field
+1_errors_and_order.cst:58: error[unknown-name]: there is no type called `Nope`
+exit 1
+//==== nothing_follows_from_a_broken_header
+1_errors_and_order.cst:62: error[unknown-name]: there is no type called `Nope`
+1_errors_and_order.cst:63: error[name-taken]: there is already something called `Has`
+exit 1
+//==== panic_in_a_thread
+1_errors_and_order.cst:69: panic: not a number: NotANumber
+went wrong
+exit 0

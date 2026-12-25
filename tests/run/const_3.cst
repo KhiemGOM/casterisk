@@ -1,0 +1,107 @@
+import std.math.*;
+
+// case: const_std_numbers
+// The methods of numbers run while compiling when std says `const fn`, with the same value as in the running program.
+const N = -7;
+const BIG: i64 = 48;
+const C1 = gcd(12, 18);
+const C2: i64 = lcm(4i64, BIG);
+const C3 = N.abs() + 5.max(3) - 9.min(2) + 15.clamp(0, 10) + N.sign();
+const C4 = 2.power(10);
+const C5: u8 = 200u8.bit.not();
+const C6 = 5.bit.not();
+const C7 = (-128i8).abs.diff(127);
+const C8 = 250u8.add.capped(10) as i32 + 250u8.add.wrapping(10) as i32;
+const C9 = 3.power.wrapping(40);
+const C10 = 7.midpoint(-4) + (-7).midpoint(4);
+const C11 = 12.multiple_of?(4) && 64.power_of_two?() && N.negative?() && !N.positive?();
+const C12 = 0b1011.bit.count() + 8i64.bit.leading_zeros() + 8.bit.trailing_zeros() + 1u8.bit.width();
+const C13 = 5.bit.and(4) + 5.bit.or(2) + 5.bit.xor(1) + 1.bit.left(4) + 256.bit.right(3);
+const C14 = 1u8.bit.left.wrapping(9) as i32 + 1u8.bit.reverse() as i32 + 0u8.bit.set~(3) as i32;
+const C15 = 5.clamp(high: 3, low: 1);
+
+const D1 = 2.0.sqrt();
+const D2: f32 = 2.0f32.sin();
+const D3 = 2.0.power(3) + 2.0.power(0.5);
+const D4 = 2.5.floor() + 2.5.round() + (-2.5).trunc() + 2.4.ceil();
+const D5 = 1.0.atan2(2.0) + 3.0.hypot(4.0) + 100.0.log10();
+const D6 = f64.NAN.nan?() && f64.INFINITY.infinite?() && 1.0.finite?();
+const D7: f32 = 0.1f32.mul_add(3.0, 0.2);
+
+fn const_std_numbers_case() {
+    print(C1, C2, C3, C4, C5, C6, C7, C8);
+    print(C9, C10, C11, C12, C13, C14, C15);
+    var n = -7;
+    print(C3 == n.abs() + 5.max(3) - 9.min(2) + 15.clamp(0, 10) + n.sign());
+    print(C9 == 3.power.wrapping(40), C10 == 7.midpoint(-4) + (-7).midpoint(4));
+    print(D1 == 2.0.sqrt(), D2 == 2.0f32.sin(), D3 == 2.0.power(3) + 2.0.power(0.5), D4);
+    print(D5 == 1.0.atan2(2.0) + 3.0.hypot(4.0) + 100.0.log10(), D6, D7 == 0.1f32.mul_add(3.0, 0.2));
+}
+
+// case: const_std_text
+// Letters and text, and a std function whose body is C*.
+const T1 = "  Hello ".trim();
+const T2 = T1.to.upper();
+const T3 = "héllo".len() + "héllo".len.bytes();
+const T4 = "abc".has?("bc") && "abc".starts?("a") && "abc".ends?("c") && "".empty?();
+const T5 = "a-b-a".replace("a", "x").repeat(2);
+const T6 = 'x'.letter?() && '7'.digit?() && !'a'.upper?() && ' '.space?() && 'f'.hex?();
+const T7 = "xxhixx".trim('x');
+const T8 = "abc".len.signed() - 5;
+const T9 = "Ab".equals.ignore_case("aB");
+
+fn const_std_text_case() {
+    print(&T1, &T2, T3, T4, &T5, T6, &T7, T8, T9);
+}
+
+// case: const_std_places
+// The value of a std function where the program needs a constant, and std functions inside a `const fn`.
+const WIDTH = 3.max(4);
+const fn half_up(x: i64) -> i64 => (x as f64 / 2.0).round() as i64;
+const fn digits(n: i64) -> i64 {
+    mut left = n.abs();
+    mut count = 1;
+    while left >= 10 {
+        left /= 10;
+        count += 1;
+    }
+    count
+}
+const fn biggest<T impl Integer>(a: T, b: T) -> T => a.max(b);
+
+class Ring12<const n: i64> impl Copy {
+    const assert(gcd(n, 12) == 1, f"{n} shares a factor with 12");
+    pub v: i64;
+    fn Ring12(v: i64) => default;
+}
+
+const L1 = half_up(5);
+const L2 = digits(-12345);
+const L4 = biggest(3u8, 9u8);
+const L5 = max(3, 8) + min(3, 8);
+const L6 = sqrt(16.0) + abs(-1.5);
+
+fn const_std_places_case() {
+    var row: [i32; WIDTH] = [0; WIDTH];
+    print(row.len(), L1, L2, L4, L5, L6);
+    print(Ring12<35>(2).v);
+}
+
+// case: const_dotted
+// A `const fn` with a dot in its name, and the plain one next to it.
+cat area {
+    pub const fn square(n: i32) -> i32 => n * n;
+    pub const fn square.half(n: i32) -> i32 => n * n / 2;
+}
+const S1 = area.square.half(4) + area.square(3).max(2);
+
+fn const_dotted_case() {
+    print(S1);
+}
+
+fn main() {
+    const_std_numbers_case();
+    const_std_text_case();
+    const_std_places_case();
+    const_dotted_case();
+}

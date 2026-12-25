@@ -1,0 +1,391 @@
+// Mistakes of the kind "calls". Every marked line is an error, and no other line is.
+import std.random.*;
+import std.time.*;
+
+// case: gt_missing_method
+trait Holder<T> {
+    fn take(&self) -> T;
+    fn put(&mut self, item: T);
+}
+
+class A impl Holder<i32> {    //~ missing-method
+    fn A() => default;
+    fn take(&self) -> i32 => 1;
+}
+
+fn case_gt_missing_method() { }
+
+// case: gt_wrong_type
+trait Holder3<T> {
+    fn take(&self) -> T;
+}
+
+class A3 impl Holder3<i32> {
+    fn A3() => default;
+    fn take(&self) -> str => "no";    //~ type-mismatch
+}
+
+fn case_gt_wrong_type() { }
+
+// case: gt_no_arguments
+trait Holder4<T> {
+    fn take(&self) -> T;
+}
+
+class A4 impl Holder4 {    //~ wrong-argument-count
+    fn A4() => default;
+    fn take(&self) -> i32 => 1;
+}
+
+fn case_gt_no_arguments() { }
+
+// case: gt_wrong_count
+trait Holder5<T> {
+    fn take(&self) -> T;
+}
+
+class A5 impl Holder5<i32, i32> {    //~ wrong-argument-count
+    fn A5() => default;
+    fn take(&self) -> i32 => 1;
+}
+
+fn case_gt_wrong_count() { }
+
+
+// case: gtb_argument_count
+// GB1 (a trait with type arguments as a bound)
+// A bound names the type arguments of its trait, as many as the trait has.
+trait Holder2<T> { fn take(&self) -> T; }
+fn read<H impl Holder2>(h: &H) -> i32 => 1;    //~ wrong-argument-count
+fn case_gtb_argument_count() {
+    print(1);
+}
+
+// case: ib_super_no_method
+open class A2 {
+    open fn attack(&self) -> i32 => 1;
+}
+
+class B inher A2 {
+    fn fly(&self) -> i32 => super.fly();    //~ no-method
+}
+
+
+// case: itib_no_args
+// IB1 (P impl Iterator<T> as a type-argument bound)
+// `Iterator` needs the type of its items.
+fn total<P impl Iterator>(items: P) -> i32 {    //~ wrong-argument-count
+    return 0;
+}
+fn case_itib_no_args() {
+    print(total(Vec[1].iter()));
+}
+
+// case: lb_look_wrong
+// impl: C4-2
+// The wrong uses of `pop.where`, `remove.where` and the `split.first` family keep their errors.
+fn case_lb_look_wrong() {
+    mut v: Vec<i32> = Vec[1, 2, 3];
+    var fixed: Vec<i32> = Vec[1];
+    mut arr = [1, 2, 3];
+    print(arr.pop.where(fn => true));          //~ no-method
+    arr.remove.where(fn => true);              //~ no-method
+    print(fixed.pop.where(fn => true));        //~ not-mutable
+    print(v.pop.where());                      //~ wrong-argument-count
+    print(v.pop.where(fn => 1));               //~ type-mismatch
+    v.remove.where(5);                         //~ type-mismatch
+    v.remove.where!(fn => true);               //~ wrong-mark
+    print(v.split.first(1));                   //~ wrong-argument-count
+    print(v.split.last(1));                    //~ wrong-argument-count
+    print(fixed.split.first.&mut());           //~ not-mutable
+    print(v.split.last.&mut(2));               //~ wrong-argument-count
+    v.remove.where(fn(a, b) => true);          //~ type-mismatch
+}
+
+// case: lib_rng_int_mark
+// A range made at run time can be empty, so int! can panic.
+fn roll(r: &mut Rng, n: i32) -> i32 => r.int!(1..=n);    //~ can-panic
+fn case_lib_rng_int_mark() {}
+
+// case: lib_rng64_no_seed
+// There is no Rng64(): say if you want a fixed seed or a new one, as for Rng.
+fn case_lib_rng64_no_seed() {
+    var rng = Rng64();    //~ missing-argument
+}
+
+// case: lib_rng_needs_seed
+// There is no Rng() without a seed (library.md section 13).
+fn case_lib_rng_needs_seed() {
+    mut r = Rng();    //~ missing-argument
+}
+
+// case: lib_sample_count
+// sample takes the count first and the Rng second.
+fn case_lib_sample_count() {
+    mut r = Rng(1);
+    var nums = Vec[1, 2, 3];
+    print(nums.sample(&mut r).len());    //~ missing-argument
+}
+
+// case: lib_shuffle_bad_rng
+// The argument of shuffle must be a mutable borrow of an Rng or an Rng64.
+fn case_lib_shuffle_bad_rng() {
+    mut nums = Vec[1, 2, 3];
+    mut n = 5;
+    nums.shuffle(&mut n);    //~ missing-trait
+}
+
+// case: lib_rng_print
+// An Rng has no text form.
+fn case_lib_rng_print() {
+    var r = Rng(1);
+    print(&r);    //~ no-method
+}
+
+// case: lib_rng64_needs_mut
+// Drawing a number changes the Rng64, so it needs mut.
+fn case_lib_rng64_needs_mut() {
+    var rng = Rng64(1);
+    print(rng.next());    //~ not-mutable
+}
+
+// case: lib_rng_needs_mut
+// Drawing a number changes the Rng, so it needs mut.
+fn case_lib_rng_needs_mut() {
+    var r = Rng(1);
+    print(r.next());    //~ not-mutable
+}
+
+// case: lib_shuffle_needs_mut
+// shuffle changes the list, so the list needs mut.
+fn case_lib_shuffle_needs_mut() {
+    mut r = Rng(1);
+    var nums = Vec[1, 2, 3];
+    nums.shuffle(&mut r);    //~ not-mutable
+}
+
+// case: lib_rng64_text_seed
+// The seed of an Rng64 is a whole number (library.md section 13).
+fn case_lib_rng64_text_seed() {
+    var rng = Rng64("x");    //~ type-mismatch
+}
+
+// case: lib_rng_float_int_range
+// float takes a range of decimals.
+fn case_lib_rng_float_int_range() {
+    mut r = Rng(1);
+    print(r.float(1..5));    //~ type-mismatch
+}
+
+
+// case: lib_millis_negative
+// millis takes a u64, so it cannot be negative.
+fn case_lib_millis_negative() {
+    var d = Duration.millis(-5);    //~ literal-too-big
+}
+
+// case: lib_instant_plus
+// Two instants do not add up.
+fn case_lib_instant_plus() {
+    var t = Instant.now() + Instant.now();    //~ no-method
+}
+
+// case: lib_time_print
+// A Duration has no text form in the spec; show d.millis() and the like.
+fn case_lib_time_print() {
+    print(Duration.millis(1));    //~ no-method
+}
+
+// case: lib_duration_minus_number
+// A number is not a Duration.
+fn case_lib_duration_minus_number() {
+    var d = Duration.millis(5) - 1;    //~ type-mismatch
+}
+
+
+// case: lm_last_method_lines_wrong
+// The mistakes in a call of the last methods that became lines of std text (docs/core_sig_plan.md, C24).
+union Load<T> { Done(T), Waiting }
+
+fn a(x: Option<i32>) { print(x.unwrap.or("no")); }    //~ type-mismatch
+fn b(x: Option<i32>) { print(x.unwrap.or()); }    //~ wrong-argument-count
+fn c(x: Option<i32>) { print(x.unwrap.or(1, 2)); }    //~ wrong-argument-count
+fn d(x: Option<i32>) { print(x.unwrap.or(value: 1)); }    //~ unknown-name
+fn e(x: Load<i32>) { print(x.unwrap.or(1)); }    //~ no-method
+fn f(x: i32) { print(x.unwrap.or(1)); }    //~ no-method
+fn g(x: Option<i32>) { print(x.to.option!()); }    //~ can-panic
+
+fn h() { var m = [1: 2]; print(m.get("a")); }    //~ type-mismatch
+fn i() { var m = [1: 2]; m.insert(3, 4); }    //~ no-method
+fn j() { var m = [1: 2]; print(m.get.&mut(1)); }    //~ not-mutable
+fn k() { var m = [1: 2]; print(m.has?()); }    //~ wrong-argument-count
+
+fn l() { var it = Vec[1, 2].iter(); print(it.next()); }    //~ not-mutable
+fn m() { mut it = Vec[1, 2].iter(); print(it.peek()); }    //~ no-method
+fn n() { mut v = Vec[1, 2]; print(v.next()); }    //~ no-method
+fn o() { mut it = Vec[1, 2].iter(); print(it.nth("a")); }    //~ type-mismatch
+fn p() { var it = Vec[1, 2].iter(); print(it.any?(fn(n) => n == 1)); }    //~ not-mutable
+
+fn q() { print(1.cmp(2).then(1)); }    //~ type-mismatch
+fn r() { print(1.cmp(2).reverse(1)); }    //~ wrong-argument-count
+fn s() { print((1..).inclusive?()); }    //~ no-method
+
+
+// case: lm_list_basics_wrong
+// The everyday list methods, used wrongly. Each is one line of std text, so the errors are those of any such line.
+class Blob {
+    n: i32;
+    fn Blob(n: i32) => Blob { n };
+}
+
+fn case_has_no_equal() {
+    var v = Vec[Blob(1)];
+    print(v.has?(Blob(1)));    //~ missing-trait
+}
+
+fn case_push_array() {
+    mut a = [1, 2];
+    a.push(3);    //~ no-method
+}
+
+fn case_pop_array() {
+    mut a = [1, 2];
+    print(a.pop());    //~ no-method
+}
+
+fn case_push_slice(part: &mut [i32]) {
+    part.push(1);    //~ no-method
+}
+
+fn case_push_not_mut() {
+    var v = Vec[1];
+    v.push(2);    //~ not-mutable
+}
+
+fn case_pop_not_mut() {
+    var v = Vec[1];
+    print(v.pop());    //~ not-mutable
+}
+
+fn case_reverse_not_mut() {
+    var v = Vec[1];
+    v.reverse();    //~ not-mutable
+}
+
+fn case_reverse_borrowed(part: &[i32]) {
+    part.reverse();    //~ not-mutable
+}
+
+fn case_first_mut_not_mut() {
+    var v = Vec[1];
+    print(v.first.&mut().some?());    //~ not-mutable
+}
+
+fn case_push_type() {
+    mut v = Vec[1];
+    v.push("a");    //~ type-mismatch
+}
+
+fn case_has_type() {
+    var v = Vec[1];
+    print(v.has?("a"));    //~ type-mismatch
+}
+
+fn case_counts() {
+    mut v = Vec[1];
+    v.push();    //~ wrong-argument-count
+    v.push(1, 2);    //~ wrong-argument-count
+    print(v.len(1));    //~ wrong-argument-count
+    print(v.first(0));    //~ wrong-argument-count
+    print(v.pop(0));    //~ wrong-argument-count
+    print(v.has?());    //~ wrong-argument-count
+}
+
+fn case_marks() {
+    mut v = Vec[1];
+    v.push!(2);    //~ wrong-mark
+    print(v.len!());    //~ wrong-mark
+    print(v.empty?!());    //~ wrong-mark
+    v.reverse!();    //~ wrong-mark
+}
+
+
+// case: lo_loop_lines_wrong
+// impl: loop lines in std
+// What the loop lines refuse.
+fn case_not_a_position() {
+    print(Vec[3, 1].take(-1).count());    //~ literal-too-big
+}
+
+fn case_text_for_a_number() {
+    print(Vec[3, 1].skip("two").count());    //~ type-mismatch
+}
+
+fn case_not_a_bool() {
+    print(Vec[3, 1].filter(fn(x) => x + 1).count());    //~ type-mismatch
+}
+
+fn case_too_few() {
+    print(Vec[3, 1].fold(0));    //~ wrong-argument-count
+}
+
+fn case_too_many() {
+    print(Vec[3, 1].count(1));    //~ wrong-argument-count
+}
+
+fn case_no_such_name() {
+    print(Vec[3, 1].take(many: 2).count());    //~ unknown-name
+}
+
+fn case_given_twice() {
+    print(Vec[3, 1].take(2, n: 1).count());    //~ name-taken
+}
+
+fn case_one_is_missing() {
+    print(Vec[3, 1].fold(f: fn(a, x) => a + x));    //~ wrong-argument-count
+}
+
+fn case_cannot_panic() {
+    print(Vec[3, 1].count!());    //~ wrong-mark
+}
+
+fn case_items_unknown() {
+    var none = Vec[];
+    print(none.count());    //~ type-unknown
+}
+
+
+// case: lt_class_literal_wrong
+// A class without `fn [,]` cannot be built from a list, and a class with `fn [,]` only cannot be built from pairs.
+class Plain {
+    pub n: i32;
+}
+class Deck {
+    pub cards: Vec<i32>;
+    fn [,](items: impl Iterator<i32>) -> Deck => Deck { cards: items.collect() };
+}
+fn case_lt_class_literal_wrong() {
+    var p = Plain[1, 2];    //~ no-method
+    var d = Deck["a": 1];    //~ no-method
+}
+
+// case: mi_args
+fn case_mi_args() {
+    mut ages: Map<str, i32> = Map();
+    ages.insert.new("Minh"); //~ missing-argument
+}
+
+// case: pn_set_arity
+// set takes the one new value: p.age.set() with nothing is an error, not a quiet default.
+class Person {
+    pub;
+    cat age: i32 = 7 { fn get => age; fn set(value) => age = value; }
+    fn Person() => default;
+}
+
+fn case_pn_set_arity() {
+    mut p = Person();
+    p.age.set();    //~ missing-argument
+}
+
+fn main() { }

@@ -1,0 +1,351 @@
+// Iterators. Each case prints its own lines, in the order of `main`.
+
+// case: lazy_counts_group
+// counts, group.by_key and collect.all (spec section 9, "Also on everything that can be looped over").
+fn lazy_counts_group_case() {
+    var words = Vec["apple", "bb", "cc", "apple", "bb", "apple"];
+    var c = words.counts();
+    print(&c.get("apple"));
+    print(&c.get("bb"));
+    print(&c.get("cc"));
+    print(&c.get("zz"));
+    print(&c.len());
+
+    var nums = Vec[3, 1, 3];
+    var n = nums.iter().counts();
+    print(&n.get(&3));
+    print(&n.get(&1));
+
+    var none: Vec<i32> = Vec[];
+    print(&none.counts().len());
+
+    // Anagrams: the same letters the same number of times.
+    print(&("listen".iter().counts() == "silent".iter().counts()));
+    print(&("abc".iter().counts() == "abd".iter().counts()));
+
+    var g = words.group.by_key(fn => it.len());
+    print(&g.len());
+    print(&g.get(&5));
+    print(&g.get(&2));
+    print(&g.get(&9));
+
+    var h = Vec[1, 2, 3, 4, 5, 6].group.by_key(fn(x) => x % 3);
+    print(&h.get(&0));
+    print(&h.get(&1));
+    print(&h.get(&2));
+    print(&none.group.by_key(fn(x) => *x).len());
+
+    var some = Vec[Some(1), Some(2), Some(3)];
+    print(&some.iter().collect.all());
+    var holes = Vec[Some(1), None, Some(3)];
+    print(&holes.iter().collect.all());
+    var empty: Vec<Option<i32>> = Vec[];
+    print(&empty.iter().collect.all());
+}
+
+// case: lazy_scan_pairs
+// scan, pairs, combinations and permutations (spec section 9).
+fn lazy_scan_pairs_case() {
+    print(&Vec[1, 2, 3, 4].scan(0, fn(t, x) => t + x).collect());
+    print(&Vec[1, 2, 3].scan(0, fn(t, x) => t * 10 + x).collect());
+    var none: Vec<i32> = Vec[];
+    print(&none.scan(7, fn(t, x) => t + x).collect());
+    print(&(1..10).scan(0, fn(t, x) => t + x).take(4).collect());
+
+    print(&Vec[1, 2, 3].pairs().collect());
+    print(&Vec[1, 2, 3, 4].pairs().count());
+    print(&Vec[5].pairs().count());
+    print(&Vec[5, 5].pairs().collect());
+
+    print(&Vec[1, 2, 3].combinations(2).collect());
+    print(&Vec[1, 2, 3].combinations(3).collect());
+    print(&Vec[1, 2, 3].combinations(0).collect());
+    print(&Vec[1, 2, 3].combinations(4).collect());
+    print(&Vec[1, 2, 3, 4, 5].combinations(2).count());
+
+    print(&Vec[1, 2, 3].permutations().collect());
+    print(&Vec[1, 2, 3, 4].permutations().count());
+    print(&none.permutations().collect());
+    print(&Vec["a", "b"].permutations().collect());
+    for p in Vec[1, 2].permutations() {
+        print(&p);
+    }
+}
+
+// case: endless_range
+// An endless range (1..) is a lazy list that never ends (spec section 9).
+fn endless_range_case() {
+    print(&(1..).take(3).collect());
+    print(&(0..).map(fn(i) => i * i).take(5).collect());
+    for i in (5..).take(2) {
+        print(&i);
+    }
+    var names = Vec["a", "b", "c"];
+    print(&names.iter().zip(1..).collect());
+    print(&(1..).find(fn(x) => x * x > 50));
+    print(&(1..).filter(fn(x) => x % 7 == 0).take(3).collect());
+    print(&(0..).step(2).take(3).collect());
+    print(&(10..).take_while(fn(x) => x < 13).collect());
+    mut total = 0;
+    for i in (1..) {
+        if total > 10 {
+            break;
+        }
+        total += i;
+    }
+    print(&total);
+    var small: Vec<u8> = (250u8..).take(3).collect();
+    print(&small);
+}
+
+// case: iter_mut_class
+// `for x in &mut coll` for a class of your own (section 9 and 13): it calls `coll.iter.&mut()`, and the class hands out the one of the
+// collection inside: `.items.iter.&mut()`. `for x in &coll` does the same with `iter.&()`. The result is `impl Iterator<&mut T>`.
+class Bag {
+    items: Vec<i32>;
+
+    cat fn iter {
+        fn &(&self) -> impl Iterator<&i32> => .items.iter.&();
+        fn &mut(&mut self) -> impl Iterator<&mut i32> => .items.iter.&mut();
+    }
+}
+
+fn iter_mut_class_case() {
+    mut bag = Bag(Vec[1, 2, 3]);
+    for x in &mut bag {
+        *x += 10;
+    }
+    for x in &bag {
+        print(x);
+    }
+    mut total = 0;
+    for x in &bag {
+        total += x;
+    }
+    print(total);
+}
+
+// case: impl_iterator_return
+// `-> impl Iterator<T>` as what a function gives back (section 6, "impl Iterator<T>"): a lazy list. It was only for an argument before.
+fn evens() -> impl Iterator<i32> => (0..10).filter(fn(x) => x % 2 == 0);
+
+fn doubled(n: i32) -> impl Iterator<i32> => (0..n).map(fn(x) => x * 2);
+
+fn total(items: impl Iterator<i32>) -> i32 => items.sum();
+
+fn impl_iterator_return_case() {
+    for x in evens() { print(x); }
+    print(total(doubled(4)));
+    print(total(evens()));
+}
+
+// case: range_mut
+// `range.&mut(a..b)` on a SortedMap (library.md section 3): the values between two keys, open to change, in key order.
+fn dump(m: &SortedMap<i32, i32>) {
+    for (k, v) in m { print(k, v); }
+}
+
+fn range_mut_case() {
+    mut m: SortedMap<i32, i32> = SortedMap();
+    for k in 1..=6 { m.insert(k, k * 10); }
+
+    // Half open: 2, 3, 4.
+    for (k, v) in m.range.&mut(2..5) { *v += k; }
+    dump(&m);
+
+    // Inclusive end, and an open start.
+    for (_, v) in m.range.&mut(..=2) { *v = 0; }
+    for (_, v) in m.range.&mut(5..) { *v *= 2; }
+    dump(&m);
+
+    // Nothing in the range, and a range that runs the wrong way: no change, no panic.
+    for (_, v) in m.range.&mut(10..20) { *v = 99; }
+    for (_, v) in m.range.&mut(5..2) { *v = 99; }
+    dump(&m);
+
+    // Text keys, and collect the places that were changed.
+    mut names: SortedMap<str, i32> = SortedMap();
+    names.insert("a", 1);
+    names.insert("b", 2);
+    names.insert("c", 3);
+    for (_, n) in names.range.&mut("b".."d") { *n += 100; }
+    print(names.get("a"), names.get("b"), names.get("c"));
+
+    mut empty: SortedMap<i32, i32> = SortedMap();
+    for (_, v) in empty.range.&mut(0..9) { *v = 1; }
+    print(empty.len());
+}
+
+// case: range_type
+// Range<T>: a range kept in a variable, a parameter, a field and a result (spec issue 95).
+class Window {
+    span: Range<usize>;
+}
+
+fn total2(r: Range<i32>) -> i32 {
+    mut t = 0;
+    for x in r {
+        t += x;
+    }
+    return t;
+}
+
+fn middle(lo: i32, hi: i32) -> Range<i32> => lo..hi;
+
+fn range_type_case() {
+    var a = 1..4;
+    var b: Range<i32> = 2..=5;
+    print(a.start, a.end, b.start, b.end);
+    print(total2(a), total2(b), total2(7..7), total2(5..=3));
+    print(&a.collect(), &b.map(fn(x) => x * 2).collect());
+    var w = Window(2..5);
+    print(w.span.start, w.span.end, w.span.inclusive?());
+    print(total2(middle(0, 5)), b.inclusive?());
+    var c = (0..5);
+    print(c.sum());
+}
+
+// case: range_open
+// RangeFrom<T>, RangeTo<T> and RangeFull, kept as values, and a kept range of any kind as a part of a list (spec issue 95).
+class Page {
+    upto: RangeTo<usize>;
+    after: RangeFrom<usize>;
+}
+
+fn middle2!(xs: &[i32], r: Range<usize>) {
+    print(&xs[r]);
+}
+
+fn range_open_case!() {
+    var xs = Vec[10, 20, 30, 40, 50];
+    var a: RangeFrom<usize> = 2..;
+    var b: RangeTo<usize> = ..3;
+    var c: RangeTo<usize> = ..=3;
+    var d: RangeFull = ..;
+    var e: Range<usize> = 1..3;
+    print(a.start, b.end, c.end, b.inclusive?(), c.inclusive?());
+    print(&xs[a], &xs[b], &xs[c], &xs[d], &xs[e]);
+    middle2!(&xs, 3..=4);
+    mut n = 0;
+    for i in a {
+        n += i;
+        if i >= 4 {
+            break;
+        }
+    }
+    print(n);
+    print(&a.take(3).collect());
+    var p = Page(..2, 3..);
+    print(&xs[p.upto], &xs[p.after]);
+}
+
+// case: range_as_iterator
+// A kept range is an Iterator<T>: it goes where `impl Iterator<T>` is asked for (spec issue 95).
+fn total3(items: impl Iterator<i32>) -> i32 => items.sum();
+
+fn first_two(items: impl Iterator<i32>) -> Vec<i32> => items.take(2).collect();
+
+fn range_as_iterator_case() {
+    var r: Range<i32> = 1..4;
+    var f: RangeFrom<i32> = 5..;
+    print(total3(r), total3(1..=3), total3(&Vec[1, 2, 3]));
+    print(&first_two(f), &first_two(r), &first_two(7..9));
+}
+
+// case: iterator_type
+// Iterator<T>: a lazy list that is kept, in a variable, a field, a list, an argument and a result (spec issue 114).
+// It owns everything it uses, as a kept lambda does.
+class Source {
+    items: Iterator<i32>;
+
+    fn take_one(&mut self) -> Option<i32> => .items.next();
+}
+
+fn evens2(limit: i32) -> Iterator<i32> => (0..limit).filter(fn(x) => x % 2 == 0);
+
+fn scaled(k: i32) -> Iterator<i32> => (1..).map(fn(x; k) => x * k);
+
+fn total4(items: impl Iterator<i32>) -> i32 => items.sum();
+
+fn iterator_type_case() {
+    mut a: Iterator<i32> = (0..5).map(fn(x) => x * 10);
+    print(a.next(), a.next());
+    print(&a.collect());
+
+    print(&evens2(9).collect());
+    print(&scaled(3).take(4).collect());
+    print(total4(evens2(7)), total4(scaled(2).take(3)));
+
+    mut s = Source((10..13).map(fn(x) => x + 1));
+    print(s.take_one(), s.take_one(), s.take_one(), s.take_one());
+
+    mut lists: Vec<Iterator<i32>> = Vec[];
+    lists.push((0..3).map(fn(x) => x));
+    lists.push(evens2(5));
+    mut sum = 0;
+    for it in lists {
+        for x in it {
+            sum += x;
+        }
+    }
+    print(sum);
+
+    var words = Vec["a", "bb", "ccc"];
+    var lengths: Iterator<usize> = words.iter().map(fn(w) => w.len());
+    print(&lengths.collect());
+
+    var chained: Iterator<i32> = evens2(20).skip(2).step(3);
+    print(&chained.take(3).collect());
+
+    var r: Range<i32> = 1..4;
+    var from_range: Iterator<i32> = r.map(fn(x) => x * x);
+    print(&from_range.collect());
+}
+
+// case: iterator_type_use
+// A kept Iterator<T> in a generic class, as an argument and a result, with zip, and looped over with &mut (spec issue 114).
+class Feed<T> {
+    items: Iterator<T>;
+    fn next_item(&mut self) -> Option<T> => .items.next();
+    fn replace(&mut self, items: Iterator<T>) { .items = items; }
+}
+
+fn run(it: Iterator<i32>) -> i32 => it.sum();
+
+fn pick(flag: bool) -> Iterator<i32> {
+    if flag {
+        return (0..3).map(fn(x) => x);
+    }
+    (10..13).map(fn(x) => x)
+}
+
+fn iterator_type_use_case() {
+    print(run((1..4).map(fn(x) => x * 2)));
+    print(run(pick(true)), run(pick(false)));
+    mut f: Feed<i32> = Feed((0..2).map(fn(x) => x + 1));
+    print(f.next_item());
+    f.replace((5..7).map(fn(x) => x));
+    print(f.next_item(), f.next_item(), f.next_item());
+    var a: Iterator<i32> = (0..3).map(fn(x) => x);
+    var b: Iterator<i32> = (10..13).map(fn(x) => x);
+    print(&a.zip(b).collect());
+    mut c: Iterator<i32> = (0..10).map(fn(x) => x);
+    for x in &mut c {
+        if x == 3 { break; }
+    }
+    print(c.next());
+}
+
+fn main!() {
+    lazy_counts_group_case();
+    lazy_scan_pairs_case();
+    endless_range_case();
+    iter_mut_class_case();
+    impl_iterator_return_case();
+    range_mut_case();
+    range_type_case();
+    range_open_case!();
+    range_as_iterator_case();
+    iterator_type_case();
+    iterator_type_use_case();
+}

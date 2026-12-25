@@ -1,0 +1,113 @@
+// Programs that stop with a panic.
+// Each part after a line `//====` is a program of its own, because the compiler stops at its first mistake.
+
+//==== 01_divide_by_zero
+fn divide!(a: i32, b: i32) -> i32 {
+    a / b    //~ panic
+}
+
+fn main!() {
+    print(divide!(1, 0));
+}
+
+//==== 02_overflow
+fn double(x: i32) -> i32 {
+    x * 2    //~ panic
+}
+
+fn main() {
+    print(double(2000000000));
+}
+
+//==== 03_remainder_by_zero
+fn rest!(a: i32, b: i32) -> i32 {
+    a % b    //~ panic
+}
+
+fn main!() {
+    print(rest!(1, 0));
+}
+
+//==== 04_index_out_of_range
+fn pick!(items: &[i32], i: usize) -> i32 {
+    items[i]    //~ panic
+}
+
+fn main!() {
+    var data = [1, 2, 3];
+    print(pick!(&data, 7));
+}
+
+//==== 05_grid_out_of_range
+fn main!() {
+    var g = Grid[1; 2; 2];
+    var r: usize = 5;
+    print(g[r, 0]);    //~ panic
+}
+
+//==== 06_map_missing_key
+fn main!() {
+    mut m: Map<i32, i32> = Map();
+    m.insert(1, 2);
+    m[5] = 3;    //~ panic
+}
+
+//==== 07_unwrap_none
+fn half(n: i32) -> Option<i32> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn main!() {
+    print(half(4).unwrap!());
+    print(half(3).unwrap!());    //~ panic
+}
+
+//==== 08_call_bang_err
+fn check(n: i32) -> Result<i32, str> {
+    if n < 0 { Err("negative") } else { Ok(n) }
+}
+
+fn main!() {
+    print(check!(1));
+    print(check!(-1));    //~ panic
+}
+
+//==== 09_first_bang_empty
+fn main!() {
+    var items: Vec<i32> = Vec[];
+    print(items.len());
+    print(items.first!());    //~ panic
+}
+
+//==== 10_lambda_panics
+fn apply(x: i32, action: fn!(i32) -> i32) -> i32 => action!(x);
+
+fn main!() {
+    print(apply(5, fn!(x) => 10 / x));
+    print(apply(0, fn!(x) => 10 / x));    //~ panic
+}
+
+//==== 11_sum_overflow
+fn main() {
+    var v = Vec[2000000000, 2000000000];
+    print(v.map(fn(x) => x + 1).sum());    //~ panic
+}
+
+//==== 12_sum_list_overflow
+fn main() {
+    var v = Vec[2000000000, 2000000000];
+    print(v.sum());    //~ panic
+}
+
+//==== 13_cast_bang
+fn main!() {
+    var big: i64 = 3000000000;
+    print(cast!<u32>(big));
+    print(cast!<i32>(big));    //~ panic
+}
+
+//==== 14_cast_text_open
+fn main!() {
+    var n = cast!<i32>("ten");    //~ panic
+    print(n);
+}

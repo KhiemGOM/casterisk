@@ -1,0 +1,14 @@
+// `fixed as Map<K, V>` for the Map class: a table with the same pairs (plan M, M5).
+fn main!() {
+    var scores = ["ann": 10, "bo": 7];
+    var a = scores as Map<str, i32>;
+    var b = scores as Map<str, i32>;
+    print(a.len(), b.len(), a.get("ann"), b.get("ann"), a["bo"], b["bo"]);
+    var nums = [1: "one", 2: "two"];
+    var c = nums as Map<i32, str>;
+    var d = nums as Map<i32, str>;
+    print(c[2], d[2], c.has?(&1), d.has?(&1), d.has?(&3));
+    var e = [1: 2];
+    var f = e as Map<i32, i32>;
+    print(f.len(), f[1]);
+}

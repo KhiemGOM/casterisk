@@ -1,0 +1,165 @@
+// Names of the program that look alike in the Rust text. Each case is a `cat` and prints its own lines, in the order of `main`.
+
+// case: l11_len
+cat l11_len {
+    const S = "abc";
+    pub fn run() {
+        print(S.len(), S.to.upper(), S.has?("b"), f"{S}d", S == "abc", S.first());
+        for c in S { print(c); }
+    }
+}
+
+// case: l11_cls
+cat l11_cls {
+    class C { const NAME: str = "nm"; fn go(&self) -> usize => C.NAME.len(); }
+    pub fn run() {
+        print(C().go(), C.NAME.len());
+    }
+}
+
+// case: l11_num
+cat l11_num {
+    const N = 5;
+    const F = 2.25;
+    const T = (1, 2);
+    const A = [3, 1, 2];
+    const C = 'x';
+    pub fn run() {
+        print(N.max(7), F.sqrt(), T.0, A.len(), A.sum(), A.sorted(), C.control?(), A[1]);
+        for x in &A { print(x); }
+    }
+}
+
+// case: c11_fn
+cat c11_fn {
+    fn ok?(x: i32) -> bool => x > 0;
+    fn ok__q(x: i32) -> i32 => x;
+    fn ok_q(x: i32) -> i32 => x + 1;
+    pub fn run() {
+        print(ok?(1), ok__q(5), ok_q(5));
+    }
+}
+
+// case: c11_trait
+cat c11_trait {
+    trait R { fn ok?(&self) -> bool; fn ok_q(&self) -> i32; fn ok__q(&self) -> i32; }
+    class A impl R { fn ok?(&self) -> bool => true; fn ok_q(&self) -> i32 => 1; fn ok__q(&self) -> i32 => 2; }
+    fn go<T impl R>(x: &T) { print(x.ok?(), x.ok_q(), x.ok__q()); }
+    pub fn run() {
+        go(&A());
+    }
+}
+
+// case: c11_class
+cat c11_class {
+    cat a { pub class b { pub n: i32; } pub union u { X, Y } }
+    class a__b { m: i32; }
+    union a__u { Z }
+    pub fn run() {
+        print(a.b(1).n, a__b(2).m);
+    }
+}
+
+// case: c11_cat
+cat c11_cat {
+    cat a { pub cat b { pub fn c() -> i32 => 1; } pub fn b__c() -> i32 => 2; }
+    fn a__b__c() -> i32 => 3;
+    cat a__b { pub fn c() -> i32 => 4; }
+    pub fn run() {
+        print(a.b.c(), a.b__c(), a__b__c(), a__b.c());
+    }
+}
+
+// case: c11_mark
+cat c11_mark {
+    fn f(x: i32) -> i32 => x;
+    fn f!(x: i32) -> i32 { assert!(x > 0); x }
+    fn f_p(x: i32) -> i32 => 7;
+    pub fn run!() {
+        print(f(1), f!(2), f_p(3));
+    }
+}
+
+// case: c11_trait2
+cat c11_trait2 {
+    cat a { pub trait b { fn go(&self) -> i32; } }
+    trait a__b { fn go2(&self) -> i32; }
+    class C impl a.b, a__b { fn go(&self) -> i32 => 1; fn go2(&self) -> i32 => 2; }
+    pub fn run() {
+        print(C().go(), C().go2());
+    }
+}
+
+// case: c11_marks
+cat c11_marks {
+    trait Has2 { fn ok?(&self) -> bool; fn ok__q(&self) -> bool;  fn ab(&self) -> i32; fn a__b(&self) -> i32; }
+    class X impl Has2 { n: i32; fn ok?(&self) -> bool => true; fn ok__q(&self) -> bool => false; fn ab(&self) -> i32 => 1; fn a__b(&self) -> i32 => 2; }
+    fn f<T impl Has2>(x: &T) { print(x.ok?(), x.ok__q(), x.ab(), x.a__b()); }
+    pub fn run() {
+        f(&X(1));
+        var a__b = 3;
+        var a_b = 4;
+        print(a__b, a_b);
+    }
+}
+
+// case: joined_errors_with_like_names
+// `A_B | C` and `A | B_C`, and classes of two `cat`s with one name, are different errors.
+cat joined_errors_with_like_names {
+    class A_B { fn as<str> => default; }
+    class C { fn as<str> => default; }
+    class A { fn as<str> => default; }
+    class B_C { fn as<str> => default; }
+    fn first_pair(n: i32) -> Result<i32, A_B | C> { if n == 0 { return Err(C()); } if n == 1 { return Err(A_B()); } return Ok(n); }
+    fn second_pair(n: i32) -> Result<i32, A | B_C> { if n == 0 { return Err(B_C()); } if n == 1 { return Err(A()); } return Ok(n); }
+    cat disk { pub class Missing { pub n: i32; pub fn as<str> => default; } }
+    cat net { pub class Missing { pub n: i32; pub fn as<str> => default; } }
+    fn both(n: i32) -> Result<i32, disk.Missing | net.Missing> { if n == 0 { return Err(disk.Missing(1)); } if n == 1 { return Err(net.Missing(2)); } return Ok(n); }
+    fn from_disk(n: i32) -> Result<i32, disk.Missing | C> { if n == 0 { return Err(disk.Missing(1)); } return Ok(n); }
+    fn from_net(n: i32) -> Result<i32, net.Missing | C> { if n == 1 { return Err(net.Missing(2)); } return Ok(n); }
+    fn all_three(n: i32) -> Result<i32, disk.Missing | net.Missing | C> { var x = from_disk(n)^; var y = from_net(n)^; return Ok(x + y); }
+    fn which(n: i32) -> str {
+        match all_three(n) {
+            Ok(var sum) => f"sum {sum}",
+            Err(var e: disk.Missing) => f"disk {e.n}",
+            Err(var e: net.Missing) => f"net {e.n}",
+            Err(var e: C) => "c",
+        }
+    }
+    pub fn run() {
+        print(&first_pair(0), &first_pair(1), &second_pair(0), &second_pair(1));
+        print(&both(0), &both(1), &both(2));
+        print(which(0), which(1), which(2));
+    }
+}
+
+// case: properties_with_like_names
+// A method and a property with the names that the compiler could make for them.
+cat properties_with_like_names {
+    class Temp {
+        cat a: i32 = 3 { fn get => a; fn set(v) { a = v; } }
+        cat a.b: i32 { fn get => a * 10; }
+        cat a__b: i32 = 7 { fn get => a__b; }
+        fn prop_get_a(&self) -> str => "mine";
+    }
+    pub fn run() {
+        mut temp = Temp();
+        temp.a = 5;
+        print(temp.a, temp.a.b, temp.a__b, temp.prop_get_a());
+    }
+}
+
+fn main!() {
+    l11_len.run();
+    l11_cls.run();
+    l11_num.run();
+    c11_fn.run();
+    c11_trait.run();
+    c11_class.run();
+    c11_cat.run();
+    c11_mark.run!();
+    c11_trait2.run();
+    c11_marks.run();
+    joined_errors_with_like_names.run();
+    properties_with_like_names.run();
+}

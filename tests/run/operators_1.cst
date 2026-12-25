@@ -1,0 +1,359 @@
+// Operators. Each case prints its own lines, in the order of `main`.
+
+// case: bits
+fn bits_case() {
+    mut mask = 0;
+    mask = mask.bit.with(0);
+    mask = mask.bit.with(3);
+    print(mask);
+    print(mask.bit.on?(3), mask.bit.on?(1));
+    mask = mask.bit.without(0);
+    print(mask);
+    print(6.bit.and(3), 6.bit.or(3), 6.bit.xor(3));
+    print(1.bit.left(4), 64.bit.right(3));
+    print(mask.bit.count(), 255.bit.count());
+    // outside the number: nothing happens, and it never panics
+    print(mask.bit.on?(40), mask.bit.on?(-1));
+    print(mask.bit.with(40));
+    print(1.bit.left(40), 1.bit.right(0));
+}
+
+// case: precedence
+fn precedence_case() {
+    print(2 + 3 * 4, (2 + 3) * 4, 10 - 4 - 3, 2 * 3 % 4);
+    print(1 < 2 && 2 < 3 || false, !true || true);
+    print(-2 * 3, 7 - -2);
+    var x = 3 as i64 * 2;
+    print(x);
+    mut y = 10;
+    y -= 3; y *= 2; y /= 7; y %= 5;
+    print(y);
+    print(1 + 2 == 3, 4 != 4);
+}
+
+// case: operators
+// Operators on a class (section 5, "Operators"): +, - and * with another type, minus with one side, ==, one
+// ordering, and what comes for free: != from ==, the other three orderings from one, += from a + that gives
+// the same type. a + b borrows both sides, so both stay usable. fn as<str> is how the class is shown.
+class Vec2 impl Copy {
+    pub x: f64;
+    pub y: f64;
+
+    fn +(&self, other: &Vec2) -> Vec2 => Vec2(.x + other.x, .y + other.y);
+    fn -(&self, other: &Vec2) -> Vec2 => Vec2(.x - other.x, .y - other.y);
+    fn *(&self, factor: f64) -> Vec2 => Vec2(.x * factor, .y * factor);
+    fn -(&self) -> Vec2 => Vec2(-.x, -.y);
+    fn ==(&self, other: &Vec2) -> bool => .x == other.x && .y == other.y;
+    fn as<str>(&self) -> str => f"({.x}, {.y})";
+}
+
+class Task {
+    pub name: str;
+    pub due: i32;
+
+    fn == => default;
+    fn <(&self, other: &Task) -> bool => .due < other.due;
+}
+
+fn operators_case!() {
+    var a = Vec2(1.0, 2.0);
+    var b = Vec2(0.5, 0.5);
+    mut c = a + b;
+    c += a;
+    print(c, a - b, -a, a * 2.0);
+    print(a == b, a != b, a + b == Vec2(1.5, 2.5));
+    var early = Task(f"wash", 1);
+    var late = Task(f"cook", 3);
+    print(early < late, early > late, early <= late, late >= early);
+    mut tasks = Vec[late, early];
+    tasks.sort();
+    print(tasks[0].name, f"{c}");
+}
+
+// case: default_ops
+// => default (section 5, "Default and delete"): == and < field by field, clone, as<str> shown like a struct,
+// and a class with one field that gets + and < from what it holds. impl Copy lets a class be copied.
+class Version {
+    major: i32;
+    minor: i32;
+
+    fn == => default;
+    fn < => default;
+    fn as<str> => default;
+    fn clone => default;
+}
+
+class Meters impl Copy {
+    value: i32;
+
+    fn + => default;
+    fn < => default;
+}
+
+fn default_ops_case!() {
+    var a = Version(1, 4);
+    var b = a.clone();
+    var c = Version(2, 0);
+    print(a == b, a < c, c <= a, &a);
+    mut all = Vec[c.clone(), a.clone(), b];
+    all.sort();
+    print(&all[0], all.len());
+    var m = Meters(5) + Meters(3);
+    var n = m;
+    print(m.value, n.value, Meters(1) < m);
+}
+
+// case: operators_more
+// Operators, more: -= from -, an operator of a parent on a child, the orderings from a written >, == on lists
+// of a class with a written ==, and sort() through the written ordering.
+open class Money {
+    pub cents: i32;
+
+    fn +(&self, other: &Money) -> Money => Money(.cents + other.cents);
+    fn -(&self, other: &Money) -> Money => Money(.cents - other.cents);
+    fn ==(&self, other: &Money) -> bool => .cents == other.cents;
+    fn >(&self, other: &Money) -> bool => .cents > other.cents;
+}
+
+class Tip inher Money {
+}
+
+struct Bill {
+    total: i32;
+}
+
+fn operators_more_case!() {
+    mut a = Money(10);
+    var b = Money(3);
+    a -= b;
+    var t = Tip(5);
+    print(a.cents, (t + b).cents, a == Money(7), a > b, a <= b);
+    var xs = Vec[Money(1), Money(2)];
+    var ys = Vec[Money(1), Money(2)];
+    print(xs == ys);
+    mut ms = Vec[Money(3), Money(1), Money(2)];
+    ms.sort();
+    print(ms[0].cents, ms[2].cents);
+}
+
+// case: star_and_box
+// Spec issue 84 (section 3): `*` on either side of `=`, a `Box` stands for its value like a borrow, and a borrow
+// of a copyable value fits where that value is expected.
+fn take(n: i32) -> i32 => n + 1;
+
+fn star_and_box_case!() {
+    mut x = 5;
+    var r = &x;
+    var a = *r;
+    print(a, take(r), r + 1);
+    var n: i32 = r;
+    mut m = 0;
+    m = r;
+    print(n, m);
+    mut b = Box(4);
+    var c = Box(9);
+    print(b + 1, b == c, b < c, b != c);
+    print(b);
+    *b += 1;
+    var d = *b;
+    print(d, &b);
+    mut word = f"hi";
+    var w = &mut word;
+    *w = f"yo";
+    print(&word);
+}
+
+// case: in_operator
+// `x in a` (section 5, "Every operator has a function"): lists, sets, maps, texts, ranges, and a class of your
+// own with `impl Has<T>`. It binds like `==`, borrows `x` by itself, and the first `in` of a `for` is the loop's.
+struct Point {
+    x: i32;
+    y: i32;
+}
+
+class Rect impl Has<Point> {
+    left: i32;
+    right: i32;
+    top: i32;
+    bottom: i32;
+
+    fn has?(&self, p: &Point) -> bool => .left <= p.x < .right && .top <= p.y < .bottom;
+}
+
+fn in_operator_case!() {
+    var nums = Vec[3, 5, 8];
+    var seen = Set[(1, 2), (3, 4)];
+    var ages = Map[f"Minh": 20];
+    var word = f"banana";
+    print(5 in nums, 4 in nums, (3, 4) in seen, f"Minh" in ages, f"Bo" in ages);
+    print('a' in word, f"an" in word, f"xy" in word);
+    print(5 in 0..10, 10 in 0..10, 10 in 0..=10, 3 in ..3, 3 in 3.., 'q' in 'a'..='z');
+    var name = f"Minh";
+    print(name in ages, !(9 in nums), name in ages == true);
+    var area = Rect(0, 10, 0, 10);
+    print(Point(3, 4) in area, Point(30, 4) in area);
+    for n in nums {
+        if n in 4..9 {
+            print(n);
+        }
+    }
+}
+
+// case: index_operator
+// `fn []!` on a class (section 5, "Operators"): a read version with `&self` and a write version with `&mut self`,
+// one or two indexes. `g[1, 0]` is the item, `g[1, 0] = 9` and `g[0, 0] += 5` use the write version.
+class Grid {
+    cells: Vec<i32>;
+    width: usize;
+
+    fn []!(&self, row: usize, col: usize) -> &i32 => &.cells[row * .width + col];
+    fn []!(&mut self, row: usize, col: usize) -> &mut i32 => &mut .cells[row * .width + col];
+}
+
+class Row {
+    items: Vec<i32>;
+
+    fn []!(&self, i: usize) -> &i32 => &.items[i];
+}
+
+fn index_operator_case!() {
+    mut g = Grid(Vec[1, 2, 3, 4], 2);
+    print(g[1, 0], g[0, 1]);
+    g[1, 0] = 9;
+    g[0, 0] += 5;
+    print(g[1, 0], g[0, 0], g[1, 0] + g[0, 1]);
+    var r = Row(Vec[7, 8]);
+    print(r[1], r[0] * 2);
+}
+
+// case: cmp
+// `a.cmp(b)` is the function of `<` and the others (Rust's name). A whole number always has an order, a decimal not
+// when one side is NaN, so it gives an Option.
+fn cmp_case() {
+    print(1.cmp(2), 2.cmp(2), 3.cmp(2));
+    print(1.cmp(2) == Less, 3.cmp(2) == Greater);
+    print(1.5.cmp(2.0), (0.0 / 0.0).cmp(1.0));
+    print(2.cmp(2).then(3.cmp(1)));
+    print(1.cmp(2).reverse());
+    print("ab".iter().cmp("b".iter()));
+    print(1.0.cmp.total(2.0));
+}
+
+// case: generic_operators
+// Written operators on a class with type arguments.
+class Rev<T impl Copy impl Comparable> {
+    pub v: T;
+    pub fn Rev(v: T) => Rev { v };
+    pub fn <(&self, other: &Rev<T>) -> bool => other.v < .v;
+    pub fn ==(&self, other: &Rev<T>) -> bool => .v == other.v;
+}
+
+class Pair<A impl Copy, B impl Copy> {
+    pub a: A;
+    pub b: B;
+    pub fn Pair(a: A, b: B) => Pair { a, b };
+    pub fn +(&self, other: &Pair<A, B>) -> Pair<A, B> => Pair(.a, other.b);
+}
+
+fn generic_operators_case() {
+    var x = Rev(1);
+    var y = Rev(2);
+    print(x < y, x > y, x == y, x == Rev(1));
+    var f = Rev(2.5);
+    var g = Rev(0.5);
+    print(f < g);
+
+    var sum = Pair(1, 7) + Pair(2, 8);
+    print(sum.a, sum.b);
+}
+
+// case: reverse
+// `Reverse(x)` turns the order of `x` around, also for one part of a key (spec section 9).
+fn reverse_case() {
+    mut words = Vec[("b", 1), ("a", 3), ("c", 3), ("d", 2)];
+    words.sort.by_key(fn(w) => (Reverse(w.1), &w.0));       // count down, name up
+    for w in &words {
+        print(w.0, w.1);
+    }
+
+    words.sort.by_key(fn(w) => Reverse(&w.0));              // name down
+    for w in &words {
+        print(w.0);
+    }
+
+    mut nums = Vec[3, 1, 2];
+    nums.sort.by_key(fn(n) => Reverse(*n));
+    for n in &nums {
+        print(n);
+    }
+
+    print(Reverse(5) < Reverse(3), Reverse(5) > Reverse(3), Reverse(2) == Reverse(2));
+    var low = Reverse(1.5);
+    var high = Reverse(2.5);
+    print(low < high);
+}
+
+// case: capital_comparison
+// Names with a capital letter and `<` still compare when no `>.name(` follows (pins the rule of 374).
+const LOW = 1;
+const HIGH = 9;
+
+fn capital_comparison_case() {
+    var n = 5;
+    var inside = LOW < n && HIGH > n;
+    print(inside, LOW < HIGH, HIGH > LOW);
+}
+
+// case: operator_functions
+// Every operator has a function that is safe (principle 8): an `Option` where whole numbers can fail.
+fn operator_functions_case() {
+    var big: i32 = 2147483647;
+    print(5.add(3), big.add(1), 5.sub(7), big.mul(2), (-5).neg());
+    print(7.div(2), 7.div(0), 7.rem(3), 7.rem(0));
+    print(big.add.capped(1), big.add.wrapping(1), (-2147483648).sub.capped(1), 250.mul.capped(2) == 500);
+    var small: u8 = 250;
+    print(small.add(10), small.add.capped(10), small.add.wrapping(10));
+    print(3.equals(3), 1.cmp(2), 2.cmp(2), 3.cmp(2), 1.cmp(2) == Less);
+    print(1.5.div(0.0), 2.0.add(1.5), 1.5.cmp(2.0), (0.0 / 0.0).cmp(1.0));
+}
+
+// case: bits_change
+// `bit.set` and `bit.clear` change the number; `bit.with` and `bit.without` give a new one (Draft 0.27).
+fn mark!(rows: &mut [i32], r: usize, digit: i32) {
+    rows[r].bit.set(digit);
+}
+
+fn bits_change_case!() {
+    mut mask = 0;
+    mask.bit.set(1);
+    mask.bit.set(3);
+    print(mask, mask.bit.with(0), mask.bit.without(3), mask);
+    mask.bit.clear(1);
+    mask.bit.set(40);
+    mask.bit.clear(-1);
+    print(mask, 5.bit.with(-2));
+    mut rows = [0; 3];
+    mark!(&mut rows, 2, 4);
+    rows[0].bit.set(0);
+    print(&rows);
+    var nums = Vec[3, 1, 2];
+    var sorted = nums.sorted();
+    print(&sorted, &nums, &Vec["b", "a"].sorted());
+}
+
+fn main!() {
+    bits_case();
+    precedence_case();
+    operators_case!();
+    default_ops_case!();
+    operators_more_case!();
+    star_and_box_case!();
+    in_operator_case!();
+    index_operator_case!();
+    cmp_case();
+    generic_operators_case();
+    reverse_case();
+    capital_comparison_case();
+    operator_functions_case();
+    bits_change_case!();
+}

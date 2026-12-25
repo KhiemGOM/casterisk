@@ -1,0 +1,110 @@
+// Library methods. Each case prints its own lines, in the order of `main`.
+import std.process.*;
+
+// case: last_list_lines_in_std
+// impl: list lines in std, last part (Plan C20)
+// `iter`, `iter.&`, `iter.&mut`, `get(range)`, `push.all`, `join`, `pick` with its two other forms, and `Vec.with_capacity`
+// are lines of std text. So is `insert(i, x)`, which the spec has and the compiler did not.
+class Pet { name: str; fn Pet(name: str) => default; }
+
+fn last_list_lines_in_std_case!() {
+    mut nums = Vec[3, 1, 4];
+    nums.push.all(Vec[1, 5]);
+    nums.push.all(&[9, 2]);
+    nums.push.all([6]);
+    nums.push.all(items: Vec[7]);
+    print(&nums, nums.get(1), nums.get(1..3), nums.get(..=1), nums.get(8..20), nums.get!(7..));
+    for x in nums.iter.&mut() { *x += 1; }
+    print(nums.iter.&().max(), nums.iter.&().count(), "ab".iter().count(), "ab".iter.&().last());
+    var words = Vec["b", "a"];
+    var own = Vec[f"x", f"y"];
+    print(words.join("-"), own.join(", "), ["p", "q"].join(""), [a"m", a"n"].join(a"+"), words.join(sep: "/"));
+    print(&nums.pick([0, 99]).collect(), &nums.pick.sure!([1, 2]).collect(), &words.pick.until_end(0..5).collect());
+    print(&nums.pick(at: [-1, 1]).collect());
+    mut room: Vec<i32> = Vec.with_capacity(10);
+    room.push(1);
+    print(&room);
+    // `iter()` uses the list up and gives the items themselves.
+    mut pets = Vec[Pet("Tom")];
+    pets.push.all(Vec[Pet("Kit")]);
+    var names: Vec<str> = pets.iter().map(fn(pet) => pet.name).collect();
+    print(&names, [1, 2].iter().map(fn(x) => x * 2).sum());
+    var steps: Vec<Vec<i32>> = Vec[Vec[1], Vec[2, 3]];
+    print(steps.iter().map(fn(list) => list.len()).sum(), &steps_of(&[4, 5]));
+    // An array of classes gives them away too, and a borrowed list gives copies.
+    var both: Vec<str> = [Pet("Ann"), Pet("Bo")].iter().map(fn(pet) => pet.name).collect();
+    var tags = Vec[Tag(f"x"), Tag(f"y")];
+    mut kept = Vec[Tag(f"w")];
+    kept.push.all(&tags);
+    for tag in look(&tags) { print(&tag); }
+    print(&both, tags.len(), kept.len());
+    mut order = Vec[1, 3];
+    print(order.insert(1, 2).ok?(), order.insert(9, 9).ok?());
+    order.insert!(3, 4);
+    print(&order, &order.iter.&().rev().collect(), &"abc".iter().rev().collect());
+    var middle = 1..3;
+    print(order.get(middle), order.get(..), first_two(&order));
+    mut rows = Vec[Vec[1], Vec[2]];
+    rows[0].push.all(Vec[5]);
+    rows[1].insert!(0, 9);
+    print(&rows);
+}
+
+class Tag { text: str; fn Tag(text: str) => default; fn clone(&self) => default; }
+
+fn look(tags: &[Tag]) -> Vec<str> => tags.iter().map(fn(tag) => tag.text).collect();
+
+fn first_two<T>(items: &[T]) -> Option<&[T]> => items.get(..2);
+
+fn steps_of(items: &[i32]) -> Vec<i32> => items.iter().collect();
+
+// case: process_is_std_text
+// `std.process` is C* text (docs/core_sig_plan.md, C18), so its types and functions are ordinary ones.
+
+// A `Command` and an `Output` are types that a program can name.
+fn with_flag(c: Command, flag: str) -> Command => c.args([flag]);
+fn code_of(out: &Output) -> i32 => out.code.unwrap.or(-1);
+
+class Build {
+    tool: Command;
+    fn run(self) -> Result<Output, IoError> => self.tool.output();
+}
+
+// A function of the library as a value.
+fn ask(find: fn(&str) -> Option<str>, name: &str) -> bool => find(name).some?();
+
+// `exit` ends the program, so nothing has to follow it.
+fn pick(n: i32) -> i32 {
+    if n > 0 { return n; }
+    exit(0);
+}
+
+fn process_is_std_text_case!() {
+    // The arguments: an array, a list that is lent, a list that is given, and borrowed texts.
+    var version: Vec<str> = Vec["--version".clone()];
+    print(Command("rustc").args(&version).output!().text.starts?("rustc "));
+    print(Command("rustc").args(version).output!().text.starts?("rustc "));
+    var name = "rustc".clone();
+    print(Command(&name).args(["--version"]).output!().text.starts?("rustc "));
+    print(with_flag(Command("rustc"), "--no-such-flag".clone()).output!().code == Some(1));
+    // `args` twice adds to the first ones.
+    print(code_of(&Command("rustc").args(["--version"]).args(["--verbose"]).output!()));
+
+    print(Build { tool: Command("rustc").args(["--version"]) }.run!().text.starts?("rustc "));
+    var missing = Build { tool: Command("cstar_no_such_program") };
+    match missing.run() {
+        Ok(_) => print("found?"),
+        var Err(NotFound(path)) => print("not found:", &path),
+        Err(_) => print("other error"),
+    }
+    print(ask(env.get, "PATH"), ask(env.get, "CSTAR_SURELY_NOT_SET_7731"));
+    print(std.process.args().len());
+    print(pick(4));
+    pick(0);
+    print("not reached");
+}
+
+fn main!() {
+    last_list_lines_in_std_case!();
+    process_is_std_text_case!();
+}

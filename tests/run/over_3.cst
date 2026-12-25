@@ -1,0 +1,285 @@
+// Over. Each case prints its own lines, in the order of `main`.
+
+// case: over_in_a_class
+// `over` in a class: the more specific version of a method, and `Eats<T>` beside `Eats<i32>` (sections 3 and 6).
+trait Eats<T> { fn eat(&self, food: &T) -> str; }
+
+class Pet<T> impl Eats<T>, Eats<i32> {
+    one: T;
+    fn eat(&self, food: &T) -> str => "own";
+    over fn eat(&self, food: &i32) -> str => f"number {food}";
+    fn mine(&self) -> str => .eat(&.one);
+}
+
+// Without a trait, and with the specific one first.
+class Box2<T> {
+    one: T;
+    over fn put(&self, x: &bool) -> str => "bool";
+    fn put(&self, x: &T) -> str => "own";
+}
+
+fn feed<A impl Eats<i32>>(a: &A) -> str => a.eat(&7);
+fn give<T, A impl Eats<T>>(a: &A, food: &T) -> str => a.eat(food);
+fn by_any(a: &any Eats<i32>) -> str => a.eat(&8);
+fn pet_of<T>(one: T) -> str { var pet = Pet(one); return f"{pet.mine()} {feed(&pet)}"; }
+
+// A trait method of a class with a type argument that calls such a version.
+fn show<T>(x: &T) -> str => "any";
+over fn show(x: &i32) -> str => "number";
+trait Shown { fn shown(&self) -> str; }
+class Cup<T> impl Shown { in_it: T; fn shown(&self) -> str => show(&.in_it); }
+fn look(x: &impl Shown) -> str => x.shown();
+fn look_any(x: &any Shown) -> str => x.shown();
+
+fn over_in_a_class_case() {
+    var (texts, numbers) = (Pet("a"), Pet(1));
+    var food = "milk";
+    print(texts.eat("b"), texts.eat(&2), texts.mine());
+    print(numbers.eat(&3), numbers.mine());
+    print(feed(&texts), feed(&numbers));
+    print(give(&texts, &food), give(&texts, &4), give(&numbers, &5));
+    print(by_any(&texts), by_any(&numbers));
+    print(pet_of(true), pet_of(6));
+    print(Box2(1).put(&2), Box2(1).put(&true), Box2(true).put(&false));
+    print(Cup(1).shown(), look(&Cup(1)), look_any(&Cup(1)));
+    print(Cup("a").shown(), look(&Cup("a")), look_any(&Cup("a")));
+}
+
+// case: over_more_ways
+// The more specific version wins in every way that generic code can reach it (sections 3 and 6).
+fn show2<T>(x: &T) -> str => "any";
+over fn show2(x: &i32) -> str => "number";
+
+// Kept as a value, passed on, and inside a lambda.
+fn run<T>(f: fn(&T) -> str, x: &T) -> str => f(x);
+fn kept<T>(x: &T) -> str { var f: fn(&T) -> str = show2; return f(x); }
+fn hand<T>(x: &T) -> str => run(show2, x);
+fn later<T>(x: &T) -> str { var g = fn() => show2(x); return g(); }
+
+// A default, a constant in the function, and a size.
+fn name<T>(x: &T, how: str = show2(&1)) -> str => f"{show2(x)} {how}";
+fn thrice<T>(x: &T) -> str {
+    const N = 3;
+    mut out = "";
+    for i in 0..N { out.push(&show2(x)); }
+    return out;
+}
+fn sized<T, const n: usize>(x: &[T; n]) -> str => f"{n} {show2(&x[0])}";
+
+// Three versions, by a bound and by a shape, for two arguments.
+trait Loud { fn loud(&self) -> str; }
+class Dog impl Loud { fn loud(&self) -> str => "WOOF"; }
+fn f<T>(x: &T) -> str => "any";
+over fn f<T impl Loud>(x: &T) -> str => x.loud();
+over fn f<T>(x: &Vec<T>) -> str => f"list {x.len()}";
+fn two<A, B>(a: &A, b: &B) -> str => f"{f(a)}/{f(b)}";
+
+// A child of a generic class, a list of `any`, and an operator.
+trait Eats2<T> { fn eat(&self, food: &T) -> str; }
+open class Pet2<T> impl Eats2<T>, Eats2<i32> {
+    one: T;
+    fn eat(&self, food: &T) -> str => "own";
+    over fn eat(&self, food: &i32) -> str => "num";
+}
+class Pup<T> inher Pet2<T> { n: i32; }
+fn feed2<A impl Eats2<i32>>(a: &A) -> str => a.eat(&7);
+fn by_any2(p: &any Eats2<i32>) -> str => p.eat(&2);
+class Cup2<T> { in_it: T; fn +(&self, o: &Cup2<T>) -> str => show2(&.in_it); }
+
+// A value worked out while compiling takes the version that the running program takes.
+const fn kind<T>(x: T) -> i32 => 1;
+over const fn kind(x: i64) -> i32 => 2;
+const KIND = kind(5i64);
+
+// `put(&T)` and `put(&Vec<T>)` of one class never meet, so nothing is `over` there.
+class Bag<T> {
+    one: T;
+    fn put(&self, x: &T) -> str => "one";
+    fn put(&self, x: &Vec<T>) -> str => "many";
+}
+
+fn over_more_ways_case() {
+    print(kept(&1), kept(&"a"), hand(&1), hand(&'c'), later(&1), later(&2.0));
+    print(name(&1)); print(name(&"a", "b"));
+    print(thrice(&1), thrice(&'c'), sized(&[1, 2, 3]), sized(&["a"]));
+    print(two(&Dog(), &1), two(&Vec[Dog()], &Vec[Vec[2]]));
+    print(feed2(&Pup(one: "a", n: 1)), feed2(&Pup(one: 4, n: 1)));
+    var all: Vec<Box<any Eats2<i32>>> = Vec[Box(Pet2(1)), Box(Pet2("a"))];
+    for p in &all { print(by_any2(p)); }
+    print(Cup2(1) + Cup2(2)); print(Cup2("a") + Cup2("b"));
+    print(KIND, kind(5i64), kind("a"));
+    print(Bag(1).put(&2), Bag(1).put(&Vec[2, 3]));
+}
+
+// case: over_rust_calls
+// A function that Rust calls by itself (printing, clone, drop, ==, an ordering) takes the more specific version too.
+fn kind2<T>(x: &T) -> str => "any";
+over fn kind2(x: &i32) -> str => "number";
+over fn kind2(x: &str) -> str => "text";
+fn rank<T>(x: &T) -> i32 => 0;
+over fn rank(x: &i32) -> i32 => *x;
+
+trait Named { fn named(&self) -> str; }
+
+class Bag2<T impl Clone> impl Named {
+    pub item: T;
+    fn as<str>(&self) -> str => f"bag of {kind2(&.item)}";
+    fn clone(&self) -> Bag2<T> { print(f"clone {kind2(&.item)}"); return Bag2(.item.clone()); }
+    fn ==(&self, other: &Bag2<T>) -> bool => rank(&.item) == rank(&other.item);
+    fn <(&self, other: &Bag2<T>) -> bool => rank(&.item) < rank(&other.item);
+    fn named(&self) -> str => f"named {kind2(&.item)}";
+}
+
+// A child and its parent each have a function that Rust calls.
+open class Base<T> { pub item: T; fn ==(&self, other: &Base<T>) -> bool => rank(&.item) == rank(&other.item); }
+class Pup2<T> inher Base<T> { pub n: i32; fn as<str>(&self) -> str => f"pup of {kind2(&.item)} and {kind2(&.n)}"; }
+
+// A class around it, a struct around it.
+class Crate<T impl Clone impl As<str>> { pub bag: Bag2<T>; fn as<str>(&self) -> str => f"crate with {.bag}"; }
+struct Two<A, B> { a: A; b: B; }
+
+class Loud2<T> impl Drop {
+    item: T;
+    fn drop(&mut self) { print(f"drop {kind2(&.item)}"); }
+}
+
+// Built in generic code.
+fn bag_of<T impl Clone>(x: T) -> Bag2<T> => Bag2(x);
+fn shown<T impl Clone impl As<str>>(x: T) -> str => f"{bag_of(x)}";
+fn text_of<T impl Clone impl As<str>>(b: &Bag2<T>) -> str => f"<{b}>";
+fn any_named(x: &any Named) -> str => x.named();
+
+fn over_rust_calls_case() {
+    print(Bag2(1)); print(Bag2("a")); print(Bag2(true));
+    print(Vec[Bag2(1), Bag2(2)]); print(Some(Bag2("b")));
+    print(shown(1), shown('c'), text_of(&Bag2(1)), text_of(&Bag2(2.5)));
+    print(Crate(Bag2(1))); print(Two(Bag2(1), Bag2("x"))); print(Pup2("a", 2), Base(1) == Base(2), Base('a') == Base('b')); print(Bag2(Bag2(1)));
+    var list = Vec[Bag2(3), Bag2(1)];
+    var copy = list.clone();
+    print(copy == list, Bag2(1) == Bag2(2), Bag2("a") == Bag2("b"));
+    mut sorted = Vec[Bag2(3), Bag2(1), Bag2(2)];
+    sorted.sort();
+    print(sorted.map(fn(b) => b.item).collect());
+    var boxes: Vec<Box<any Named>> = Vec[Box(Bag2(1)), Box(Bag2('c'))];
+    for b in &boxes { print(any_named(b)); }
+    { var a = Loud2(1); var b = Loud2("x"); var c = Vec[Loud2('c')]; }
+    print("end");
+}
+
+// case: over_rust_calls_shapes
+fn kind3<T>(x: &T) -> str => "any";
+over fn kind3(x: &i32) -> str => "number";
+over fn kind3(x: &str) -> str => "text";
+class Rep<T impl Clone> impl Iterator<str> { item: T; n: i32; fn next(&mut self) -> Option<str> { if .n == 0 { return None; } .n -= 1; return Some(kind3(&.item)); } }
+class Mark<T> { n: i32; fn as<str>(&self) -> str { var none: Option<T> = None; return f"{.n} {kind3(&none)}"; } fn clone => default; fn == => default; }
+class See<T> { pub at: &T; fn as<str>(&self) -> str => kind3(.at); fn clone => default; }
+class Pair<T> { pub a: T; b: T; fn as<str>(&self) -> str => f"{kind3(&.a)}/{kind3(&.b)}"; }
+Pair<T impl Equatable> { fn ==(&self, o: &Pair<T>) -> bool => kind3(&.a) == "number" && .a == o.a; }
+struct Hold<T> { p: Pair<T>; q: i32; }
+class Num<T, const n: i32> { pub x: T; fn as<str>(&self) -> str => f"{n} {kind3(&.x)}"; }
+fn see<T>(x: &T) -> str => See(x) as str;
+class Key<T impl Clone> { pub x: T; fn as<str>(&self) -> str => kind3(&.x); fn == => default; fn clone => default; }
+open class A<T> impl Drop { pub x: T; fn drop(&mut self) { print("A", kind3(&.x)); } }
+class B<T> inher A<T> impl Drop { y: i32; fn drop(&mut self) { print("B", kind3(&.x)); } }
+fn mk<T>(x: T) -> B<T> => B(x, 2);
+fn over_rust_calls_shapes_case() {
+    print(Rep(1, 2).collect()); for s in Rep("a", 1) { print(&s); }
+    var m: Mark<i32> = Mark(3); print(&m, m.clone(), m == Mark(3));
+    var five = 5; var s = See(&five); print(&s, s.clone(), see(&five), see(&'c'));
+    print(Pair(1, 2), Pair(1, 2) == Pair(1, 3), Pair("a", "b") == Pair("a", "b"), Pair(fn() => 1, fn() => 2) as str);
+    print(Hold(Pair(1, 2), 3), Hold { Hold(Pair("c", "d"), 9)..., q: 4 });
+    var u: Num<i32, 4> = Num(3); print(&u);
+    { var a = mk(1); var b = mk('c'); }
+    var o: Vec<(i32, Option<Pair<str>>)> = Vec[(1, Some(Pair("a", "b")))]; print(&o);
+    var l = Pair(Pair(1, 2), Pair(3, 4)); print(&l, &l.a);
+    var c = Vec[Key(1)]; var d = c.clone(); print(&d, c == d);
+}
+
+// case: over_child_versions
+// A child adds one more version of a method of its parent, and a trait takes a borrowed type.
+open class Pet3 {
+    pub n: i32;
+    fn eat(&self, food: &str) -> str => f"{.n} eats {food}";
+    fn eat!(&self, food: bool) -> str { assert!(food, "no food"); return "yes"; }
+    fn grow(&mut self, by: i32 = 1) { .n += by; }
+    open fn hear(&self, x: i32) -> str => f"pet hears {x}";
+    open fn hear(&self, x: &str) -> str => f"pet hears {x}";
+}
+class Dog2 inher Pet3 {
+    fn eat(&self, food: i32) -> str => f"dog eats {food}";
+    fn grow(&mut self, name: &str) { print(f"grow {name}"); }
+    over fn hear(&self, x: i32) -> str => f"dog hears {x}";
+    fn hear(&self, x: bool) -> str => f"dog hears {x}";
+}
+fn hears(p: &any Pet3) -> str => f"{p.hear(1)}, {p.hear("a")}";
+
+// The parent has type arguments, and the child gives them or passes them on.
+open class Shelf<T> { pub one: T; fn put<U>(&self, x: &T, u: U) -> str => "own"; fn see(&self, x: &T) -> str => "own"; }
+class Books inher Shelf<str> { fn see(&self, x: &i32) -> str => "number"; }
+class Any<T> inher Shelf<T> { fn see(&self, x: &Vec<T>) -> str => "list"; }
+
+// The trait twice: once by the parent, once by the child, and with a borrowed text.
+trait Eats3<T> { fn taste(&self, food: T) -> str; }
+open class Cat impl Eats3<i32> { pub n: i32; fn taste(&self, food: i32) -> str => f"number {food}"; }
+class Lion inher Cat impl Eats3<&str> { fn taste(&self, food: &str) -> str => f"text {food}"; }
+fn feed3<A impl Eats3<&str>>(a: &A) -> str { var s = f"lo{1}"; return a.taste(&s); }
+fn feed_any(a: &any Eats3<&str>) -> str { var s = f"lo{2}"; return a.taste(&s); }
+fn feed_number(a: &impl Eats3<i32>) -> str => a.taste(7);
+fn give2<T, A impl Eats3<T>>(a: &A, food: T) -> str => a.taste(food);
+
+fn over_child_versions_case!() {
+    mut d = Dog2(1);
+    print(d.eat("bone"), d.eat(2), d.eat!(true));
+    d.grow(); d.grow(5); d.grow("x");
+    print(d.n, d.hear(3), d.hear("b"), d.hear(true));
+    print(hears(&d)); print(hears(&Pet3(0)));
+    var (b, a) = (Books("a"), Any(1));
+    print(b.see(&1), b.see("t"), b.put("t", 2), a.see(&1), a.see(&Vec[1]));
+    var l = Lion(1); var t: &str = "c";
+    print(l.taste(1), l.taste("a"), feed3(&l), feed_any(&l), feed_number(&l), give2(&l, t), give2(&l, 3));
+}
+
+// case: over_child_and_traits
+open class Pet4 { fn eat<T>(&self, x: &T) -> str => "any"; fn run(&self) -> str => self.eat(&1); }
+open class Dog3 inher Pet4 { over fn eat(&self, x: &i32) -> str => f"number {x}, was {super.eat(x)}"; }
+class Pup3 inher Dog3 { over fn eat(&self, x: &char) -> str => "letter"; }
+fn feed4<T>(d: &Pup3, x: &T) -> str => d.eat(x);
+trait Eats4<T> { fn taste(&self, food: T) -> str; fn twice(&self, food: T) -> str { return "twice " ; } }
+open class Zoo impl Eats4<i32>, Eats4<&str> { n: i32; fn taste(&self, food: i32) -> str => "i"; }
+class Den inher Zoo { fn taste(&self, food: &str) -> str => f"s{food}"; }
+struct Keep { all: Vec<Box<any Eats4<&str>>>; }
+class Bird impl Eats4<&str>, Eats4<&i32> { fn taste(&self, food: &str) -> str => "bird"; fn taste(&self, food: &i32) -> str => f"b{food}"; }
+class Nest<T> impl Eats4<&T> { t: T; fn taste(&self, food: &T) -> str => "nest"; }
+fn lend<A impl Eats4<&i32>>(a: &A) -> str { var n = 5; return a.taste(&n); }
+trait Loud3 impl Eats4<&str> { fn loud(&self) -> str; }
+class Wolf impl Loud3 { fn taste(&self, food: &str) -> str => "w"; fn loud(&self) -> str => self.taste("x"); }
+fn hear<A impl Loud3>(a: &A) -> str { var s = f"q"; return a.taste(&s) ; }
+open class Base2 { open fn go(&self, x: i32) -> str => "base i"; fn all(&self) -> str => self.go(1); }
+open class Mid inher Base2 { over fn go(&self, x: i32) -> str => "mid i"; open fn go(&self, x: bool) -> str => "mid b"; fn both(&self) -> str => f"{self.go(1)} {self.go(true)}"; }
+class Low inher Mid { over fn go(&self, x: bool) -> str => f"low b, {super.go(x)}"; }
+fn any_mid(m: &any Mid) -> str => f"{m.go(1)} {m.go(false)}";
+fn over_child_and_traits_case() {
+    print(Pet4().eat(&1), Dog3().eat(&1), Dog3().eat(&'c'), Dog3().run(), Pup3().eat(&1), Pup3().eat(&'c'), Pup3().eat(&true));
+    print(feed4(&Pup3(), &1), feed4(&Pup3(), &'c'), feed4(&Pup3(), &2.5));
+    print(Den(1).taste(2), Den(1).taste("x"), Den(1).twice(2));
+    var list: Vec<Box<any Eats4<&str>>> = Vec[Box(Den(1)), Box(Bird())]; var k = Keep(list); var s = f"lo"; for a in &k.all { print(a.taste(&s)); }
+    print(lend(&Bird()), lend(&Nest(1)), hear(&Wolf()), Wolf().loud());
+    print(Low().all(), Low().both(), any_mid(&Low()), any_mid(&Mid()));
+}
+
+// case: over_trait_twice_in_child
+trait Eats5<T> { fn taste(&self, food: T) -> str; fn twice(&self, food: T) -> str { return "twice"; } }
+class Zoo2 impl Eats5<i32>, Eats5<&str> { n: i32; fn taste(&self, food: i32) -> str => "i"; fn taste(&self, food: &str) -> str => "i"; }
+open class Zo impl Eats5<i32>, Eats5<bool> { n: i32; fn taste(&self, food: i32) -> str => "i"; }
+class Za inher Zo { fn taste(&self, food: bool) -> str => "b"; }
+fn over_trait_twice_in_child_case() { print(Zoo2(1).twice(2), Zoo2(1).twice("a"), Za(1).twice(2), Za(1).twice(true)); }
+
+fn main!() {
+    over_in_a_class_case();
+    over_more_ways_case();
+    over_rust_calls_case();
+    over_rust_calls_shapes_case();
+    over_child_versions_case!();
+    over_child_and_traits_case();
+    over_trait_twice_in_child_case();
+}

@@ -1,0 +1,54 @@
+// std.math (docs/core_sig_plan.md, C25): the methods of numbers with no dot in their name, as free functions. `sqrt(2.0)` is
+// `2.0.sqrt()`. What only whole numbers or only decimals have says so with its bound.
+pub cat std.math {
+    pub const fn clamp<T impl Integer>(x: T, low: T, high: T) -> T => x.clamp(low, high);
+    pub const fn clamp<T impl Float>(x: T, low: T, high: T) -> T => x.clamp(low, high);
+    pub const fn abs<T impl Integer>(x: T) -> T => x.abs();
+    pub const fn abs<T impl Float>(x: T) -> T => x.abs();
+    pub const fn sign<T impl Integer>(x: T) -> T => x.sign();
+    pub const fn sign<T impl Float>(x: T) -> T => x.sign();
+    pub const fn positive?<T impl Integer>(x: T) -> bool => x.positive?();
+    pub const fn positive?<T impl Float>(x: T) -> bool => x.positive?();
+    pub const fn negative?<T impl Integer>(x: T) -> bool => x.negative?();
+    pub const fn negative?<T impl Float>(x: T) -> bool => x.negative?();
+    pub const fn midpoint<T impl Integer>(x: T, b: T) -> T => x.midpoint(b);
+    pub const fn midpoint<T impl Float>(x: T, b: T) -> T => x.midpoint(b);
+    pub const fn power<T impl Integer>(x: T, n: u64) -> T => x.power(n);
+    pub const fn power<T impl Float>(x: T, n: i32) -> T => x.power(n);
+    pub const fn power<T impl Float>(x: T, n: T) -> T => x.power(n);
+    pub const fn multiple_of?<T impl Integer>(x: T, b: T) -> bool => x.multiple_of?(b);
+    pub const fn next_multiple_of<T impl Integer>(x: T, b: T) -> Option<T> => x.next_multiple_of(b);
+    pub const fn log2<T impl Integer>(x: T) -> Option<i32> => x.log2();
+    pub const fn log2<T impl Float>(x: T) -> T => x.log2();
+    pub const fn log10<T impl Integer>(x: T) -> Option<i32> => x.log10();
+    pub const fn log10<T impl Float>(x: T) -> T => x.log10();
+    pub const fn log<T impl Integer>(x: T, base: T) -> Option<i32> => x.log(base);
+    pub const fn log<T impl Float>(x: T, base: T) -> T => x.log(base);
+    pub const fn power_of_two?<T impl Integer>(x: T) -> bool => x.power_of_two?();
+    pub const fn next_power_of_two<T impl Integer>(x: T) -> Option<T> => x.next_power_of_two();
+    pub const fn sqrt<T impl Float>(x: T) -> T => x.sqrt();
+    pub const fn cbrt<T impl Float>(x: T) -> T => x.cbrt();
+    pub const fn hypot<T impl Float>(x: T, b: T) -> T => x.hypot(b);
+    pub const fn exp<T impl Float>(x: T) -> T => x.exp();
+    pub const fn ln<T impl Float>(x: T) -> T => x.ln();
+    pub const fn sin<T impl Float>(x: T) -> T => x.sin();
+    pub const fn cos<T impl Float>(x: T) -> T => x.cos();
+    pub const fn tan<T impl Float>(x: T) -> T => x.tan();
+    pub const fn asin<T impl Float>(x: T) -> T => x.asin();
+    pub const fn acos<T impl Float>(x: T) -> T => x.acos();
+    pub const fn atan<T impl Float>(x: T) -> T => x.atan();
+    pub const fn atan2<T impl Float>(y: T, x: T) -> T => y.atan2(x);
+    pub const fn sinh<T impl Float>(x: T) -> T => x.sinh();
+    pub const fn cosh<T impl Float>(x: T) -> T => x.cosh();
+    pub const fn tanh<T impl Float>(x: T) -> T => x.tanh();
+    pub const fn round<T impl Float>(x: T) -> T => x.round();
+    pub const fn floor<T impl Float>(x: T) -> T => x.floor();
+    pub const fn ceil<T impl Float>(x: T) -> T => x.ceil();
+    pub const fn trunc<T impl Float>(x: T) -> T => x.trunc();
+    pub const fn fract<T impl Float>(x: T) -> T => x.fract();
+    pub const fn nan?<T impl Float>(x: T) -> bool => x.nan?();
+    pub const fn infinite?<T impl Float>(x: T) -> bool => x.infinite?();
+    pub const fn finite?<T impl Float>(x: T) -> bool => x.finite?();
+    pub const fn mul_add<T impl Float>(x: T, a: T, b: T) -> T => x.mul_add(a, b);
+    pub const fn copysign<T impl Float>(x: T, b: T) -> T => x.copysign(b);
+}

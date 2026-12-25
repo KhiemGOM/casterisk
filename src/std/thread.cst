@@ -1,0 +1,69 @@
+// std.thread (docs/core_sig_plan.md, C21). Every type here is a type of Rust, so each method is a line with the Rust of
+// `src/native.rs` behind it. `$sent fn` is a function that another thread runs once and keeps: it owns what it uses, and all
+// of that has `Send`. `$shared fn` runs once too, but before the scope ends: it may borrow what has `Sync`.
+pub cat std.thread {
+    // The thread of a `thread.spawn`. `join` waits for it: a panic there gives its message.
+    pub native class Job<T> {
+        pub fn join(self) -> Result<T, str>;
+        fn clone(&self) => delete;
+    }
+    native class ScopedJob<T> {
+        pub fn join(self) -> Result<T, str>;
+        fn clone(&self) => delete;
+    }
+    native class Scope {
+        pub fn spawn<T impl Sync>(&self, f: $shared mut fn() -> T) -> ScopedJob<T>;
+        fn clone(&self) => delete;
+    }
+
+    pub cat fn thread {
+        pub native fn spawn<T impl Send>(f: $sent mut fn!() -> T) -> Job<T>;
+        // Every thread of the scope is done at its end, so they may borrow.
+        pub native fn scope<T>(f: mut fn!(Scope) -> T) -> T;
+        // How many threads the computer runs at once.
+        pub native fn count() -> usize;
+    }
+
+    // A value that is sent when nobody receives any more is dropped.
+    pub native class Sender<T> {
+        pub fn send(&self, value: T);
+    }
+    pub native class Receiver<T> {
+        // Waits. `None` when every sender is gone.
+        pub fn next(&self) -> Option<T>;
+        pub fn next.now(&self) -> Option<T>;
+        pub fn next.within(&self, wait: std.time.Duration) -> Option<T> => .wait_nanos(wait.nanos());
+        fn wait_nanos(&self, nanos: u64) -> Option<T>;
+        cat fn iter {
+            pub fn iter(self) -> impl $Iter<T>;
+        }
+        fn clone(&self) => delete;
+    }
+    pub native fn channel<T impl Send>() -> (Sender<T>, Receiver<T>);
+    // With a size, `send` waits while so many values are in it.
+    pub native fn channel<T impl Send>(size: usize) -> (Sender<T>, Receiver<T>);
+
+    // Many may look, or one may edit. A panic in a thread that had it changes nothing for the others.
+    pub native class Lock<T impl Send> {
+        pub fn Lock(value: T) -> Lock<T>;
+        pub fn look(&self) -> &T;
+        pub fn edit(&self) -> &mut T;
+        fn clone(&self) => delete;
+    }
+
+    // A whole number or a `bool`. All but `get` and `set` give the old value.
+    pub native class Atomic<T impl $Atom> {
+        pub fn Atomic(value: T) -> Atomic<T>;
+        pub fn get(&self) -> T;
+        pub fn set(&self, value: T);
+        pub fn swap(&self, value: T) -> T;
+        pub fn update(&self, f: fn(T) -> T) -> T;
+        fn clone(&self) => delete;
+    }
+    Atomic<T impl Integer> {
+        pub native fn add(&self, value: T) -> T;
+        pub native fn sub(&self, value: T) -> T;
+        pub native fn max(&self, value: T) -> T;
+        pub native fn min(&self, value: T) -> T;
+    }
+}

@@ -1,0 +1,196 @@
+// Mistakes of the kind "other". Every marked line is an error, and no other line is.
+
+// case: achar_not_ascii
+fn case_achar_not_ascii() {
+    var c: achar = 'à';    //~ not-ascii
+}
+
+// case: ascii_not_ascii
+fn case_ascii_not_ascii() {
+    var t: &ascii = "chào";    //~ not-ascii
+}
+
+// case: or_replace_not_ascii
+fn case_or_replace_not_ascii() {
+    print(&"chào".to.ascii.or_replace("é"));    //~ not-ascii
+}
+
+
+// case: array_size_not_const
+fn case_array_size_not_const() {
+    var n = 3;
+    var a = [0; n];    //~ not-const
+}
+
+// case: const_not_known
+fn compute() -> i32 => 5;
+const NOW = compute();    //~ not-const
+
+fn case_const_not_known() { }
+
+
+// case: ec_not_covered
+class A inher Error { }
+class B inher Error { }
+
+fn f(flag: bool) -> Result<i32, A | B> {
+    if flag { return Err(A()); }
+    Err(B())
+}
+
+fn case_ec_not_covered() {
+    match f(true) {    //~ not-covered
+        var Ok(n) => print(n),
+        var Err(e: A) => print(f"a"),
+    }
+}
+
+// case: list_pattern_not_covered
+fn case_list_pattern_not_covered() {
+    var nums = Vec[1, 2];
+    match nums {    //~ not-covered
+        Vec[] => print(0),
+        Vec[var a] => print(a),
+    }
+}
+
+// case: match_text_needs_else
+fn case_match_text_needs_else() {
+    var s = "a";
+    match s {    //~ not-covered
+        "a" => print(1),
+        "b" => print(2),
+    }
+}
+
+// case: not_covered
+fn half(n: i32) -> Option<i32> => if n > 0 { Some(n) } else { None };
+
+fn case_not_covered() {
+    match half(1) {    //~ not-covered
+        Some(var x) => print(x),
+    }
+}
+
+// case: result_not_covered
+fn check(n: i32) -> Result<i32, str> {
+    if n < 0 { Err("negative") } else { Ok(n) }
+}
+
+fn case_result_not_covered() {
+    match check(3) {    //~ not-covered
+        Ok(var v) => print(v),
+    }
+}
+
+
+// case: pb_recursive_get
+// Inside its own get or set, `.n` (with a dot) is the property itself and would call get again for ever. The stored
+// value is `n` with no dot.
+class P {
+    pub;
+
+    cat n: i32 { fn get => .n; }    //~ recursive-property
+}
+
+fn case_pb_recursive_get() { }
+
+// case: pb_recursive_set
+class P2 {
+    pub;
+
+    cat n: i32 {
+        fn get => n;
+        fn set(value) => .n = value;    //~ recursive-property
+    }
+}
+
+fn case_pb_recursive_set() { }
+
+
+// case: missing_semicolon
+fn case_missing_semicolon() {
+    var x = 5    //~ syntax
+    print(x);
+}
+
+// case: pv_cat_fn_property
+// `cat fn` holds functions, so a property cannot be written as `cat fn age: i32`.
+class Person {
+    pub;
+    cat fn age: i32 = 7 { fn get => age; }    //~ syntax
+}
+
+fn case_pv_cat_fn_property() {
+}
+
+// case: q_ref_mut_variant_shared
+cat fn head {
+    pub fn &mut(@items: &[i32]) -> Option<&i32> => items.get(0);    //~ bad-variant
+}
+
+fn case_q_ref_mut_variant_shared() {
+    print(1);
+}
+
+// case: q_ref_variant_owned
+cat fn head2 {
+    pub fn &(@items: &[i32]) -> i32 => items.len() as i32;    //~ bad-variant
+}
+
+fn case_q_ref_variant_owned() {
+    print(1);
+}
+
+// case: q_plain_fn_and_cat
+fn grow(x: i32) -> i32 => x;
+
+cat fn grow {    //~ name-taken
+    pub fn by(@x: i32, n: i32) -> i32 => x + n;
+}
+
+fn case_q_plain_fn_and_cat() {
+    print(1);
+}
+
+// case: q_replace_library_variant
+cat fn sort {
+    pub fn by(@numbers: &mut Vec<i32>, before: fn(&i32, &i32) -> bool) { }    //~ name-taken
+}
+
+fn case_q_replace_library_variant() {
+    print(1);
+}
+
+// case: q_not_a_value
+cat fn grow2 {
+    pub fn grow2(@x: i32) -> i32 => x + 1;
+}
+
+fn case_q_not_a_value() {
+    var f = grow2;    //~ not-a-value
+}
+
+// case: q_variant_twice
+cat fn grow3 {
+    pub fn by(@x: i32, n: i32) -> i32 => x + n;
+}
+
+cat fn grow3 {
+    pub fn by(@x: i32, n: i32) -> i32 => x - n;    //~ overlap
+}
+
+fn case_q_variant_twice() {
+    print(1);
+}
+
+// case: q_no_default
+cat fn grow4 {
+    pub fn by(@x: i32, n: i32) -> i32 => x + n;
+}
+
+fn case_q_no_default() {
+    print(grow4(1));    //~ unknown-name
+}
+
+fn main() { }

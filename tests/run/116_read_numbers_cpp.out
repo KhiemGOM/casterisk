@@ -1,0 +1,4 @@
+Ok(5) Ok("x")
+Ok(10) Ok(',') Ok(20)
+Ok(5) Ok(".5") Ok(-3) Ok(4) 25 Ok(1) Ok("e3")
+Err(WrongValue("-x")) Ok("-x") Err(WrongValue("300")) Ok("300")

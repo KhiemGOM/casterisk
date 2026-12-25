@@ -1,0 +1,41 @@
+// An `import` brings every kind of type from a `cat`: `struct`, `class`, `union` and `enum`, by name, with `*` and with `syn`.
+import geo.*;
+import tools.Saw;
+import tools.Mode;
+import tools.Pair syn Two;
+
+pub cat geo {
+    pub struct Out { text: str; n: i32; }
+    pub class Kid { n: i32; pub fn twice(&self) -> i32 => self.n * 2; pub fn Kid.of(n: i32) -> Kid => Kid { n: n }; }
+    pub union Way { Up, Down(i32) }
+    pub enum Dir { L, R }
+    // Not `pub`: a program may have one with the same name.
+    struct Hidden { a: i32; }
+    pub fn hidden() -> i32 { var h = Hidden { a: 7 }; return h.a; }
+}
+
+pub cat tools {
+    pub struct Saw { teeth: i32; }
+    pub enum Mode { Fast, Slow }
+    pub struct Pair<T> { a: T; b: T; }
+}
+
+struct Hidden { b: str; }
+
+fn text_of(o: &Out) -> i32 => o.n;
+fn kid(k: Kid) -> i32 => k.twice();
+fn steps(w: &Way) -> i32 { return match w { Up => 1, var Down(n) => n }; }
+fn left?(d: Dir) -> bool => d == Dir.L;
+fn sum(p: Two<i32>) -> i32 => p.a + p.b;
+fn make() -> Out => Out { text: "abc".clone(), n: 3 };
+
+fn main() {
+    print(text_of(&Out { text: "x".clone(), n: 4 }), kid(Kid.of(5)));
+    print(steps(&Way.Up), steps(&Way.Down(8)), left?(Dir.L), left?(Dir.R));
+    print(Saw { teeth: 9 }.teeth, sum(Two { a: 1, b: 2 }));
+    var m: Mode = Fast;
+    print(m == Mode.Fast);
+    print(&Hidden { b: "own".clone() }.b, hidden());
+    // A field of what a call gives, and then a method.
+    print(make().text.len(), make().text.starts?("a"), &make().text.to.upper());
+}

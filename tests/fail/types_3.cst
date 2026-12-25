@@ -1,0 +1,382 @@
+// Mistakes of the kind "types". Every marked line is an error, and no other line is.
+
+// case: iter_mut_missing
+class Bag {
+    items: Vec<i32>;
+
+    cat fn iter {
+        fn &(&self) -> impl Iterator<i32> => .items.iter.&();    //~ type-mismatch
+    }
+}
+
+fn case_iter_mut_missing() {
+    mut bag = Bag(Vec[1, 2, 3]);
+    for x in &mut bag {    //~ not-supported
+        *x += 10;
+    }
+}
+
+// case: itib_wrong_items
+// IB1 (P impl Iterator<T> as a type-argument bound)
+// The type argument asks for items of `i32`, and these are texts.
+fn total<P impl Iterator<i32>>(items: P) -> i32 {
+    mut sum = 0;
+    for x in items { sum += x; }
+    return sum;
+}
+fn case_itib_wrong_items() {
+    var words = Vec["a", "b"];
+    print(total(words.iter()));    //~ type-decided
+}
+
+// case: itic_plain_class
+// IB2 (a class with impl Iterator<T> is a lazy list everywhere)
+// A class without `impl Iterator` is not a lazy list, even with a `next()`.
+class Plain {
+    left: i32;
+    fn next(&mut self) -> Option<i32> => None;
+}
+fn total2(numbers: impl Iterator<i32>) -> i32 => numbers.sum();
+fn case_itic_plain_class() {
+    print(total2(Plain(3)));    //~ type-mismatch
+}
+
+// case: itic_wrong_items
+// IB2 (a class with impl Iterator<T> is a lazy list everywhere)
+// The class gives `i32`, and the function asks for texts.
+class Countdown impl Iterator<i32> {
+    left: i32;
+    fn next(&mut self) -> Option<i32> {
+        if .left == 0 { return None; }
+        .left -= 1;
+        Some(.left + 1)
+    }
+}
+fn longest(words: impl Iterator<str>) -> usize => words.count();
+fn case_itic_wrong_items() {
+    print(longest(Countdown(3)));    //~ type-mismatch
+}
+
+// case: k_f32_too_big
+fn case_k_f32_too_big() {
+    var y: f32 = 1e39;    //~ literal-too-big
+}
+
+// case: k_float_too_big
+fn case_k_float_too_big() {
+    var x = 1e400;    //~ literal-too-big
+}
+
+// case: k_short_form_too_big
+fn case_k_short_form_too_big() {
+    var x: u8 = 1e3;    //~ literal-too-big
+}
+
+// case: k_clash_reopened_cat
+// Spec section 3, rule 7 (issue 61): a clash is an error where the second version is written, not at a call.
+// The cat is opened twice, so the versions come from two places, and nothing calls them.
+cat shapes { pub fn area(side: i32) -> i32 => side * side; }
+cat shapes { pub fn area(width: i32) -> i32 => width; }    //~ overlap
+
+fn case_k_clash_reopened_cat() { print(1); }
+
+// case: k_const_limit_type
+const A: i64 = i32.MAX;    //~ type-mismatch
+
+fn case_k_const_limit_type() { print(A); }
+
+// case: k_const_pattern_type
+const LIMIT: i64 = 3;
+
+fn case_k_const_pattern_type() {
+    var n: i32 = 3;
+    match n {
+        LIMIT => print(1),    //~ type-mismatch
+        else => print(2),
+    }
+}
+
+// case: k_decimal_exponent_not_whole
+fn case_k_decimal_exponent_not_whole() {
+    var x: i32 = 1.5e3;    //~ type-mismatch
+}
+
+// case: k_limit_has_its_type
+fn case_k_limit_has_its_type() {
+    var a: i64 = i32.MAX;    //~ type-mismatch
+}
+
+// case: k_negative_exponent_not_whole
+fn case_k_negative_exponent_not_whole() {
+    var x: i64 = 1e-3;    //~ type-mismatch
+}
+
+// case: k_range_ends_differ
+fn case_k_range_ends_differ() {
+    var a: i64 = 1;
+    var b: i32 = 5;
+    for i in a..b { print(i); }    //~ type-mismatch
+}
+
+// case: k_unknown_limit
+fn case_k_unknown_limit() {
+    print(i32.LARGEST);    //~ unknown-name
+}
+
+// case: k_print_error_mark
+fn case_k_print_error_mark() {
+    print.error!("x");    //~ wrong-mark
+}
+
+
+// case: l_af_char_part
+fn case_l_af_char_part() {
+    var letter = 'x';
+    print(af"{letter}");    //~ type-mismatch
+}
+
+// case: l_af_pattern_on_str
+fn case_l_af_pattern_on_str() {
+    match "a b" {
+        af"{var x} b" => print(x),    //~ type-mismatch
+        else => print("no"),
+    }
+}
+
+// case: l_af_str_part
+fn case_l_af_str_part() {
+    var name = "Robin";
+    print(af"hi {name}");    //~ type-mismatch
+}
+
+// case: l_assert_message_not_text
+fn case_l_assert_message_not_text!() {
+    assert!(true, 5);    //~ type-mismatch
+}
+
+// case: l_assert_not_bool
+fn case_l_assert_not_bool!() {
+    assert!(5);    //~ type-mismatch
+}
+
+// case: l_fixed_map_wrong_key_type
+fn case_l_fixed_map_wrong_key_type() {
+    var m = ['a': 1];
+    print(m.get("a"));    //~ type-mismatch
+}
+
+// case: l_test_fn_called
+test fn checks() {
+    assert!(true);
+}
+
+fn case_l_test_fn_called() {
+    checks();    //~ unknown-name
+}
+
+
+// case: lambda_param_unknown
+fn case_lambda_param_unknown() {
+    var f = fn(x) => x * 2;    //~ type-unknown
+    print(f(2));    //~ type-mismatch
+}
+
+// case: lb_lazy_wrong
+// impl: C4-3
+// The wrong uses of `windows`, the `chunks` family and `split` on a list keep their errors.
+fn case_lb_lazy_wrong!() {
+    var v: Vec<i32> = Vec[1, 2, 3];
+    for w in v.windows() { print(w); }                 //~ wrong-argument-count
+    for w in v.windows("x") { print(w); }              //~ type-mismatch
+    for c in v.chunks(1, 2) { print(c); }              //~ wrong-argument-count
+    for c in v.chunks.exact(1.5) { print(c); }         //~ type-mismatch
+    for c in v.chunks.&mut(2) { c[0] = 1; }            //~ not-mutable
+    for c in v.chunks.by(fn => true) { print(c); }     //~ type-mismatch
+    for c in v.chunks.by(fn(a, b) => 1) { print(c); }  //~ type-mismatch
+    for c in v.split(5) { print(c); }                  //~ type-mismatch
+    for c in v.chunks!(2) { print(c); }                //~ wrong-mark
+    for c in v.chunks.from_end() { print(c); }         //~ wrong-argument-count
+}
+
+// case: lb_plain_wrong
+// impl: C4-1
+// The wrong uses of the plain list methods keep their errors.
+fn look(part: &[i32]) {
+    part.fill(1);                              //~ not-mutable
+}
+fn case_lb_plain_wrong() {
+    mut v: Vec<i32> = Vec[1, 2, 3];
+    var fixed: Vec<i32> = Vec[1];
+    mut arr = [1, 2, 3];
+    arr.clear();                               //~ no-method
+    arr.truncate(1);                           //~ no-method
+    arr.resize(5, 0);                          //~ no-method
+    fixed.clear();                             //~ not-mutable
+    fixed.fill(2);                             //~ not-mutable
+    v.fill();                                  //~ wrong-argument-count
+    v.fill("x");                               //~ type-mismatch
+    v.fill.with(5);                            //~ type-mismatch
+    v.fill.with(fn() => "x");                  //~ type-mismatch
+    v.clear(1);                                //~ wrong-argument-count
+    v.truncate("x");                           //~ type-mismatch
+    v.resize(2);                               //~ wrong-argument-count
+    v.resize(2, "x");                          //~ type-mismatch
+    v.resize.with(2, 5);                       //~ type-mismatch
+    v.clear!();                                //~ wrong-mark
+    print(v.repeat());                         //~ wrong-argument-count
+    print(v.repeat("x"));                      //~ type-mismatch
+    print(v.repeat!(2));                       //~ wrong-mark
+    v.reserve(1, 2);                           //~ wrong-argument-count
+}
+
+// case: lib_pool_clear
+fn case_lib_pool_clear() {
+    mut p: Pool<i32> = Pool();
+    p.clear();    //~ no-method
+}
+
+// case: lib_pop_on_set
+fn case_lib_pop_on_set() {
+    mut s: Set<i32> = Set();
+    print(s.pop());    //~ no-method
+}
+
+// case: lib_range_on_map
+fn case_lib_range_on_map() {
+    var m: Map<i32, i32> = Map();
+    print(&m.range(1..3).collect());    //~ no-method
+}
+
+// case: lib_take_no_empty
+fn case_lib_take_no_empty() {
+    mut c = 'a';
+    var old = take(&mut c);    //~ missing-trait
+}
+
+// case: lib_union_lambda_borrow
+fn case_lib_union_lambda_borrow() {
+    var o: Option<str> = Some(" a ");
+    print(o.map(fn(s) => s.trim()));    //~ not-supported
+}
+
+// case: lib_spot_wrong_type
+fn case_lib_spot_wrong_type() {
+    mut a: List<i32> = List();
+    var s = a.push(1);
+    var b: List<str> = List();
+    print(b.get(s));    //~ type-decided
+}
+
+// case: lib_bit_on_decimal
+fn case_lib_bit_on_decimal() {
+    print(2.5.bit.not());    //~ type-mismatch
+}
+
+// case: lib_copied_not_copy
+fn case_lib_copied_not_copy() {
+    var g = Vec[Vec[1], Vec[2]];
+    print(&g.copied().collect());    //~ type-mismatch
+}
+
+// case: lib_cut_prefix_type
+fn case_lib_cut_prefix_type() {
+    var nums = Vec[1, 2];
+    print(nums.cut.prefix(&["a"]));    //~ type-mismatch
+}
+
+// case: lib_digit_base_type
+fn case_lib_digit_base_type() {
+    print('f'.digit(base: "x"));    //~ type-mismatch
+}
+
+// case: lib_fill_wrong_type
+fn case_lib_fill_wrong_type() {
+    mut v = Vec[1];
+    v.fill("x");    //~ type-mismatch
+}
+
+// case: lib_filter_needs_bool
+fn case_lib_filter_needs_bool() {
+    var a: Option<i32> = Some(1);
+    print(a.filter(fn => it + 1));    //~ type-mismatch
+}
+
+
+// case: lib_flatten_flat
+fn case_lib_flatten_flat() {
+    var nums = Vec[1, 2];
+    print(&nums.flatten().collect());    //~ type-mismatch
+}
+
+// case: lib_fold_all_plain
+fn case_lib_fold_all_plain() {
+    var nums = Vec[1, 2];
+    print(nums.fold.all(0, fn(s, x) => s + x));    //~ type-mismatch
+}
+
+// case: lib_heap_by_needs_args
+// The lambda of Heap<T>.by takes two items.
+fn case_lib_heap_by_needs_args() {
+    mut h = Heap<i32>.by(fn(a) => a < 3);    //~ type-mismatch
+}
+
+// case: lib_heap_by_not_bool
+// The lambda of Heap<T>.by answers "does a come first?", so it gives a bool.
+fn case_lib_heap_by_not_bool() {
+    mut h = Heap<i32>.by(fn(a, b) => a + b);    //~ type-mismatch
+}
+
+// case: lib_lazy_var_typed
+// A lazy list is not a Vec.
+fn case_lib_lazy_var_typed() {
+    var nums = Vec[1, 2];
+    var it: Vec<i32> = nums.iter();    //~ type-mismatch
+}
+
+// case: lib_next_where_not_bool
+// The function of next.where says yes or no.
+fn case_lib_next_where_not_bool() {
+    var nums = Vec[1, 2];
+    mut it = nums.iter().peekable();
+    print(it.next.where(fn(x) => x + 1));    //~ type-mismatch
+}
+
+// case: lib_or_else_gives_option
+fn case_lib_or_else_gives_option() {
+    var a: Option<i32> = None;
+    print(a.or_else(fn() => 5));    //~ type-mismatch
+}
+
+// case: lib_power_u32_var
+fn case_lib_power_u32_var() {
+    var e: u32 = 3;
+    print(2.power(e));    //~ type-mismatch
+}
+
+// case: lib_print_to_needs_mut
+// print writes into its to:, so it takes a &mut (LB13b).
+fn case_lib_print_to_needs_mut() {
+    mut text = "";
+    print("a", to: &text);    //~ type-mismatch
+}
+
+// case: lib_print_to_number
+// to: takes a writer: a str, a File, or a class with fn write(&mut self, text: &str) (LB13b).
+fn case_lib_print_to_number() {
+    mut n = 1;
+    print("a", to: &mut n);    //~ type-mismatch
+}
+
+// case: lib_product_of_text
+fn case_lib_product_of_text() {
+    var words = Vec["a", "b"];
+    print(words.product());    //~ type-mismatch
+}
+
+// case: lib_reader_number
+// A Reader reads a text or a File, not a number (LB13b).
+fn case_lib_reader_number() {
+    mut words = Reader(5);    //~ type-mismatch
+}
+
+fn main() { }

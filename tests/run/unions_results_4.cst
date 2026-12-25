@@ -1,0 +1,259 @@
+// Unions results. Each case prints its own lines, in the order of `main`.
+
+// case: option_sig_methods
+// impl: C3b-2
+// `some?`, `none?`, `ok?` and `err?` are typed from their `native fn` signatures in std text (src/std/core_blocks.cst).
+// They work on a value, a borrow, a field, the result of a call and the result of another method.
+struct Box2 { inner: Option<i32>; }
+
+fn find(items: &[i32], wanted: i32) -> Option<usize> {
+    for (i, item) in items.iter().enumerate() {
+        if item == wanted { return Some(i); }
+    }
+    return None;
+}
+
+fn parse(text: &str) -> Result<i32, str> {
+    if text == "7" { return Ok(7); }
+    return Err("not seven");
+}
+
+fn look(o: &Option<str>) -> bool { return o.some?(); }
+
+fn option_sig_methods_case() {
+    var a: Option<i32> = Some(1);
+    var b: Option<i32> = None;
+    print(a.some?(), a.none?(), b.some?(), b.none?());
+    var nums = Vec[3, 4, 5];
+    print(find(&nums, 4).some?(), find(&nums, 9).none?());
+    print(nums.first().some?(), nums.iter().max().some?());
+    var boxed = Box2 { inner: Some(2) };
+    print(boxed.inner.some?());
+    var name: Option<str> = Some("x");
+    print(look(&name), name.some?());
+    print(parse("7").ok?(), parse("7").err?(), parse("8").ok?(), parse("8").err?());
+    var r = parse("8");
+    if r.err?() { print("bad"); }
+    if a.some?() && !b.some?() { print("fine"); }
+}
+
+// case: option_or_zip
+// impl: C3b-3
+// `or` and `zip` are typed from their `native fn` signatures in std text (src/std/core_blocks.cst).
+fn half(n: i32) -> Result<i32, str> {
+    if n % 2 == 0 { return Ok(n / 2); }
+    return Err("odd");
+}
+
+fn name_of(n: i32) -> Option<str> {
+    if n == 1 { return Some("one"); }
+    return None;
+}
+
+fn option_or_zip_case!() {
+    var a: Option<i32> = Some(1);
+    var b: Option<i32> = None;
+    print(a.or(Some(9)), b.or(Some(9)), b.or(None));
+    print(half(4).or(Ok(0)), half(3).or(Ok(0)), half(3).or(Err("still odd")));
+    print(a.zip(Some("x")), a.zip(b), b.zip(Some(2.5)));
+    print(name_of(1).zip(name_of(1)), name_of(2).or(Some("none")));
+    print(name_of(1).or(name_of(2)).zip(a.or(b)));
+    var pair = a.zip!(Some(true));
+    print(pair.0, pair.1);
+}
+
+// case: option_fn_methods
+// impl: C3b-4
+// `map`, `and_then` and `or_else` are typed from their `native fn` signatures in std text (src/std/core_blocks.cst).
+fn half2(n: i32) -> Result<i32, str> {
+    if n % 2 == 0 { return Ok(n / 2); }
+    return Err("odd");
+}
+
+fn small(n: i32) -> Option<i32> {
+    if n < 10 { return Some(n); }
+    return None;
+}
+
+fn option_fn_methods_case() {
+    var a: Option<i32> = Some(4);
+    var b: Option<i32> = None;
+    print(a.map(fn => it + 1), b.map(fn => it + 1), a.map(fn(x) => f"<{x}>"));
+    print(a.and_then(fn(x) => small(x * 2)), a.and_then(fn(x) => small(x * 5)), b.and_then(small));
+    print(a.or_else(fn() => Some(0)), b.or_else(fn() => Some(0)));
+    print(half2(8).map(fn => it * 10), half2(3).map(fn => it * 10));
+    print(half2(8).and_then(half2).and_then(half2), half2(6).and_then(half2));
+    print(half2(3).or_else(fn() => half2(2)), half2(4).or_else(fn() => half2(2)));
+    mut seen = 0;
+    var kept = a.map(mut fn(x) { seen += x; return x > 3; });
+    print(kept, seen);
+    var name: Option<str> = Some("ab");
+    print(name.map(fn(s) => s.len()), a.map(small).map(fn => it.some?()));
+}
+
+// case: option_dotted_methods
+// impl: C3b-5
+// `map.err`, `unwrap.or_else` and `to.error` are typed from their `native fn` signatures in std text.
+fn half3(n: i32) -> Result<i32, str> {
+    if n % 2 == 0 { return Ok(n / 2); }
+    return Err("odd");
+}
+
+fn option_dotted_methods_case() {
+    var a: Option<i32> = Some(4);
+    var b: Option<i32> = None;
+    print(a.unwrap.or_else(fn() => 0), b.unwrap.or_else(fn() => 0));
+    print(half3(8).unwrap.or_else(fn() => -1), half3(3).unwrap.or_else(fn() => -1));
+    print(half3(3).map.err(fn(e) => e.len()), half3(8).map.err(fn(e) => e.len()));
+    print(half3(3).to.error(), half3(8).to.error());
+    print(half3(3).map.err(fn(e) => f"very {e}").to.error().unwrap.or_else(fn() => "fine"));
+    mut calls = 0;
+    var got = b.unwrap.or_else(mut fn() { calls += 1; return 7; });
+    print(got, calls);
+}
+
+// case: option_last_methods
+// impl: C3b-6
+// The last methods of `Option` and `Result`: `unwrap!("why")`, `filter`, `unzip`, `flatten`, `transpose`, `get.&`,
+// `take`, `replace`, `or_insert`, `or_insert_with` and `get.&mut`.
+class Box22 {
+    pub slot: Option<i32>;
+    pub name: Option<str>;
+}
+fn half4(n: i32) -> Result<i32, str> {
+    if n % 2 == 0 { return Ok(n / 2); }
+    return Err("odd");
+}
+fn option_last_methods_case!() {
+    var a: Option<i32> = Some(4);
+    var none: Option<i32> = None;
+    print(a.unwrap!("a is set"), half4(8).unwrap!("8 is even"));
+    print(a.filter(fn => it > 3), a.filter(fn => it > 5), none.filter(fn => true));
+    var word: Option<str> = Some("hello");
+    print(word.filter(fn => it.len() > 3));
+    var pair: Option<(i32, str)> = Some((1, "one"));
+    var (left, right) = pair.unzip();
+    print(left, &right);
+    var no_pair: Option<(i32, bool)> = None;
+    print(no_pair.unzip());
+    var deep: Option<Option<i32>> = Some(Some(2));
+    var shallow: Option<Option<i32>> = Some(None);
+    print(deep.flatten(), shallow.flatten());
+    var turn: Option<Result<i32, str>> = Some(Ok(3));
+    var bad: Option<Result<i32, str>> = Some(Err("no"));
+    print(turn.transpose(), bad.transpose());
+    var back: Result<Option<i32>, str> = Ok(Some(5));
+    var empty: Result<Option<i32>, str> = Ok(None);
+    print(back.transpose(), empty.transpose());
+    var name: Option<str> = Some("Robin");
+    print(name.get.&().map(fn => it.len()), &name);
+    print(a.get.&(), half4(3).get.&(), half4(4).get.&());
+    mut slot: Option<i32> = Some(5);
+    print(slot.take(), slot, slot.take());
+    print(slot.replace(8), slot.replace(9), slot);
+    mut count: Option<i32> = None;
+    var spot = count.or_insert(0);
+    spot += 1;
+    mut later: Option<i32> = None;
+    var other = later.or_insert_with(fn() => 40);
+    other += 2;
+    print(count, later);
+    mut inside: Option<i32> = Some(1);
+    if var Some(x) = inside.get.&mut() { x += 10; }
+    print(inside);
+    mut res: Result<i32, str> = Ok(1);
+    if var Ok(x) = res.get.&mut() { x += 20; }
+    print(&res);
+    mut b = Box22(slot: Some(1), name: Some("n"));
+    print(b.slot.take(), b.slot, b.name.replace("m"), &b.name);
+    print(a.filter!(fn => it > 3), deep.flatten!());
+}
+
+// case: block_method_on_call_result
+// A method that a block gave to lists is found on a field, on the result of a function and on the result of a method.
+trait Named { fn name(&self) -> str; }
+Vec<T> impl Named { fn name(&self) -> str => f"list of {self.len()}"; }
+class Bag { pub items: Vec<i32>; fn Bag() => default; fn all(&self) -> Vec<i32> => self.items.clone(); }
+fn make() -> Vec<i32> => Vec[1, 2];
+fn block_method_on_call_result_case() {
+    var b = Bag();
+    var xs = [3, 1, 2];
+    print(b.items.name(), make().name(), b.all().name(), xs.sorted().name());
+}
+
+// case: results
+// Errors as values: read a small sum like "12+30+5", and hand errors up with ^.
+fn digit(c: achar) -> Result<i32, str> {
+    match c {
+        a'0' => Ok(0), a'1' => Ok(1), a'2' => Ok(2), a'3' => Ok(3), a'4' => Ok(4),
+        a'5' => Ok(5), a'6' => Ok(6), a'7' => Ok(7), a'8' => Ok(8), a'9' => Ok(9),
+        else => Err(f"`{c}` is not a digit"),
+    }
+}
+
+fn eval(text: &ascii) -> Result<i32, str> {
+    mut total = 0;
+    mut current = 0;
+    mut has_digit = false;
+    for c in text {
+        if c == a'+' {
+            if !has_digit { return Err("a `+` with no number before it"); }
+            total += current;
+            current = 0;
+            has_digit = false;
+        } else {
+            current = current * 10 + digit(c)^;
+            has_digit = true;
+        }
+    }
+    if !has_digit { return Err("the text ends without a number"); }
+    Ok(total + current)
+}
+
+fn results_case() {
+    print(eval(a"12+30+5"), eval(a"7"));
+    print(eval(a"1+x"), eval(a"+3"), eval(a"4+"));
+    match eval(a"100+1") {
+        Ok(var n) => print("got", n),
+        Err(var e) => print(&e),
+    }
+}
+
+// case: optional_copy_result
+// `.copy()` and `to.result(error)` on an `Option`, `==` on an `Option<&str>`, `Ok()` and `Some()`.
+fn lookup(vars: &Map<str, i64>, word: &str) -> Result<i64, str> {
+    vars.get(word).copy().to.result(f"there is no `{word}`")
+}
+
+fn check(ok?: bool) -> Result<void, str> {
+    if ok? { Ok() } else { Err("bad") }
+}
+
+fn maybe(ok?: bool) -> Option<void> {
+    if ok? { Some() } else { None }
+}
+
+fn optional_copy_result_case() {
+    mut vars: Map<str, i64> = Map();
+    vars.insert("a", 5);
+    print(lookup(&vars, "a"), lookup(&vars, "b"));
+    var nums = Vec[3, 4];
+    var words2: Vec<&str> = "p q".split.words().collect();
+    print(nums.get(1).copy(), nums.first().to.result(0), words2.get(1).copy());
+    var words: Vec<&str> = "( 1 )".split.words().collect();
+    print(words.get(0) == Some("("), words.get(2) != Some(")"), words.get(5) == None, Some("a") == Some("a"));
+    var owned: Option<str> = Some("k");
+    print(owned == Some("k"));
+    print(check(true), check(false), maybe(true), maybe(false));
+}
+
+fn main!() {
+    option_sig_methods_case();
+    option_or_zip_case!();
+    option_fn_methods_case();
+    option_dotted_methods_case();
+    option_last_methods_case!();
+    block_method_on_call_result_case();
+    results_case();
+    optional_copy_result_case();
+}

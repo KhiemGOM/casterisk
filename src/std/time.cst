@@ -1,0 +1,57 @@
+// std.time, written in C* (docs/std_time_plan.md). It goes into `pub cat std.time` (stdc.rs) when the program
+// imports `std.time`, or uses `file.modified` or `next.within`. A `Duration` is whole nanoseconds in a `u64` (584 years); every operation stops at the ends and never panics.
+// The native pieces are the clocks and the wait.
+native fn time_now_nanos() -> u64;
+native fn time_wall_nanos() -> u64;
+native fn time_sleep_nanos(n: u64);
+
+pub cat std.time {
+pub class Duration impl Copy {
+    nanos_: u64;
+    pub fn ==(&self, other: &Duration) -> bool => self.nanos_ == other.nanos_;
+    pub fn <(&self, other: &Duration) -> bool => self.nanos_ < other.nanos_;
+    pub fn +(&self, other: &Duration) -> Duration => Duration { nanos_: self.nanos_.add.capped(other.nanos_) };
+    // Takes away, and stops at 0.
+    pub fn -(&self, other: &Duration) -> Duration => Duration { nanos_: self.nanos_.sub.capped(other.nanos_) };
+    pub fn *(&self, k: u64) -> Duration => Duration { nanos_: self.nanos_.mul.capped(k) };
+
+    pub fn Duration.nanos(n: u64) -> Duration => Duration { nanos_: n };
+    pub fn Duration.micros(n: u64) -> Duration => Duration { nanos_: n.mul.capped(1000) };
+    pub fn Duration.millis(n: u64) -> Duration => Duration { nanos_: n.mul.capped(1000000) };
+    pub fn Duration.minutes(n: u64) -> Duration => Duration { nanos_: n.mul.capped(60000000000) };
+    pub fn Duration.hours(n: u64) -> Duration => Duration { nanos_: n.mul.capped(3600000000000) };
+    // 0 for a negative or NaN number, the largest duration for a too big one.
+    pub fn Duration.seconds(x: f64) -> Duration {
+        if !(x > 0.0) { return Duration { nanos_: 0 }; }
+        var n = x * 1000000000.0;
+        if n >= 18446744073709551615.0 { return Duration { nanos_: 18446744073709551615 }; }
+        return Duration { nanos_: as<u64>(n.round()) };
+    }
+    pub fn seconds(&self) -> f64 => as<f64>(self.nanos_) / 1000000000.0;
+    pub fn millis(&self) -> u64 => self.nanos_ / 1000000;
+    pub fn micros(&self) -> u64 => self.nanos_ / 1000;
+    pub fn nanos(&self) -> u64 => self.nanos_;
+}
+
+pub class Instant impl Copy {
+    at: u64;
+    pub fn ==(&self, other: &Instant) -> bool => self.at == other.at;
+    pub fn <(&self, other: &Instant) -> bool => self.at < other.at;
+    // `later - earlier`; 0 if it runs the wrong way.
+    pub fn -(&self, other: &Instant) -> Duration => Duration { nanos_: self.at.sub.capped(other.at) };
+    pub fn Instant.now() -> Instant => Instant { at: time_now_nanos() };
+    pub fn elapsed(&self) -> Duration => Duration { nanos_: time_now_nanos().sub.capped(self.at) };
+}
+
+pub class SystemTime impl Copy {
+    at: u64;
+    pub fn SystemTime.now() -> SystemTime => SystemTime { at: time_wall_nanos() };
+    // For `std.files` (`modified`): the other classes of std cannot see `at`. Not in the spec (docs/spec_issues.md).
+    pub fn SystemTime.from_1970(nanos: u64) -> SystemTime => SystemTime { at: nanos };
+    pub fn since_1970(&self) -> Duration => Duration { nanos_: self.at };
+}
+
+pub fn sleep(d: Duration) {
+    time_sleep_nanos(d.nanos_);
+}
+}

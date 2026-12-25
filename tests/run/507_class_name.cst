@@ -1,0 +1,46 @@
+// `class_name()` gives the name of the class of a value. Every class has it without writing it: std text declares the trait
+// `ClassName`, and each class takes it. It is the real class, also behind a parent or an `any`.
+class Plain { }
+open class Animal { }
+open class Dog inher Animal { }
+class Puppy inher Dog { }
+class Stack<T> { pub items: Vec<T>; }
+cat zoo {
+    pub class Lion { }
+}
+// A class that writes its own keeps its own.
+class Own {
+    pub fn class_name(&self) -> str => "mine";
+}
+class BadAge inher Error { }
+class Loud inher Error {
+    over fn message(&self) -> str => f"{.class_name()}!";
+}
+
+fn show(x: &impl ClassName) -> str => x.class_name();
+fn named<T impl ClassName>(x: &T) -> str => f"<{x.class_name()}>";
+
+fn main() {
+    // A class, a generic class, a class in a `cat`.
+    var stack = Stack<i32>(Vec[1]);
+    print(&Plain().class_name(), &stack.class_name(), &zoo.Lion().class_name());
+    // Each class in a family says its own name.
+    print(&Animal().class_name(), &Dog().class_name(), &Puppy().class_name());
+    // The real class, behind the parent.
+    var pets: Vec<Box<any Animal>> = [Box(Dog()), Box(Puppy()), Box(Animal())];
+    for pet in &pets {
+        print(&pet.class_name());
+    }
+    // As a bound, as `&impl`, as `any`.
+    print(&show(&Plain()), &show(&stack), &named(&Dog()), &named(&zoo.Lion()));
+    var things: Vec<Box<any ClassName>> = [Box(Plain()), Box(Puppy()), Box(zoo.Lion())];
+    for thing in &things {
+        print(&thing.class_name());
+    }
+    // Its own.
+    print(&Own().class_name(), &show(&Own()));
+    // `Error.message()` is written with it, so an error class says its name, and a class below can use it too.
+    print(&BadAge().message(), &BadAge().class_name(), &Error().class_name(), &Loud().message());
+    var held: Box<any Error> = Box(BadAge());
+    print(&held.message(), &held.class_name());
+}

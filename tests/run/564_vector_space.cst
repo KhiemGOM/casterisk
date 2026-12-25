@@ -1,0 +1,67 @@
+// `Scale`, `Module`, `VecSpace` and `InnerSpace` are real bounds, and `lerp` and `mean` build on them (section 5, "Algebra").
+class Vec2 impl Copy, Zero, Dot<f64> {
+    x: f64;
+    y: f64;
+
+    fn zero() -> Self => Vec2(0.0, 0.0);
+    fn +(&self, other: &Vec2) -> Vec2 => Vec2(.x + other.x, .y + other.y);
+    fn -(&self, other: &Vec2) -> Vec2 => Vec2(.x - other.x, .y - other.y);
+    fn *(&self, factor: f64) -> Vec2 => Vec2(.x * factor, .y * factor);
+    fn dot(&self, other: &Vec2) -> f64 => .x * other.x + .y * other.y;
+    fn as<str>(&self) -> str => f"({.x}, {.y})";
+}
+
+// The same with a borrow, and it is not copied.
+class Poly impl Zero {
+    parts: Vec<f64>;
+
+    fn zero() -> Self => Poly(Vec[]);
+    fn +(&self, other: &Poly) -> Poly {
+        mut parts: Vec<f64> = Vec[];
+        for i in 0..(.parts.len().max(other.parts.len())) {
+            parts.push(.parts.get(i).unwrap.or(0.0) + other.parts.get(i).unwrap.or(0.0));
+        }
+        Poly(parts)
+    }
+    fn -(&self, other: &Poly) -> Poly => self + &(other * -1.0);
+    fn *(&self, factor: &f64) -> Poly {
+        mut parts: Vec<f64> = Vec[];
+        for part in &.parts { parts.push(part * factor); }
+        Poly(parts)
+    }
+}
+
+// Whole numbers scale too: a `Module`, but no `VecSpace`.
+class Step impl Copy, Zero {
+    n: i32;
+
+    fn zero() -> Self => Step(0);
+    fn +(&self, other: &Step) -> Step => Step(.n + other.n);
+    fn -(&self, other: &Step) -> Step => Step(.n - other.n);
+    fn *(&self, times: i32) -> Step => Step(.n * times);
+}
+
+fn twice<F impl One impl Add, V impl Module<F>>(v: V) -> V => v * (F.one() + F.one());
+
+fn middle<V impl VecSpace<f64>>(a: V, b: V) -> V => (a + b) * 0.5;
+
+fn longer?<F impl Field impl Comparable, V impl InnerSpace<F>>(a: &V, b: &V) -> bool => a.dot(a) > b.dot(b);
+
+fn main() {
+    print(lerp(1.0, 5.0, 0.25));
+    print(lerp(Vec2(0.0, 0.0), Vec2(2.0, 4.0), 0.5));
+    print(lerp(Poly(Vec[1.0]), Poly(Vec[3.0, 8.0]), 0.5).parts);
+    print(middle(1.0, 2.0), middle(Vec2(0.0, 2.0), Vec2(4.0, 4.0)));
+    print(twice(Step(4)).n, twice(1.5), twice(3), twice(Vec2(1.0, 2.0)));
+    print(longer?(&Vec2(3.0, 4.0), &Vec2(1.0, 1.0)));
+
+    print(mean(&[1.0, 2.0, 4.0, 5.0]));
+    print(mean(&[7.5]));
+    print(mean(&Vec[1.0; 49]) == Some(1.0));
+    print(mean(&[Vec2(0.0, 0.0), Vec2(1.0, 2.0), Vec2(2.0, 1.0)]));
+    var none: Vec<f64> = Vec[];
+    print(mean(&none).none?());
+    var nowhere: Vec<Vec2> = Vec[];
+    print(mean(&nowhere).none?());
+    if var Some(middle) = mean(&[1.0, 2.0]) { print(middle); }
+}

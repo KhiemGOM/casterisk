@@ -1,0 +1,82 @@
+2 Some(21) Some(20)
+0 Some(1)
+2 true false
+["Ann", "Cy"] [25, 30] 55
+Ann
+Cy
+[1, 3] 3
+[("bob", 1)] [("bob", 1), ("cy", 2)]
+[[2]]
+5 7 7 1
+["Song Z", "Song A", "Song B", "Song C"] 4 Some("Song Z") Some("Song C")
+true ["Song C", "Song Z", "Song A", "Song B"]
+Some("Song B") None Some("Song C") false
+Song C
+Song Z
+Song A
+Some("Song A") Some("Song C") 1
+Some(35) Some(20) None 1
+None Some(30) 2
+None true
+Some(10) None 5 7
+true false
+1994 42
+I=1 V=5 X=10 L=50 C=100 D=500 M=1000 
+['I', 'V', 'X', 'L', 'C', 'D', 'M'] [1, 5, 10, 50, 100, 500, 1000]
+1666
+{"red": 3, "green": 5} 8
+{"ann": 6, "bob": 12}
+Some(12) 2
+yes Some("no")
+-2147483648 -2147483648 0
+Some(-2147483648) true true
+11 5 0 Some(("c", 7)) 3
+one! two? true true
+true false false false true true true
+4 5 [1] 5
+0 true 0
+{"Ann": 25, "Bo": 41, "Cy": 30, "Dee": 5} 4 41 true
+Ann 25
+Bo 41
+Cy 30
+Dee 5
+Some(("Ann", 25)) Some(("Dee", 5))
+Some(("Ann", 25)) 3
+[(3, "c"), (5, "e")] Some((5, "e")) Some((7, "g")) Some((3, "c"))
+{1: "a", 3: "c"} {5: "e", 7: "g"}
+Some((3, "c")) {1: "a"}
+true true false true
+{1, 4, 9} Some(1) Some(9) Some(9) [4, 9]
+[9] false Some(9)
+5 Some(1) false
+[1, 2, 3, 4, 5] [1, 2, 3, 4, 5]
+Some(1) 2 3
+Some("apple")
+Some("apple")
+None true
+3 Some(2)
+2 3
+1 5
+3 9
+[9, 9, 4, 1] 9 3
+Some("fig") ["pear", "banana"]
+Some(0.5)
+1 1 12 [10, 2] 12 12
+0 0 0 0
+{1, 1, 1, 3, 3, 7} 6 3 2 0 true false
+Some(1) Some(7) Some(3) Some(3) Some(3)
+[3, 3, 7]
+true 2 false
+2 3
+9
+Some(1) Some(7) {1}
+{1} {5, 5} 1 2
+{"a", "b", "b"} 3
+None 0 0 true
+None false
+true true true false 0 true
+[] [4, 4, 6]
+0 3
+{4, 4, 6} {} true
+0
+{(0, 5), (1, 2), (1, 2)} 2

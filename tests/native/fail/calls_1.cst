@@ -1,0 +1,56 @@
+// Mistakes of the kind "calls". Every marked line is an error, and no other line is.
+import std.files.*;
+
+// case: class_not_shown
+// A class has only what is written (section 5), a native one too: it has no `as<str>`, so it cannot be printed.
+native class BTree<K impl Comparable, V> {
+    pub fn BTree.new() -> BTree<K, V>;
+}
+
+fn case_class_not_shown() {
+    var t = BTree<i32, str>.new();
+    print(&t);    //~ no-method
+}
+
+// case: file_not_cloneable
+// A file cannot be copied: `File` holds a native class that says `fn clone => delete;`, so `.clone()` is refused (spec section 5).
+
+fn case_file_not_cloneable!() {
+    mut f = File.create!("never_made.txt");
+    var g = f.clone();    //~ no-method
+}
+
+// case: htable_own_class_wins
+// A program that writes its own `HTable` gets its own, as with `Heap`: here it has no `insert`.
+class HTable {
+    n: i32;
+}
+
+fn case_htable_own_class_wins() {
+    var t = HTable { n: 1 };
+    t.insert(1, 2);    //~ no-method
+}
+
+// case: ob_no_self
+// impl: C3b-1
+// A function in a block for `Result` takes `self` first.
+Result<T, E> {
+    pub fn lonely() -> bool { return true; }    //~ no-self
+}
+
+
+// case: vec_block_bad_receiver
+// A function in a block for `Vec` takes `self`.
+Vec<T> {
+    pub fn twice(n: i32) -> i32 => n * 2;    //~ no-self
+}
+
+
+// case: wrong_count
+native fn probe_add(a: i32, b: i32) -> i32;
+
+fn case_wrong_count() {
+    print(probe_add(1));    //~ missing-argument
+}
+
+fn main() { }

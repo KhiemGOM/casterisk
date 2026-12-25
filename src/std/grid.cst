@@ -1,0 +1,102 @@
+// Grid<T> of std, written in C* (docs/grid_plan.md, Plan G). Rows and columns in one flat list. The size never changes.
+// A position is a whole number of any type (a parameter named `pos...` of type `i64` takes any, see docs/deque_plan.md).
+class Grid<T> {
+    nrows: usize;
+    ncols: usize;
+    cells: Vec<T>;
+
+    pub const fn rows(&self) -> usize => self.nrows;
+    pub const fn cols(&self) -> usize => self.ncols;
+    // Where the position is in `cells`, or `None` outside the grid.
+    const fn slot(&self, r: usize, c: usize) -> Option<usize> {
+        if r >= self.nrows || c >= self.ncols { return None; }
+        trust { return Some(r * self.ncols + c); }
+    }
+    const fn outside(&self, r: usize, c: usize) -> str => f"the position ({r}, {c}) is outside the grid of {self.nrows} x {self.ncols}";
+    cat fn get {
+        pub const fn get(&self, r: usize, c: usize) -> Option<&T> {
+            if var Some(i) = .slot(r, c) {
+                trust { return self.cells.get(i); }
+            }
+            return None;
+        }
+        pub const fn &mut(&mut self, r: usize, c: usize) -> Option<&mut T> {
+            if var Some(i) = .slot(r, c) {
+                trust { return self.cells.get.&mut(i); }
+            }
+            return None;
+        }
+    }
+    // `g[r, c]`: the position must be inside, or it panics.
+    pub const fn []!(&self, r: usize, c: usize) -> &T {
+        if var Some(i) = .slot(r, c) {
+            trust { return self.cells.get(i).unwrap!(); }
+        }
+        var none: Option<&T> = None;
+        trust { return none.unwrap!(&.outside(r, c)); }
+    }
+    pub const fn []!(&mut self, r: usize, c: usize) -> &mut T {
+        if var Some(i) = .slot(r, c) {
+            trust { return self.cells.get.&mut(i).unwrap!(); }
+        }
+        var why = .outside(r, c);
+        var none: Option<&mut T> = None;
+        trust { return none.unwrap!(&why); }
+    }
+    // What the compiler writes for `g[r, c]` in a `for (r, c) in g.neighbors(..)` loop, where the position is inside (spec
+    // section 8): the same, with no mark. A class that writes these says that its `neighbors` gives positions inside only.
+    pub const fn $index_inside(&self, r: usize, c: usize) -> &T {
+        trust { return .get(r, c).unwrap!(); }
+    }
+    pub const fn $index_inside_mut(&mut self, r: usize, c: usize) -> &mut T {
+        trust { return .get.&mut(r, c).unwrap!(); }
+    }
+    // The positions around one that are inside the grid, row by row, also when the place itself is outside.
+    const fn around(&self, r: usize, c: usize, diagonal: bool) -> Vec<(usize, usize)> {
+        mut out: Vec<(usize, usize)> = Vec[];
+        for dr in -1i64..=1i64 {
+            for dc in -1i64..=1i64 {
+                if dr == 0 && dc == 0 { continue; }
+                if !diagonal && dr != 0 && dc != 0 { continue; }
+                mut nr = 0i64;
+                mut nc = 0i64;
+                trust { nr = r as i64 + dr; nc = c as i64 + dc; }
+                if nr >= 0 && nc >= 0 && nr < self.nrows as i64 && nc < self.ncols as i64 {
+                    out.push((nr as usize, nc as usize));
+                }
+            }
+        }
+        return out;
+    }
+    cat fn neighbors {
+        pub const fn neighbors(&self, r: usize, c: usize) -> Vec<(usize, usize)> => .around(r, c, false);
+        pub const fn diagonal(&self, r: usize, c: usize) -> Vec<(usize, usize)> => .around(r, c, true);
+    }
+    // The rows as lists of borrows, for show.
+    const fn row_lists(&self) -> Vec<Vec<&T>> {
+        mut out: Vec<Vec<&T>> = Vec[];
+        for r in 0..self.nrows {
+            mut row: Vec<&T> = Vec[];
+            for c in 0..self.ncols {
+                trust { row.push(&self.cells[r * self.ncols + c]); }
+            }
+            out.push(row);
+        }
+        return out;
+    }
+}
+
+Grid<T impl As<str>> {
+    const fn as<str>(&self) -> str {
+        var shown = .row_lists();
+        return f"{shown}";
+    }
+}
+
+Grid<T impl Clone> {
+    const fn clone => default;
+    // `Grid[value; rows; cols]`. The value is cloned as in `Vec[x; n]`, also when its class wrote no `fn clone`.
+    pub const fn [;](value: T, rows: usize, cols: usize) -> Grid<T> {
+        trust { return Grid { nrows: rows, ncols: cols, cells: Vec[value; rows * cols] }; }
+    }
+}

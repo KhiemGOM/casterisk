@@ -1,0 +1,364 @@
+// Mistakes of the kind "marks". Every marked line is an error, and no other line is.
+
+// case: cx_assert_local_name
+// The variable `n` is meant here, not the constant. So the check runs in the program, and it can panic.
+const n = 5;
+fn check(n: i64) {
+    assert!(n == 5);    //~ can-panic
+}
+fn case_cx_assert_local_name() { check(5); }
+
+// case: division_check_changed
+fn f(a: i32, b: i32) -> i32 {
+    mut d = b;
+    if d != 0 {
+        d -= 1;
+        return a / d;    //~ can-panic
+    }
+    0
+}
+
+fn case_division_check_changed() {
+    print(f(4, 2));
+}
+
+// case: division_check_else
+fn f2(a: i32, b: i32) -> i32 {
+    if b != 0 { 0 } else { a / b }    //~ can-panic
+}
+
+fn case_division_check_else() {
+    print(f2(4, 2));
+}
+
+// case: division_check_loop_change
+fn f3(a: i32, b: i32) -> i32 {
+    mut d = b;
+    mut total = 0;
+    while d != 0 {
+        d -= 2;
+        total += a / d;    //~ can-panic
+    }
+    total
+}
+
+fn case_division_check_loop_change() {
+    print(f3(10, 4));
+}
+
+// case: division_check_not_listed
+fn f4(a: i32, b: i32) -> i32 {
+    if b >= 1 { a / b } else { 0 }    //~ can-panic
+}
+
+fn case_division_check_not_listed() {
+    print(f4(4, 2));
+}
+
+// case: division_check_not_name
+fn f5(a: i32, pair: (i32, i32)) -> i32 {
+    if pair.1 != 0 { a / pair.1 } else { 0 }    //~ can-panic
+}
+
+fn case_division_check_not_name() {
+    print(f5(4, (1, 2)));
+}
+
+// case: division_check_or
+fn f6(a: i32, b: i32) -> bool => b != 0 || a % b == 0;    //~ can-panic
+
+fn case_division_check_or() {
+    print(f6(4, 2));
+}
+
+
+// case: grid_index_needs_mark
+fn case_grid_index_needs_mark() {
+    var g = Grid[0; 2; 2];
+    print(g[0, 0]);    //~ can-panic
+}
+
+// case: grid_neighbors_new_grid
+fn f7() -> i32 {
+    mut g = Grid[1; 3; 3];
+    mut total = 0;
+    for (r, c) in g.neighbors(1, 1) {
+        g = Grid[0; 1; 1];
+        total += g[r, c];    //~ can-panic
+    }
+    total
+}
+
+fn case_grid_neighbors_new_grid() {
+    print(f7());
+}
+
+// case: grid_neighbors_other_grid
+fn f22(g: &Grid<i32>, h: &Grid<i32>) -> i32 {
+    mut total = 0;
+    for (r, c) in g.neighbors(0, 0) {
+        total += h[r, c];    //~ can-panic
+    }
+    total
+}
+
+fn case_grid_neighbors_other_grid() {
+    var g = Grid[1; 2; 2];
+    print(f22(&g, &g));
+}
+
+// case: grid_get_mut_not_mutable
+fn case_grid_get_mut_not_mutable() {
+    var g = Grid[0; 2; 2];
+    var cell = g.get.&mut(0, 0);    //~ not-mutable
+}
+
+// case: grid_count_not_usize
+fn case_grid_count_not_usize() {
+    var n: i32 = 2;
+    var g = Grid[0; n; 2];    //~ type-mismatch
+}
+
+
+// case: index_after_push
+fn case_index_after_push() {
+    mut items = Vec[1, 2];
+    for i in 0..items.len() {
+        items.push(i);
+        print(items[i]);    //~ can-panic
+    }
+}
+
+// case: index_after_reborrow
+fn f8(items: &mut Vec<i32>) {
+    for i in 0..items.len() {
+        var r: &mut Vec<i32> = items;
+        r.pop();
+        print(items[i]);    //~ can-panic
+    }
+}
+
+fn case_index_after_reborrow() {
+    mut v = Vec[1, 2, 3];
+    f8(&mut v);
+}
+
+// case: index_const_too_big
+fn case_index_const_too_big() {
+    var cells = [1, 2, 3];
+    print(cells[5]);    //~ can-panic
+}
+
+// case: index_loop_var_mut
+fn total(items: &[i32]) -> i32 {
+    mut sum = 0;
+    for mut i in 0..items.len() {
+        sum += items[i];    //~ can-panic
+    }
+    sum
+}
+
+fn case_index_loop_var_mut() {
+    print(total(&[1, 2]));
+}
+
+// case: index_needs_mark
+fn pick(items: &[i32], i: usize) -> i32 {
+    items[i]    //~ can-panic
+}
+
+fn case_index_needs_mark() {
+    print(pick(&[1, 2], 0));
+}
+
+// case: index_moves_item
+fn case_index_moves_item!() {
+    var names: Vec<str> = Vec["a", "b"];
+    var n = names[0];    //~ needs-borrow
+}
+
+// case: index_text
+fn case_index_text!() {
+    var word = "abc";
+    print(word[0]);    //~ no-index
+}
+
+// case: index_wrong_type
+fn case_index_wrong_type!() {
+    var cells = [1, 2];
+    print(cells[true]);    //~ type-mismatch
+}
+
+
+// case: l_fixed_map_missing_key
+const ROMAN = ['I': 1, 'V': 5];
+
+fn case_l_fixed_map_missing_key() {
+    print(ROMAN['X']);    //~ bad-key
+}
+
+// case: l_fixed_map_same_key
+fn case_l_fixed_map_same_key() {
+    var m = ['a': 1, 'b': 2, 'a': 3];    //~ bad-key
+    print(m.len());
+}
+
+// case: l_assert_needs_mark
+fn case_l_assert_needs_mark() {
+    var n = 1;
+    assert!(n + 1 == 2);    //~ can-panic
+}
+
+// case: l_fixed_map_index_needs_mark
+const ROMAN2 = ['I': 1, 'V': 5];
+
+fn value(letter: char) -> i32 {
+    ROMAN2[letter]    //~ can-panic
+}
+
+fn case_l_fixed_map_index_needs_mark() {
+    print(value('I'));
+}
+
+// case: l_short_lambda_panics
+fn case_l_short_lambda_panics!() {
+    var nums = Vec[1, 2];
+    print(&nums.map(fn => 10 / it).collect());    //~ can-panic
+}
+
+// case: l_assert_without_mark
+fn case_l_assert_without_mark!() {
+    assert(1 + 1 == 2);    //~ missing-mark
+}
+
+// case: l_short_lambda_changes
+fn case_l_short_lambda_changes() {
+    var nums = Vec[1, 2];
+    mut total = 0;
+    print(&nums.map(fn => total += it).collect());    //~ needs-mut-fn
+}
+
+// case: l_nested_it
+fn case_l_nested_it() {
+    var nums = Vec[1, 2, 3];
+    print(&nums.map(fn => nums.filter(fn => it > 1).collect().len()).collect());    //~ nested-it
+}
+
+// case: l_fixed_map_insert
+fn case_l_fixed_map_insert() {
+    mut m = ['a': 1];
+    m.insert('b', 2);    //~ no-method
+}
+
+// case: l_ascii_pattern_not_ascii
+fn case_l_ascii_pattern_not_ascii() {
+    var line = a"x 1";
+    match &line {
+        f"chào {var rest}" => print(rest),    //~ not-ascii
+        else => print("no"),
+    }
+}
+
+// case: l_fixed_map_not_mutable
+fn case_l_fixed_map_not_mutable() {
+    var m = ['a': 1];
+    m['a'] = 2;    //~ not-mutable
+}
+
+// case: l_fixed_map_key_not_literal
+fn case_l_fixed_map_key_not_literal() {
+    var key = 'a';
+    var m = [key: 1];    //~ not-supported
+    print(m.len());
+}
+
+
+// case: lambda_can_panic
+fn case_lambda_can_panic!() {
+    var numbers = Vec[1, 2];
+    print(&numbers.map(fn(x) => 10 / x).collect());    //~ can-panic
+}
+
+// case: lambda_list_change_needs_mut
+fn each(items: &[i32], visit: mut fn(i32)) {
+    for x in items { visit(x); }
+}
+
+fn case_lambda_list_change_needs_mut() {
+    mut total = 0;
+    each(&[1, 2], fn(x; &mut total) => total += x);    //~ needs-mut-fn
+    print(total);
+}
+
+// case: lambda_needs_mut
+fn each2(items: &[i32], visit: mut fn(i32)) {
+    for x in items { visit(x); }
+}
+
+fn case_lambda_needs_mut() {
+    mut total = 0;
+    each2(&[1, 2], fn(x) => total += x);    //~ needs-mut-fn
+    print(total);
+}
+
+// case: lambda_push_needs_mut
+fn each3(items: &[i32], visit: mut fn(i32)) {
+    for x in items { visit(x); }
+}
+
+fn case_lambda_push_needs_mut() {
+    mut seen: Vec<i32> = Vec[];
+    each3(&[1, 2], fn(x) {
+        seen.push(x);    //~ needs-mut-fn
+    });
+    print(&seen);
+}
+
+// case: lambda_break_outside
+fn each4(items: &[i32], visit: mut fn(i32)) {
+    for x in items { visit(x); }
+}
+
+fn case_lambda_break_outside() {
+    for i in 0..3 {
+        each4(&[1], mut fn(x) {
+            break;    //~ no-such-loop
+        });
+    }
+}
+
+// case: lambda_list_nested_missing
+fn apply(x: i32, f: fn(i32) -> i32) -> i32 => f(x);
+
+fn case_lambda_list_nested_missing() {
+    var bonus = 10;
+    var extra = 1;
+    print(apply(1, fn(x; bonus) => apply(x, fn(y) => y + bonus + extra)));    //~ not-in-list
+}
+
+// case: lambda_list_entry_not_mut
+fn case_lambda_list_entry_not_mut() {
+    var count = 0;
+    var counter = mut fn(; count) {
+        count += 1;    //~ not-mutable
+        count
+    };
+    print(counter());
+}
+
+// case: lambda_list_borrow_of_entry
+fn case_lambda_list_borrow_of_entry() {
+    var nums = Vec[0, 1];
+    var name = "abc";
+    var out = nums.map(fn(x; name) => &name).collect();    //~ not-supported
+    print(out.len());
+}
+
+// case: lambda_wrong_arg_count
+fn apply2(x: i32, action: fn(i32) -> i32) -> i32 => action(x);
+
+fn case_lambda_wrong_arg_count() {
+    print(apply2(5, fn(x, y) => x));    //~ type-mismatch
+}
+
+fn main() { }

@@ -1,0 +1,128 @@
+// Long values: a value is checked once, however deep it stands. Each case has 30 of one thing, so the time must grow in a straight line.
+class P {
+    x: i32;
+    fn +(&self, other: &P) -> P => P { x: .x + other.x };
+    fn -(&self) -> P => P { x: -.x };
+    fn next(&self) -> P => P { x: .x + 1 };
+    fn plus(&self, other: &P) -> P => P { x: .x + other.x };
+    fn low!(&self) -> P => P { x: .x };
+}
+class Grid9 { cells: Vec<usize>; fn []!(&self, i: usize) -> &usize => &.cells[i]; }
+fn all<T impl Add>(a: T) -> T => a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a;
+fn two(x: i32) -> i32 => x + 1;
+fn two(x: &str) -> i32 => 0;
+fn kind(x: Vec<i32>) -> i32 => x.len() as i32 + 1;
+fn kind(f: fn() -> i32) -> i32 => f() + 2;
+fn kind(x: &str) -> i32 => 0;
+fn edit(v: &mut Vec<i32>) -> &mut Vec<i32> => v;
+fn book(n: i32) -> Map<str, i32> => Map["a": n];
+open class Beast { hp: i32; open fn say(&self) -> str => "a beast"; }
+class Cat9 inher Beast { over fn say(&self) -> str => "a cat"; }
+fn beast() -> Box<any Beast> => Box(Cat9 { Beast { hp: 9 }... });
+fn same<T>(x: T) -> T => x;
+fn go(f: fn() -> i32) -> i32 => f();
+fn run<T>(f: fn() -> T) -> T => f();
+// case: pluses_on_a_class
+fn pluses_on_a_class() {
+    var a = P { x: 1 }; var b = a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a; print(b.x);
+}
+// case: pluses_on_a_type_argument
+fn pluses_on_a_type_argument() {
+    print(all(1), all(0.5));
+}
+// case: chain_of_calls
+fn chain_of_calls() {
+    var a = P { x: 1 }; print(a.next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().next().x);
+}
+// case: chain_that_can_panic
+fn chain_that_can_panic!() {
+    var a = P { x: 1 }; print(a.low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().low!().x);
+}
+// case: minus_in_minus
+fn minus_in_minus() {
+    var a = P { x: 1 }; print((-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(-(a))))))))))))))))))))))))))))))).x);
+}
+// case: pluses_on_numbers
+fn pluses_on_numbers() {
+    var a = 1; print(1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1, a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a + a, 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 2.0 * 0.5);
+}
+// case: conditions
+fn conditions() {
+    var a = true; print(a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a && a, a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a || a);
+}
+// case: methods_of_text
+fn methods_of_text() {
+    var a = " x "; print(a.trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim().trim(), a.to.upper().trim().to.upper().trim().to.upper().trim().to.upper().trim().to.upper().trim().to.upper().trim().to.upper().trim().to.upper().trim().to.upper().trim().to.upper().trim().to.upper().trim().to.upper().trim().to.upper().trim().to.upper().trim().to.upper().trim());
+}
+// case: lazy_chain
+fn lazy_chain() {
+    var a = Vec[1, 2]; print(a.iter().map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).map(fn(x) => x + 1).sum());
+}
+// case: calls_in_calls
+fn calls_in_calls() {
+    print(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(two(1)))))))))))))))))))))))))))))), same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(same(1)))))))))))))))))))))))))))))));
+}
+// case: versions_and_operators
+fn versions_and_operators() {
+    print(two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + 1)))))))))))))))))))))))))))))));
+}
+// case: methods_in_arguments
+fn methods_in_arguments() {
+    var a = P { x: 1 }; print(a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a.plus(&a)))))))))))))))))))))))))))))).x);
+}
+// case: brackets_in_brackets
+fn brackets_in_brackets() {
+    var a = 1; print(((((((((((((((((((((((((((((((a + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1));
+}
+// case: items_in_items
+fn items_in_items!() {
+    var v: Vec<usize> = Vec[0, 1]; var g = Grid9 { cells: Vec[0, 1] }; print(v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[v[0]]]]]]]]]]]]]]]]]]]]]]]]]]]]]], g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[g[0]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]);
+}
+// case: lambdas_in_lambdas
+fn lambdas_in_lambdas() {
+    print(go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => go(fn() => 1)))))))))))))))))))), run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => run(fn() => 1)))))))))))))))))))));
+}
+// case: lists_and_options
+fn lists_and_options!() {
+    var a: i32 = Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(Some(7)))))))))))))))))))))))))))))).unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!().unwrap!(); print(a);
+}
+// case: hints_in_arguments
+fn hints_in_arguments() {
+    print(two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { two(if true { 1 } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }) } else { 2 }), kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[kind(Vec[1])])])])])])])])])])])])])])])])])])])])])])])])])])])])])]), kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => kind(fn() => 1)))))))))))))))))))));
+}
+// case: what_a_call_gives
+fn what_a_call_gives!() {
+    mut v = Vec[1, 2]; edit(&mut v)[0] = 5; edit(&mut v).push(6); print(&v); print(book(3).get("a"), book(4).get("a").unwrap.or(0) + 1);
+    print(beast().say(), beast().hp);
+}
+fn call9(f: fn(i32) -> i32) -> i32 => f(1);
+fn call9(f: fn(str) -> str) -> i32 => f("ab").len() as i32;
+fn call9(f: fn() -> i32) -> i32 => f() + 1;
+fn call9(f: fn() -> str) -> i32 => f().len() as i32;
+// case: versions_that_take_a_lambda
+// Two versions take a function with the same number of arguments, so each lambda is asked for its type.
+fn versions_that_take_a_lambda() {
+    print(call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => call9(fn() => 1)))))))))))))))))))))))))))))));
+    print(call9(fn(x0) => call9(fn(x1) => call9(fn(x2) => call9(fn(x3) => call9(fn(x4) => call9(fn(x5) => call9(fn(x6) => call9(fn(x7) => call9(fn(x8) => call9(fn(x9) => call9(fn(x10) => call9(fn(x11) => call9(fn(x12) => call9(fn(x13) => call9(fn(x14) => call9(fn(x15) => call9(fn(x16) => call9(fn(x17) => call9(fn(x18) => call9(fn(x19) => call9(fn(x20) => call9(fn(x21) => call9(fn(x22) => call9(fn(x23) => call9(fn(x24) => call9(fn(x25) => call9(fn(x26) => call9(fn(x27) => call9(fn(x28) => call9(fn(x29) => x29 + 1)))))))))))))))))))))))))))))), call9(fn(s) => f"{s}c"));
+}
+fn main!() {
+    print("== pluses_on_a_class"); pluses_on_a_class();
+    print("== pluses_on_a_type_argument"); pluses_on_a_type_argument();
+    print("== chain_of_calls"); chain_of_calls();
+    print("== chain_that_can_panic"); chain_that_can_panic!();
+    print("== minus_in_minus"); minus_in_minus();
+    print("== pluses_on_numbers"); pluses_on_numbers();
+    print("== conditions"); conditions();
+    print("== methods_of_text"); methods_of_text();
+    print("== lazy_chain"); lazy_chain();
+    print("== calls_in_calls"); calls_in_calls();
+    print("== versions_and_operators"); versions_and_operators();
+    print("== methods_in_arguments"); methods_in_arguments();
+    print("== brackets_in_brackets"); brackets_in_brackets();
+    print("== items_in_items"); items_in_items!();
+    print("== lambdas_in_lambdas"); lambdas_in_lambdas();
+    print("== lists_and_options"); lists_and_options!();
+    print("== hints_in_arguments"); hints_in_arguments();
+    print("== what_a_call_gives"); what_a_call_gives!();
+    print("== versions_that_take_a_lambda"); versions_that_take_a_lambda();
+}

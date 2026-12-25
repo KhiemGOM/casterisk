@@ -1,0 +1,336 @@
+// Classes. Each case prints its own lines, in the order of `main`.
+
+// case: open_methods
+// open fn, over fn and super (section 5, "Inheritance"): a parent's method that calls an open method runs the
+// real object's version, also when it is reached through super. Three levels.
+open class Entity {
+    pub name: str;
+
+    open fn attack(&self) -> i32 => 5;
+    open fn title(&self) -> str => f"{.name}";
+    fn describe(&self) -> str => f"{.title()} hits for {.attack()}";
+}
+
+open class Boss inher Entity {
+    pub phase: i32;
+
+    over fn attack(&self) -> i32 => super.attack() * .phase;
+    over fn title(&self) -> str => f"Boss {super.title()}";
+}
+
+class King inher Boss {
+    over fn attack(&self) -> i32 => super.attack() + 100;
+    fn report(&self) -> str => f"king: {super.describe()}";
+}
+
+fn open_methods_case() {
+    var e = Entity(f"Slime");
+    var b = Boss(f"Rex", 3);
+    var k = King(f"Arthur", 2);
+    print(e.describe());
+    print(b.describe());
+    print(k.describe());
+    print(k.report(), b.attack(), k.attack());
+}
+
+// case: unfinished_classes
+// Unfinished classes (section 5): a class that takes a trait and does not write all its methods. A child writes
+// them without over, the parent's methods call them, and the parent's constructor is used in a spread.
+trait Speaker {
+    fn sound(&self) -> str;
+}
+
+open class Animal impl Speaker {
+    pub name: str;
+
+    fn speak(&self) -> str => f"{.name} says {.sound()}";
+    fn twice(&self) -> str => f"{.speak()}, {.speak()}";
+}
+
+open class Dog inher Animal {
+    open fn sound(&self) -> str => f"woof";
+}
+
+class Puppy inher Dog {
+    over fn sound(&self) -> str => f"tiny {super.sound()}";
+}
+
+class Cat inher Animal {
+    lives: i32 = 9;
+
+    fn sound(&self) -> str => f"meow";
+}
+
+fn unfinished_classes_case() {
+    print(Dog(f"Rex").speak());
+    print(Puppy(f"Bit").twice());
+    var cat = Cat { Animal(f"Tom")... };
+    print(cat.speak(), cat.lives);
+}
+
+// case: box
+// Box<T> (section 13): one owner, on the heap. Fields and methods are reached through it, *b reads or changes
+// what it holds, printing shows what it holds, and a struct can hold a Box of itself through an Option.
+struct Node {
+    value: i32;
+    next: Option<Box<Node>>;
+}
+
+class Counter {
+    pub n: i32;
+
+    pub fn bump(&mut self) { .n += 1; }
+}
+
+fn total(list: Option<Box<Node>>) -> i32 {
+    match list {
+        var Some(node) => node.value + total(node.next),
+        None => 0,
+    }
+}
+
+fn box_case() {
+    mut b = Box(5);
+    *b += 2;
+    print(&b);
+    mut c = Box(Counter(1));
+    c.bump();
+    c.n += 10;
+    print(c.n);
+    var list = Some(Box(Node(1, Some(Box(Node(2, None))))));
+    print(total(list));
+    var s = Box(f"hi");
+    print(s.len(), &s);
+}
+
+// case: any
+// any (section 5): &any Entity, &mut any Entity and Box<any Entity> hold the class or any child. A child goes up
+// by itself where the type is known. Methods run the real object's version, fields of the named class can be
+// read, and Box<any Named> holds any class with the trait.
+trait Named {
+    fn label(&self) -> str;
+}
+
+open class Entity2 impl Named {
+    pub name: str;
+    pub hp: i32;
+
+    open fn attack(&self) -> i32 => 1;
+    fn hit(&mut self, damage: i32) { .hp -= damage; }
+    fn label(&self) -> str => f"entity {.name}";
+}
+
+open class Boss2 inher Entity2 {
+    pub phase: i32;
+
+    over fn attack(&self) -> i32 => 10 * .phase;
+    fn enrage(&mut self) { .phase += 1; }
+}
+
+class Slime inher Entity2 {
+    over fn attack(&self) -> i32 => 2;
+}
+
+class Rock impl Named {
+    fn label(&self) -> str => f"rock";
+}
+
+fn fight(a: &mut any Entity2, b: &any Entity2) {
+    a.hit(b.attack());
+}
+
+fn strongest(all: &[Box<any Entity2>]) -> str {
+    mut best = f"";
+    mut most = 0;
+    for e in all {
+        if e.attack() > most {
+            most = e.attack();
+            best = e.name.clone();
+        }
+    }
+    best
+}
+
+fn labels(things: &[Box<any Named>]) -> str {
+    mut out = f"";
+    for t in things {
+        out.push(&t.label());
+        out.push(";");
+    }
+    out
+}
+
+fn any_case() {
+    mut rex = Boss2(f"Rex", 50, 2);
+    mut goo = Slime(f"Goo", 20);
+    fight(&mut goo, &rex);
+    fight(&mut rex, &goo);
+    rex.enrage();
+    print(goo.hp, rex.hp, rex.attack());
+    var all: Vec<Box<any Entity2>> = [Box(rex), Box(goo), Box(Entity2(f"Bob", 5))];
+    print(strongest(&all), all.len());
+    var things: Vec<Box<any Named>> = [Box(Rock()), Box(Entity2(f"Tiny", 1))];
+    print(labels(&things));
+}
+
+// case: any_more
+// any, more: a field changed through &mut any, a parent's method that runs the real object's version through any,
+// &any Boss going up to &any Entity, and a borrowed Box<any Entity> where &any Entity is expected.
+open class Entity3 {
+    pub hp: i32;
+
+    open fn attack(&self) -> i32 => 1;
+    fn heal(&mut self) { .hp += .attack(); }
+}
+
+open class Boss3 inher Entity3 {
+    over fn attack(&self) -> i32 => 7;
+}
+
+fn weaken(e: &mut any Entity3) {
+    e.hp -= 3;
+    e.heal();
+}
+
+fn power(b: &any Boss3) -> i32 => total2(b) + b.attack();
+
+fn total2(e: &any Entity3) -> i32 => e.hp + e.attack();
+
+fn any_more_case() {
+    mut boss = Boss3(10);
+    weaken(&mut boss);
+    print(boss.hp, power(&boss));
+    mut kept: Box<any Entity3> = Box(Boss3(1));
+    kept.heal();
+    print(kept.hp, total2(&kept));
+}
+
+// case: going_down
+// Going down (section 5, "Going up and down"): if var with a type, a match on the class (with else), cast<&T>,
+// and taking a Box down, where the object stays yours when it is another class.
+open class Entity4 {
+    pub name: str;
+
+    open fn kind(&self) -> str => f"entity";
+}
+
+open class Boss4 inher Entity4 {
+    pub phase: i32;
+
+    over fn kind(&self) -> str => f"boss";
+    fn enrage(&mut self) { .phase += 1; }
+}
+
+class King2 inher Boss4 {
+    over fn kind(&self) -> str => f"king";
+}
+
+class Slime2 inher Entity4 {
+    pub size: i32;
+}
+
+fn describe(e: &any Entity4) -> str {
+    match e {
+        var k: &King2 => f"a king called {k.name}",
+        var b: &any Boss4 => f"a {b.kind()} in phase {b.phase}",
+        var s: &Slime2 => f"a slime of size {s.size}",
+        else => f"just {e.name}",
+    }
+}
+
+fn going_down_case() {
+    mut rex: Box<any Entity4> = Box(Boss4(f"Rex", 1));
+    if var b: &mut Boss4 = &mut rex {
+        b.enrage();
+    }
+    var goo: Box<any Entity4> = Box(Slime2(f"Goo", 3));
+    var art: Box<any Entity4> = Box(King2(f"Art", 2));
+    var bob: Box<any Entity4> = Box(Entity4(f"Bob"));
+    print(describe(&rex));
+    print(describe(&goo));
+    print(describe(&art));
+    print(describe(&bob));
+    var found = cast<&Boss4>(&rex);
+    var none = cast<&Slime2>(&art);
+    print(found.some?(), none.some?());
+    mut phases = 0;
+    mut others: Vec<Box<any Entity4>> = Vec[];
+    for e in Vec[rex, goo, art, bob] {
+        if var b: Box<Boss4> = e {
+            phases += b.phase;
+        } else {
+            others.push(e);
+        }
+    }
+    print(phases, others.len());
+}
+
+// case: delete
+// `=> delete` (section 5, "Default and delete"): the one-sided minus is forbidden, the two-sided one stays.
+class Count {
+    n: i32;
+
+    fn -(&self, other: &Count) -> Count => Count(.n - other.n);
+    fn -(&self) => delete;
+    fn clone(&self) => delete;
+    fn ==(&self, other: &Count) -> bool => .n == other.n;
+}
+
+fn delete_case!() {
+    var a = Count(5);
+    var b = Count(2);
+    var c = a - b;
+    print(c.n, c == Count(3), c != b);
+}
+
+// case: drop
+// `drop` (section 5, "Cleaning up"): it runs when the owner goes away, in the reverse order of the declarations,
+// the items of a Vec in order, a Box's content with the Box. `drop(x)` ends one early. A parent and a child both run,
+// the child's first.
+open class Base impl Drop {
+    name: str;
+
+    fn drop(&mut self) {
+        print(f"drop parent {.name}");
+    }
+}
+
+class Child inher Base impl Drop {
+    fn drop(&mut self) {
+        print(f"drop child {.name}");
+    }
+}
+
+class Guard impl Drop {
+    name: str;
+
+    fn drop(&mut self) {
+        print(f"drop {.name}");
+    }
+}
+
+fn drop_case() {
+    var a = Guard(f"a");
+    {
+        var b = Guard(f"b");
+        print(f"inner");
+    }
+    var c = Guard(f"c");
+    drop(c);
+    print(f"after c");
+    var kid = Child(f"kid");
+    var boxed = Box(Guard(f"boxed"));
+    var list = Vec[Guard(f"x"), Guard(f"y")];
+    print(f"end");
+}
+
+fn main!() {
+    open_methods_case();
+    unfinished_classes_case();
+    box_case();
+    any_case();
+    any_more_case();
+    going_down_case();
+    delete_case!();
+    drop_case();
+}

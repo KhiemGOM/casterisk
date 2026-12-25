@@ -1,0 +1,65 @@
+// LB13b: writing a file piece by piece, reading it with a Reader, file.read.lines and file.embed (library.md
+// section 8).
+import std.files.*;
+import std.process.*;
+
+// Without close() the rest is still written when the file is dropped.
+fn leave!(p: &str) {
+    mut late = File.create!(p);
+    print("written at the end", to: &mut late);
+}
+
+fn main!() {
+    var dir = path.join(env.temp_folder(), "cstar_lb13_writing");
+    if file.folder?(&dir) {
+        folder.remove.all!(&dir);
+    }
+    folder.create!(&dir);
+    var scores = path.join(&dir, "scores.txt");
+    mut out = File.create!(&scores);
+    for (name, score) in Vec[("ann", 7), ("bob", 12)] {
+        print(&name, score, to: &mut out);
+    }
+    print("end", to: &mut out);
+    out.close!();
+    print(file.read!(&scores).len());
+
+    mut input = Reader(File.open!(&scores));
+    var who = input.read!<str>();
+    var points = input.read!<i32>();
+    print(&who, points + 1, &input.read.line!());
+    for line in input.read.lines() {
+        print("line:", &line);
+    }
+
+    mut count = 0;
+    for line in file.read.lines!(&scores) {
+        count += line.len();
+    }
+    print(count);
+
+    match File.open(path.join(&dir, "missing.txt")) {
+        Ok(_) => print("found?"),
+        Err(NotFound(_)) => print("not found"),
+        var Err(e) => print(&e),
+    }
+    mut reading = File.open!(&scores);
+    print("x", to: &mut reading);
+    match reading.close() {
+        Ok(_) => print("closed?"),
+        Err(_) => print("kept the error"),
+    }
+
+    var late = path.join(&dir, "late.txt");
+    leave!(&late);
+    print(file.read!(&late).len());
+    mut again = File.create!(&scores);
+    print("new", to: &mut again);
+    again.close!();
+    print(file.read!(&scores).len());
+
+    var level = file.embed("198_level.txt");
+    print(&level, level.len());
+    folder.remove.all!(&dir);
+    print(file.folder?(&dir));
+}

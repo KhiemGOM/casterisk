@@ -1,0 +1,340 @@
+// Std modules. Each case prints its own lines, in the order of `main`.
+import std.files.*;
+import std.math.*;
+import std.process.*;
+import std.random.*;
+import std.thread.*;
+import std.time.*;
+
+// case: shared
+// Shared<T> and Weak<T> (spec section 13, program 11 "With shared objects"): several names for one object,
+// checked while running.
+class Unit {
+    pub name: str;
+    pub hp: i32;
+    pub power: i32;
+    pub target: Weak<Unit>;
+}
+
+fn turn!(unit: &Shared<Unit>) {
+    var me = unit.edit!();
+    var Some(target) = me.target.open() else { return; };
+    var enemy = target.edit!();
+    enemy.hp -= me.power;
+    me.hp += me.power / 2;
+}
+
+fn aim!(unit: &Shared<Unit>, at: &Shared<Unit>) {
+    var me = unit.edit!();
+    me.target = at.weak();
+}
+
+fn bump!(unit: &Shared<Unit>) {
+    var me = unit.edit!();
+    me.hp += 1;
+}
+
+fn heal(unit: &Shared<Unit>, by: i32) {
+    if var Some(me) = unit.edit() {
+        me.hp += by;
+    }
+}
+
+fn busy!(unit: &Shared<Unit>) {
+    var reading = unit.look!();
+    match unit.edit() {
+        Some(_) => print("free"),
+        None => print("busy"),
+    }
+    print(reading.hp);
+}
+
+fn lost() -> Weak<Unit> {
+    var temp = Shared(Unit("Tmp", 1, 1, Weak()));
+    temp.weak()
+}
+
+fn shared_case!() {
+    var ann = Shared(Unit("Ann", 20, 6, Weak()));
+    var bob = Shared(Unit("Bob", 10, 4, Weak()));
+    aim!(&ann, &bob);
+    aim!(&bob, &ann);
+    turn!(&ann);
+    turn!(&bob);
+    print(ann.look!().hp, bob.look!().hp);
+    var again = ann.share();
+    bump!(&again);
+    print(ann.look!().hp);
+    heal(&bob, 5);
+    print(bob.look!().hp);
+    busy!(&ann);
+    match lost().open() {
+        Some(_) => print("still there?"),
+        None => print("gone"),
+    }
+    var maybe = bob.look();
+    match maybe {
+        var Some(unit) => print(&unit.name),
+        None => print("busy"),
+    }
+}
+
+// case: scoped_threads
+// LB14b: threads that borrow (thread.scope), Lock and Atomic, and next.within (library.md section 11).
+
+fn scoped_threads_case!() {
+    var counter = Atomic(0);
+    var totals: Lock<Vec<i32>> = Lock(Vec[]);
+    var nums = Vec[1, 2, 3, 4, 5, 6];
+    thread.scope(fn!(s) {
+        for i in 0..3 {
+            s.spawn(fn(; var sum = nums[i * 2] + nums[i * 2 + 1], &counter, &totals) {
+                counter.add(1);
+                totals.edit().push(sum);
+            });
+        }
+    });
+    print(counter.get());
+    mut sums = totals.look().clone();
+    sums.sort();
+    print(&sums);
+    print(counter.swap(10), counter.max(5), counter.min(2), counter.sub(1), counter.get());
+    print(counter.update(fn(v) => v * 7), counter.get());
+    var (send, receive) = channel<i32>();
+    send.send(4);
+    print(receive.next.within(Duration.millis(10)), receive.next.within(Duration.millis(10)));
+}
+
+// case: worker_pool
+// A worker pool: three threads take jobs from one queue. The queue is a Receiver inside a Lock, so every
+// worker can use it (library.md section 11).
+
+fn worker_pool_case!() {
+    var (jobs, queue) = channel<i32>();
+    var (done, results) = channel<i32>();
+    for n in 1..=6 {
+        jobs.send(n);
+    }
+    drop(jobs);
+    var shared = Lock(queue);
+    thread.scope(fn(s) {
+        for _ in 0..3 {
+            s.spawn(fn(; &shared, var out = done.clone()) {
+                while var Some(n) = shared.edit().next() {
+                    out.send(n * n);
+                }
+            });
+        }
+    });
+    drop(done);
+    mut got: Vec<i32> = Vec[];
+    for x in results {
+        got.push(x);
+    }
+    got.sort();
+    print(&got);
+}
+
+// case: scoped_join
+// s.spawn gives a Job, as Rust's scoped spawn gives a handle: join() gives what the thread gave.
+
+fn scoped_join_case!() {
+    var nums = Vec[1, 2, 3, 4, 5, 6];
+    thread.scope(fn!(s) {
+        var a = s.spawn(fn(; &nums) => nums.len());
+        var b = s.spawn(fn(; &nums) => nums.len() * 10);
+        var c = s.spawn(fn(; var name = "ann") => name);
+        print(a.join!(), b.join!());
+        print(c.join());
+    });
+    print("done");
+}
+
+// case: command_spawn
+// LB12c: Command(...).spawn() starts a program and goes on; wait() and kill() are on the Child.
+
+fn command_spawn_case!() {
+    mut child = Command("rustc").args(["--no-such-flag"]).spawn!();
+    print("started");
+    print(child.wait!());
+    match child.kill() {
+        Ok(_) => print("killed"),
+        Err(_) => print("kill failed"),
+    }
+    match Command("cstar_no_such_program").spawn() {
+        Ok(_) => print("found?"),
+        var Err(NotFound(name)) => print("not found:", &name),
+        Err(_) => print("other error"),
+    }
+}
+
+// case: rng64
+// Rng64 (library.md section 13): mt19937_64. The numbers are those of g++ 11.4 for the same seed.
+
+fn rng64_case!() {
+    mut rng = Rng64(42);
+    var a = rng.next();
+    var b = rng.next();
+    var c = rng.next();
+    print(a, b, c);
+    var d1 = rng.int!(1..=6);
+    var d2 = rng.int!(1..=6);
+    var d3 = rng.int!(0..=1000000007);
+    print(d1, d2, d3);
+    var big = rng.int!(0..=1000000000000i64);
+    var full = rng.int!(0..=u64.MAX);
+    print(big, full);
+    var f1 = rng.float(0.0..1.0);
+    var f2 = rng.float(0.0..1.0);
+    print((f1 * 1e15) as i64, (f2 * 1e15) as i64);
+    var n1 = rng.normal(0.0, 1.0);
+    var n2 = rng.normal(0.0, 1.0);
+    var n3 = rng.normal(0.0, 1.0);
+    print((n1 * 1e12) as i64, (n2 * 1e12) as i64, (n3 * 1e12) as i64);
+    var e1 = rng.exponential(2.0);
+    print((e1 * 1e12) as i64);
+    mut bits = "";
+    for _ in 0..8 {
+        if rng.bool(0.3) { bits.push('1'); } else { bits.push('0'); }
+    }
+    print(&bits);
+    var items = Vec[0, 1, 2, 3, 4];
+    mut picks: Vec<i32> = Vec[];
+    for _ in 0..6 {
+        var Some(item) = rng.pick(&items) else { return; };
+        picks.push(item.clone());
+    }
+    print(&picks);
+    mut other = Rng64(7);
+    print(other.next(), other.seed());
+    mut nums = Vec[1, 2, 3, 4, 5, 6, 7, 8];
+    nums.shuffle(&mut other);
+    nums.sort();
+    print(&nums);
+    print(nums.sample(3, &mut other).len());
+}
+
+// case: graphemes
+// C3: len.graphemes() and split.graphemes(). Texts that are made of more than one letter but look like one.
+fn graphemes_case() {
+    var nfc = "chào";
+    print(nfc.len(), nfc.len.graphemes());
+    var nfd = "chào";
+    print(nfd.len(), nfd.len.graphemes());
+    var viet = "tiếng";
+    print(viet.len(), viet.len.graphemes());
+    var family = "👨‍👩‍👧";
+    print(family.len(), family.len.graphemes());
+    var flags = "🇻🇳🇺🇸";
+    print(flags.len(), flags.len.graphemes());
+    var crlf = "a\r\nb";
+    print(crlf.len(), crlf.len.graphemes());
+    var lfcr = "\n\r";
+    print(lfcr.len(), lfcr.len.graphemes());
+    var hangul = "한";
+    print(hangul.len(), hangul.len.graphemes());
+    var hangul_nfc = "한국";
+    print(hangul_nfc.len(), hangul_nfc.len.graphemes());
+    var thumb = "👍🏽";
+    print(thumb.len(), thumb.len.graphemes());
+    var keycap = "1️⃣";
+    print(keycap.len(), keycap.len.graphemes());
+    var lonely = "́";
+    print(lonely.len(), lonely.len.graphemes());
+    var empty = "";
+    print(empty.len.graphemes());
+    var ascii_only = "hello";
+    print(ascii_only.len.graphemes());
+    for piece in nfd.split.graphemes() { print(piece.len()); }
+}
+
+// case: file_lines_kept
+// The lines of `file.read.lines` are a value: keep them in a variable, then loop (before, only a `for` over the call worked).
+
+fn file_lines_kept_case!() {
+    var dir = path.join(env.temp_folder(), "cstar_lines_kept");
+    if file.folder?(&dir) { folder.remove.all!(&dir); }
+    folder.create!(&dir);
+    var p = path.join(&dir, "a.txt");
+    file.write!(&p, "one\ntwo\nthree\n");
+    mut lines = file.read.lines!(&p);
+    var first = lines.next();
+    print(&first);
+    mut rest = 0;
+    for line in lines { rest += line.len(); }
+    print(rest);
+    folder.remove.all!(&dir);
+}
+
+// case: file_in_class
+// A `File` is a value like any other: a field of a class, written through `print(..., to:)`, closed at the end.
+
+class Log {
+    out: File;
+    count: i32;
+    fn say(&mut self, text: &str) {
+        print(text, to: &mut self.out);
+        self.count += 1;
+    }
+}
+
+fn file_in_class_case!() {
+    var dir = path.join(env.temp_folder(), "cstar_file_in_class");
+    if file.folder?(&dir) { folder.remove.all!(&dir); }
+    folder.create!(&dir);
+    var p = path.join(&dir, "log.txt");
+    mut log = Log { out: File.create!(&p), count: 0 };
+    log.say("start");
+    log.say("stop");
+    print(log.count);
+    log.out.close!();
+    print(&file.read!(&p));
+    match File.create(&dir) { Ok(_) => print("made?"), Err(_) => print("a folder is no file") }
+    folder.remove.all!(&dir);
+}
+
+// case: trig_more
+// P1: asin, acos, sinh, cosh, tanh (library.md section 6), checked against known values and one identity.
+
+fn near(a: f64, b: f64) -> bool => (a - b).abs() < 1e-12;
+
+fn trig_more_case() {
+    print(near(0.5.asin(), 0.5235987755982989));
+    print(near(0.5.acos(), 1.0471975511965979));
+    print(near(1.0.sinh(), 1.1752011936438014));
+    print(near(1.0.cosh(), 1.5430806348152437));
+    print(near(1.0.tanh(), 0.7615941559557649));
+    print(near(1.0.cosh() * 1.0.cosh() - 1.0.sinh() * 1.0.sinh(), 1.0));
+    print(0.0.sinh() == 0.0, 0.0.tanh() == 0.0, 1.0.acos() == 0.0);
+    print(2.0.asin().nan?(), 2.0.acos().nan?());
+}
+
+// case: file_bytes_modified
+// P1: file.read.bytes, file.modified, path.absolute (library.md section 8).
+fn file_bytes_modified_case!() {
+    var name = path.join(env.temp_folder(), "cstar_t382.txt");
+    file.write!(&name, "hello");
+    var bytes = file.read.bytes!(&name);
+    print(bytes.len());
+    print(bytes[0]);
+    var when = file.modified!(&name);
+    print(path.name(&name).unwrap!());
+    print(path.absolute!(&name) == name);
+    file.remove!(&name);
+    print(file.exists?(&name));
+    print(file.read.bytes(&name).err?());
+}
+
+fn main!() {
+    shared_case!();
+    scoped_threads_case!();
+    worker_pool_case!();
+    scoped_join_case!();
+    command_spawn_case!();
+    rng64_case!();
+    graphemes_case();
+    file_lines_kept_case!();
+    file_in_class_case!();
+    trig_more_case();
+    file_bytes_modified_case!();
+}

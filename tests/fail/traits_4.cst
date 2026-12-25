@@ -1,0 +1,102 @@
+// Mistakes of the kind "traits". Every marked line is an error, and no other line is.
+
+// case: nz_own_zero_no_sum
+// `sum` asks for the `Zero` of the library. A `Zero` of the program is another trait, so the class does not have it.
+trait Zero { fn nothing() -> Self; }
+class V impl Zero {
+    pub x: i32;
+    fn nothing() -> Self => V { x: 0 };
+    fn +(&self, o: &V) -> V => V { x: self.x + o.x };
+}
+fn case_nz_own_zero_no_sum() {
+    var vs = [V { x: 1 }, V { x: 2 }];
+    print(vs.sum().x, V.nothing().x);  //~ missing-trait
+}
+
+// case: ov_over_specific_wrong
+// `over` goes only on a version that takes fewer types than the other one (sections 3 and 6).
+trait Eats<T> { fn eat(&self, food: &T) -> str; }
+trait Pairs<A, B> { fn pair(&self, a: &A, b: &B) -> str; }
+
+// Without `over`.
+class A<T> impl Eats<T>, Eats<i32> {    //~ overlap
+    one: T;
+    fn eat(&self, food: &T) -> str => "own";
+    fn eat(&self, food: &i32) -> str => "number";    //~ overlap
+}
+
+// `over` on the wrong one.
+class B<T> {
+    one: T;
+    over fn eat(&self, food: &T) -> str => "own";    //~ nothing-to-override
+    fn eat(&self, food: &i32) -> str => "number";    //~ overlap
+}
+
+// Each is more specific in one place.
+class C<T> {
+    one: T;
+    fn pair(&self, a: &T, b: &i32) -> str => "left";
+    over fn pair(&self, a: &i32, b: &T) -> str => "right";    //~ overlap
+}
+
+// It replaces nothing: no parent has it, and no other version is less specific.
+class D { over fn run(&self) -> i32 => 1; }    //~ nothing-to-override
+class E<T> {
+    one: T;
+    fn eat(&self, food: &str) -> str => "text";
+    over fn eat(&self, food: &i32) -> str => "number";    //~ nothing-to-override
+}
+
+
+// case: over_none_fits
+class Plain {
+    pub id: i32;
+}
+fn f<T impl Comparable>(x: &T) -> i32 => 1;
+over fn f<T impl Comparable impl Zero>(x: &T) -> i32 => 2;
+fn case_over_none_fits() { print(f(&Plain(1))); }    //~ missing-trait
+
+// case: over_no_partner
+over fn f2<T impl Comparable>(x: &T) -> i32 => 1;    //~ nothing-to-override
+fn case_over_no_partner() { }
+
+// case: over_general_marked
+fn f3<T impl Comparable>(x: &T) -> i32 => 1;
+over fn f3<T>(x: &T) -> i32 => 0;    //~ overlap
+fn case_over_general_marked() { }
+
+// case: over_missing_mark
+fn f4<T>(x: &T) -> i32 => 0;
+fn f4<T impl Comparable>(x: &T) -> i32 => 1;    //~ overlap
+fn case_over_missing_mark() { }
+
+// case: over_not_for_conversion
+fn f5(x: i32) -> i32 => 1;
+over fn f5(x: &i32) -> i32 => 2;    //~ overlap
+fn case_over_not_for_conversion() { }
+
+// case: over_same_bounds
+fn f6<T impl Comparable>(x: &T) -> i32 => 1;
+over fn f6<T impl Comparable>(x: &T) -> i32 => 2;    //~ overlap
+fn case_over_same_bounds() { }
+
+// case: over_sibling
+fn f7<T impl Comparable>(x: &T) -> i32 => 1;
+fn f7<T impl Zero>(x: &T) -> i32 => 2;    //~ overlap
+fn case_over_sibling() { }
+
+// case: over_adds_mark
+// An `over fn` may drop the `!` but never add one: the parent promised not to panic (spec section 6, issue 59).
+open class A2 { open fn run(&self) { } }
+class B2 inher A2 { over fn run!(&self) { } }    //~ wrong-mark
+fn case_over_adds_mark() { }
+
+
+// case: pb_part_missing
+// A trait that builds on another one, on a type that has the other one nowhere (docs/core_sig_plan.md, C26).
+trait Named { fn name(&self) -> str; }
+trait Labelled impl Named { fn label(&self) -> str => self.name(); }
+i32 impl Labelled { }    //~ missing-method
+bool impl Named { fn name(&self) -> str => "b"; }
+
+fn main() { }

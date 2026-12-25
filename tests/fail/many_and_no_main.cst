@@ -1,0 +1,2 @@
+// A program without main, and one more mistake.    //~ no-main
+fn helper() -> i32 => true;    //~ type-mismatch

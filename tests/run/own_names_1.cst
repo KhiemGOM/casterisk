@@ -1,0 +1,153 @@
+// Own names. Each case prints its own lines, in the order of `main`.
+
+// case: spot_in_own_class
+// A class may hold a spot of its own kind (program 11: `target: Option<Spot<Unit>>`). Comparing the class must
+// not walk through the spot into the class again.
+class Unit {
+    name: str;
+    target: Option<Spot<Unit>> = None;
+}
+
+fn spot_in_own_class_case() {
+    mut units: Pool<Unit> = Pool();
+    var a = units.insert(Unit("a", None));
+    units.insert(Unit("b", Some(a)));
+    print(units.len());
+}
+
+// case: ds_own_name
+// No import of std.ds: the program's own UnionFind is the only one.
+class UnionFind {
+    pub;
+    n: i32;
+    fn UnionFind(n: i32) -> UnionFind => default;
+    fn double(&self) -> i32 => .n * 2;
+}
+
+fn ds_own_name_case() {
+    var u = UnionFind(21);
+    print(u.double());
+}
+
+// case: user_class_named_deque
+// A class of your own named `Deque` wins over the one of std, as `Heap` does.
+class Deque {
+    items: Vec<i32>;
+
+    pub fn Deque.new() -> Deque {
+        return Deque { items: Vec[] };
+    }
+    pub fn add(&mut self, x: i32) {
+        self.items.push(x);
+    }
+    pub fn total(&self) -> i32 {
+        mut sum = 0;
+        for x in &self.items { sum += *x; }
+        return sum;
+    }
+}
+
+fn user_class_named_deque_case!() {
+    mut d = Deque.new();
+    d.add(4);
+    d.add(5);
+    print(d.total());
+}
+
+// case: own_trait_library_name
+// GB5 S1 (library traits are declarations)
+// A program may write its own trait with the name of a library one. Then the name means the trait of the program.
+trait Comparable { fn rank(&self) -> i32; }
+class Deg impl Comparable { d: i32; fn rank(&self) -> i32 => .d; }
+fn r<T impl Comparable>(a: &T) -> i32 => a.rank();
+fn own_trait_library_name_case() {
+    print(r(&Deg(4)));
+}
+
+// case: own_trait_as_name
+// GB5 S2 (Unwrap, As and Cast are declarations)
+// A program may give the name of a library trait to a trait of its own. Then the name is the program's.
+trait As<T> { fn turn(&self) -> T; }
+trait Unwrap<T> { fn open(&self) -> T; }
+
+class A impl As<i32>, Unwrap<str> {
+    n: i32;
+    fn turn(&self) -> i32 => .n;
+    fn open(&self) -> str => f"n{.n}";
+}
+
+fn go<X impl As<i32>>(x: &X) -> i32 => x.turn();
+fn name<X impl Unwrap<str>>(x: &X) -> str => x.open();
+
+fn own_trait_as_name_case() {
+    print(go(&A(4)), name(&A(5)));
+}
+
+// case: own_trait_iterator_name
+// GB5 S3 (Iterator is a declaration)
+// A program may give the name `Iterator` to a trait of its own. Then a bound and a header mean the program's trait.
+trait Iterator<T> { fn peek(&self) -> T; }
+
+class One impl Iterator<i32> {
+    n: i32;
+    fn peek(&self) -> i32 => .n;
+}
+
+fn look<P impl Iterator<i32>>(p: &P) -> i32 => p.peek();
+
+fn own_trait_iterator_name_case() {
+    print(look(&One(6)));
+}
+
+// case: own_trait_drop_name
+// GB5 S4 (Drop is a declaration)
+// A program may give the name `Drop` to a trait of its own. Then a header and a bound mean the program's trait.
+trait Drop { fn close(&self) -> i32; }
+class Door impl Drop { n: i32; fn close(&self) -> i32 => .n; }
+fn shut<T impl Drop>(x: &T) -> i32 => x.close();
+fn own_trait_drop_name_case() { print(shut(&Door(3))); }
+
+// case: own_trait_has_name
+// GB5 S5
+// A trait of the program may be called `Has`. Then it is the program's trait, with its own function.
+trait Has<T> { fn holds(&self, item: &T) -> bool; }
+class Evens impl Has<i32> {
+    pub top: i32;
+    fn holds(&self, item: &i32) -> bool => item % 2 == 0 && item <= .top;
+}
+fn check<C impl Has<i32>>(c: &C, x: i32) -> bool => c.holds(&x);
+fn own_trait_has_name_case() {
+    var e = Evens { top: 10 };
+    print(check(&e, 4));
+    print(check(&e, 5));
+}
+
+// case: own_class_beside_library_class
+// A class of the program with the name of a library class, while the library class is still at work behind it.
+class Map {
+    pub size: i32;
+    fn describe(&self) -> str => f"my map of {self.size}";
+}
+class Deque2 {
+    pub n: i32;
+}
+fn own_class_beside_library_class_case() {
+    var mine = Map { size: 3 };
+    var words = ["a", "b", "a"];
+    var seen = words.counts();
+    mut set: Set<i32> = Set[4, 5, 6];
+    print(mine.describe(), seen.len(), set.len(), Deque2 { n: 2 }.n);
+    print(mine.class_name(), seen.class_name());
+}
+
+fn main!() {
+    spot_in_own_class_case();
+    ds_own_name_case();
+    user_class_named_deque_case!();
+    own_trait_library_name_case();
+    own_trait_as_name_case();
+    own_trait_iterator_name_case();
+    own_trait_drop_name_case();
+    own_trait_has_name_case();
+    own_class_beside_library_class_case();
+}

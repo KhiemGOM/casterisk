@@ -1,0 +1,27 @@
+// Speed gate for Plan M (M4), the built-in Map. Same work as gate_cmap.cst.
+fn main() {
+    // numbers: insert, has, get, remove
+    mut m: Map<u64, u64> = Map();
+    mut i = 0u64;
+    while i < 500000 { m.insert((i * 7919) % 1000003, i); i += 1; }
+    mut hits = 0u64;
+    i = 0;
+    while i < 1000000 { if m.has?(&i) { hits += 1; } i += 1; }
+    mut sum = 0u64;
+    i = 0;
+    while i < 1000000 { if var Some(v) = m.get(i) { sum += v; } i += 1; }
+    i = 0;
+    while i < 200000 { m.remove(i); i += 1; }
+    print(m.len(), hits, sum);
+    // text keys: count words with entry
+    mut words: Map<str, u64> = Map();
+    mut n = 0u64;
+    while n < 400000 {
+        var w = f"w{n % 5000}";
+        words.entry(w).and_modify(fn(c) => c += 1).or_insert(1);
+        n += 1;
+    }
+    mut total = 0u64;
+    for (k, v) in &words { total += v; }
+    print(words.len(), total);
+}

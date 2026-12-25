@@ -1,0 +1,156 @@
+// Generics. Each case prints its own lines, in the order of `main`.
+
+// case: syn_with_args
+// `Mod<7> syn Num;` names a type that has its type arguments filled in (spec section 4, "Aliases").
+class Mod<const n: i64> impl Copy {
+    pub v: i64;
+    pub fn Mod(v: i64) => Mod { v: (v % n + n) % n };
+    fn +(&self, other: &Self) -> Self => Mod(.v + other.v);
+}
+
+Mod<7> syn Num;
+
+class Box2<T impl Copy> impl Copy {
+    pub item: T;
+    fn Box2(item: T) => default;
+}
+
+Box2<i32> syn IntBox;
+
+fn twice(x: &Num) -> Num => x + x;
+
+fn syn_with_args_case() {
+    var a = Num(5);
+    var b: Num = Num(4);
+    print((a + b).v);
+    print(twice(&a).v);
+    var box1 = IntBox(3);
+    print(box1.item);
+}
+
+// case: generic_methods
+// C1: a method with its own type arguments, on a class and on a generic class.
+class Bag {
+    n: i64;
+
+    fn Bag(n: i64) => default;
+    fn put<T impl Copy>(&self, x: T) -> T => x;
+    fn pair<T impl Add impl Copy>(&mut self, a: T, b: T) -> T {
+        .n += 1;
+        return a + b;
+    }
+    cat fn more {
+        pub fn twice<T impl Add impl Copy>(&self, a: T) -> T => a + a;
+    }
+}
+
+class Pile<T impl Copy> {
+    items: Vec<T>;
+
+    fn Pile(items: Vec<T>) => default;
+    fn map_to<U impl Copy>(&self, f: fn(T) -> U) -> Vec<U> {
+        mut out: Vec<U> = Vec[];
+        for x in &.items { out.push(f(x)); }
+        return out;
+    }
+    fn with<U impl Copy>(&self, extra: U) -> (T, U) => (trust { .items[0] }, extra);
+}
+
+fn generic_methods_case() {
+    mut b = Bag(1);
+    print(b.put(5), b.put(2.5), b.put(true));
+    print(b.pair(1, 2), b.pair(1.5, 2.0));
+    print(b.n);
+    print(b.more.twice(21), b.more.twice(0.25));
+
+    var p: Pile<i32> = Pile((0..3).map(fn(i) => i + 1).collect());
+    var halves = p.map_to(fn(x) => x as f64 * 0.5);
+    print(halves.len(), trust { halves[2] });
+    var texts = p.map_to(fn(x) => x > 1);
+    print(trust { texts[0] }, trust { texts[2] });
+    var both = p.with(7i64);
+    print(both.0, both.1);
+}
+
+// case: generic_alias
+// C2: a type alias with type arguments. `Names<i32>` is `Map<str, i32>`; an alias is not a new type.
+Map<str, T> syn Names<T>;
+Vec<Vec<T>> syn Table<T>;
+(T, T) syn Twin<T>;
+Option<T> syn Maybe<T>;
+(K, V) syn Entry<K, V>;
+i32 syn Plain<T>;
+
+pub cat shop {
+    pub Vec<T> syn Basket<T>;
+}
+
+fn count(m: &Names<i32>) -> usize => m.len();
+fn show(m: Maybe<i32>) -> i32 {
+    match m {
+        var Some(n) => return n,
+        None => return -1,
+    }
+}
+fn swap(p: Twin<i32>) -> Twin<i32> => (p.1, p.0);
+fn first(items: shop.Basket<i32>) -> i32 => trust { items[0] };
+
+fn generic_alias_case() {
+    var m: Names<i32> = ["a": 1, "b": 2];
+    var plain: Map<str, i32> = ["c": 3];
+    print(count(&m), count(&plain));
+    var t: Table<i32> = Vec[Vec[1, 2], Vec[3]];
+    print(t.len(), trust { t[0][1] });
+    print(swap((1, 2)));
+    var found: Maybe<i32> = Some(5);
+    var none: Maybe<i32> = None;
+    print(show(found), show(none));
+    var e: Entry<str, i64> = ("k", 9);
+    print(e.0, e.1);
+    var p: Plain<str> = 4;
+    print(p);
+    var inner: Names<Table<i32>> = ["x": Vec[Vec[7]]];
+    print(inner.len());
+    var b: shop.Basket<i32> = Vec[4, 5];
+    print(first(b));
+}
+
+// case: types_always_visible
+// A type is visible everywhere, also inside a `cat` without `pub`. What a type lets you do is private or `pub`.
+cat game {
+    class Boss {
+        hp: i32 = 10;
+        pub fn Boss() => default;
+        pub fn hp(&self) -> i32 => .hp;
+    }
+    union Mood {
+        Calm,
+        Angry(i32),
+    }
+    trait Named { fn name(&self) -> str; }
+    i32 syn Level;
+    pub fn make() -> Boss => Boss();
+    pub fn mood(angry: bool) -> Mood => if angry { Mood.Angry(3) } else { Mood.Calm };
+}
+
+fn show2(b: &game.Boss) { print(b.hp()); }
+
+fn types_always_visible_case() {
+    var b = game.make();
+    show2(&b);
+    var c = game.Boss();
+    show2(&c);
+    var level: game.Level = 4;
+    print(level);
+    match game.mood(true) {
+        game.Mood.Angry(var n) => print(n),
+        game.Mood.Calm => print(0),
+    }
+}
+
+fn main() {
+    syn_with_args_case();
+    generic_methods_case();
+    generic_alias_case();
+    types_always_visible_case();
+}

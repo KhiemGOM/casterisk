@@ -1,0 +1,348 @@
+// Classes. Each case prints its own lines, in the order of `main`.
+
+// case: many_lines
+// Buffered output: many lines, in order.
+fn many_lines_case() {
+    mut total = 0;
+    for i in 0..20000 {
+        total += i;
+        if i % 5000 == 0 { print(i, total); }
+    }
+    print("done", total);
+}
+
+// case: default_args
+// Named and default arguments (section 3).
+fn connect(host: &str, port: i32 = 80, retries: i32 = 3) -> str => f"{host}:{port} x{retries}";
+
+// A default may use the arguments before it.
+fn window(width: i32, height: i32 = width, area: i32 = width * height) -> (i32, i32, i32) => (width, height, area);
+
+// A default is made fresh on every call.
+fn with_one(start: Vec<i32> = Vec[]) -> Vec<i32> {
+    mut list = start;
+    list.push(1);
+    list
+}
+
+fn shout(text: &str, loud?: bool = false) -> str => if loud? { text.to.upper() } else { text.to.lower() };
+
+// A default that would panic is fine inside `trust`.
+fn first_or(items: &[i32], fallback: i32 = trust { Vec[7][0] }) -> i32 => items.first().unwrap.or(fallback);
+
+// A borrow that is given back comes through a call with a default.
+fn pick(items: &[str], at: usize = 0) -> Option<&str> => items.get(at);
+
+fn order(label: str) -> i32 {
+    print(&label, end: " ");
+    1
+}
+
+fn three(a: i32, b: i32 = 2, c: i32 = 3) -> i32 => a * 100 + b * 10 + c;
+
+fn default_args_case() {
+    var host = "example";
+    print(connect(&host));
+    print(connect(&host, 8080));
+    print(connect(&host, retries: 5));
+    print(connect(&host, retries: 1, port: 21));
+    print(connect(host: "a", port: 1, retries: 2));
+    print(window(4), window(4, 2), window(2, area: 9));
+    print(&with_one(), &with_one(), &with_one(Vec[5]));
+    print(shout("Hi"), shout("Hi", loud?: true));
+    var empty: Vec<i32> = Vec[];
+    print(first_or(&empty), first_or(&[3]), first_or(&empty, fallback: 9));
+    var words = Vec["a", "b"];
+    print(pick(&words), pick(&words, at: 1));
+    // Named arguments run in the order they are written.
+    print(three(order("x"), c: order("c"), b: order("b")));
+    print(three(1, c: 9));
+}
+
+// case: structs
+// struct (section 5): only data. Building one, reading and changing fields, ==, <, copying, clone, printing,
+// and using one as a key.
+struct Point { x: i32; y: i32; }
+struct Edge { to: usize; cost: i64 = 1; }
+struct Named { name: str; score: f64; }
+
+fn shifted(p: Point, dx: i32) -> Point => Point(p.x + dx, p.y);
+
+fn structs_case() {
+    var a = Point(1, 2);
+    var b = Point { x: 1, y: 2 };
+    mut c = Point(y: 5, x: 0);
+    c.x = 3;
+    print(a == b, a != c, a < c, c.x, c.y);
+    print(a);
+    var d = shifted(a, 10);
+    print(d, a);
+    var seen = Set[a, b, c];
+    print(seen.len(), seen.has?(&c));
+    var x = 7;
+    var y = 8;
+    print(Point { x, y }, Edge(to: 2), Edge(3, 9));
+    var n = Named(f"ann", 2.5);
+    mut m = n.clone();
+    m.score += 1.0;
+    print(&n, &m);
+}
+
+// case: structs_more
+// A struct in a cat, used by its path; a struct inside a struct; changing a field through &mut; sorting a list of structs.
+cat geo {
+    pub struct Point { x: i32; y: i32; }
+    pub fn origin() -> Point => Point(0, 0);
+}
+
+struct Segment { from: geo.Point; to: geo.Point; label: str = f"seg"; }
+
+fn move_right(p: &mut geo.Point, by: i32) {
+    p.x += by;
+}
+
+fn structs_more_case!() {
+    mut p = geo.origin();
+    move_right(&mut p, 4);
+    var s = Segment(from: p, to: geo.Point(1, 1));
+    print(&s, s.from.x, s.label.len());
+    mut list = Vec[geo.Point(3, 1), geo.Point(1, 2), geo.Point(1, 1)];
+    list.sort();
+    print(&list, list[0] < list[1]);
+    if p == geo.Point(4, 0) {
+        print("same");
+    }
+}
+
+// case: classes
+// Classes (section 5): fields with values, methods with &self, &mut self and self, .x and .f() inside,
+// functions without self, constructors with => default and with a body, Boss { ... }, a spread, and the free
+// constructor of a class without one.
+class Counter {
+    count: i32 = 0;
+    step: i32;
+
+    fn Counter(step: i32) => default;
+    fn by_ten() -> Counter => Counter(10);
+    fn add(&mut self) {
+        .count += .step;
+    }
+    fn twice(&mut self) {
+        .add();
+        .add();
+    }
+    fn value(&self) -> i32 => .count;
+    fn into_value(self) -> i32 => .count;
+}
+
+class Boss {
+    pub name: str;
+    hp: i32 = 60;
+    phase: i32 = 1;
+
+    fn Boss(name: str) => default;
+    fn weak(name: str) -> Boss => Boss { name, hp: 30 };
+    fn hit(&mut self, damage: i32) {
+        .hp = max(.hp - damage, 0);
+    }
+    fn dead?(&self) -> bool => .hp <= 0;
+    fn health(&self) -> i32 => .hp;
+    fn healed(&self, by: i32) -> Boss => Boss { name: .name.clone(), hp: .hp + by, phase: .phase };
+    fn reset(self) -> Boss => Boss { self..., hp: 60 };
+}
+
+class Point2 {
+    x: i32;
+    y: i32;
+
+    fn sum(&self) -> i32 => .x + .y;
+}
+
+fn classes_case() {
+    mut c = Counter(3);
+    c.add();
+    c.twice();
+    print(c.value(), Counter.by_ten().value());
+    var total = c.into_value();
+    print(total);
+    mut b = Boss(f"Rex");
+    b.hit(25);
+    mut w = Boss.weak(f"Tim");
+    w.hit(40);
+    print(b.health(), w.health(), w.dead?(), &b.name);
+    var r = w.reset();
+    print(r.health(), r.dead?(), &r.name);
+    var h = b.healed(5);
+    print(h.health(), Point2(1, 2).sum());
+}
+
+// case: classes_more
+// A class in a cat used from outside: pub constructor and methods, a private method called from a pub one, a method on a list item, a method and a field with the same name.
+cat game {
+    pub class Boss {
+        pub name: str;
+        hp: i32 = 60;
+        pub fn Boss(name: str) => default;
+        pub fn hit(&mut self, damage: i32) {
+            .hp -= damage;
+            .check();
+        }
+        fn check(&mut self) {
+            if .hp < 0 {
+                .hp = 0;
+            }
+        }
+        pub fn hp(&self) -> i32 => .hp;
+    }
+    pub fn peek(b: &Boss) -> i32 => b.hp;
+}
+
+fn classes_more_case!() {
+    mut bosses = Vec[game.Boss(f"a"), game.Boss(f"b")];
+    bosses[0].hit(70);
+    for b in &bosses {
+        print(&b.name, b.hp(), game.peek(b));
+    }
+}
+
+// case: inheritance
+// Inheritance (section 5, "Inheritance"): a child has its parent's fields and methods. A private field is seen
+// only in the parent's cat, a prot one also in a child anywhere. Constructors are not inherited: a child is
+// built with its own, with { } and the parent's fields, or from an object of the parent or of the class.
+cat game2 {
+    pub open class Entity {
+        pub name: str;
+        hp: i32;
+        prot level: i32 = 1;
+
+        pub fn Entity(name: str, hp: i32) => Entity { name, hp };
+        pub fn health(&self) -> i32 => .hp;
+        pub fn hit(&mut self, damage: i32) { .hp -= damage; }
+        prot fn power(&self) -> i32 => .level * 10;
+    }
+
+    pub open class Slime inher Entity {
+        pub size: i32;
+
+        pub fn Slime(size: i32) => Slime { name: f"slime", hp: size * 5, size };
+        pub fn split(&mut self) {
+            .size -= 1;
+            .hp = .size * 5;
+        }
+    }
+}
+
+class Boss2 inher game2.Entity {
+    phase: i32 = 1;
+
+    fn Boss2(name: str) => Boss2 { game2.Entity(name, 60)..., phase: 2 };
+    fn attack(&self) -> i32 => .power() * .phase + .level;
+    fn rage(&mut self) {
+        .hit(10);
+        .level += 1;
+    }
+}
+
+class KingSlime inher game2.Slime {
+    crown: bool;
+}
+
+fn inheritance_case() {
+    mut boss = Boss2(f"Rex");
+    boss.hit(5);
+    boss.rage();
+    print(boss.name, boss.health(), boss.attack());
+    mut slime = game2.Slime(4);
+    slime.hit(3);
+    slime.split();
+    print(slime.name, slime.health(), slime.size);
+    var king = KingSlime { game2.Slime(8)..., crown: true };
+    print(king.name, king.size, king.health(), king.crown);
+    var other = Boss2 { boss..., phase: 3 };
+    print(other.attack(), other.name);
+}
+
+// case: inheritance_more
+// Inheritance over three levels: a method of the grandparent on a child, fields of each level, the free
+// constructor with the parents' fields first, a field value of the child, and children in a list.
+open class A {
+    pub x: i32;
+
+    pub fn bump(&mut self) { .x += 1; }
+    pub fn get(&self) -> i32 => .x;
+}
+
+open class B inher A {
+    pub y: i32;
+
+    pub fn both(&self) -> i32 => .x + .y;
+}
+
+class C inher B {
+    pub z: i32 = 7;
+
+    pub fn all(&self) -> i32 => .both() + .z + .get();
+}
+
+fn grow(c: &mut C) {
+    c.bump();
+    c.x += 10;
+}
+
+fn inheritance_more_case() {
+    mut first = C(1, 2, 3);
+    mut second = C { x: 5, y: 6 };
+    grow(&mut first);
+    grow(&mut second);
+    var cs = Vec[first, second];
+    for c in &cs {
+        print(c.all(), c.get(), c.z);
+    }
+    var b = B(4, 4);
+    print(b.both(), b.get());
+}
+
+// case: inheritance_build
+// Building and changing a child: inherited fields in any order and with their own values, a parent's method that
+// takes self or &mut self, a spread of the class itself with a parent's field written, and a spread from two levels up.
+open class A2 {
+    pub name: str;
+    pub hp: i32 = 10;
+
+    pub fn rename(&mut self, to: str) { .name = to; }
+    pub fn take(self) -> str => .name;
+}
+
+open class B2 inher A2 {
+    pub tags: Vec<str>;
+
+    pub fn tag(&mut self, t: str) { .tags.push(t); }
+}
+
+class C2 inher B2 {
+    pub level: i32;
+}
+
+fn inheritance_build_case!() {
+    mut c = C2 { level: 3, tags: Vec[], name: f"c" };
+    c.rename(f"cc");
+    c.tag(f"x");
+    c.hp += 5;
+    c.name.push("!");
+    var d = C2 { c..., hp: 1, level: 9 };
+    var e = C2 { B2 { A2(f"a", 2)..., tags: Vec[f"t"] }..., level: 4 };
+    print(d.name, d.hp, d.level, d.tags.len(), e.name, e.hp, e.tags[0], e.level);
+    print(e.take());
+}
+
+fn main!() {
+    many_lines_case();
+    default_args_case();
+    structs_case();
+    structs_more_case!();
+    classes_case();
+    classes_more_case!();
+    inheritance_case();
+    inheritance_more_case();
+    inheritance_build_case!();
+}

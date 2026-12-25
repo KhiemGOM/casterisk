@@ -1,0 +1,207 @@
+// Conversions. Each case prints its own lines, in the order of `main`.
+
+// case: from_arguments
+// `-> &T from a | b` says which arguments a result borrows from (spec section 13).
+class Words {
+    sep: str;
+    // With `self`, the result comes from `self` when nothing is written. Here it comes from the argument.
+    fn head(&self, text: &str) -> &str from text => text.cut.prefix(&.sep).unwrap.or(text);
+    fn either(&self, text: &str, own: bool) -> &str from self | text { if own { return &.sep; } return text; }
+}
+fn longer(a: &str, b: &str) -> &str from a | b { if a.len() >= b.len() { return a; } return b; }
+fn pick_first(names: &[str], tries: &mut i32) -> Option<&str> from names { *tries += 1; return names.first(); }
+fn larger<T impl Comparable>(a: &T, b: &T, why: &str) -> &T from a | b { print(why); if a < b { return b; } return a; }
+fn room!<T>(out: &mut Vec<T>, spare: &mut Vec<T>) -> &mut T from out | spare { if out.empty?() { return &mut spare[0]; } return &mut out[0]; }
+fn kept(words: &Words) -> &str {
+    var text = f">x";
+    // The result of `either` would borrow from `text` too, but the one of `head` with a literal does not borrow from `text`.
+    print(words.head(&text));
+    return words.head(">long");
+}
+
+fn from_arguments_case!() {
+    print(longer("ab", "c"));
+    mut tries = 0;
+    var names = Vec[f"ann", f"bob"];
+    var first = pick_first(&names, &mut tries);
+    // `tries` is free again, because `first` does not borrow from it.
+    tries += 1;
+    print(first, tries);
+    var three = 3;
+    var four = 4;
+    print(larger(&three, &four, "why"));
+    mut empty: Vec<i32> = Vec[];
+    mut full = Vec[1];
+    *room!(&mut empty, &mut full) += 5;
+    print(&full);
+    var words = Words(">");
+    print(kept(&words), words.either("t", true), words.either("t", false));
+}
+
+// case: shown_in_text
+// What `print` can show, `f"..."` can show too.
+class Written {
+    a: i32;
+
+    fn as<str>(&self) -> str => f"<{.a}>";
+}
+
+class Usual {
+    a: i32;
+
+    fn as<str> => default;
+}
+
+struct Point {
+    x: i32;
+}
+
+fn shown_in_text_case() {
+    var w = Written(1);
+    var u = Usual(2);
+    var p = Point { x: 3 };
+    print(&w, f"{&w}", f"{w}", f"{Some(&w)}");
+    print(&u, f"{u}");
+    print(&p, f"{p}");
+}
+
+// case: as_after_a_sign
+// `as` is looser than a sign in front, as in Rust: `-x as u8` is `(-x) as u8`, and `*r as i64` is `(*r) as i64`.
+fn opened(r: &i32) -> i64 => *r as i64 + 1;
+
+fn opened_any<T impl Integer>(r: &T) -> i64 => *r as i64;
+
+fn as_after_a_sign_case() {
+    var x = 5;
+    var u: u8 = 5;
+    var no = false;
+    print(-x as f64, -2.75 as i32, - -x as i64);
+    print(-x as u8, -(u as i32), -3 as i64 * 2);
+    print(!no as i32, opened(&x), opened_any(&u));
+    print(2 * x as i64, -x as i64 as f64);
+}
+
+// case: i32_to_usize
+// `as` works between all number types (Draft 0.24). A negative number to unsigned wraps around.
+fn i32_to_usize_case() {
+    var n: i32 = 7;
+    var index = n as usize;
+    print(index);
+    var m: i32 = -1;
+    print(m as usize, m as u8);
+    print(true as i32, false as i32, 'a' as i32);
+}
+
+// case: lossy_cast
+// `as` to a smaller whole number type wraps around (Draft 0.24).
+fn lossy_cast_case() {
+    var big: i64 = 5;
+    var small = big as i32;
+    print(small);
+    var huge: i64 = 3000000000;
+    print(huge as i32, huge as u8);
+}
+
+// case: shift_cast_float_to_int
+// `as` from a decimal to a whole number cuts the fraction off, stops at the largest value, and gives 0 for NaN.
+fn shift_cast_float_to_int_case() {
+    var x = 2.7;
+    var y = x as i32;
+    print(y);
+    var neg = -2.7;
+    var huge = 100000000000000000000.0;
+    var nan = 0.0 / 0.0;
+    print(neg as i32, huge as i32, nan as i32, -1.5 as u8);
+    var whole: i64 = 9007199254740993;
+    print(whole as f64 == 9007199254740992.0);
+}
+
+// case: usize_to_i32
+// `as` from `usize` to `i32` (Draft 0.24): fine for the length of a list.
+fn usize_to_i32_case() {
+    var items: usize = 7;
+    var small = items as i32;
+    print(small);
+    var v = Vec[4, 5, 6];
+    var last = v.len() as i32 - 1;
+    print(last);
+}
+
+// case: cast
+// `cast<T>(x)` is the checked conversion: a `Result` with `OutOfRange` when the number does not fit exactly.
+fn index_of(n: i32) -> Result<usize, OutOfRange> {
+    var i = cast<usize>(n)^;
+    Ok(i * 2)
+}
+
+fn cast_case!() {
+    var big: i64 = 3000000000;
+    print(cast<i32>(big), cast<u32>(big), cast<u8>(255), cast<u8>(256));
+    print(cast<i32>(5.0), cast<i32>(2.7), cast<usize>(-1), cast<i32>(0.0 / 0.0));
+    var n: i64 = 40;
+    print(n.cast<i32>(), cast!<i32>(n) + 2);
+    print(index_of(3), index_of(-3));
+    match cast<i8>(1000) {
+        Ok(var v) => print("fits", v),
+        Err(var e) => print("does not fit:", e),
+    }
+    var r: Result<i32, OutOfRange> = Err(OutOfRange);
+    print(r);
+}
+
+// case: borrows_as_values
+// A borrow of a number stands in for the number (section 2), also for an `&mut` entry of a lambda.
+fn run(f: mut fn(i32) -> i32) -> i32 => f(5);
+
+fn borrows_as_values_case() {
+    mut c = 1;
+    mut f = mut fn(; &mut c) {
+        c += 1;
+        print(c + 1, c > 1);
+        var y = c * 2;
+        var z: i32 = c;
+        print(y, z);
+    };
+    f();
+    mut n = 10;
+    print(run(mut fn(x; &mut n) { n += x; n }));
+    mut m = 3;
+    var r = &mut m;
+    var x: i32 = r;
+    mut v: Vec<i32> = Vec[];
+    v.push(r);
+    print(x, &v);
+}
+
+// case: as_str_and_slices
+// A number `as str`, slices kept in variables, and ranges with an open end.
+fn as_str_and_slices_case!() {
+    var n = 42;
+    var text = n as str;
+    print(&text, text.len(), &(2.5 as str), &(5.0 as str), &(true as str), &('x' as str), &(-3 as str));
+    print(&(0..4).map(fn(i) => i as str).collect().join("-"));
+    var words = ["a", "b", "c", "d"];
+    var rest = words.get(1..);
+    print(rest, words.get(..2), words.get(5..), words.get(1..3));
+    var tail = &words[2..];
+    var head = &words[..1];
+    print(tail, head, &words[1..3], tail.len());
+    var nums = Vec[1, 2, 3];
+    var Some(more) = nums.get(1..) else { return; };
+    print(&more, more.len());
+    var code = a"hello";
+    print(&code[1..], code.get(..2));
+}
+
+fn main!() {
+    from_arguments_case!();
+    shown_in_text_case();
+    as_after_a_sign_case();
+    i32_to_usize_case();
+    lossy_cast_case();
+    shift_cast_float_to_int_case();
+    usize_to_i32_case();
+    cast_case!();
+    borrows_as_values_case();
+    as_str_and_slices_case!();
+}

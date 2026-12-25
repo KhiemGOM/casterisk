@@ -1,0 +1,23 @@
+// A test may return a `Result`, so `^` works inside. An error is a failed test.
+fn parse(text: &str) -> Result<i32, str> {
+    match text.cast<i32>() {
+        Ok(var n) => Ok(n),
+        Err(_) => Err(f"`{text}` is not a number"),
+    }
+}
+
+test fn reads_a_number() -> Result<void, str> {
+    var n = parse("12")^;
+    assert!(n == 12);
+    Ok()
+}
+
+test fn bad_number() -> Result<void, str> {
+    var n = parse("x")^;
+    assert!(n == 0);
+    Ok()
+}
+
+fn main() {
+    print(parse("1"));
+}

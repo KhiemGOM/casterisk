@@ -1,0 +1,60 @@
+30 30
+31
+one one
+one 7 one
+one!
+Counter(counts: {"x": 1})
+Counter(counts: {})
+3 3
+203
+9 9
+0
+0 true None None None None None
+[1, 2, 3] 3 false
+Some(1) Some(3) Some(1) Some(3) None
+Some(3) Some(1) [2]
+Some(2) None true
+[23, 22, 21, 20, 4, 5, 10, 11, 12, 13, 14, 15] 12
+Some(23) Some(15) Some(5) None None
+72 Some(229) Some(139) Some(200) Some(4) Some(3)
+11222
+["a", "b", "c"] Some("a") Some("c")
+Some("a") Some("c") Some("b") None
+0 true None
+Some(3) None
+[2, 3, 8, 1, 9, 5]
+[1, 2, 3, 5, 8, 9]
+[9, 8, 5, 3, 2, 1]
+[2, 1, 9, 8, 5, 3]
+Some(1) None [2, 9, 8, 5, 3]
+[2, 3]
+[2] 1
+[7]
+[1, 2, 1]
+[4, 3, 2, 1]
+[1, 2, 3, 4]
+[8, 1, 9, 2] 4
+[2, 1, 9, 8]
+[1, 2, 8, 9]
+[9, 8, 2, 1]
+[1, 9, 8, 2]
+[1, 9, 8, 2]
+Some(1) Some(2) [9, 8]
+[6, 9, 8, 6]
+[9, 8]
+[9, 8]
+[9]
+[4]
+[] None
+Err(OutOfRange)
+[1] Ok() Err(OutOfRange)
+0 true
+Err(OutOfRange)
+[2, 3, 4, 5, 7] 5
+2 30 5
+2 30 4 5 7 
+[3, 31, 5, 6, 8]
+[3, 31, 5, 6, 8] [0, 31, 5, 6, 8, 9]
+["a", "b"]
+53
+[]

@@ -1,0 +1,320 @@
+// Traits. Each case prints its own lines, in the order of `main`.
+
+// case: new_copy_twin
+// `sort()` changes the list, `sort~()` gives a new one (section 5, "The mark `~`"). `sorted` is another name for `sort~`.
+class Deck {
+    cards: Vec<i32>;
+
+    fn sort(&mut self) { .cards.sort(); }
+    fn sort~ => default;
+    fn cut(&mut self, at: usize, times: usize = 1) { for _ in 0..times { .cards.rotate(at as isize); } }
+    fn cut~ => default;
+    fn clone => default;
+}
+
+// Written by hand: only one part changes.
+class Score {
+    points: i32;
+
+    fn double(&mut self) { .points *= 2; }
+    fn double~(&self) -> Self => Score(.points * 2);
+    double~ syn doubled;
+}
+
+class Pair<T impl Clone> {
+    a: T;
+    b: T;
+
+    fn swap(&mut self) { var a = .a.clone(); .a = .b.clone(); .b = a; }
+    fn swap~ => default;
+    fn clone => default;
+}
+
+// Several versions, and one that can panic.
+class Row impl Copy {
+    n: i32;
+
+    fn add(&mut self, by: i32) { .n += by; }
+    fn add(&mut self, by: bool) { if by { .n += 100; } }
+    fn add~ => default;
+    fn set!(&mut self, n: i32) { assert!(n > 0, "only above zero"); .n = n; }
+    fn set~! => default;
+}
+
+trait Turns {
+    fn turn~(&self) -> Self;
+}
+
+class Card impl Turns, Copy {
+    up: bool;
+    fn turn~(&self) -> Self => Card(!.up);
+}
+
+fn turned<T impl Turns>(x: &T) -> T => x.turn~();
+
+fn new_copy_twin_case!() {
+    var deck = Deck(Vec[3, 1, 2]);
+    print(deck.sort~().cards, deck.cards);
+    print(deck.cut~(1).cards, deck.cut~(1, times: 2).cards, deck.cards);
+    mut own = deck.sort~();
+    own.cards.push(9);
+    print(own.cards, deck.cards.len());
+
+    var score = Score(4);
+    print(score.double~().points, score.doubled().points, score.points);
+    var pair = Pair("a", "b");
+    print(pair.swap~().a, pair.a);
+    var row = Row(1);
+    print(row.add~(5).n, row.add~(true).n, row.set~!(7).n, row.n);
+    print(turned(&Card(true)).up);
+
+    var nums = Vec[3, 1, 2];
+    print(nums.sort~(), nums.sorted(), nums.sort~(desc?: true), &nums);
+    print(nums.sort.by~(fn(a, b) => a > b), nums.sorted.by(fn(a, b) => a > b));
+    print(nums.sort.by_key~(fn(x) => -x), nums.sorted.by_key(fn(x) => -x));
+    print(nums.rotate~(1), nums.rotated(1));
+    print((0..4).rev().sort~(), "hello".sort~().len());
+    print([2, 1].sort~());
+    var mask = 5;
+    print(mask.bit.set~(1), mask.bit.clear~(0), mask.bit.with(1), mask);
+}
+
+// case: traits_of_a_parent
+// A child class has the traits of its parent (section 6): behind `any`, for a bound and for `&impl`.
+trait Speaker {
+    fn speak(&self) -> str;
+    fn loud(&self) -> str => f"{.speak()}!";
+}
+trait Holder<T> { fn held(&self) -> T; fn put(&mut self, x: T); }
+
+open class Animal impl Speaker {
+    name: str;
+    open fn speak(&self) -> str => f"{.name} speaks";
+}
+open class Dog inher Animal { age: i32; over fn speak(&self) -> str => f"{.name} barks"; }
+class Puppy inher Dog { toy: str; }
+class Fish inher Animal { }
+
+// A parent with type arguments, and a trait with type arguments.
+open class Cell<T impl Clone> impl Holder<T> {
+    value: T;
+    fn held(&self) -> T => .value.clone();
+    fn put(&mut self, x: T) { .value = x; }
+}
+class Named inher Cell<i32> { label: str; }
+class Pair2<U impl Clone> inher Cell<U> { other: U; }
+
+// The parent has the method, and only the child has the trait.
+open class Machine { id: i32; fn speak(&self) -> str => f"machine {.id}"; }
+class Robot inher Machine impl Speaker { arms: i32; }
+
+// The child writes the trait again: that is no collision.
+class Cat inher Animal impl Speaker { lives: i32; over fn speak(&self) -> str => "meow"; }
+
+// The parent leaves the method to its children.
+open class Shape impl Speaker { size: i32; }
+class Square inher Shape { fn speak(&self) -> str => f"square {.size}"; }
+
+fn hear(x: &impl Speaker) -> str => x.speak();
+fn hear_any(x: &any Speaker) -> str => x.loud();
+fn hear_bound<T impl Speaker>(x: T) -> str => x.loud();
+fn swap_in<T, H impl Holder<T>>(h: &mut H, x: T) -> T { var old = h.held(); h.put(x); return old; }
+
+fn dog() -> Dog => Dog { Animal { name: "Rex" }..., age: 3 };
+
+fn traits_of_a_parent_case() {
+    var d = dog();
+    print(hear(&d), hear_any(&d), hear_bound(dog()));
+    var p = Puppy { dog()..., toy: "ball" };
+    print(hear(&p), hear_any(&p), p.loud());
+    var f = Fish { Animal { name: "Bub" }... };
+    print(hear(&f), hear_any(&f));
+
+    var all: Vec<Box<any Speaker>> = Vec[Box(dog()), Box(p), Box(f), Box(Cat { Animal { name: "Tom" }..., lives: 9 })];
+    for x in &all { print(x.speak(), x.loud()); }
+
+    mut n = Named { Cell { value: 5 }..., label: "five" };
+    print(swap_in(&mut n, 6), n.held());
+    mut two = Pair2 { Cell { value: "a" }..., other: "b" };
+    print(swap_in(&mut two, "c"), two.held());
+
+    var r = Robot { Machine { id: 7 }..., arms: 2 };
+    print(hear(&r), hear_any(&r));
+    var s = Square { Shape { size: 4 }... };
+    print(hear(&s), hear_any(&s));
+}
+
+// case: trait_twice
+// The same trait twice on one type, with different type arguments (section 6).
+trait Eats<T> {
+    fn eat(&mut self, food: &T) -> str;
+    fn name(&self) -> str;
+    fn twice(&mut self, food: &T) -> str => f"{.eat(food)} {.eat(food)}";
+}
+class Cat2 impl Eats<i32>, Eats<str> {
+    full: i32;
+    fn eat(&mut self, food: &i32) -> str { .full += *food; return f"number {food}"; }
+    fn eat(&mut self, food: &str) -> str { .full += 100; return f"text {food}"; }
+    fn name(&self) -> str => f"cat {.full}";
+}
+
+fn feed_number<A impl Eats<i32>>(a: &mut A) -> str => a.eat(&5);
+fn feed_text(a: &mut impl Eats<str>) -> str => a.eat("fish");
+fn feed_any(a: &mut any Eats<i32>) -> str => a.twice(&7);
+fn feed_both<A impl Eats<i32> impl Eats<str>>(a: &mut A) -> str {
+    var one = a.eat(&1);
+    var two = a.eat("milk");
+    return f"{one}, {two}, {a.name()}";
+}
+// The other argument says which one.
+fn feed<T, A impl Eats<T>>(a: &mut A, food: &T) -> str => a.eat(food);
+
+// A method that promises more than the trait in one of the two.
+trait Finds<T> { fn find(&self, x: &T) -> Option<i32>; }
+class Table impl Finds<i32>, Finds<str> {
+    fn find(&self, x: &i32) -> i32 => x + 1;
+    fn find(&self, x: &str) -> Option<i32> => if x == "one" { Some(1) } else { None };
+}
+fn look<T, F impl Finds<T>>(f: &F, x: &T) -> Option<i32> => f.find(x);
+
+// Two traits with one method name in the bounds of one type argument.
+trait Short { fn show(&self, n: i32) -> str; }
+trait Long { fn show(&self, n: &str) -> str; }
+class Page impl Short, Long {
+    fn show(&self, n: i32) -> str => f"short {n}";
+    fn show(&self, n: &str) -> str => f"long {n}";
+}
+fn both<P impl Short impl Long>(p: &P) -> str => f"{p.show(3)} {p.show("three")}";
+
+// A child has both of its parent.
+open class Pet impl Finds<i32>, Finds<str> {
+    id: i32;
+    fn find(&self, x: &i32) -> Option<i32> => Some(.id + x);
+    fn find(&self, x: &str) -> Option<i32> => Some(.id);
+}
+class Dog2 inher Pet { }
+
+// A trait that builds on it.
+trait Numbers impl Finds<f64> { fn base(&self) -> f64; }
+class Mix impl Numbers, Finds<bool> {
+    fn base(&self) -> f64 => 0.5;
+    fn find(&self, x: &f64) -> Option<i32> => if x > 1.0 { Some(2) } else { None };
+    fn find(&self, x: &bool) -> Option<i32> => if *x { Some(1) } else { Some(0) };
+}
+
+// A generic class, where the two can never be the same type.
+class Shelf<T impl Clone> impl Finds<Vec<T>>, Finds<Option<T>> {
+    one: T;
+    fn find(&self, x: &Vec<T>) -> Option<i32> => if x.empty?() { None } else { Some(2) };
+    fn find(&self, x: &Option<T>) -> Option<i32> => if var Some(_) = x { Some(-1) } else { None };
+}
+
+fn trait_twice_case!() {
+    var (tea, one) = ("tea", "one");
+    mut cat = Cat2(0);
+    print(cat.eat(&3), cat.eat("bone"), cat.name());
+    print(cat.twice(&2), cat.twice("egg"));
+    print(feed_number(&mut cat), feed_text(&mut cat), feed_any(&mut cat));
+    print(feed_both(&mut cat));
+    print(feed(&mut cat, &9), feed(&mut cat, &tea));
+    var t = Table();
+    print(t.find(&1), t.find("two"), look(&t, &4), look(&t, &one));
+    print(both(&Page()));
+    var d = Dog2 { Pet { id: 40 }... };
+    print(d.find(&2), d.find("x"), look(&d, &3), look(&d, &one));
+    var m = Mix();
+    print(look(&m, &1.5), look(&m, &true), m.base());
+    var s = Shelf(5);
+    print(look(&s, &Vec[1, 2]), look(&s, &Some(3)));
+    var eaters: Vec<Box<any Eats<str>>> = Vec[Box(Cat2(1))];
+    print(eaters[0].name());
+}
+
+// case: trait_twice_blocks
+// The same trait twice on a type that exists (section 6), and an operator twice.
+trait Turns2<T> { fn turn(&self, x: &T) -> str; fn who(&self) -> str; }
+
+i32 impl Turns2<i32> { fn turn(&self, x: &i32) -> str => f"{self} by {x}"; fn who(&self) -> str => "i32"; }
+i32 impl Turns2<str> { fn turn(&self, x: &str) -> str => f"{self} to {x}"; }
+
+str impl Turns2<bool> { fn turn(&self, x: &bool) -> str => f"{self} {x}"; fn who(&self) -> str => "str"; }
+str impl Turns2<char> { fn turn(&self, x: &char) -> str => f"{self}{x}"; }
+
+struct Point { x: i32; y: i32; }
+Point impl Turns2<i32> { fn turn(&self, x: &i32) -> str => f"point {.x + x}"; fn who(&self) -> str => "point"; }
+Point impl Turns2<str> { fn turn(&self, x: &str) -> str => f"point {x}"; }
+
+union Coin { Head, Tail(i32) }
+Coin impl Turns2<i32> { fn turn(&self, x: &i32) -> str => f"coin {x}"; fn who(&self) -> str => "coin"; }
+Coin impl Turns2<str> { fn turn(&self, x: &str) -> str => f"coin {x}"; }
+
+Vec<T impl Turns2<i32>> impl Turns2<i32> { fn turn(&self, x: &i32) -> str => f"{.len()} items by {x}"; fn who(&self) -> str => "vec"; }
+Vec<T impl Turns2<i32>> impl Turns2<str> { fn turn(&self, x: &str) -> str => f"{.len()} items to {x}"; }
+
+fn go<T, A impl Turns2<T>>(a: &A, x: &T) -> str => f"{a.who()}: {a.turn(x)}";
+
+// `*` by a number and by the class itself.
+class Money impl Mul, Scale<i32>, Scale<f64> {
+    n: f64;
+    fn *(&self, k: &i32) -> Money => Money(.n * (*k as f64));
+    fn *(&self, k: &f64) -> Money => Money(.n * k);
+    fn *(&self, k: &Money) -> Money => Money(.n * k.n);
+}
+fn grow<M impl Scale<i32> impl Scale<f64>>(m: &M) -> M => &(m * 2) * 0.5;
+fn mix<F, V impl Mul impl Scale<F>>(v: &V, k: &F) -> V => &(v * v) * k;
+
+fn trait_twice_blocks_case() {
+    var (x, a, right, up) = ("x", "a", "right", "up");
+    print(go(&5, &2), go(&5, &x));
+    print(go(&a, &true), go(&a, &'b'));
+    var p = Point { x: 1, y: 2 };
+    print(p.turn(&4), p.turn("left"), go(&p, &5), go(&p, &right));
+    var c = Coin.Tail(3);
+    print(go(&c, &5), go(&c, &up));
+    print(go(&Vec[1, 2, 3], &5), go(&Vec[1], &up));
+    var m = Money(3.0);
+    print((&m * 2).n, (&m * 0.5).n, (&m * &m).n, grow(&m).n, mix(&m, &2.0).n, mix(&m, &3).n);
+}
+
+// case: function_of_the_type
+trait Makes { fn mk() -> Self; }
+struct Plain { a: i32; }
+Plain impl Default { fn default() -> Plain => Plain { a: 1 }; }
+Plain impl Makes { fn mk() -> Plain => Plain { a: 2 }; }
+enum Light { Red, Green }
+Light impl Default { fn default() -> Light => Light.Green; }
+i32 impl Makes { fn mk() -> i32 => 7; }
+cat deep { pub struct Inner { a: i32; } Inner impl Default { fn default() -> Inner => Inner { a: 3 }; } }
+fn function_of_the_type() {
+    print(i32.default(), str.default() == "", Plain.default().a, Plain.mk().a, Light.default() == Light.Green, i32.mk(), deep.Inner.default().a);
+}
+
+// case: type_that_holds_itself
+struct Kids { kids: Vec<Kids>; }
+struct Left { right: Option<Box<Right>>; }
+struct Right { left: Option<Box<Left>>; }
+class Tree { one: i32; next: Vec<Tree>; fn Tree => default; fn as<str>(&self) -> str => f"T{.one}{&.next}"; }
+fn type_that_holds_itself() {
+    var k = Kids(Vec[Kids(Vec[])]);
+    print(&k);
+    var l = Left(Some(Box(Right(None))));
+    print(&l);
+    var t = Tree { one: 1, next: Vec[Tree { one: 2, next: Vec[] }] };
+    print(&t, f"{t}");
+}
+
+// case: two_underscores
+trait a__b { fn f(&self) -> i32; }
+class Has__it impl a__b { fn f(&self) -> i32 => 4; }
+fn call_it(x: &any a__b) -> i32 => x.f();
+fn two_underscores() { print(call_it(&Has__it { })); }
+
+fn main!() {
+    new_copy_twin_case!();
+    traits_of_a_parent_case();
+    trait_twice_case!();
+    trait_twice_blocks_case();
+    function_of_the_type();
+    type_that_holds_itself();
+    two_underscores();
+}

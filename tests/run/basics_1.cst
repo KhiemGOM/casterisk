@@ -1,0 +1,161 @@
+// Basics. Each case prints its own lines, in the order of `main`.
+
+// case: hello
+fn hello_case() {
+    print("hello");
+}
+
+// case: variables
+const LIMIT = 10;
+
+fn variables_case() {
+    var start = 3;
+    mut total = start;
+    total += 4;
+    total = total * 2;
+
+    var gap = {
+        var doubled = LIMIT * 2;
+        doubled - total
+    };
+
+    var name = "Robin";
+    print(f"{name}: total {total}, gap {gap}");
+}
+
+// case: if_and_loop
+fn grade(score: i32) -> str {
+    if score >= 80 { "A" } else if score >= 60 { "B" } else { "C" }
+}
+
+fn first_big(limit: i32) -> i32 {
+    mut n = 1;
+    loop {
+        n *= 2;
+        if n > limit { return n; }
+    }
+}
+
+fn if_and_loop_case() {
+    print(grade(95), grade(60), grade(12));
+    var passed? = 60 >= 50 && !(60 > 100);
+    print(passed?);
+    var label = if passed? { "yes" } else { "no" };
+    print(&label);
+    mut count = 0;
+    loop {
+        count += 1;
+        if count == 3 { break; }
+    }
+    print(count);
+    print(first_big(10));
+}
+
+// case: loops
+fn loops_case() {
+    mut sum = 0;
+    for i in 1..=10 { sum += i; }
+    print(sum);
+
+    mut n = 27;
+    mut steps = 0;
+    while n != 1 {
+        n = if n % 2 == 0 { n / 2 } else { n * 3 + 1 };
+        steps += 1;
+    }
+    print(steps);
+
+    // first pair with a product of 91
+    for a in 2..20 {
+        for b in a..20 {
+            if a * b == 91 {
+                print(f"{a} {b}");
+                break(2);
+            }
+        }
+    }
+
+    // rows that contain no multiple of 5
+    for row in 1..5 {
+        for col in 1..4 {
+            if (row + col) % 5 == 0 { continue(2); }
+        }
+        print(f"row {row}");
+    }
+}
+
+// case: panic_mark
+const BASE = 10;
+
+fn half(x: i32) -> i32 => x / 2;             // known and not zero: no ! needed
+fn last_digit(x: i32) -> i32 => x % BASE;    // a const that is not zero is known too
+fn ratio(a: f64, b: f64) -> f64 => a / b;    // decimals never panic
+fn share!(total: i32, people: i32) -> i32 => total / people;
+fn report!(total: i32, people: i32) { print(share!(total, people)); }
+
+fn panic_mark_case!() {
+    print(half(9), last_digit(123));
+    print(ratio(1.0, 4.0));
+    report!(10, 3);
+    print(share!(-7, 2));
+    var small: i32 = -2147483648;
+    print(small / -1);
+}
+
+// case: k_review
+// Step K review: a text literal becomes `&str` wherever the other items are `&str`, in any order;
+// a chain on a borrowed number whose type came from a literal.
+fn k_review_case() {
+    var name: str = "b";
+    var keys = Map["c": 3, &name: 2];
+    var list = Vec["c", &name];
+    var set = Set["c", &name];
+    var values = Map[1: "x", 2: &name];
+    print(keys.len(), keys.get("b"), &list, set.len(), values.get(&2));
+    var x = 3;
+    var r = &x;
+    print(0 < r < 5, r < 2 < 9);
+}
+
+// case: k6_review
+// Review of K6: infinite and NaN constants, limits keep their type in a const, `1e3` on either side.
+const UP = f64.INFINITY;
+const DOWN: f64 = -f64.INFINITY;
+const NOTHING = f64.NAN;
+const BIG = i64.MAX - 1;
+
+fn k6_review_case() {
+    var a: i64 = 3;
+    print(UP, DOWN, NOTHING == NOTHING, BIG);
+    print(a + 1e3, 1e3 + a, 1e2 == a, 1e3 < a, 0x_ff, 1_000.5);
+}
+
+// case: literal_places
+// Spec issue 48: a literal takes the type of its place.
+const LIMIT2: usize = 3;
+
+fn literal_places_case() {
+    var n: usize = 3;
+    mut total = 0;
+    for i in n..1e1 { total += i; }
+    var v: Vec<achar> = Vec["ab"..., 'c'];
+    print(total, &v);
+    for k in Vec[3, usize.MAX, 5] {
+        match k {
+            usize.MAX => print("max"),
+            LIMIT2 => print("limit"),
+            else => print(k),
+        }
+    }
+}
+
+fn main!() {
+    hello_case();
+    variables_case();
+    if_and_loop_case();
+    loops_case();
+    panic_mark_case!();
+    k_review_case();
+    k6_review_case();
+    literal_places_case();
+}

@@ -1,0 +1,14 @@
+1 2
+true false
+true false true 1
+true false
+true Some(8) 1
+true Some(6) false
+Some(1) Some("one")
+Some("n2") Some(2.5)
+4 9 7
+true true 1
+true false
+true 1
+true false false Ok("odd")
+Some(6) true

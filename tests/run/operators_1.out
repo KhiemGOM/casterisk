@@ -1,0 +1,75 @@
+9
+true false
+8
+2 7 5
+16 8
+1 8
+false false
+8
+0 1
+14 20 3 2
+true true
+-6 9
+6
+2
+true false
+(2.5, 4.5) (0.5, 1.5) (-1, -2) (2, 4)
+false true true
+true false true true
+wash (2.5, 4.5)
+true true false Version(major: 1, minor: 4)
+Version(major: 1, minor: 4) 3
+8 8 true
+7 8 true true false
+true
+1 3
+5 6 6
+5 5
+5 false true true
+4
+5 5
+yo
+true false true true false
+true true false
+true false true false true true
+true true true
+true false
+5
+8
+3 2
+9 6 11
+8 14
+Less Equal Greater
+true true
+Some(Less) None
+Greater
+Greater
+Less
+Less
+false true false true
+true
+1 8
+a 3
+c 3
+d 2
+b 1
+d
+c
+b
+a
+3
+2
+1
+true false true
+false
+true true true
+Some(8) None Some(-2) None Some(5)
+Some(3) None Some(1) None
+2147483647 -2147483648 -2147483648 true
+None 255 4
+true Less Equal Greater true
+inf 3.5 Some(Less) None
+10 11 2 10
+8 5
+[1, 0, 16]
+[1, 2, 3] [3, 1, 2] ["a", "b"]

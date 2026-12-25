@@ -1,0 +1,155 @@
+// Cases without `var`, and `a | b`, alone and inside other patterns. Each case is a `cat` and prints its own lines, in the order of `main`.
+
+// case: l6_bare
+cat l6_bare {
+    enum Color { Red, Green, Blue }
+    fn f(c: Color) -> i32 => match c { Red | Green => 1, Blue => 2 };
+    pub fn run() {
+        print(f(Red), f(Green), f(Blue));
+    }
+}
+
+// case: l6_ref
+cat l6_ref {
+    enum Color { Red, Green, Blue }
+    fn f(c: &Color) -> i32 => match c { Red | Green => 1, Blue => 2 };
+    pub fn run() {
+        print(f(&Red), f(&Blue));
+    }
+}
+
+// case: l6_three
+cat l6_three {
+    enum Color { Red, Green, Blue, Pink }
+    pub fn run() {
+        var c: Color = Pink;
+        match c { Red | Green | Pink => print("a"), Blue => print("b") }
+    }
+}
+
+// case: l6_option
+cat l6_option {
+    enum Color { Red, Green, Blue }
+    fn f(c: Option<Color>) -> i32 => match c { Some(Red | Green) => 1, Some(Blue) => 2, None => 3 };
+    pub fn run() {
+        print(f(Some(Red)), f(Some(Green)), f(Some(Blue)), f(None));
+    }
+}
+
+// case: l6_tuple
+cat l6_tuple {
+    enum Color { Red, Green, Blue }
+    fn f(a: Color, b: Color) -> i32 => match (a, b) { (Red | Green, Blue) => 1, (_, Red | Blue) => 2, _ => 3 };
+    pub fn run() {
+        print(f(Green, Blue), f(Blue, Red), f(Blue, Green));
+    }
+}
+
+// case: l6_union
+cat l6_union {
+    union Shape { Circle(f64), Box2(i32, i32), Dot, Line }
+    fn f(s: &Shape) -> i32 => match s { Dot | Line => 1, Circle(_) | Box2(_, _) => 2 };
+    pub fn run() {
+        print(f(&Dot), f(&Box2(1, 2)), f(&Line));
+    }
+}
+
+// case: l6_mix
+cat l6_mix {
+    union Shape { Circle(f64), Dot, Line }
+    fn f(s: &Shape) -> i32 => match s { Dot | Circle(_) => 1, Line => 2 };
+    pub fn run() {
+        print(f(&Dot), f(&Circle(1.0)), f(&Line));
+    }
+}
+
+// case: l6_incase
+cat l6_incase {
+    enum Color { Red, Green, Blue }
+    union Item { Paint(Color, i32), Nothing }
+    fn f(s: &Item) -> i32 => match s { Paint(Red | Blue, var n) => n, Paint(_, _) => 0, Nothing => -1 };
+    pub fn run() {
+        print(f(&Paint(Red, 5)), f(&Paint(Green, 5)), f(&Nothing));
+    }
+}
+
+// case: l6_guard
+cat l6_guard {
+    enum Color { Red, Green, Blue }
+    fn f(c: Color, n: i32) -> i32 => match c { Red | Green if n > 1 => 1, else => 2 };
+    pub fn run() {
+        print(f(Red, 2), f(Red, 1), f(Blue, 3));
+    }
+}
+
+// case: l6_text
+cat l6_text {
+    fn f(c: &str) -> i32 => match c { "a" | "b" => 1, else => 2 };
+    pub fn run() {
+        print(f("a"), f("c"));
+    }
+}
+
+// case: l6_consts
+cat l6_consts {
+    const A = 1;
+    const B = 2;
+    fn f(c: i32) -> i32 => match c { A | B => 1, else => 2 };
+    pub fn run() {
+        print(f(1), f(2), f(3));
+    }
+}
+
+// case: l6_ifdot
+cat l6_ifdot {
+    enum Color { Red, Green, Blue }
+    pub fn run() {
+        var c: Color = Green;
+        if var Color.Red | Color.Green = c { print("y"); } else { print("n"); }
+    }
+}
+
+// case: l6_deepref
+cat l6_deepref {
+    enum Color { Red, Green }
+    union In { P(str, Color), Q }
+    union Out { A(In), B(Option<In>), C((In, i32)) }
+    fn f(x: &Out) -> str => match x { A(P(var s, Red | Green)) => f"a{s}", A(Q) => "aq", B(Some(P(var s, _))) => f"b{s}", B(_) => "b", C((P(var s, _), var n)) => f"c{s}{n}", C((Q, _)) => "cq" };
+    fn g(x: &mut Out) { match x { A(P(var s, _)) => s.push("!"), C((P(_, _), var n)) => { n += 1; } else => { } } }
+    pub fn run() {
+        mut a: Out = A(P("x", Red));
+        g(&mut a);
+        print(f(&a), f(&B(Some(P("y", Red)))), f(&B(None)), f(&C((P("z", Green), 4))), f(&A(Q)));
+        mut c: Out = C((P("z", Green), 4));
+        g(&mut c);
+        print(f(&c));
+    }
+}
+
+// case: l6_generic
+cat l6_generic {
+    union Tree<T> { Leaf, Empty, Node(T) }
+    fn f<T>(t: &Tree<T>) -> i32 => match t { Leaf | Empty => 0, Node(_) => 1 };
+    pub fn run() {
+        print(f(&Node(3)));
+        var t: Tree<i32> = Empty;
+        print(f(&t));
+    }
+}
+
+fn main() {
+    l6_bare.run();
+    l6_ref.run();
+    l6_three.run();
+    l6_option.run();
+    l6_tuple.run();
+    l6_union.run();
+    l6_mix.run();
+    l6_incase.run();
+    l6_guard.run();
+    l6_text.run();
+    l6_consts.run();
+    l6_ifdot.run();
+    l6_deepref.run();
+    l6_generic.run();
+}

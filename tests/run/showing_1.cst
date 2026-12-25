@@ -1,0 +1,221 @@
+// What `print`, `==` and `as str` do for tuples, lists and types with `As<str>`. Each case is a `cat` and prints its own lines, in the order of `main`.
+
+import std.random.*;
+
+// case: l10_any
+cat l10_any {
+    trait NS impl As<str> { }
+    class A impl NS { fn as<str>(&self) -> str => "A"; }
+    pub fn run() {
+        var xs: Vec<Box<any NS>> = Vec[Box(A())];
+        for x in &xs { print(x, f"{x}"); }
+    }
+}
+
+// case: l10_a2
+cat l10_a2 {
+    trait NS impl As<str> { fn n(&self) -> i32; }
+    class A impl NS { fn as<str>(&self) -> str => "A"; fn n(&self) -> i32 => 1; }
+    fn show(x: &any NS) { print(x, x.n()); }
+    fn show2(x: &impl NS) { print(x, x.n()); }
+    fn show3<T impl NS>(x: T) { print(x.n(), &x); }
+    pub fn run() {
+        var xs: Vec<Box<any NS>> = Vec[Box(A())];
+        for x in &xs { print(x, f"{x}"); }
+        show(&A());
+        show2(&A());
+        show3(A());
+        print(&xs);
+    }
+}
+
+// case: l12_map
+cat l12_map {
+    pub fn run() {
+        print(Map["a": 1.5] == Map["a": 1.5], SortedMap["a": 1.5] == SortedMap["a": 2.5], Map["a": 1] != Map["b": 1]);
+    }
+}
+
+// case: l12_cls
+cat l12_cls {
+    class P { n: f64; fn ==(&self, o: &P) -> bool => default; }
+    pub fn run() {
+        print(Map["a": P(1.0)] == Map["a": P(1.0)]);
+    }
+}
+
+// case: l13_t
+cat l13_t {
+    fn sh<T impl As<str>>(x: &T) -> str => x.as<str>();
+    fn sh2<T impl As<str>>(x: &T) -> str => x as str;
+    pub fn run() {
+        print(sh(&5), sh2(&5), sh(&"q"), sh(&true), sh2(&2.5));
+    }
+}
+
+// case: l13_n
+cat l13_n {
+    pub fn run() {
+        print(5.as<str>(), 5 as str, f"{2.5.as<str>()}x", 'c'.as<str>(), true.as<str>());
+    }
+}
+
+// case: l13_c
+cat l13_c {
+    class C { x: i32; fn as<str> => default; }
+    pub fn run() {
+        var c = C(1);
+        print(c.as<str>(), c as str, &c);
+    }
+}
+
+// case: l13_u
+cat l13_u {
+    enum E { A, B }
+    fn sh<T impl As<str>>(x: &T) -> str => x.as<str>();
+    pub fn run() {
+        var e: E = B;
+        print(e.as<str>(), e as str, sh(&e));
+    }
+}
+
+// case: l13_any
+cat l13_any {
+    trait NS impl As<str> { }
+    class A impl NS { fn as<str>(&self) -> str => "A"; }
+    fn f(x: &any NS) -> str => x.as<str>();
+    fn g(x: &impl NS) -> str => f"{x.as<str>()}{x as str}";
+    pub fn run() {
+        print(f(&A()), g(&A()), A().as<str>());
+    }
+}
+
+// case: l13b
+cat l13b {
+    pub fn run() {
+        mut q: List<i32> = List();
+        q.push(1);
+        q.push(2);
+        print(q.iter.&().sum(), q.iter.&().map(fn => it + 1).collect(), q.iter().sum());
+    }
+}
+
+// case: l13b_for
+cat l13b_for {
+    pub fn run() {
+        mut q: List<i32> = List();
+        q.push(1);
+        for x in q.iter.&() { print(*x + 1); }
+        for x in &q { print(*x + 1); }
+    }
+}
+
+// case: l10_open
+cat l10_open {
+    open class En { x: i32; fn as<str>(&self) -> str => f"en{.x}"; }
+    class Bo inher En { y: i32; }
+    fn show(e: &any En) { print(e as str, e.as<str>()); }
+    pub fn run() {
+        show(&Bo(1, 2));
+        show(&En(3));
+    }
+}
+
+// case: l10_deep
+cat l10_deep {
+    trait NS impl As<str> { }
+    trait MS impl NS { fn k(&self) -> i32; }
+    class A impl MS { fn as<str>(&self) -> str => "A"; fn k(&self) -> i32 => 2; }
+    fn f<T impl MS>(x: &T) -> str => f"{x}{x.k()}";
+    fn g(x: Option<Box<any MS>>) { print(&x); }
+    pub fn run() {
+        print(f(&A()));
+        g(Some(Box(A())));
+    }
+}
+
+// case: l13_more
+cat l13_more {
+    struct P { x: i32; }
+    pub fn run!() {
+        print(P(1).as<str>(), Vec[1, 2].as<str>(), (1, "a").as<str>(), Some(1) as str, f"{"q".as<str>()}w", [1, 2] as str, (1..3) as str);
+        var v = Vec[P(1)];
+        print(v[0].as<str>(), v[0] as str, v.len());
+    }
+}
+
+// case: c10_show7
+cat c10_show7 {
+    pub fn run() {
+        print((1, 1, 1, 1, 1, 1, 1));
+        print((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12));
+    }
+}
+
+// case: c10_all12
+cat c10_all12 {
+    pub fn run() {
+        var a = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, "x");
+        var b = a.clone();
+        print(a == b, a < b, &a);
+        mut s: Set<(i32, i32, i32, i32, i32, i32, i32)> = Set();
+        s.insert((1, 1, 1, 1, 1, 1, 1));
+        print(s.len(), &s);
+        var h = Vec[(2, 1, 1, 1, 1, 1, 1, 1), (1, 1, 1, 1, 1, 1, 1, 1)].sorted();
+        print(h.first());
+    }
+}
+
+// case: c10_const
+cat c10_const {
+    const A = (1, 2, 3, 4, 5, 6, 7, 8, 9);
+    pub fn run() {
+        print(A, A.8);
+    }
+}
+
+// case: c10_gen
+cat c10_gen {
+    pub fn run() {
+        var t = arbitrary<(i32, i32, i32, i32, i32, i32)>();
+        print(t == t);
+    }
+}
+
+// case: c10_unit
+cat c10_unit {
+    pub fn run() {
+        var a = (1, (2, 3), "x");
+        print(&a, a == (1, (2, 3), "x"), a < (1, (2, 4), "x"));
+    }
+}
+
+// case: as_str_on_list
+// It was an error before (tests/fail/calls_1).
+fn as_str_on_list() {
+    var nums = Vec[1];
+    print(&(nums as str));
+}
+
+fn main!() {
+    l10_any.run();
+    l10_a2.run();
+    l12_map.run();
+    l12_cls.run();
+    l13_t.run();
+    l13_n.run();
+    l13_c.run();
+    l13_u.run();
+    l13_any.run();
+    l13b.run();
+    l13b_for.run();
+    l10_open.run();
+    l10_deep.run();
+    l13_more.run!();
+    c10_show7.run();
+    c10_all12.run();
+    c10_const.run();
+    c10_gen.run();
+    c10_unit.run();
+    as_str_on_list();
+}

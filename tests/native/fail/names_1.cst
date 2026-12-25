@@ -1,0 +1,17 @@
+// Mistakes of the kind "names". Every marked line is an error, and no other line is.
+
+// case: ob_name_taken
+// impl: C3b-1
+// A block cannot take the name of a method that `Option` already has.
+Option<T> {
+    pub fn map(&self) -> bool { return true; }    //~ name-taken
+}
+
+
+// case: vec_block_name_taken
+// A block cannot take the name of a method that lists already have.
+Vec<T> {
+    pub fn sort(&mut self) { }    //~ name-taken
+}
+
+fn main() { }

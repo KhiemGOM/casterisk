@@ -1,0 +1,20 @@
+// The error of std.files and std.process, and how a code of a native piece becomes one (1 not found, 2 not allowed, 3 already
+// there, 4 not text, else other). Loaded with these two parts.
+pub union IoError {
+    NotFound(path: str),
+    NotAllowed(path: str),
+    AlreadyExists(path: str),
+    NotText(path: str),
+    Other(str),
+}
+fn $io_error(code: i32, at: &str, message: str) -> IoError {
+    if code == 1 { return NotFound(at.clone()); }
+    if code == 2 { return NotAllowed(at.clone()); }
+    if code == 3 { return AlreadyExists(at.clone()); }
+    if code == 4 { return NotText(at.clone()); }
+    return Other(message);
+}
+fn $io_done(code: i32, at: &str, message: str) -> Result<void, IoError> {
+    if code == 0 { return Ok(); }
+    return Err($io_error(code, at, message));
+}

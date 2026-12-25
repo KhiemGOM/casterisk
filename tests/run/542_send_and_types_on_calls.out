@@ -1,0 +1,14 @@
+0 0
+(0, 0, 1) (0, 0, 4)
+5 text [1, 2] Spot(x: 1, y: 2)
+Dot(at: Spot(x: 3, y: 4))
+[7]
+Ok("12") Ok("12!")
+3 3
+false true true false
+250 253 253 9 8
+0 n0
+1 n1
+2 n2
+Ok(9)
+5

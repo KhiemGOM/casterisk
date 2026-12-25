@@ -1,0 +1,124 @@
+abc | xxabcx => find=2,5 all=[2,5] full=false starts=None ends=None groups=1
+abc | xxabx => find=none all=[] full=false starts=None ends=None groups=1
+ | abc => find=0,0 all=[0,0;1,1;2,2;3,3] full=false starts=Some(0) ends=Some(3) groups=1
+\d+ | ab123cd45 => find=2,5 all=[2,5;7,9] full=false starts=None ends=Some(7) groups=1
+a.c | abc => find=0,3 all=[0,3] full=true starts=Some(3) ends=Some(0) groups=1
+a.c | a
+c => find=none all=[] full=false starts=None ends=None groups=1
+. | ñ => find=0,2 all=[0,2] full=true starts=Some(2) ends=Some(0) groups=1
+é+ | aééb => find=1,5 all=[1,5] full=false starts=None ends=None groups=1
+a|ab | ab => find=0,1 all=[0,1] full=true starts=Some(1) ends=Some(0) groups=1
+ab|a | ab => find=0,2 all=[0,2] full=true starts=Some(2) ends=Some(0) groups=1
+a+ | aaa => find=0,3 all=[0,3] full=true starts=Some(3) ends=Some(0) groups=1
+a+? | aaa => find=0,1 all=[0,1;1,2;2,3] full=true starts=Some(1) ends=Some(0) groups=1
+<.+> | <a><b> => find=0,6 all=[0,6] full=true starts=Some(6) ends=Some(0) groups=1
+<.+?> | <a><b> => find=0,3 all=[0,3;3,6] full=true starts=Some(3) ends=Some(0) groups=1
+a*?b | aab => find=0,3 all=[0,3] full=true starts=Some(3) ends=Some(0) groups=1
+a?? | a => find=0,0 all=[0,0;1,1] full=true starts=Some(0) ends=Some(0) groups=1
+a? | a => find=0,1 all=[0,1] full=true starts=Some(1) ends=Some(0) groups=1
+a* | baaa => find=0,0 all=[0,0;1,4] full=false starts=Some(0) ends=Some(1) groups=1
+a* | aaab => find=0,3 all=[0,3;4,4] full=false starts=Some(3) ends=Some(4) groups=1
+x* |  => find=0,0 all=[0,0] full=true starts=Some(0) ends=Some(0) groups=1
+a{2,3} | aaaa => find=0,3 all=[0,3] full=false starts=Some(3) ends=Some(1) groups=1
+a{2} | aaaa => find=0,2 all=[0,2;2,4] full=false starts=Some(2) ends=Some(2) groups=1
+a{2,} | aaaa => find=0,4 all=[0,4] full=true starts=Some(4) ends=Some(0) groups=1
+a{2,3} | a => find=none all=[] full=false starts=None ends=None groups=1
+a{0}b | ab => find=1,2 all=[1,2] full=false starts=None ends=Some(1) groups=1
+(ab){2} | ababab => find=0,4,2,4 all=[0,4,2,4] full=false starts=Some(4) ends=Some(2) groups=2
+a{2,3}? | aaaa => find=0,2 all=[0,2;2,4] full=false starts=Some(2) ends=Some(1) groups=1
+a{x | a{x => find=0,3 all=[0,3] full=true starts=Some(3) ends=Some(0) groups=1
+[a-c]+ | xxabcabd => find=2,7 all=[2,7] full=false starts=None ends=None groups=1
+[^a-c]+ | xxabc => find=0,2 all=[0,2] full=false starts=Some(2) ends=None groups=1
+[\d_]+ | ab_1_2c => find=2,6 all=[2,6] full=false starts=None ends=None groups=1
+[\w.]+ | -- a.b_c -- => find=3,8 all=[3,8] full=false starts=None ends=None groups=1
+[]a]+ | x]a] => find=1,4 all=[1,4] full=false starts=None ends=Some(1) groups=1
+[a-]+ | x-a- => find=1,4 all=[1,4] full=false starts=None ends=Some(1) groups=1
+[\]] | a] => find=1,2 all=[1,2] full=false starts=None ends=Some(1) groups=1
+[^\n]+ | ab
+cd => find=0,2 all=[0,2;3,5] full=false starts=Some(2) ends=Some(3) groups=1
+a\.b | a.b => find=0,3 all=[0,3] full=true starts=Some(3) ends=Some(0) groups=1
+a\.b | axb => find=none all=[] full=false starts=None ends=None groups=1
+\\ | a\b => find=1,2 all=[1,2] full=false starts=None ends=None groups=1
+\w+ |   ab_9  => find=2,6 all=[2,6] full=false starts=None ends=None groups=1
+\s+ | ab 	 c => find=2,5 all=[2,5] full=false starts=None ends=None groups=1
+\D+ | 12ab34 => find=2,4 all=[2,4] full=false starts=None ends=None groups=1
+\W | ab-c => find=2,3 all=[2,3] full=false starts=None ends=None groups=1
+\S+ |   ab   => find=2,4 all=[2,4] full=false starts=None ends=None groups=1
+a\nb | a
+b => find=0,3 all=[0,3] full=true starts=Some(3) ends=Some(0) groups=1
+a\tb | a	b => find=0,3 all=[0,3] full=true starts=Some(3) ends=Some(0) groups=1
+\(x\) | (x) => find=0,3 all=[0,3] full=true starts=Some(3) ends=Some(0) groups=1
+^abc | abcabc => find=0,3 all=[0,3] full=false starts=Some(3) ends=None groups=1
+abc$ | abcabc => find=3,6 all=[3,6] full=false starts=None ends=Some(3) groups=1
+^$ |  => find=0,0 all=[0,0] full=true starts=Some(0) ends=Some(0) groups=1
+^$ | a => find=none all=[] full=false starts=None ends=None groups=1
+\bcat\b | concat cat => find=7,10 all=[7,10] full=false starts=None ends=Some(7) groups=1
+\Bcat | concat cat => find=3,6 all=[3,6] full=false starts=None ends=None groups=1
+\b |    => find=none all=[] full=false starts=None ends=None groups=1
+(?<year>\d{4})-(?<month>\d\d) | on 2024-05-17 => find=3,10,3,7,8,10 all=[3,10,3,7,8,10] full=false starts=None ends=None groups=3
+(a)|(b) | b => find=0,1,-,-,0,1 all=[0,1,-,-,0,1] full=true starts=Some(1) ends=Some(0) groups=3
+(a|b)+ | abab => find=0,4,3,4 all=[0,4,3,4] full=true starts=Some(4) ends=Some(0) groups=2
+(?:ab)+(c) | ababc => find=0,5,4,5 all=[0,5,4,5] full=true starts=Some(5) ends=Some(0) groups=2
+(?P<x>a) | a => find=0,1,0,1 all=[0,1,0,1] full=true starts=Some(1) ends=Some(0) groups=2
+\d+ | 123 => find=0,3 all=[0,3] full=true starts=Some(3) ends=Some(0) groups=1
+\d+ | 123a => find=0,3 all=[0,3] full=false starts=Some(3) ends=None groups=1
+a|b | b => find=0,1 all=[0,1] full=true starts=Some(1) ends=Some(0) groups=1
+(a*)*b | aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac => find=none all=[] full=false starts=None ends=None groups=2
+(a|aa)+$ | aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab => find=none all=[] full=false starts=None ends=None groups=2
+日+ | a日日b => find=1,7 all=[1,7] full=false starts=None ends=None groups=1
+é | café => find=3,5 all=[3,5] full=false starts=None ends=Some(3) groups=1
+(é)(.) | xéñ => find=1,5,1,3,3,5 all=[1,5,1,3,3,5] full=false starts=None ends=Some(1) groups=3
+x* | 日本 => find=0,0 all=[0,0;3,3;6,6] full=false starts=Some(0) ends=Some(6) groups=1
+ | 日本 => find=0,0 all=[0,0;3,3;6,6] full=false starts=Some(0) ends=Some(6) groups=1
+a*? | aaa => find=0,0 all=[0,0;1,1;2,2;3,3] full=true starts=Some(0) ends=Some(0) groups=1
+(a?)* | aa => find=0,2,1,2 all=[0,2,1,2] full=true starts=Some(2) ends=Some(0) groups=2
+(a*)+ | b => find=0,0,0,0 all=[0,0,0,0;1,1,1,1] full=false starts=Some(0) ends=Some(1) groups=2
+(|a)+ | aa => find=0,2,1,2 all=[0,2,1,2] full=true starts=Some(2) ends=Some(0) groups=2
+a{1000} |  => find=none all=[] full=false starts=None ends=None groups=1
+a{1001} |  => error: a repeat can be at most 1000 times
+a{2,1} |  => error: in a repeat `{a,b}`, a must not be bigger than b
+( | a => error: a `(` has no `)` to close it
+) | a => error: a `)` has no `(` before it
+[a | a => error: a `[` has no `]` to close it
+* | a => error: `*` has nothing in front of it to repeat
+a** | a => error: a repeat cannot follow a repeat, put the first one in brackets
+a+* | a => error: a repeat cannot follow a repeat, put the first one in brackets
+\\ | a => find=none all=[] full=false starts=None ends=None groups=1
+\1 | a => error: `\1` and the other back references are not in `Regex`, so the time stays short
+(?=a) | a => error: looking ahead is not in `Regex`, so the time stays short
+(?<n>a)(?<n>b) | ab => error: two groups are called `n`
+(?<1n>a) | a => error: a group name starts with a letter or `_`
+(?<n | a => error: a group name is letters, digits and `_`, then `>`
+(?i)a | a => error: this kind of bracket `(?...)` is not in `Regex`; only `(?:...)` and `(?<name>...)` are
+\q | q => error: `\q` is not known; write `\\q` for a `\` and the letter
+[z-a] | a => error: the range `z-a` goes backwards
+[a-\q] | a => error: `\q` is not known; write `\\q` for a `\` and the letter
+a| | a => find=0,1 all=[0,1] full=true starts=Some(1) ends=Some(0) groups=1
+|a | a => find=0,0 all=[0,0;1,1] full=true starts=Some(0) ends=Some(0) groups=1
+() | a => find=0,0,0,0 all=[0,0,0,0;1,1,1,1] full=false starts=Some(0) ends=Some(1) groups=2
+(?:) | a => find=0,0 all=[0,0;1,1] full=false starts=Some(0) ends=Some(1) groups=1
+a{,3} | a{,3} => find=0,5 all=[0,5] full=true starts=Some(5) ends=Some(0) groups=1
+a{2 | a{2 => find=0,3 all=[0,3] full=true starts=Some(3) ends=Some(0) groups=1
+a{2,x} | a{2,x} => find=0,6 all=[0,6] full=true starts=Some(6) ends=Some(0) groups=1
+[\d-z]+ | 1-z => find=0,3 all=[0,3] full=true starts=Some(3) ends=Some(0) groups=1
+.* | ab
+cd => find=0,2 all=[0,2;3,5] full=false starts=Some(2) ends=Some(3) groups=1
+^a | a
+a => find=0,1 all=[0,1] full=false starts=Some(1) ends=None groups=1
+b$ | ab
+ => find=none all=[] full=false starts=None ends=None groups=1
+a{3}{2} | aaaaaa => find=0,6 all=[0,6] full=true starts=Some(6) ends=Some(0) groups=1
+\w+@\w+\.com | mail bob@site.com now => find=5,17 all=[5,17] full=false starts=None ends=None groups=1
+[a-z]+\d* | abc123 def => find=0,6 all=[0,6;7,10] full=false starts=Some(6) ends=Some(7) groups=1
+(\w)(\w)? | a => find=0,1,0,1,-,- all=[0,1,0,1,-,-] full=true starts=Some(1) ends=Some(0) groups=3
+["2024-05", "1999-12"]
+2024-05 Some("2024") Some("05") None None
+1999-12 Some("1999") Some("12") None None
+["a", "b", "c", "d"] a#b#c#d a#b22c333d
+None None Some(1) true false false false
+[""]  
+None None None false false false false
+["", ""] # #
+Some("") Some("") Some(0) true true true true
+["é", "é", "é"] é#é#é é#é22é
+None None Some(2) true false false false

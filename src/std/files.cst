@@ -1,0 +1,166 @@
+// std.files, written in C* (docs/std_files_plan.md). The native pieces only touch the disk; they give a code for the kind of error
+// (0 is no error), then the text of the error. The names `file`, `folder`, `path`, `File` and `Lines` are in `pub cat std.files`,
+// which the compiler adds after a program that imports `std.files`. `IoError` is in `src/std/io.cst`.
+native fn fs_read(p: &str) -> (i32, str, str);
+native fn fs_read_bytes(p: &str) -> (i32, str, Vec<u8>);
+native fn fs_write(p: &str, text: &str, more: bool) -> (i32, str);
+native fn fs_copy(from: &str, to: &str) -> (i32, str);
+native fn fs_rename(from: &str, to: &str) -> (i32, str);
+native fn fs_remove(p: &str) -> (i32, str);
+native fn fs_exists(p: &str) -> bool;
+native fn fs_is_file(p: &str) -> bool;
+native fn fs_is_folder(p: &str) -> bool;
+native fn fs_size(p: &str) -> (i32, str, u64);
+native fn fs_modified(p: &str) -> (i32, str, u64);
+native fn fs_list(p: &str) -> (i32, str, Vec<str>);
+native fn fs_make_folder(p: &str) -> (i32, str);
+native fn fs_remove_folder(p: &str) -> (i32, str);
+native fn fs_remove_all(p: &str) -> (i32, str);
+native fn fs_absolute(p: &str) -> (i32, str, str);
+native fn fs_join(a: &str, b: &str) -> str;
+native fn fs_name(p: &str) -> Option<str>;
+native fn fs_stem(p: &str) -> Option<str>;
+native fn fs_extension(p: &str) -> Option<str>;
+native fn fs_parent(p: &str) -> Option<str>;
+native fn fs_with_extension(p: &str, extension: &str) -> str;
+native class FileOut {
+    pub fn put(&mut self, text: &str);
+    fn clone(&self) => delete;
+}
+native fn fs_open_out(p: &str, create: bool) -> (i32, str, Option<FileOut>);
+native fn fs_close_out(f: FileOut) -> (i32, str);
+native class LineReader {
+    pub fn next(&mut self) -> Option<str>;
+    fn clone(&self) => delete;
+}
+native fn fs_line_reader(p: &str) -> (i32, str, Option<LineReader>);
+
+pub cat std.files {
+    pub cat fn file {
+        pub cat fn read {
+            pub fn read(p: &str) -> Result<str, IoError> {
+                var (code, message, text) = fs_read(p);
+                if code != 0 { return Err($io_error(code, p, message)); }
+                return Ok(text);
+            }
+            // One line at a time, for large files.
+            pub fn lines(p: &str) -> Result<Lines, IoError> {
+                var (code, message, made) = fs_line_reader(p);
+                if var Some(reader) = made { return Ok(Lines { reader: reader }); }
+                return Err($io_error(code, p, message));
+            }
+            pub fn bytes(p: &str) -> Result<Vec<u8>, IoError> {
+                var (code, message, bytes) = fs_read_bytes(p);
+                if code != 0 { return Err($io_error(code, p, message)); }
+                return Ok(bytes);
+            }
+        }
+        pub cat fn write {
+            pub fn write(p: &str, text: &str) -> Result<void, IoError> {
+                var (code, message) = fs_write(p, text, false);
+                return $io_done(code, p, message);
+            }
+            pub fn more(p: &str, text: &str) -> Result<void, IoError> {
+                var (code, message) = fs_write(p, text, true);
+                return $io_done(code, p, message);
+            }
+        }
+        pub fn copy(from: &str, to: &str) -> Result<void, IoError> {
+            var (code, message) = fs_copy(from, to);
+            return $io_done(code, from, message);
+        }
+        pub fn rename(from: &str, to: &str) -> Result<void, IoError> {
+            var (code, message) = fs_rename(from, to);
+            return $io_done(code, from, message);
+        }
+        pub fn remove(p: &str) -> Result<void, IoError> {
+            var (code, message) = fs_remove(p);
+            return $io_done(code, p, message);
+        }
+        // The text of a file next to the program, read while compiling.
+        pub native fn embed(p: &str) -> str;
+        pub fn exists?(p: &str) -> bool => fs_exists(p);
+        pub fn file?(p: &str) -> bool => fs_is_file(p);
+        pub fn folder?(p: &str) -> bool => fs_is_folder(p);
+        pub fn size(p: &str) -> Result<u64, IoError> {
+            var (code, message, n) = fs_size(p);
+            if code != 0 { return Err($io_error(code, p, message)); }
+            return Ok(n);
+        }
+        pub fn modified(p: &str) -> Result<std.time.SystemTime, IoError> {
+            var (code, message, n) = fs_modified(p);
+            if code != 0 { return Err($io_error(code, p, message)); }
+            return Ok(std.time.SystemTime.from_1970(n));
+        }
+    }
+
+    pub cat fn folder {
+        // The paths in a folder, sorted by name.
+        pub fn list(p: &str) -> Result<Vec<str>, IoError> {
+            var (code, message, names) = fs_list(p);
+            if code != 0 { return Err($io_error(code, p, message)); }
+            mut out: Vec<str> = Vec[];
+            for name in &names { out.push(fs_join(p, name)); }
+            return Ok(out);
+        }
+        pub fn create(p: &str) -> Result<void, IoError> {
+            var (code, message) = fs_make_folder(p);
+            return $io_done(code, p, message);
+        }
+        pub cat fn remove {
+            pub fn remove(p: &str) -> Result<void, IoError> {
+                var (code, message) = fs_remove_folder(p);
+                return $io_done(code, p, message);
+            }
+            pub fn all(p: &str) -> Result<void, IoError> {
+                var (code, message) = fs_remove_all(p);
+                return $io_done(code, p, message);
+            }
+        }
+    }
+
+    pub cat fn path {
+        pub fn join(a: &str, b: &str) -> str => fs_join(a, b);
+        pub fn name(p: &str) -> Option<str> => fs_name(p);
+        pub fn stem(p: &str) -> Option<str> => fs_stem(p);
+        pub fn extension(p: &str) -> Option<str> => fs_extension(p);
+        pub fn parent(p: &str) -> Option<str> => fs_parent(p);
+        pub fn with_extension(p: &str, extension: &str) -> str => fs_with_extension(p, extension);
+        pub fn absolute(p: &str) -> Result<str, IoError> {
+            var (code, message, text) = fs_absolute(p);
+            if code != 0 { return Err($io_error(code, p, message)); }
+            return Ok(text);
+        }
+    }
+
+    // A file written piece by piece. `print(x, to: &mut file)` calls `write`. The first error is kept and `close` gives it.
+    // Without `close` the rest is still written when the file goes away.
+    class File impl Writer {
+        out: FileOut;
+        path: str;
+
+        pub fn File.create(p: &str) -> Result<File, IoError> {
+            var (code, message, made) = fs_open_out(p, true);
+            if var Some(out) = made { return Ok(File { out: out, path: p.clone() }); }
+            return Err($io_error(code, p, message));
+        }
+        pub fn File.open(p: &str) -> Result<File, IoError> {
+            var (code, message, made) = fs_open_out(p, false);
+            if var Some(out) = made { return Ok(File { out: out, path: p.clone() }); }
+            return Err($io_error(code, p, message));
+        }
+        pub fn write(&mut self, text: &str) {
+            self.out.put(text);
+        }
+        pub fn close(self) -> Result<void, IoError> {
+            var (code, message) = fs_close_out(self.out);
+            return $io_done(code, &self.path, message);
+        }
+    }
+
+    // The lines of a file, read one at a time.
+    class Lines impl $Iter<str> {
+        reader: LineReader;
+        pub fn next(&mut self) -> Option<str> => self.reader.next();
+    }
+}

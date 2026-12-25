@@ -1,0 +1,233 @@
+// Mistakes of the kind "marks". Every marked line is an error, and no other line is.
+
+// case: pk_not_numbers
+fn case_pk_not_numbers() {
+    var nums = Vec[1, 2, 3];
+    print(&nums.pick(Vec["a"]).collect()); //~ type-mismatch
+}
+
+// case: pk_args
+fn case_pk_args() {
+    var nums = Vec[1, 2, 3];
+    print(&nums.pick().collect()); //~ wrong-argument-count
+}
+
+// case: pk_plain_marked
+fn case_pk_plain_marked!() {
+    var nums = Vec[1, 2, 3];
+    print(&nums.pick!(Vec[0]).collect()); //~ wrong-mark
+}
+
+// case: pk_sure_no_mark
+fn case_pk_sure_no_mark() {
+    var nums = Vec[1, 2, 3];
+    print(&nums.pick.sure(Vec[0]).collect()); //~ wrong-mark
+}
+
+
+// case: sh_edit_needs_mark
+// edit!() panics when the object is in use, so the function needs the mark (spec section 13).
+class Unit {
+    pub hp: i32;
+}
+fn hit(unit: &Shared<Unit>) {
+    var me = unit.edit!();    //~ can-panic
+    me.hp -= 1;
+}
+fn case_sh_edit_needs_mark() { }
+
+// case: sh_look_change
+// look!() only reads (spec section 13).
+class Unit2 {
+    pub hp: i32;
+}
+fn hit2!(unit: &Shared<Unit2>) {
+    var me = unit.look!();
+    me.hp = 1;    //~ not-mutable
+}
+fn case_sh_look_change() { }
+
+// case: sh_any_later
+// any behind a Shared: supported since Plan D6.
+open class Entity {
+    pub hp: i32;
+}
+fn case_sh_any_later() {
+    var a: Shared<any Entity> = Shared(Entity(1));
+}
+
+// case: sh_print
+// A Shared has no text form of its own; print what look!() gives (spec issue 85).
+fn case_sh_print() {
+    var a = Shared(5);
+    print(&a);    //~ no-method
+}
+
+// case: sh_clone
+// share() gives another name for the same object; clone() would say something else (spec issue 85).
+class Unit3 {
+    pub hp: i32;
+}
+fn case_sh_clone() {
+    var a = Shared(Unit3(1));
+    var b = a.clone();    //~ deleted
+}
+
+
+// case: t_header_needs_mark
+trait Loader {
+    fn load!(&self) -> str;
+}
+
+class File impl Loader {
+    fn load!(&self) -> str => Vec[f"x"][0].clone();    //~ broken-promise
+}
+
+fn case_t_header_needs_mark() { }
+
+// case: t_panic_promise
+trait Drawable {
+    fn draw(&self) -> str;
+}
+
+class Circle impl Drawable {
+    fn draw!(&self) -> str => Vec[f"x"][0].clone();    //~ broken-promise
+}
+
+fn case_t_panic_promise() { }
+
+// case: t_promise_less
+trait Sized {
+    fn size(&self) -> i32;
+}
+
+class Box2 impl Sized {
+    fn size(&self) -> Option<i32> => None;    //~ broken-promise
+}
+
+fn case_t_promise_less() { }
+
+// case: t_two_defaults
+trait Loud {
+    fn show(&self) -> str => f"LOUD";
+}
+
+trait Quiet {
+    fn show(&self) -> str => f"quiet";
+}
+
+class Square impl Loud, Quiet {    //~ choose-one
+    side: i32;
+}
+
+fn case_t_two_defaults() { }
+
+// case: t_missing_method
+trait Drawable2 {
+    fn draw(&self) -> str;
+}
+
+class Circle2 impl Drawable2 {    //~ missing-method
+    r: f64;
+}
+
+fn case_t_missing_method() { }
+
+// case: t_parent_trait_missing
+trait Drawable3 {
+    fn draw(&self) -> str;
+}
+
+trait Shape impl Drawable3 {
+    fn area(&self) -> f64;
+}
+
+class Circle3 impl Shape {    //~ missing-method
+    r: f64;
+    fn area(&self) -> f64 => .r;
+}
+
+fn case_t_parent_trait_missing() { }
+
+// case: t_trait_body_field
+trait Hurt {
+    fn hp(&self) -> i32;
+    fn half(&self) -> i32 => .hp / 2;    //~ no-field
+}
+
+fn case_t_trait_body_field() { }
+
+// case: t_trait_body_other_method
+trait Hurt2 {
+    fn hp(&self) -> i32;
+    fn half(&self) -> i32 => .secret();    //~ no-method
+}
+
+fn case_t_trait_body_other_method() { }
+
+// case: t_impl_not_owned
+i32 impl Comparable {    //~ not-owned
+}
+
+fn case_t_impl_not_owned() { }
+
+// case: t_default_calls_promised_more
+trait Sized2 {
+    fn size(&self) -> Option<i32>;
+    fn bigger(&self) -> Option<i32> => .size();
+}
+
+class A impl Sized2 {    //~ not-supported
+    fn size(&self) -> i32 => 1;
+}
+
+fn case_t_default_calls_promised_more() { }
+
+// case: t_library_trait_not_yet
+class Point impl Reader {    //~ wrong-kind
+    x: i32;
+}
+
+fn case_t_library_trait_not_yet() { }
+
+// case: t_private_trait
+cat game {
+    trait Hidden {
+        fn x(&self) -> i32;
+    }
+}
+
+class A2 impl game.Hidden {    //~ not-visible
+    fn x(&self) -> i32 => 1;
+}
+
+fn case_t_private_trait() { }
+
+
+// case: trust_class_before
+class Bag {
+    items: Vec<i32>;
+    fn Bag(items: Vec<i32>) => default;
+    fn top(&self) -> i32 => .items[0];    //~ can-panic
+    trust;
+    fn last(&self) -> i32 => .items[1];
+}
+fn case_trust_class_before() {}
+
+// case: trust_class_ends
+class Bag2 {
+    items: Vec<i32>;
+    fn Bag2(items: Vec<i32>) => default;
+    trust;
+    fn top(&self) -> i32 => .items[0];
+}
+fn after(xs: &[i32]) -> i32 => xs[0];    //~ can-panic
+fn case_trust_class_ends() {}
+
+// case: trust_file_before
+fn first(xs: &[i32]) -> i32 => xs[0];    //~ can-panic
+trust;
+fn second(xs: &[i32]) -> i32 => xs[1];
+fn case_trust_file_before() {}
+
+fn main() { }

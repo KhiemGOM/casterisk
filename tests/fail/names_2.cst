@@ -1,0 +1,418 @@
+// Mistakes of the kind "names". Every marked line is an error, and no other line is.
+
+// case: i_closed_parent
+class A {
+    x: i32;
+}
+
+class B inher A {    //~ closed-class
+}
+
+fn case_i_closed_parent() { }
+
+// case: i_cycle
+open class A2 inher B2 {    //~ cycle
+}
+
+open class B2 inher A2 {
+}
+
+fn case_i_cycle() { }
+
+// case: i_missing_field
+open class E {
+    pub name: str;
+    pub hp: i32;
+}
+
+class Boss inher E {
+    phase: i32 = 1;
+}
+
+fn case_i_missing_field() {
+    var b = Boss { name: f"x" };    //~ missing-field
+}
+
+// case: i_field_taken
+open class A3 {
+    hp: i32;
+}
+
+class B3 inher A3 {
+    hp: i32;    //~ name-taken
+}
+
+fn case_i_field_taken() { }
+
+// case: i_method_not_open
+open class A4 {
+    fn attack(&self) -> i32 => 1;
+}
+
+class B4 inher A4 {
+    fn attack(&self) -> i32 => 2;    //~ name-taken
+}
+
+fn case_i_method_not_open() { }
+
+// case: i_free_ctor_hidden
+cat game {
+    pub open class Entity {
+        hp: i32;
+        pub fn Entity() => Entity { hp: 1 };
+    }
+}
+
+class Boss2 inher game.Entity {
+    phase: i32;
+}
+
+fn case_i_free_ctor_hidden() {
+    var b = Boss2(1, 2);    //~ not-visible
+}
+
+// case: i_private_field_other_cat
+cat game2 {
+    pub open class Entity {
+        hp: i32;
+        pub fn Entity() => Entity { hp: 1 };
+    }
+}
+
+class Boss3 inher game2.Entity {
+    fn left(&self) -> i32 => .hp;    //~ not-visible
+}
+
+fn case_i_private_field_other_cat() { }
+
+// case: i_prot_outside
+cat game3 {
+    pub open class Entity {
+        prot level: i32;
+        pub fn Entity() => Entity { level: 1 };
+    }
+}
+
+fn case_i_prot_outside() {
+    var e = game3.Entity();
+    print(e.level);    //~ not-visible
+}
+
+// case: i_spread_wrong_class
+open class E2 {
+    pub hp: i32;
+}
+
+class Other {
+    pub hp: i32;
+}
+
+class Boss4 inher E2 {
+    phase: i32 = 1;
+}
+
+fn case_i_spread_wrong_class() {
+    var b = Boss4 { Other(1)... };    //~ type-mismatch
+}
+
+// case: i_static_not_inherited
+open class E3 {
+    pub x: i32;
+
+    pub fn zero() -> E3 => E3(0);
+}
+
+class B5 inher E3 {
+}
+
+fn case_i_static_not_inherited() {
+    var b = B5.zero();    //~ unknown-name
+}
+
+// case: i_unknown_parent
+class B6 inher Nope {    //~ unknown-name
+}
+
+fn case_i_unknown_parent() { }
+
+// case: i_parent_not_class
+struct P {
+    x: i32;
+}
+
+class B7 inher P {    //~ wrong-kind
+}
+
+fn case_i_parent_not_class() { }
+
+
+// case: ib_super_no_parent
+class A5 {
+    fn attack(&self) -> i32 => super.attack();    //~ unknown-name
+}
+
+
+// case: lambda_list_same_name
+fn case_lambda_list_same_name() {
+    var name = "ann";
+    var f = fn(name: i32; name) => name;    //~ name-taken
+    print(f(1));    //~ type-mismatch
+}
+
+// case: lambda_list_unknown
+fn case_lambda_list_unknown() {
+    var f = fn(x: i32; missing) => x;    //~ unknown-name
+    print(f(1));    //~ type-mismatch
+}
+
+// case: lib_writer_class_wrong
+// A class is a writer only with fn write(&mut self, text: &str) (LB13b).
+class Sink {
+    pub count: i32;
+
+    fn write(&mut self, n: i32) {
+        .count += n;
+    }
+}
+
+fn case_lib_writer_class_wrong() {
+    mut s = Sink(0);
+    print("a", to: &mut s);    //~ type-mismatch
+}
+
+// case: lib_with_capacity_no_type
+fn case_lib_with_capacity_no_type() {
+    var v = Vec.with_capacity(3);    //~ type-unknown
+}
+
+// case: lib_file_needs_import
+// File comes with import std.files.*; (LB13b).
+fn case_lib_file_needs_import!() {
+    mut f = File.create!("x.txt");    //~ unknown-name
+}
+
+// case: lib_print_error_to
+// print.error always goes to stderr, so it has no to: (LB13b).
+fn case_lib_print_error_to() {
+    mut text = "";
+    print.error("a", to: &mut text);    //~ unknown-name
+}
+
+// case: lib_sortedset_by_later
+// SortedBag<T>.by is not built yet (SortedSet and SortedMap have `by`, see run/243_sorted_by).
+fn case_lib_sortedset_by_later() {
+    mut s = SortedBag<i32>.by(fn(a, b) => a > b);    //~ unknown-name
+}
+
+// case: lib_std_not_imported
+// Without the import, sqrt is not a free function.
+fn case_lib_std_not_imported() {
+    print(sqrt(2.0));    //~ unknown-name
+}
+
+// case: lib_thread_needs_import
+// thread comes with import std.thread.*; (LB14a).
+fn case_lib_thread_needs_import() {
+    var job = thread.spawn(fn() => 1);    //~ unknown-name
+}
+
+// case: lib_list_take_count
+fn case_lib_list_take_count() {
+    var n = Vec[1, 2];
+    print(&n.take().collect());    //~ wrong-argument-count
+}
+
+// case: lib_sorted_type_args
+fn case_lib_sorted_type_args() {
+    var s: SortedSet = SortedSet();    //~ wrong-argument-count
+}
+
+// case: lib_take_count
+fn case_lib_take_count() {
+    mut o: Option<i32> = Some(1);
+    print(o.take(1));    //~ wrong-argument-count
+}
+
+// case: lib_text_replace_count
+fn case_lib_text_replace_count() {
+    print("abc".replace("x"));    //~ wrong-argument-count
+}
+
+// case: lib_trim_two_args
+fn case_lib_trim_two_args() {
+    print("ab".trim('a', 'b'));    //~ wrong-argument-count
+}
+
+
+// case: ls_sorted_by_desc
+// LS2 (sorted.by_key, sorted.by, sorted(desc?: true))
+// `sorted.by` has no `desc?`, as `sort.by` has none: the function says the order.
+fn case_ls_sorted_by_desc() {
+    var nums = Vec[3, 1, 2];
+    print(nums.sorted.by(fn(a, b) => a > b, desc?: true));    //~ unknown-name
+}
+
+// case: m_default_panics
+fn first_or(items: &[i32], fallback: i32 = Vec[7][0]) -> i32 => items.first().unwrap.or(fallback);    //~ can-panic
+
+fn case_m_default_panics!() {
+    print(first_or(&[]));
+}
+
+// case: m_missing
+fn connect(host: &str, port: i32 = 80) {}
+
+fn case_m_missing() {
+    connect(port: 1);    //~ missing-argument
+}
+
+// case: m_given_twice
+fn connect2(host: &str, port: i32 = 80) {}
+
+fn case_m_given_twice() {
+    connect2("a", host: "b");    //~ name-taken
+}
+
+// case: m_default_uses_text_arg
+fn greet(name: str, shout: str = name.to.upper()) {}    //~ not-supported
+
+fn case_m_default_uses_text_arg() {
+    greet("a");
+}
+
+// case: m_default_wrong_type
+fn wait(seconds: i32 = "ten") {}    //~ type-mismatch
+
+fn case_m_default_wrong_type() {
+    wait();
+}
+
+// case: m_named_wrong_type
+fn connect3(host: &str, port: i32 = 80) {}
+
+fn case_m_named_wrong_type() {
+    connect3("a", port: "x");    //~ type-mismatch
+}
+
+// case: m_sort_not_bool
+fn case_m_sort_not_bool() {
+    mut nums = Vec[2, 1];
+    nums.sort(desc?: 1);    //~ type-mismatch
+}
+
+// case: m_default_uses_later
+fn window(height: i32 = width, width: i32 = 4) {}    //~ unknown-name
+
+fn case_m_default_uses_later() {
+    window();
+}
+
+// case: m_sort_by_no_desc
+fn case_m_sort_by_no_desc() {
+    mut nums = Vec[2, 1];
+    nums.sort.by(fn(a, b) => a < b, desc?: true);    //~ unknown-name
+}
+
+// case: m_sort_unknown_name
+fn case_m_sort_unknown_name() {
+    mut nums = Vec[2, 1];
+    nums.sort(descending?: true);    //~ unknown-name
+}
+
+// case: m_unknown_name
+fn connect4(host: &str, port: i32 = 80) {}
+
+fn case_m_unknown_name() {
+    connect4("a", prt: 1);    //~ unknown-name
+}
+
+// case: m_too_many
+fn connect5(host: &str, port: i32 = 80) {}
+
+fn case_m_too_many() {
+    connect5("a", 1, 2);    //~ wrong-argument-count
+}
+
+
+// case: many_overload_trials
+// Trying the versions of an overload makes no errors of its own.
+fn show(x: i32) -> i32 => x;
+fn show(x: bool) -> i32 => 0;
+
+fn case_many_overload_trials() {
+    print(show(true), show(5));
+    var b = 1;
+    b = 2;    //~ not-mutable
+    print(nothing);    //~ unknown-name
+}
+
+// case: many_bad_const
+// A constant with a mistake causes no more errors where it is used.
+const A6: i32 = true;    //~ type-mismatch
+const B8 = 2;
+
+fn case_many_bad_const() {
+    print(A6 + B8);
+    var c = 1;
+    c = 3;    //~ not-mutable
+}
+
+// case: many_functions
+// A mistake in each of two functions.
+fn first() -> i32 => true;    //~ type-mismatch
+
+fn second() {
+    var b = 1;
+    b = 2;    //~ not-mutable
+}
+
+fn case_many_functions() {
+    print(first());
+    second();
+}
+
+// case: many_in_cats
+// Mistakes inside and outside a cat.
+cat game4 {
+    pub fn spawn() -> i32 => true;    //~ type-mismatch
+}
+
+fn case_many_in_cats() {
+    print(game4.nothing());    //~ unknown-name
+}
+
+// case: many_statements
+// All errors at once (step 3b): two mistakes in one function.
+fn case_many_statements() {
+    var a: i32 = true;    //~ type-mismatch
+    print(1);
+    print(nothing);    //~ unknown-name
+}
+
+// case: many_bad_declaration
+// A function with a mistake in its arguments can still be called without new errors.
+fn helper(x: Nothing) -> i32 => 1;    //~ unknown-name
+
+fn case_many_bad_declaration() {
+    print(helper(5));
+    var z: i32 = true;    //~ type-mismatch
+}
+
+// case: many_line_order
+// Errors come out in the order of their lines, also when they are found in another order.
+fn case_many_line_order() {
+    print(nothing);    //~ unknown-name
+}
+
+fn later(x: Nothing) { }    //~ unknown-name
+
+// case: many_poisoned_name
+// A variable whose value has an error causes no more errors where it is used.
+fn case_many_poisoned_name() {
+    var x = nothing;    //~ unknown-name
+    print(x + 1);
+    var y = x * 2;
+    print(y.len());
+}
+
+fn main() { }

@@ -1,0 +1,212 @@
+// Programs. Each case prints its own lines, in the order of `main`.
+
+// case: stock_and_kadane
+// Best time to buy and sell a stock, and the largest sum of a run of numbers (Kadane).
+fn max_profit(prices: &[i32]) -> i32 {
+    var Some(first) = prices.first() else { return 0; };
+    mut lowest = first;
+    mut best = 0;
+    for p in prices {
+        lowest = min(lowest, p);
+        best = max(best, p - lowest);
+    }
+    best
+}
+
+fn max_subarray(nums: &[i32]) -> Option<i32> {
+    mut best = nums.first()^;
+    mut current = 0;
+    for x in nums {
+        current = max(x, current + x);
+        best = max(best, current);
+    }
+    Some(best)
+}
+
+fn stock_and_kadane_case() {
+    print(max_profit(&[7, 1, 5, 3, 6, 4]), max_profit(&[7, 6, 4, 3, 1]));
+    print(max_subarray(&[-2, 1, -3, 4, -1, 2, 1, -5, 4]), max_subarray(&[-3, -1, -2]));
+}
+
+// case: dp_stairs_robber_coins
+// Three small dynamic programs: climbing stairs, house robber, coin change.
+fn climb(n: usize) -> i64 {
+    mut before: i64 = 1;
+    mut now: i64 = 1;
+    for step in 2..=n {
+        var next = before + now;
+        before = now;
+        now = next;
+    }
+    now
+}
+
+fn rob(houses: &[i32]) -> i32 {
+    mut take = 0;
+    mut skip = 0;
+    for money in houses {
+        var new_take = skip + money;
+        skip = max(skip, take);
+        take = new_take;
+    }
+    max(take, skip)
+}
+
+fn coin_change(coins: &[usize], amount: usize) -> Option<usize> {
+    var never = amount + 1;
+    mut best = Vec[never; amount + 1];
+    // `best` has amount + 1 items. Every position below is 0, `total` (at most `amount`),
+    // or `total - coin` with coin <= total, so all of them are inside.
+    trust {
+        best[0] = 0;
+        for total in 1..=amount {
+            for coin in coins {
+                if coin <= total && best[total - coin] + 1 < best[total] {
+                    best[total] = best[total - coin] + 1;
+                }
+            }
+        }
+    }
+    var answer = best.last()^;
+    if answer == never { None } else { Some(answer) }
+}
+
+fn dp_stairs_robber_coins_case() {
+    print(climb(2), climb(5), climb(45));
+    print(rob(&[1, 2, 3, 1]), rob(&[2, 7, 9, 3, 1]));
+    print(coin_change(&[1, 2, 5], 11), coin_change(&[2], 3), coin_change(&[1], 0));
+}
+
+// case: two_pointers
+// Two pointers: a palindrome check on letters, and the container that holds the most water.
+fn is_palindrome(text: &ascii) -> bool {
+    mut left = 0;
+    mut right = text.len.signed() - 1;
+    while left < right {
+        // 0 <= left < right < text.len(), so both positions are inside.
+        if trust { text[left] != text[right] } { return false; }
+        left += 1;
+        right -= 1;
+    }
+    true
+}
+
+fn max_area(heights: &[i64]) -> i64 {
+    mut left = 0;
+    mut right = heights.len.signed() - 1;
+    mut best = 0;
+    while left < right {
+        // 0 <= left < right < heights.len(), so both positions are inside.
+        var (h_left, h_right) = trust { (heights[left], heights[right]) };
+        var width = (right - left) as i64;
+        best = max(best, min(h_left, h_right) * width);
+        if h_left < h_right { left += 1; } else { right -= 1; }
+    }
+    best
+}
+
+fn two_pointers_case() {
+    print(is_palindrome(a"racecar"), is_palindrome(a"abca"), is_palindrome(a""));
+    print(max_area(&[1, 8, 6, 2, 5, 4, 8, 3, 7]));
+    print(max_area(&[]), max_area(&[5]));
+}
+
+// case: product_and_prefix
+// The product of all numbers except the one at each spot, and running sums. No `[i]`: lazy lists do it.
+fn product_except_self(nums: &[i32]) -> Vec<i32> {
+    // What comes before each number, from the left.
+    mut left = 1;
+    var before: Vec<i32> = nums.map(mut fn(x) { var now = left; left *= x; now }).collect();
+    // What comes after each number: the same from the right, on the list turned around.
+    mut back: Vec<i32> = nums.copied().collect();
+    back.reverse();
+    mut right = 1;
+    mut after: Vec<i32> = back.map(mut fn(x) { var now = right; right *= x; now }).collect();
+    after.reverse();
+    before.zip(&after).map(fn(p) => p.0 * p.1).collect()
+}
+
+fn running_sum(nums: &[i32]) -> Vec<i32> {
+    mut total = 0;
+    nums.map(mut fn(x) { total += x; total }).collect()
+}
+
+fn product_and_prefix_case() {
+    print(&product_except_self(&[1, 2, 3, 4]), &product_except_self(&[-1, 1, 0, -3, 3]));
+    print(&running_sum(&[1, 2, 3, 4]));
+}
+
+// case: merge_and_intervals
+// Merge two sorted lists, taking the values out of a `match`. `_` ignores a value.
+fn merge(a: &[i32], b: &[i32]) -> Vec<i32> {
+    mut out: Vec<i32> = Vec[];
+    mut i = 0;
+    mut j = 0;
+    loop {
+        match (a.get(i), b.get(j)) {
+            (Some(var x), Some(var y)) => {
+                if x <= y { out.push(x); i += 1; } else { out.push(y); j += 1; }
+            }
+            (Some(var x), None) => { out.push(x); i += 1; }
+            (None, Some(var y)) => { out.push(y); j += 1; }
+            (None, None) => break,
+        }
+    }
+    out
+}
+
+fn first_or_zero(pair: (Option<i32>, i32)) -> i32 {
+    match pair {
+        (Some(var x), _) => x,
+        (None, _) => 0,
+    }
+}
+
+fn merge_and_intervals_case() {
+    print(&merge(&[1, 2, 3], &[2, 5, 6]), &merge(&[], &[4]), &merge(&[7], &[]));
+    print(first_or_zero((Some(5), 1)), first_or_zero((None, 1)));
+}
+
+// case: pascal_and_matrix
+// Pascal's triangle without `[i]`, and turning a square matrix a quarter turn in place.
+fn pascal(rows: usize) -> Vec<Vec<i32>> {
+    mut out: Vec<Vec<i32>> = Vec[];
+    mut row = Vec[1];
+    for r in 0..rows {
+        out.push(row.clone());
+        mut next = Vec[1];
+        next.push.all(&row.zip(row.skip(1)).map(fn(p) => p.0 + p.1).collect());
+        next.push(1);
+        row = next;
+    }
+    out
+}
+
+// In place, so it swaps items by position. A matrix that is not square panics.
+fn rotate!(m: &mut Vec<Vec<i32>>) {
+    var n = m.len();
+    for i in 0..n {
+        for j in i + 1..n {
+            var t = m[i][j];
+            m[i][j] = m[j][i];
+            m[j][i] = t;
+        }
+    }
+    for i in 0..n { m[i].reverse(); }
+}
+
+fn pascal_and_matrix_case!() {
+    print(&pascal(5));
+    mut m = Vec[Vec[1, 2, 3], Vec[4, 5, 6], Vec[7, 8, 9]];
+    rotate!(&mut m);
+    print(&m);
+}
+
+fn main!() {
+    stock_and_kadane_case();
+    dp_stairs_robber_coins_case();
+    two_pointers_case();
+    product_and_prefix_case();
+    merge_and_intervals_case();
+    pascal_and_matrix_case!();
+}

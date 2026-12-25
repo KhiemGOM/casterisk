@@ -1,0 +1,10 @@
+// LB9: import std (library.md sections 1 and 6, spec section 4 "Importing several things").
+import std.iter.*;
+import std.math.{sqrt, abs syn size, hypot};
+
+fn main() {
+    print(&repeat(7).take(3).collect());
+    print(&successors(1, fn(x) => if x < 20 { Some(x * 2) } else { None }).collect());
+    print(&from_fn(fn() => Some(5)).take(2).collect());
+    print(sqrt(16.0), size(-3), hypot(3.0, 4.0));
+}

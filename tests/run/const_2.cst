@@ -1,0 +1,291 @@
+// Const. Each case prints its own lines, in the order of `main`.
+
+// case: const_fn_values
+// A `const fn` gives the same value while compiling (the `const`) as in the running program (docs/const_fn_plan.md).
+const K = 7;
+const LIMIT: u8 = 200;
+
+// -- numbers keep their type
+const fn low(n: i64) -> i64 => (n as u8) as i64;
+const fn signed(n: i64) -> i32 => n as i32;
+const fn to_size(n: i32) -> usize => n as usize;
+const fn cut(x: f64) -> i32 => x as i32;
+const fn letter(c: char) -> u8 => c as u8;
+const fn small(n: u8) -> u8 { mut r = 100; r = r + n; r / 2 }
+const fn third(x: f32) -> f32 => x / 3.0;
+const fn half(x: f64) -> f64 => x / 2.0;
+const fn tenth_sum(n: i32) -> f32 { mut r: f32 = 0.0; for i in 0..n { r += 0.1; } r }
+const fn smallest() -> i8 => -128;
+const fn biggest() -> i64 => i64.MAX;
+
+const LOW = low(300);
+const SIGNED = signed(3000000000);
+const SIZE_BIG = to_size(-1);
+const CUT_NEG = cut(-2.7);
+const CUT_BIG = cut(1e20);
+const LETTER = letter('a');
+const SMALL = small(55);
+const THIRD = third(1.0);
+const HALF = half(3.0);
+const TENTHS = tenth_sum(10);
+const SMALLEST = smallest();
+const BIGGEST = biggest();
+const PLAIN_AS = 300 as u8;
+
+// -- constants, defaults and names
+const fn times(n: i64) -> i64 => n * K;
+const fn minus(a: i64, b: i64 = 10) -> i64 => a - b;
+const fn twice(a: i64, b: i64 = a * 2) -> i64 => a + b;
+const fn over(n: u8) -> bool => n > LIMIT;
+const TIMES = times(3);
+const MINUS = minus(1);
+const NAMED = minus(b: 1, a: 5);
+const TWICE = twice(4);
+const OVER = over(LIMIT);
+
+// -- letters and text
+const fn vowel(c: char) -> bool => c == 'a' || c == 'e';
+const fn label(n: i64) -> str => f"n{n:03} {n=} {n > 5}";
+const fn same(a: &str, b: &str) -> bool => a == b;
+const VOWEL = vowel('e');
+const LABEL = label(7);
+const SAME = same("ab", "ab");
+
+// -- control flow
+const fn find(n: i64) -> i64 {
+    mut seen = 0;
+    for i in 0..n {
+        for j in 0..n {
+            if i * j == 6 { break(2); }
+            seen += 1;
+        }
+    }
+    seen
+}
+const fn skip(n: i64) -> i64 {
+    mut seen = 0;
+    for i in 0..n {
+        for j in 0..n {
+            if j > i { continue(2); }
+            seen += 1;
+        }
+        seen += 100;
+    }
+    seen
+}
+const fn inside(n: i64) -> bool => 0 <= n < 10;
+const fn even?(n: i64) -> bool => if n == 0 { true } else { odd?(n - 1) };
+const fn odd?(n: i64) -> bool => if n == 0 { false } else { even?(n - 1) };
+const fn div!(a: i64, b: i64) -> i64 => a / b;
+const FIND = find(5);
+const SKIP = skip(4);
+const INSIDE = inside(10);
+const EVEN = even?(10);
+const DIV = div!(-7, 2);
+
+// -- names are read where the function is written
+cat near { pub const fn size() -> i64 => STEP + 1; const STEP = 1; }
+cat far { pub const fn size() -> i64 => STEP + 1; const STEP = 50; }
+const NEAR = near.size();
+const FAR = far.size();
+
+// -- two versions of one name
+const fn pick(n: i64) -> i64 => n + 1;
+const fn pick(a: i64, b: i64) -> i64 => a * b;
+const PICK_ONE = pick(3);
+const PICK_TWO = pick(3, 4);
+
+fn sides(const n: u8) -> u8 => n;
+
+fn const_fn_values_case!() {
+    print(LOW, low(300));
+    print(SIGNED, signed(3000000000));
+    print(SIZE_BIG, to_size(-1));
+    print(CUT_NEG, cut(-2.7), CUT_BIG, cut(1e20));
+    print(LETTER, letter('a'), SMALL, small(55));
+    print(THIRD, third(1.0), HALF, half(3.0), TENTHS, tenth_sum(10));
+    print(SMALLEST, smallest(), BIGGEST, biggest(), PLAIN_AS);
+    print(TIMES, times(3), MINUS, minus(1), NAMED, minus(b: 1, a: 5), TWICE, twice(4), OVER, over(LIMIT));
+    print(VOWEL, vowel('e'), SAME, same("ab", "ab"));
+    print(LABEL);
+    print(label(7));
+    print(FIND, find(5), SKIP, skip(4), INSIDE, inside(10), EVEN, even?(10), DIV, div!(-7, 2));
+    print(NEAR, near.size(), FAR, far.size(), PICK_ONE, pick(3), PICK_TWO, pick(3, 4));
+    print(sides(small(55)), [0; to_size(4)].len());
+    // The type of the result stays: this is a `u8`.
+    var byte: u8 = SMALL;
+    print(byte);
+}
+
+// case: assert_decided
+// An `assert!` on a `const fn` of known values is decided while compiling, so it needs no `!` (spec section 8 [P]).
+const fn sq(n: i64) -> i64 => n * n;
+const SIDE = 3;
+
+fn assert_decided_case() {
+    assert!(sq(SIDE) == 9);
+    assert!(sq(3) > 8, "never");
+    print("ok");
+}
+
+// case: const_in_function
+// A `const` inside a function is a variable that cannot change and is known while compiling (spec section 2).
+const N = 1;
+
+class Mod<const n: i64> {
+    pub v: i64;
+    pub fn Mod(v: i64) => default;
+    pub fn size(&self) -> i64 => n;
+}
+
+const fn sum(n: i64) -> i64 {
+    const START = 10;
+    mut r = START;
+    for i in 0..n { r += i; }
+    r
+}
+const SUM = sum(4);
+
+fn roll(const sides: i64) -> i64 => sides;
+
+fn const_in_function_case() {
+    print(N);
+    const N = 5;
+    const HALF: usize = 4 / 2;
+    var const LONG = N * 2;
+    print(N, HALF, LONG, SUM, sum(4));
+    print(Mod<N>(1).size(), roll(LONG), [0; HALF].len());
+    var row: [i32; HALF] = [1, 2];
+    print(row[1]);
+    {
+        const N = "text";
+        print(N, N == "text");
+    }
+    print(N);
+    for i in 0..2 {
+        const STEP = 3;
+        print(i * STEP);
+    }
+    // A variable with the name hides it, and the constant is back after the block.
+    {
+        var N = 2;
+        print(N);
+    }
+    match 5 { N => print("five"), _ => print("other") }
+    var add = fn(x: i64) => x + N;
+    print(add(1));
+    const MAP = ['a': 1, 'b': N];
+    print(MAP['b']);
+    // It fits every number type, as a global one does.
+    var byte: u8 = N;
+    var big: i64 = N;
+    print(byte, big, N.min(3));
+}
+
+// case: const_in_class
+// A `const` inside a class: `Boss.MAX_HP` (spec section 2). It is an item of the class, like a function without `self`.
+class Boss {
+    pub const MAX_HP = 100;
+    const HALF = MAX_HP / 2;
+    pub const START: i32 = HALF + 1;
+    pub hp: i32;
+    pub fn Boss() => Boss { hp: START };
+    pub fn heal(&mut self) { .hp = MAX_HP; }
+    pub fn half() -> i32 => HALF;
+}
+
+class Mod2<const n: i64> {
+    pub const BASE = 10;
+    pub v: i64;
+    pub fn Mod2(v: i64) => default;
+    pub fn over(&self) -> i64 => .v * BASE + n;
+}
+
+cat game {
+    pub class Unit {
+        pub const SIZE = 2;
+        const SECRET = 4;
+        pub xs: [i32; SIZE];
+        pub fn Unit() => Unit { xs: [SIZE; SIZE] };
+    }
+    // The private constant of a class is seen in the `cat` around the class.
+    pub const SEEN = Unit.SECRET;
+}
+
+const FROM_CLASS = Boss.MAX_HP + 1;
+fn roll2(const sides: i64) -> i64 => sides;
+
+fn const_in_class_case() {
+    mut boss = Boss();
+    print(Boss.MAX_HP, boss.hp, Boss.half(), FROM_CLASS);
+    boss.heal();
+    print(boss.hp);
+    print(Mod2<Boss.MAX_HP>(1).over(), Mod2.BASE, roll2(Boss.MAX_HP));
+    print(game.Unit().xs[1], [0; game.Unit.SIZE].len(), game.SEEN);
+    match 100 { Boss.MAX_HP => print("full"), _ => print("hurt") }
+}
+
+// case: const_versions
+// A generic `const fn` in a constant takes the version that the running program takes.
+const fn kind<T>(x: &T) -> i32 => 1;
+over const fn kind(x: &i32) -> i32 => 2;
+over const fn kind(x: &i64) -> i32 => 3;
+const fn via<T>(x: &T) -> i32 => kind(x);
+const fn far_by<T>(x: T) -> i32 => via(&x) * 10;
+const fn same2<T>(x: T) -> T => x;
+const fn first<X, Y>(a: X, b: Y) -> X { var kept: X = a; return kept; }
+
+const VER_A = via(&1);          const VER_M = via(&-3i64);
+const VER_B = via(&2i64);
+const VER_C = via(&3u8);
+const VER_D = via(&"text");
+const VER_E = far_by(1);
+const VER_F = far_by('c');
+const VER_G = same2(40u8) + 2;
+const VER_H = first(5, "x");
+const VER_I = kind(&5);
+
+// By value: a literal takes the type of the `over` version.
+const fn size<T>(x: T) -> i32 => 1;
+over const fn size(x: i64) -> i32 => 2;
+const VER_J = size(5);
+const VER_K = size(5i32);
+const VER_L = size(5u8);
+const fn size_by<T>(x: T) -> i32 => size(x);
+const VER_N = size("a");
+const VER_O = size_by(5i64);
+
+fn const_versions_case() {
+    print(VER_A, via(&1), VER_M, via(&-3i64));
+    print(VER_B, via(&2i64), VER_C, via(&3u8), VER_D, via(&"text"));
+    print(VER_E, far_by(1), VER_F, far_by('c'), VER_G, same2(40u8) + 2, VER_H, first(5, "x"), VER_I, kind(&5));
+    print(VER_J, size(5), VER_K, size(5i32), VER_L, size(5u8));
+    print(VER_N, size("a"), VER_O, size_by(5i64));
+}
+
+// case: const_versions_shapes
+const fn kind2<T>(x: &T) -> i32 => 1;
+over const fn kind2<T impl Integer>(x: &T) -> i32 => 2;
+over const fn kind2(x: &u8) -> i32 => 3;
+const fn sum2<T impl Add impl Copy>(a: T, b: T) -> T => a + b;
+const fn big<T impl Comparable impl Copy>(a: T, b: T) -> T { if a > b { return a; } return b; }
+const fn opt<T>(x: &T, n: i32 = 4) -> i32 => kind2(x) + n;
+const fn deep<T>(x: &T, n: i32) -> i32 { if n == 0 { return kind2(x); } return deep(x, n - 1); }
+const fn pass<T>(x: &T) -> &T => x;
+const SHAPE_A = kind2(&1); const SHAPE_B = kind2(&1u8); const SHAPE_C = kind2(&'c'); const SHAPE_D = kind2(&-2i64);
+const SHAPE_F = big(3, 9u8); const SHAPE_G = opt(&1u8); const SHAPE_H = opt(&'c', n: 1); const SHAPE_I = deep(&1, 5);
+const SHAPE_J = kind2(pass(&1u8)); const SHAPE_K = kind2(&2.5); const SHAPE_L = kind2(&SHAPE_F);
+class Fix<const n: i32> { x: i32; const assert(kind2(&n) == 2, "wrong"); }
+fn const_versions_shapes_case() {
+    print(SHAPE_A, kind2(&1), SHAPE_B, kind2(&1u8), SHAPE_C, kind2(&'c'), SHAPE_D, kind2(&-2i64)); print(SHAPE_F, big(3, 9u8), SHAPE_G, opt(&1u8), SHAPE_H, opt(&'c', n: 1), SHAPE_I, deep(&1, 5));
+    print(SHAPE_J, kind2(pass(&1u8)), SHAPE_K, kind2(&2.5), SHAPE_L, kind2(&SHAPE_F)); var f: Fix<3> = Fix(1); print(f.x);
+}
+
+fn main!() {
+    const_fn_values_case!();
+    assert_decided_case();
+    const_in_function_case();
+    const_in_class_case();
+    const_versions_case();
+    const_versions_shapes_case();
+}

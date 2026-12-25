@@ -1,0 +1,396 @@
+// Mistakes of the kind "traits". Every marked line is an error, and no other line is.
+
+// case: bk_by_key_lines_wrong
+// impl: by-key lines in std
+// What the by-key lines refuse.
+class Blob { x: i32; fn Blob(x: i32) => default; }
+
+fn case_key_no_order() {
+    mut v = Vec[2, 1];
+    v.sort.by_key(fn(x) => Blob(x));    //~ missing-trait
+}
+
+fn case_sorted_key_no_order() {
+    var v = Vec[2, 1];
+    var s = v.sorted.by_key(fn(x) => Blob(x));    //~ missing-trait
+}
+
+fn case_dedup_key_no_equal() {
+    mut v = Vec[2, 1];
+    v.dedup.by_key(fn(x) => Blob(x));    //~ missing-trait
+}
+
+fn case_dedup_array() {
+    mut v = [2, 1];
+    v.dedup.by_key(fn(x) => x);    //~ no-method
+}
+
+fn case_not_mut() {
+    var v = Vec[2, 1];
+    v.sort.by_key(fn(x) => x);    //~ not-mutable
+}
+
+fn case_by_has_no_desc() {
+    mut v = Vec[2, 1];
+    v.sort.by(fn(a, b) => a < b, desc?: true);    //~ unknown-name
+}
+
+fn case_no_function() {
+    mut v = Vec[2, 1];
+    v.sort.by_key();    //~ wrong-argument-count
+}
+
+fn case_by_not_bool() {
+    mut v = Vec[2, 1];
+    v.sort.by(fn(a, b) => a + b);    //~ type-mismatch
+}
+
+
+// case: cn_not_a_class
+// Only a class has `class_name()`: a number does not take the trait `ClassName`.
+fn show(x: &impl ClassName) -> str => x.class_name();
+fn case_cn_not_a_class() {
+    print(&show(&5));    //~ missing-trait
+}
+
+// case: df_default_wrong
+// `impl Default` needs `fn default()`, and a field of a class without a default cannot be filled.
+class NoBody impl Default {    //~ missing-method
+    pub n: i32;
+}
+class Plain {
+    pub n: i32;
+}
+class Wants {
+    pub p: Plain;
+    fn Wants() => default;    //~ missing-field
+}
+fn case_df_default_wrong() { print(1); }
+
+// case: gbc_variant_missing
+// GB4 (a trait can ask for catalog variants)
+// The class has `sort()` but not the variant `sort.by_key` that the trait asks for.
+trait Sortable<T> {
+    cat fn sort {
+        fn sort(&mut self);
+        fn by_key(&mut self, key: fn(&T) -> i64);
+    }
+}
+class Bag impl Sortable<i32> {    //~ missing-method
+    items: Vec<i32>;
+    cat fn sort {
+        pub fn sort(&mut self) { .items.sort(); }
+    }
+}
+fn case_gbc_variant_missing() {
+    mut b = Bag(Vec[3, 1, 2]);
+    b.sort();
+}
+
+// case: gbl_has_wrong_type
+// GB2 (library traits with type arguments take any type)
+// The class has `Has<i32>`, and the bound asks for `Has<(i32, i32)>`.
+class Evens impl Has<i32> {
+    fn Evens() => default;
+    fn has?(&self, n: &i32) -> bool => n % 2 == 0;
+}
+fn has_pair<T impl Has<(i32, i32)>>(box: &T) -> bool => (1, 2) in box;
+fn case_gbl_has_wrong_type() {
+    print(has_pair(&Evens()));    //~ missing-trait
+}
+
+// case: gbn_header_lacks_conversion
+// GB5 S2 (Unwrap, As and Cast are declarations)
+// The header says `As<f64>`, so the class must write the conversion.
+class Deg impl As<f64> {    //~ missing-method
+    n: i32;
+}
+
+fn case_gbn_header_lacks_conversion() {
+    print(Deg(3).n);
+}
+
+// case: gbn_header_lacks_method
+// GB5 S1 (library traits are declarations)
+// The header says `Comparable`, so the class must write `<` and `==`.
+class Deg2 impl Comparable {    //~ missing-method
+    d: i32;
+}
+fn case_gbn_header_lacks_method() {
+    print(1);
+}
+
+// case: gbn_under_trait_missing
+// GB5 S1 (library traits are declarations)
+// `Ranked` builds on `Comparable`, and `Plain` has no `<`.
+trait Ranked impl Comparable { fn rank(&self) -> i32; }
+class Plain2 { p: i32; fn rank(&self) -> i32 => .p; }
+fn top<T impl Comparable>(a: &T, b: &T) -> bool => a < b;
+fn case_gbn_under_trait_missing() {
+    print(top(&Plain2(1), &Plain2(2)));    //~ missing-trait
+}
+
+// case: gbu_as_other_target
+// GB3 (Unwrap<T>, As<T> and Cast<T> as bounds)
+// The bound gives `as f64` only.
+fn deg<T impl As<f64>>(v: &T) -> i32 => v as i32;    //~ missing-trait
+fn case_gbu_as_other_target() {
+    print(1);
+}
+
+// case: gbu_method_class_argument
+// GB3 (Unwrap<T>, As<T> and Cast<T> as bounds)
+// The class holds an `i32`, so the bound of the method asks for `Holder<i32>`.
+trait Holder<T> { fn take(&self) -> T; }
+class Word impl Holder<str> { v: str; fn take(&self) -> str => .v.clone(); }
+class Box<T impl Copy> {
+    item: T;
+    fn from<H impl Holder<T>>(&self, x: &H) -> T => x.take();
+}
+fn case_gbu_method_class_argument() {
+    var b = Box(4);
+    print(b.from(&Word(f"x")));    //~ missing-trait
+}
+
+// case: gbu_no_as
+// GB3 (Unwrap<T>, As<T> and Cast<T> as bounds)
+// A text has no `as f64`.
+fn deg2<T impl As<f64>>(v: &T) -> f64 => v as f64;
+fn case_gbu_no_as() {
+    print(deg2(&f"warm"));    //~ missing-trait
+}
+
+// case: gbu_no_cast
+// GB3 (Unwrap<T>, As<T> and Cast<T> as bounds)
+// Nothing turns a text into a `Port`.
+class Port {
+    number: u16;
+    fn cast<Port>(@number: i32) -> Result<Port, OutOfRange> {
+        var small = cast<u16>(number)^;
+        Ok(Port(small))
+    }
+}
+fn port<T impl Cast<Port>>(v: T) -> bool => v.cast<Port>().to.option().some?();
+fn case_gbu_no_cast() {
+    print(port(f"x"));    //~ missing-trait
+}
+
+// case: gbu_no_unwrap
+// GB3 (Unwrap<T>, As<T> and Cast<T> as bounds)
+// A plain number has no good case to open.
+fn half(x: impl Unwrap<i32>) -> i32 => x.unwrap.or(0) / 2;
+fn case_gbu_no_unwrap() {
+    print(half(5));    //~ missing-trait
+}
+
+// case: gbu_unwrap_other_type
+// GB3 (Unwrap<T>, As<T> and Cast<T> as bounds)
+// The good case holds a `str`, and the bound asks for an `i32`.
+fn half2(x: impl Unwrap<i32>) -> i32 => x.unwrap.or(0) / 2;
+fn case_gbu_unwrap_other_type() {
+    print(half2(Some(f"x")));    //~ missing-trait
+}
+
+// case: gtb_no_trait
+// GB1 (a trait with type arguments as a bound)
+// The class does not have the trait at all.
+trait Holder2<T> { fn take(&self) -> T; }
+class Plain3 { fn Plain3() => default; }
+fn read<H impl Holder2<i32>>(h: &H) -> i32 => h.take();
+fn case_gtb_no_trait() {
+    print(read(&Plain3()));    //~ missing-trait
+}
+
+// case: gtb_wrong_argument
+// GB1 (a trait with type arguments as a bound)
+// The class has `Holder<str>`, and the bound asks for `Holder<i32>`.
+trait Holder3<T> { fn take(&self) -> T; }
+class Name impl Holder3<str> { fn Name() => default; fn take(&self) -> str => f"n"; }
+fn read2<H impl Holder3<i32>>(h: &H) -> i32 => h.take();
+fn case_gtb_wrong_argument() {
+    print(read2(&Name()));    //~ missing-trait
+}
+
+// case: ib_closed_must_write
+trait Speaker {
+    fn sound(&self) -> str;
+}
+
+open class Animal impl Speaker {
+    pub name: str;
+}
+
+class Cat inher Animal {    //~ missing-method
+}
+
+
+// case: ib_missing_over
+open class A {
+    open fn attack(&self) -> i32 => 1;
+}
+
+class B inher A {
+    fn attack(&self) -> i32 => 2;    //~ missing-over
+}
+
+
+// case: ib_nothing_to_override
+open class A2 {
+    open fn attack(&self) -> i32 => 1;
+}
+
+class B2 inher A2 {
+    over fn defend(&self) -> i32 => 2;    //~ nothing-to-override
+}
+
+
+// case: ib_over_closed_method
+open class A3 {
+    fn attack(&self) -> i32 => 1;
+}
+
+class B3 inher A3 {
+    over fn attack(&self) -> i32 => 2;    //~ nothing-to-override
+}
+
+
+// case: it_integer_float_wrong
+// `Integer` is only for whole numbers, and `Float` only for decimals.
+fn whole<N impl Integer>(n: N) -> N => n;
+
+fn decimal<F impl Float>(x: F) -> F => x;
+
+fn case_decimal_as_whole() {
+    print(whole(1.5));    //~ missing-trait
+}
+
+fn case_text_as_whole() {
+    print(whole("a"));    //~ missing-trait
+}
+
+fn case_bool_as_whole() {
+    print(whole(true));    //~ missing-trait
+}
+
+fn case_letter_as_whole() {
+    print(whole('a'));    //~ missing-trait
+}
+
+fn case_whole_as_decimal() {
+    var n: i32 = 1;
+    print(decimal(n));    //~ missing-trait
+}
+
+fn case_text_as_decimal() {
+    print(decimal("a"));    //~ missing-trait
+}
+
+fn case_no_bound<T>(x: T) -> T => whole(x);    //~ missing-trait
+
+fn case_other_bound<F impl Float>(x: F) -> F => whole(x);    //~ missing-trait
+
+fn case_position_decimal() {
+    var v = Vec[1, 2];
+    print(v.get.wrapping(1.5));    //~ missing-trait
+}
+
+fn case_position_text() {
+    var v = Vec[1, 2];
+    print(v.get.capped("a"));    //~ missing-trait
+}
+
+fn case_position_no_bound<T>(v: &[i32], at: T) -> Option<i32> => v.get.wrapping(at);    //~ missing-trait
+
+class Named impl Integer {    //~ not-supported
+    n: i32;
+    fn Named(n: i32) => Named { n };
+}
+
+// A trait of the program that builds on `Integer`: a bound can use it, but no class can take it.
+trait Small impl Integer { }
+
+fn small<N impl Small>(n: N) -> N => n;
+
+class Tiny impl Small {    //~ not-supported
+    n: i32;
+    fn Tiny(n: i32) => Tiny { n };
+}
+
+class Half impl Float {    //~ not-supported
+    x: f64;
+    fn Half(x: f64) => Half { x };
+}
+
+
+// case: itib_not_iterator
+// IB1 (P impl Iterator<T> as a type-argument bound)
+// The type argument asks for `Iterator<i32>`, and a number is not one.
+fn total<P impl Iterator<i32>>(items: P) -> i32 {
+    mut sum = 0;
+    for x in items { sum += x; }
+    return sum;
+}
+fn case_itib_not_iterator() {
+    print(total(5));    //~ missing-trait
+}
+
+// case: key_bound_class
+class Point {
+    x: i32;
+    y: i32;
+}
+
+fn same<K impl Key>(a: &K, b: &K) -> bool {
+    return a == b;
+}
+
+fn case_key_bound_class() {
+    var p = Point { x: 1, y: 2 };
+    var q = Point { x: 1, y: 2 };
+    print(same(&p, &q));    //~ missing-trait
+}
+
+// case: key_bound_decimal
+fn count_distinct<K impl Key impl Clone>(items: &[K]) -> usize {
+    mut seen: Set<K> = Set();
+    for x in items { seen.insert(x.clone()); }
+    return seen.len();
+}
+
+fn case_key_bound_decimal() {
+    print(count_distinct(&[1.5, 2.5]));    //~ missing-trait
+}
+
+// case: key_bound_inner_decimal
+fn same2<K impl Key>(a: &K, b: &K) -> bool {
+    return a == b;
+}
+
+fn case_key_bound_inner_decimal() {
+    var a = Vec[1.5];
+    var b = Vec[1.5];
+    print(same2(&a, &b));    //~ missing-trait
+}
+
+// case: key_bound_not_enough
+// Without `Key`, a type argument cannot be a key of a `Set`.
+fn count<K impl Clone>(items: &[K]) -> usize {
+    mut seen: Set<K> = Set();
+    return seen.len();    //~ missing-trait
+}
+
+fn case_key_bound_not_enough() {
+    print(count(&[1, 2]));
+}
+
+// case: key_bound_no_ordering
+// `Key` gives `==` and hashing, not `<`.
+fn first_smaller<K impl Key>(a: &K, b: &K) -> bool {
+    return a < b;    //~ no-method
+}
+
+fn case_key_bound_no_ordering() {
+    print(first_smaller(&1, &2));
+}
+
+fn main() { }

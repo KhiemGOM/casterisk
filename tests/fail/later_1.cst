@@ -1,0 +1,234 @@
+// Mistakes of the kind "later". Every marked line is an error, and no other line is.
+
+// case: dm_default_name_wrong
+// A class called `Error` of the program gets no `message`, and a program cannot write `=> default` on a method.
+open class Error { pub code: i32; }
+
+class Bad inher Error { }
+
+open class Named {
+    pub open fn name(&self) -> str => default;    //~ not-supported
+}
+
+fn case_dm_default_name_wrong() {
+    print(&Bad(4).message());    //~ no-method
+}
+
+// case: gbc_var_catalog
+// GB4 (a trait can ask for catalog variants)
+// A trait holds functions only, so a catalog of variables in it is not built.
+trait Counted {
+    cat var count {    //~ not-supported
+        var count: i32;
+    }
+}
+fn case_gbc_var_catalog() {
+    print(1);
+}
+
+// case: gbn_drop_bound
+// GB5 S4 (Drop is a declaration)
+// `Drop` goes in the header of a class. It is no bound.
+fn f<T impl Drop>(x: T) -> i32 => 1;    //~ not-supported
+fn case_gbn_drop_bound() { print(1); }
+
+// case: gp_bound
+open class Box2<T impl Copy> {
+    pub item: T;
+    pub fn Box2(item: T) => Box2 { item };
+}
+
+class A inher Box2<str> {    //~ missing-trait
+    fn A() => A { item: "x" };
+}
+
+fn case_gp_bound() { }
+
+// case: gp_any_not_yet
+open class Box22<T impl Copy> {
+    pub item: T;
+    pub fn Box22(item: T) => Box22 { item };
+}
+
+fn use_it(b: &any Box22<i32>) -> i32 => 1;    //~ not-supported
+
+fn case_gp_any_not_yet() { }
+
+// case: gp_over_not_yet
+open class Box23<T> {
+    pub item: T;
+    pub fn Box23(item: T) => Box23 { item };
+    open fn show(&self) -> str => f"box";
+}
+
+class A2 inher Box23<i32> {
+    fn A2() => A2 { item: 1 };
+    over fn show(&self) -> str => f"a";    //~ not-supported
+}
+
+fn case_gp_over_not_yet() { }
+
+// case: gp_wrong_argument
+open class Box24<T impl Copy> {
+    pub item: T;
+    pub fn Box24(item: T) => Box24 { item };
+    pub fn put(&mut self, item: T) { .item = item; }
+}
+
+class A3 inher Box24<i32> {
+    fn A3() => A3 { item: 1 };
+}
+
+fn case_gp_wrong_argument() {
+    mut a = A3();
+    a.put("no");    //~ type-decided
+}
+
+// case: gp_field_type
+open class Box25<T> {
+    pub item: T;
+    pub fn Box25(item: T) => Box25 { item };
+}
+
+class A4 inher Box25<i32> {
+    fn A4() => A4 { item: 1 };
+    fn bad(&self) -> str => .item;    //~ type-mismatch
+}
+
+fn case_gp_field_type() { }
+
+
+// case: kept_lambda_gives_borrow
+fn case_kept_lambda_gives_borrow() {
+    var v = Vec["a"];
+    var g = fn() => v.first();    //~ not-supported
+    print(g());    //~ type-mismatch
+}
+
+// case: lambda_hand_up
+fn half(n: i32) -> Option<i32> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn quarter(n: i32) -> Option<i32> {
+    var f = fn(x: i32) => half(x)^;    //~ not-supported
+    Some(f(n))    //~ type-mismatch
+}
+
+fn case_lambda_hand_up() {
+    print(quarter(8));
+}
+
+// case: ls_sort_on_lazy
+// LS1 (sorted() on a lazy list)
+// `sort()` changes a list, and a lazy list is not one. Only `sorted()` collects.
+fn case_ls_sort_on_lazy() {
+    var nums = Vec[3, 1, 2];
+    nums.iter().map(fn(x) => x * 2).sort();    //~ not-supported
+}
+
+// case: array_too_big
+fn case_array_too_big() {
+    var a = [0; 99999999999999999999];    //~ not-supported
+}
+
+// case: ascii_letter_assign
+fn case_ascii_letter_assign!() {
+    mut s = a"abc";
+    s[0] = 'x';    //~ not-supported
+}
+
+// case: at_field_kept
+class Cache {
+    order: List<i32>;
+    fn Cache() => default;
+    fn keep(&mut self, s: Spot<i32>) {
+        var k = .order.at(s); //~ no-method
+    }
+}
+
+fn case_at_field_kept() {}
+
+// case: borrow_result_no_self
+// Without `self` and with two borrowed arguments, the result needs `from` (spec 13).
+fn pick(a: &str, b: &str) -> &str {    //~ needs-from
+    return a;
+}
+
+fn case_borrow_result_no_self() {
+    print(pick("a", "b"));
+}
+
+// case: char_minus_char
+fn case_char_minus_char() {
+    var offset = 'c' - 'a';    //~ not-supported
+    print(offset);
+}
+
+// case: clone_mut_fn
+fn each(items: &[i32], visit: mut fn(i32)) {
+    var again = visit.clone();    //~ not-supported
+    for x in items { visit(x); }
+}
+
+fn case_clone_mut_fn() {
+    each(&[1], fn(x) => print(x));
+}
+
+// case: clone_written_generic
+// A written `clone` on a class with type arguments: supported since Plan D6.
+class Tag<T> {
+    n: i32;
+    fn clone(&self) -> Tag<T> => Tag(self.n);
+}
+
+fn case_clone_written_generic() {
+    var a: Tag<i32> = Tag(1);
+    print(a.n);
+}
+
+// case: clone_written_wrong_type
+// A written `clone` gives the class itself.
+class Id {
+    n: i32;
+    fn clone(&self) -> i32 => self.n;    //~ type-mismatch
+}
+
+fn case_clone_written_wrong_type() {
+    var a = Id(1);
+    print(a.n);
+}
+
+// case: db_no_source
+class Cursor {
+    items: &[i32];
+    pos: usize;
+}
+
+fn make() -> Cursor {    //~ needs-from
+    Cursor(&Vec[1], 0)
+}
+
+fn case_db_no_source() { }
+
+// case: db_struct_borrow
+struct Cursor2 {
+    items: &[i32];    //~ not-supported
+    pos: usize;
+}
+
+fn case_db_struct_borrow() { }
+
+// case: div_capped_zero
+fn case_div_capped_zero() {
+    print(7.div.capped(2));    //~ not-supported
+}
+
+// case: ec_join_not_class
+fn f2() -> Result<i32, i32 | str> {    //~ not-supported
+    Ok(1)
+}
+
+fn case_ec_join_not_class() { }
+
+fn main() { }

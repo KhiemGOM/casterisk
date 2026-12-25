@@ -1,0 +1,316 @@
+// Classes. Each case prints its own lines, in the order of `main`.
+
+// case: borrow_class
+// A class that holds a borrow (section 5, "Classes that hold a borrow"): it counts as a borrow itself and cannot
+// outlive what it borrowed. Each borrowed field has its own hidden lifetime. Here: a slice, two texts, and a class that
+// holds a class that holds a borrow.
+class Cursor {
+    items: &[i32];
+    pos: usize;
+
+    fn current(&self) -> Option<i32> => .items.get(.pos);
+    fn step(&mut self) { .pos += 1; }
+    fn done(&self) -> bool => .pos >= .items.len();
+}
+
+class Pair {
+    left: &str;
+    right: &str;
+
+    fn longer(&self) -> &str => if .left.len() >= .right.len() { .left } else { .right };
+}
+
+class Reader {
+    cursor: Cursor;
+    total: i32;
+
+    fn run(&mut self) {
+        while !.cursor.done() {
+            if var Some(n) = .cursor.current() {
+                .total += n;
+            }
+            .cursor.step();
+        }
+    }
+}
+
+fn sum(items: &[i32]) -> i32 {
+    mut c = Cursor(items, 0);
+    mut total = 0;
+    while !c.done() {
+        if var Some(n) = c.current() {
+            total += n;
+        }
+        c.step();
+    }
+    total
+}
+
+fn borrow_class_case() {
+    var nums = Vec[1, 2, 3];
+    print(sum(&nums));
+    var a = f"hello";
+    var b = f"hi";
+    var p = Pair(&a, &b);
+    print(p.longer());
+    mut r = Reader(Cursor(&nums, 0), 0);
+    r.run();
+    print(r.total);
+}
+
+// case: class_catalog
+// A catalog inside a class (section 4 and 5), and `for x in &coll`, which calls `coll.iter.&()`. The iterator holds a
+// borrow of the shelf and gives its books as copies.
+class Shelf {
+    books: Vec<str>;
+
+    cat fn iter {
+        fn &(&self) -> ShelfIter => ShelfIter(self, 0);
+    }
+
+    cat fn count {
+        pub fn all(&self) -> usize => .books.len();
+    }
+}
+
+class ShelfIter impl Iterator<str> {
+    shelf: &Shelf;
+    at: usize;
+
+    fn next(&mut self) -> Option<str> {
+        var item = .shelf.books.get(.at);
+        .at += 1;
+        match item {
+            var Some(book) => Some(book.clone()),
+            None => None,
+        }
+    }
+}
+
+fn class_catalog_case() {
+    var shelf = Shelf(Vec[f"dune", f"emma", f"ulysses"]);
+    for book in &shelf { print(&book); }
+    print(shelf.count.all());
+    for book in &shelf { print(book.len()); }
+}
+
+// case: properties
+// Properties (spec section 5, "Properties"): `get` and `set` run when the value is read or changed. the property's own name is the stored
+// value and `default` reads or writes it. `cat full_name` stores nothing. `person.age += 1` runs both. Inside the class,
+// `.hp += n` runs `set` too.
+class Person {
+    pub;
+
+    first: str;
+    last: str;
+
+    cat hp: i32 = 60 { fn get => default; prot fn set => default; }
+
+    cat age: i32 {
+        fn get => default;
+        fn set(value) => age = max(value, 0);
+    }
+
+    cat full_name: str { fn get => f"{.first} {.last}"; }
+
+    fn Person(first: str, last: str) => default;
+
+    fn heal(&mut self, amount: i32) { .hp += amount; }
+}
+
+fn properties_case() {
+    mut p = Person(f"Ann", f"Lee");
+    print(p.age, p.hp);
+    p.age = -5;
+    print(p.age);
+    p.age = 30;
+    p.age += 2;
+    print(p.age);
+    p.heal(10);
+    print(p.hp);
+    print(&p.full_name);
+    // `field` is an ordinary name.
+    var field = 1;
+    print(field + p.age);
+}
+
+// case: properties_more
+// Properties, second part (the changes): inside the get and set of a property, its own name is the stored value
+// (there is no `field`; `field` is an ordinary name). `.cents` with a dot is still the property and runs get and set.
+// `fn get!` and `fn set!` mark the caller, as operators do. `Wallet { cents: 9 }` fills the stored value directly, in
+// the class's own cat.
+class Wallet {
+    pub;
+
+    cat cents: i32 = 250 {
+        fn get => cents;
+        fn set(value) => cents = max(value, 0);
+    }
+
+    // one property uses another one through the dot, so it runs that one's get and set
+    cat dollars: i32 {
+        fn get => .cents / 100;
+        fn set(value) => .cents = value * 100;
+    }
+
+    fn Wallet() => default;
+
+    fn rich() -> Wallet => Wallet { cents: 900 };
+}
+
+class Share {
+    pub;
+
+    people: i32;
+
+    cat each: i32 { fn get! => 100 / .people; }
+
+    cat limit: i32 = 1 {
+        fn get => limit;
+        fn set!(value) => limit = 100 / value;
+    }
+
+    fn Share(people: i32) => default;
+}
+
+fn show!(s: &Share) { print(s.each); }
+
+fn properties_more_case!() {
+    mut w = Wallet();
+    print(w.cents, w.dollars);
+    w.cents = -5;
+    print(w.cents);
+    w.dollars = 7;
+    print(w.cents, w.dollars);
+    w.cents += 55;
+    print(w.cents);
+    // `field` is an ordinary name.
+    var field = 3;
+    print(field + w.cents);
+
+    mut s = Share(4);
+    show!(&s);
+    s.limit = 5;
+    print(s.limit);
+
+    var r = Wallet.rich();
+    print(r.cents, r.dollars);
+}
+
+// case: property_views
+// Property views (step Pb2): `cat celsius.kelvin: i32 { ... }` is a second property in the catalog of `celsius`. It is written
+// beside `celsius`, not inside it, and used as `g.celsius.kelvin`. Inside it, the bare name `celsius` is the stored value of the
+// property it belongs to; the view stores nothing. A view may have only a get. `.celsius.kelvin` also works in the class.
+class Gauge {
+    pub;
+
+    cat celsius: i32 = 100 {
+        fn get => celsius;
+        fn set(value) => celsius = max(value, -273);
+    }
+
+    cat celsius.kelvin: i32 {
+        fn get => celsius + 273;
+        fn set(value) => celsius = value - 273;
+    }
+
+    cat celsius.double: i32 { fn get => celsius * 2; }
+
+    fn Gauge() => default;
+
+    fn warm(&mut self) { .celsius.kelvin += 10; }
+
+    fn show(&self) { print(.celsius.kelvin); }
+}
+
+fn property_views_case() {
+    mut g = Gauge();
+    print(g.celsius, g.celsius.kelvin, g.celsius.double);
+    g.celsius.kelvin = 300;
+    print(g.celsius);
+    g.celsius = -500;
+    print(g.celsius, g.celsius.kelvin);
+    g.celsius.kelvin += 5;
+    print(g.celsius);
+    g.warm();
+    g.show();
+}
+
+// case: property_views_block
+// The full form of a view (step Pb2): the same as `cat celsius.kelvin`, written inside the body of the property. Nothing is
+// special about it: `cat kelvin: i32 { ... }` in the body of `celsius` is the view `celsius.kelvin`. Both forms can be mixed.
+class Gauge2 {
+    pub;
+
+    cat celsius: i32 = 100 {
+        fn get => celsius;
+        fn set(value) => celsius = max(value, -273);
+
+        cat kelvin: i32 {
+            fn get => celsius + 273;
+            fn set(value) => celsius = value - 273;
+        }
+    }
+
+    cat celsius.double: i32 { fn get => celsius * 2; }
+
+    fn Gauge2() => default;
+}
+
+fn property_views_block_case() {
+    mut g = Gauge2();
+    print(g.celsius, g.celsius.kelvin, g.celsius.double);
+    g.celsius.kelvin = 300;
+    print(g.celsius);
+    g.celsius.kelvin += 5;
+    print(g.celsius.kelvin);
+}
+
+// case: property_inherited
+// A property of a parent class (step Pb, after docs/game/arena.cst): a child reads and writes it in its own methods, and it is read
+// through `&any Fighter`. The rules for who may call `get` and `set` are the rules of any method (`prot fn set` is for children).
+open class Fighter {
+    pub max_hp: i32;
+
+    pub cat hp: i32 {
+        fn get => default;
+        prot fn set(value) => hp = value.clamp(0, .max_hp);
+    }
+
+    pub fn Fighter(max_hp: i32) => Fighter { max_hp, hp: max_hp };
+
+    pub fn hurt(&mut self, damage: i32) { .hp -= damage; }
+}
+
+class Knight inher Fighter {
+    pub fn Knight() => Knight { Fighter(40)... };
+
+    pub fn weak?(&self) -> bool => .hp * 3 < .max_hp;
+
+    pub fn rest(&mut self) { .hp += 5; }
+}
+
+fn show2(f: &any Fighter) { print(f.hp); }
+
+fn property_inherited_case() {
+    mut k = Knight();
+    print(k.hp, k.weak?());
+    k.hurt(30);
+    print(k.hp, k.weak?());
+    k.rest();
+    print(k.hp);
+    show2(&k);
+    var team: Vec<Box<any Fighter>> = [Box(Knight())];
+    for member in &team { print(member.hp); }
+    match team.get(0) { var Some(unit) => print(unit.hp), None => print(0) }
+}
+
+fn main!() {
+    borrow_class_case();
+    class_catalog_case();
+    properties_case();
+    properties_more_case!();
+    property_views_case();
+    property_views_block_case();
+    property_inherited_case();
+}

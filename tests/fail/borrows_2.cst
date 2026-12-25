@@ -1,0 +1,274 @@
+// Mistakes of the kind "borrows". Every marked line is an error, and no other line is.
+
+// case: field_moves_through_borrow
+fn case_field_moves_through_borrow() {
+    var pairs = Vec[(1, "a")];
+    for p in &pairs {
+        var text = p.1;    //~ needs-borrow
+    }
+}
+
+// case: print_needs_borrow
+fn case_print_needs_borrow() {
+    var name = "Robin";
+    print(name);    //~ needs-borrow
+}
+
+
+// case: assign_const
+const LIMIT = 5;
+
+fn case_assign_const() {
+    LIMIT = 6;    //~ not-mutable
+}
+
+// case: assign_through_shared
+fn set(items: &[i32]) {
+    items[0] = 5;    //~ not-mutable
+}
+
+fn case_assign_through_shared() {
+    print(1);
+}
+
+// case: assign_to_borrow
+// `r = 5` where `r` holds a borrow does not change `x`; write `*r = 5` (spec section 3).
+fn case_assign_to_borrow() {
+    mut x = 1;
+    var r = &mut x;
+    r = 5;    //~ not-mutable
+}
+
+// case: borrow_mut_of_immutable
+fn add(items: &mut Vec<i32>) {
+    items.push(1);
+}
+
+fn case_borrow_mut_of_immutable() {
+    var items = Vec[1];
+    add(&mut items);    //~ not-mutable
+}
+
+// case: deque_not_mutable
+fn case_deque_not_mutable() {
+    var d: Deque<i32> = Deque();
+    d.push(1);    //~ not-mutable
+}
+
+// case: entry_not_mutable
+fn case_entry_not_mutable() {
+    var counts: Map<str, i32> = Map();
+    counts.entry("a").or_insert(0) += 1;    //~ not-mutable
+}
+
+// case: for_mut_not_mutable
+fn case_for_mut_not_mutable() {
+    var nums = Vec[1, 2, 3];
+    for x in &mut nums {    //~ not-mutable
+        *x += 1;
+    }
+}
+
+// case: last_mut_not_mutable
+fn case_last_mut_not_mutable() {
+    var items = Vec[1];
+    if var Some(x) = items.last.&mut() { x += 1; }    //~ not-mutable
+}
+
+// case: ls_rotate_not_mut
+fn case_ls_rotate_not_mut() {
+    var v = Vec[1, 2, 3];
+    v.rotate(1); //~ not-mutable
+}
+
+// case: mi_not_mutable
+fn case_mi_not_mutable() {
+    var ages: Map<str, i32> = Map();
+    ages.insert.new("Minh", 20); //~ not-mutable
+}
+
+// case: mm_loop_not_mutable
+fn case_mm_loop_not_mutable() {
+    var m: Map<i32, i32> = Map();
+    for (k, v) in &mut m { //~ not-mutable
+        print(k, v);
+    }
+}
+
+// case: not_mutable
+fn case_not_mutable() {
+    var x = 5;
+    x = 6;    //~ not-mutable
+}
+
+
+// case: return_borrow_two_inside
+fn pick(p: (&str, &str)) -> &str {    //~ needs-from
+    p.0
+}
+
+fn case_return_borrow_two_inside() {
+    var a = "x";
+    var b = "y";
+    print(pick((&a, &b)));
+}
+
+// case: return_two_borrows
+fn pick2(a: &str, b: &str) -> Option<&str> {    //~ needs-from
+    if true { Some(a) } else { Some(b) }
+}
+
+fn case_return_two_borrows() {
+    print(pick2("x", "y"));
+}
+
+
+// case: mut_global
+mut COUNT = 0;    //~ mut-global
+
+fn case_mut_global() { }
+
+// case: mut_argument_needs_mut
+fn step(at: &usize) {
+    at += 1;    //~ not-mutable
+}
+
+fn case_mut_argument_needs_mut() {
+    var at: usize = 0;
+    step(&at);
+}
+
+// case: mut_argument_not_mutable
+fn step2(at: &mut usize) { at += 1; }
+
+fn case_mut_argument_not_mutable() {
+    var at: usize = 0;
+    step2(&mut at);    //~ not-mutable
+}
+
+// case: mut_fn_for_fn
+fn apply_twice(x: i32, action: fn(i32) -> i32) -> i32 => action(action(x));
+
+fn case_mut_fn_for_fn() {
+    mut calls = 0;
+    print(apply_twice(5, mut fn(x) { calls += 1; x }));    //~ type-mismatch
+}
+
+
+// case: pb2_borrow
+class P {
+    pub;
+
+    cat a: i32 { fn get => a; fn set(value) => a = value; }
+    cat a.twice: i32 { fn get => a * 2; fn set(value) => a = value / 2; }
+
+    fn P() => default;
+}
+
+fn case_pb2_borrow() {
+    mut p = P();
+    var r = &mut p.a.twice;    //~ no-borrow
+}
+
+// case: pb2_read_only
+class P2 {
+    pub;
+
+    cat a: i32 { fn get => a; fn set(value) => a = value; }
+    cat a.twice: i32 { fn get => a * 2; }
+
+    fn P2() => default;
+}
+
+fn case_pb2_read_only() {
+    mut p = P2();
+    p.a.twice = 4;    //~ read-only
+}
+
+// case: pb2_own_recursive
+class P3 {
+    pub;
+
+    cat a: i32 { fn get => a; fn set(value) => a = value; }
+    cat a.twice: i32 { fn get => .a.twice; }    //~ recursive-property
+}
+
+fn case_pb2_own_recursive() { }
+
+// case: pb2_no_parent
+// A view belongs to a property of the same class.
+class P4 {
+    pub;
+
+    cat nothing.x: i32 { fn get => 1; }    //~ unknown-name
+}
+
+fn case_pb2_no_parent() { }
+
+
+// case: push_on_slice
+fn add2(items: &mut [i32]) {
+    items.push(1);    //~ no-method
+}
+
+fn case_push_on_slice() {
+    print(2);
+}
+
+// case: push_not_mutable
+fn case_push_not_mutable() {
+    var items = Vec[1];
+    items.push(2);    //~ not-mutable
+}
+
+// case: push_on_borrowed_text
+fn case_push_on_borrowed_text() {
+    mut t: &str = "ab";
+    t.push('x');    //~ not-mutable
+}
+
+// case: push_through_shared_borrow
+fn case_push_through_shared_borrow() {
+    var v = Vec[3, 1, 2];
+    mut r = &v;
+    r.push(4);    //~ not-mutable
+}
+
+// case: push_all_wrong_type
+fn case_push_all_wrong_type() {
+    mut items = Vec[1];
+    items.push.all([true]);    //~ type-mismatch
+}
+
+
+// case: rm_not_mutable
+fn case_rm_not_mutable() {
+    var m: SortedMap<i32, i32> = SortedMap();
+    for (_, v) in m.range.&mut(1..3) { *v += 1; }    //~ not-mutable
+}
+
+// case: rm_set_no_values
+fn case_rm_set_no_values() {
+    mut s: SortedSet<i32> = SortedSet();
+    for x in s.range.&mut(1..3) { print(x); }    //~ no-method
+}
+
+// case: rm_wrong_key
+fn case_rm_wrong_key() {
+    mut m: SortedMap<i32, i32> = SortedMap();
+    for (_, v) in m.range.&mut("a".."c") { *v += 1; }    //~ type-decided
+}
+
+// case: rm_not_a_range
+fn case_rm_not_a_range() {
+    mut m: SortedMap<i32, i32> = SortedMap();
+    for (_, v) in m.range.&mut(3) { *v += 1; }    //~ type-mismatch
+}
+
+// case: rm_marked
+fn case_rm_marked() {
+    mut m: SortedMap<i32, i32> = SortedMap();
+    for (_, v) in m.range.&mut!(1..3) { *v += 1; }    //~ wrong-mark
+}
+
+fn main() { }

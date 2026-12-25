@@ -1,0 +1,38 @@
+// A test that makes values may return a `Result` too. An `Err` fails the test.
+import std.random.*;
+
+fn check(n: i32) -> Result<void, str> {
+    if n > 100 {
+        return Err("too big");
+    }
+    Ok()
+}
+
+test fn small() -> Result<void, str> {
+    for n in [1, 50, 101] {
+        check(n)^;
+    }
+    Ok()
+}
+
+test fn plain() {
+    assert!(1 + 1 == 2);
+}
+
+test fn small_ok() -> Result<void, str> {
+    for _ in 0..200 {
+        var n = arbitrary<u8>();
+        check(n as i32)^;
+    }
+    Ok()
+}
+
+test fn always_small() -> Result<void, str> {
+    for _ in 0..40 {
+        var n = arbitrary<u8>() % 100;
+        check(n as i32)^;
+    }
+    Ok()
+}
+
+fn main() { }

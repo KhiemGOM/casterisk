@@ -1,0 +1,508 @@
+// HTable<K, V> of std, written in C* (docs/native_plan.md, N2e). A hash table: open addressing with linear probing.
+// An empty slot is `None`. Removing shifts the later items of the run back, so no "removed" marks are needed.
+// It is the building block for `Map` and `Set` in C*. The one native primitive is the hash of a key.
+const native fn htable_hash<K impl Key>(k: &K) -> u64;
+
+class HTable<K impl Key, V> {
+    items: Vec<Option<(K, V)>>;
+    live: usize;
+
+    pub const fn HTable.new() -> HTable<K, V> {
+        return HTable { items: Vec[None; 8], live: 0 };
+    }
+    pub const fn len(&self) -> usize {
+        return self.live;
+    }
+    pub const fn empty?(&self) -> bool {
+        return self.live == 0;
+    }
+    // The slot where the run of `k` starts.
+    const fn home(&self, k: &K) -> usize {
+        var cap = as<u64>(self.items.len());
+        trust { return as<usize>(htable_hash(k) % cap); }
+    }
+    const fn full(&self, i: usize) -> bool {
+        trust {
+            if var Some(_) = &self.items[i] { return true; }
+        }
+        return false;
+    }
+    // The slot that holds `k`, or the empty slot where it goes. There is always one empty slot: the table is at most 2/3 full.
+    const fn slot_of(&self, k: &K) -> usize {
+        var cap = self.items.len();
+        mut i = .home(k);
+        trust {
+            while var Some(pair) = &self.items[i] {
+                if &pair.0 == k { return i; }
+                i += 1;
+                if i == cap { i = 0; }
+            }
+        }
+        return i;
+    }
+    pub const fn has?(&self, k: &K) -> bool {
+        return .full(.slot_of(k));
+    }
+    pub const fn get(&self, k: &K) -> Option<&V> {
+        var i = .slot_of(k);
+        trust {
+            if var Some(pair) = &self.items[i] { return Some(&pair.1); }
+        }
+        return None;
+    }
+    // The value of the key, to change. When the key is missing, `v` is put in first.
+    pub const fn place(&mut self, k: K, v: V) -> &mut V {
+        mut i = .slot_of(&k);
+        if !.full(i) {
+            if (self.live + 1) * 3 > self.items.len() * 2 {
+                .grow();
+                i = .slot_of(&k);
+            }
+            trust { self.items[i] = Some((k, v)); }
+            self.live += 1;
+        }
+        trust { return &mut self.items[i].get.&mut().unwrap!().1; }
+    }
+    // Like `place`, but the value is worked out only when the key is missing.
+    pub const fn place_with(&mut self, k: K, f: fn() -> V) -> &mut V {
+        mut i = .slot_of(&k);
+        if !.full(i) {
+            if (self.live + 1) * 3 > self.items.len() * 2 {
+                .grow();
+                i = .slot_of(&k);
+            }
+            trust { self.items[i] = Some((k, f())); }
+            self.live += 1;
+        }
+        trust { return &mut self.items[i].get.&mut().unwrap!().1; }
+    }
+    // The values of two different keys that are both there, to change.
+    pub const fn get_two_mut(&mut self, a: &K, b: &K) -> Option<(&mut V, &mut V)> {
+        var i = .slot_of(a);
+        var j = .slot_of(b);
+        if i == j || !.full(i) || !.full(j) { return None; }
+        mut slots = &mut self.items;
+        if var Some((x, y)) = slots.get.both.&mut(i, j) {
+            trust { return Some((&mut x.get.&mut().unwrap!().1, &mut y.get.&mut().unwrap!().1)); }
+        }
+        return None;
+    }
+    // The value of a key that is there, to change.
+    pub const fn get_mut(&mut self, k: &K) -> Option<&mut V> {
+        var i = .slot_of(k);
+        trust {
+            if var Some(pair) = &mut self.items[i] { return Some(&mut pair.1); }
+        }
+        return None;
+    }
+    // Gives the old value back when the key was there.
+    pub const fn insert(&mut self, k: K, v: V) -> Option<V> {
+        if (self.live + 1) * 3 > self.items.len() * 2 { .grow(); }
+        var i = .slot_of(&k);
+        trust {
+            var was = replace(&mut self.items[i], Some((k, v)));
+            if var Some(old) = was { return Some(old.1); }
+        }
+        self.live += 1;
+        return None;
+    }
+    pub const fn remove(&mut self, k: &K) -> Option<V> {
+        if var Some(old) = .remove_pair(k) { return Some(old.1); }
+        return None;
+    }
+    // Gives the key and the value back when the key was there.
+    pub const fn remove_pair(&mut self, k: &K) -> Option<(K, V)> {
+        var cap = self.items.len();
+        mut i = .slot_of(k);
+        if !.full(i) { return None; }
+        mut out: Option<(K, V)> = None;
+        trust {
+            if var Some(old) = self.items[i].take() { out = Some(old); }
+            self.live -= 1;
+            mut j = i;
+            while true {
+                j += 1;
+                if j == cap { j = 0; }
+                mut h = 0usize;
+                if var Some(pair) = &self.items[j] { h = .home(&pair.0); } else { break; }
+                // The item at `j` can move back to the hole at `i` unless its home is in the cyclic range (i, j].
+                var stays = if i <= j { i < h && h <= j } else { i < h || h <= j };
+                if !stays {
+                    self.items[i] = self.items[j].take();
+                    i = j;
+                }
+            }
+        }
+        return out;
+    }
+    pub const fn clear(&mut self) {
+        self.items = Vec[None; 8];
+        self.live = 0;
+    }
+    // Every pair, as borrows.
+    pub const fn refs(&self) -> Vec<(&K, &V)> {
+        mut out: Vec<(&K, &V)> = Vec[];
+        for slot in &self.items {
+            if var Some(p) = slot.get.&() { out.push((&p.0, &p.1)); }
+        }
+        return out;
+    }
+    // Every pair, with the value to change.
+    pub const fn refs_mut(&mut self) -> Vec<(&K, &mut V)> {
+        mut out: Vec<(&K, &mut V)> = Vec[];
+        for slot in &mut self.items {
+            if var Some(p) = slot.get.&mut() { out.push((&p.0, &mut p.1)); }
+        }
+        return out;
+    }
+    // Every pair, taken out of the table.
+    pub const fn drain(&mut self) -> Vec<(K, V)> {
+        mut out: Vec<(K, V)> = Vec[];
+        for slot in &mut self.items {
+            if var Some(p) = slot.take() { out.push(p); }
+        }
+        self.live = 0;
+        return out;
+    }
+    // Takes out every pair that `f` says yes to. The table is built again from the others.
+    pub const fn drop_where(&mut self, f: fn(&K, &V) -> bool) {
+        mut old = replace(&mut self.items, Vec[None; 8]);
+        self.live = 0;
+        mut j = 0usize;
+        while j < old.len() {
+            trust {
+                if var Some(pair) = old[j].take() {
+                    if !f(&pair.0, &pair.1) { .insert(pair.0, pair.1); }
+                }
+            }
+            j += 1;
+        }
+    }
+    pub const fn drop_keys_where(&mut self, f: fn(&K) -> bool) {
+        mut old = replace(&mut self.items, Vec[None; 8]);
+        self.live = 0;
+        mut j = 0usize;
+        while j < old.len() {
+            trust {
+                if var Some(pair) = old[j].take() {
+                    if !f(&pair.0) { .insert(pair.0, pair.1); }
+                }
+            }
+            j += 1;
+        }
+    }
+    const fn grow(&mut self) {
+        var cap = self.items.len() * 2;
+        mut old = replace(&mut self.items, Vec[None; cap]);
+        self.live = 0;
+        mut j = 0usize;
+        while j < old.len() {
+            trust {
+                if var Some(pair) = old[j].take() { .insert(pair.0, pair.1); }
+            }
+            j += 1;
+        }
+    }
+}
+
+// Set<K>: a set on a hash table (plan M, docs/map_set_plan.md). A hidden name until it can take the place of `Set`.
+class Set<K impl Key> impl Has<K>, Default {
+    table: HTable<K, bool>;
+
+    pub const fn Set.new() -> Set<K> {
+        return Set { table: HTable.new() };
+    }
+    pub const fn default() -> Self { return Set(); }
+    pub const fn [,](items: impl $Iter<K>) -> Set<K> {
+        mut out: Set<K> = Set();
+        for k in items { out.insert(k); }
+        return out;
+    }
+    pub const fn Set() -> Set<K> {
+        return Set { table: HTable.new() };
+    }
+    cat fn len {
+        pub const fn len(&self) -> usize {
+            return self.table.len();
+        }
+        pub const fn signed(&self) -> isize {
+            return as<isize>(self.table.len());
+        }
+    }
+    pub const fn empty?(&self) -> bool {
+        return self.table.empty?();
+    }
+    pub const fn has?(&self, k: &K) -> bool {
+        return self.table.has?(k);
+    }
+    // True when the item was not there.
+    pub const fn insert(&mut self, k: K) -> bool {
+        var old = self.table.insert(k, true);
+        return old == None;
+    }
+    // True when the item was there.
+    cat fn remove {
+        pub const fn remove(&mut self, k: &K) -> bool {
+            var old = self.table.remove(k);
+            return old != None;
+        }
+        pub const fn where(&mut self, f: fn(&K) -> bool) {
+            self.table.drop_keys_where(f);
+        }
+    }
+    cat fn iter {
+        pub const fn &(&self) -> impl $Iter<&K> => self.table.refs().iter().map(fn(p) => p.0);
+        pub const fn iter(self) -> impl $Iter<K> {
+            mut me = self;
+            return me.table.drain().iter().map(fn(p) => p.0);
+        }
+    }
+    pub const fn clear(&mut self) {
+        self.table.clear();
+    }
+    pub const fn subset?(&self, o: &Set<K>) -> bool {
+        for k in self.iter.&() { if !o.has?(k) { return false; } }
+        return true;
+    }
+    pub const fn superset?(&self, o: &Set<K>) -> bool => o.subset?(self);
+    pub const fn disjoint?(&self, o: &Set<K>) -> bool {
+        for k in self.iter.&() { if o.has?(k) { return false; } }
+        return true;
+    }
+    pub const fn union(&self, o: &Set<K>) -> impl $Iter<&K> from self | o {
+        mut out: Vec<&K> = Vec[];
+        for k in self.iter.&() { out.push(k); }
+        for k in o.iter.&() { if !.has?(k) { out.push(k); } }
+        return out.iter();
+    }
+    pub const fn intersection(&self, o: &Set<K>) -> impl $Iter<&K> {
+        mut out: Vec<&K> = Vec[];
+        for k in self.iter.&() { if o.has?(k) { out.push(k); } }
+        return out.iter();
+    }
+    pub const fn difference(&self, o: &Set<K>) -> impl $Iter<&K> {
+        mut out: Vec<&K> = Vec[];
+        for k in self.iter.&() { if !o.has?(k) { out.push(k); } }
+        return out.iter();
+    }
+    pub const fn symmetric_difference(&self, o: &Set<K>) -> impl $Iter<&K> from self | o {
+        mut out: Vec<&K> = Vec[];
+        for k in self.iter.&() { if !o.has?(k) { out.push(k); } }
+        for k in o.iter.&() { if !.has?(k) { out.push(k); } }
+        return out.iter();
+    }
+    pub const fn ==(&self, o: &Set<K>) -> bool {
+        return .len() == o.len() && .subset?(o);
+    }
+}
+
+// Map<K, V>: a map on a hash table (plan M). A hidden name until it can take the place of `Map`.
+class Map<K impl Key, V> impl Has<K>, Default {
+    table: HTable<K, V>;
+
+    pub const fn Map.new() -> Map<K, V> {
+        return Map { table: HTable.new() };
+    }
+    pub const fn default() -> Self { return Map(); }
+    // A key that is written twice keeps the last value.
+    pub const fn [:](items: impl $Iter<(K, V)>) -> Map<K, V> {
+        mut out: Map<K, V> = Map();
+        for (k, v) in items { out.insert(k, v); }
+        return out;
+    }
+    pub const fn Map() -> Map<K, V> {
+        return Map { table: HTable.new() };
+    }
+    cat fn len {
+        pub const fn len(&self) -> usize {
+            return self.table.len();
+        }
+        pub const fn signed(&self) -> isize {
+            return as<isize>(self.table.len());
+        }
+    }
+    pub const fn empty?(&self) -> bool {
+        return self.table.empty?();
+    }
+    pub const fn has?(&self, k: &K) -> bool {
+        return self.table.has?(k);
+    }
+    // `get(k)` gives a borrow. Where the values can be copied, the compiler calls `$get_copy` (below) in its place.
+    cat fn get {
+        pub const fn get(&self, k: &K) -> Option<&V> {
+            return self.table.get(k);
+        }
+        cat fn both {
+            pub const fn &mut(&mut self, a: &K, b: &K) -> Option<(&mut V, &mut V)> => self.table.get_two_mut(a, b);
+        }
+    }
+    // `map[key]`: the key must be there, or it panics.
+    pub const fn []!(&self, k: &K) -> &V {
+        trust { return self.table.get(k).unwrap!(); }
+    }
+    pub const fn []!(&mut self, k: &K) -> &mut V {
+        trust { return self.table.get_mut(k).unwrap!(); }
+    }
+    cat fn insert {
+        // Puts the value in. An old value for the same key is dropped.
+        pub const fn insert(&mut self, k: K, v: V) {
+            self.table.insert(k, v);
+        }
+        // True when the key was missing; a key that is there keeps its value.
+        pub const fn new(&mut self, k: K, v: V) -> bool {
+            if self.table.has?(&k) { return false; }
+            self.table.insert(k, v);
+            return true;
+        }
+    }
+    // `map.entry(key).or_insert(x)` is the call `map.entry.or_insert(key, x)` (`checker/spots.rs`, `desugar_chain`).
+    cat fn iter {
+        pub const fn &(&self) -> impl $Iter<(&K, &V)> => self.table.refs().iter();
+        pub const fn &mut(&mut self) -> impl $Iter<(&K, &mut V)> => self.table.refs_mut().iter();
+        pub const fn iter(self) -> impl $Iter<(K, V)> {
+            mut me = self;
+            return me.table.drain().iter();
+        }
+    }
+    pub const fn keys(&self) -> impl $Iter<&K> => self.table.refs().iter().map(fn(p) => p.0);
+    cat fn values {
+        pub const fn &mut(&mut self) -> impl $Iter<&mut V> => self.table.refs_mut().iter().map(fn(p) => p.1);
+        pub const fn values(&self) -> impl $Iter<&V> => self.table.refs().iter().map(fn(p) => p.1);
+    }
+    cat fn entry {
+        pub const fn or_insert(&mut self, k: K, v: V) -> &mut V {
+            return self.table.place(k, v);
+        }
+        pub const fn or_insert_with(&mut self, k: K, f: fn() -> V) -> &mut V {
+            return self.table.place_with(k, f);
+        }
+        // `entry(k).and_modify(f).or_insert(v)`: changes the value when the key is there, else puts `v` in.
+        cat fn and_modify {
+            pub const fn or_insert(&mut self, k: K, f: fn(&mut V), v: V) -> &mut V {
+                if var Some(x) = self.table.get_mut(&k) { f(x); }
+                return self.table.place(k, v);
+            }
+        }
+    }
+    cat fn remove {
+        // Gives the value back when the key was there.
+        pub const fn remove(&mut self, k: &K) -> Option<V> {
+            return self.table.remove(k);
+        }
+        pub const fn where(&mut self, f: fn(&K, &V) -> bool) {
+            self.table.drop_where(f);
+        }
+        // Gives the key and the value back when the key was there.
+        pub const fn entry(&mut self, k: &K) -> Option<(K, V)> {
+            return self.table.remove_pair(k);
+        }
+    }
+    pub const fn clear(&mut self) {
+        self.table.clear();
+    }
+}
+
+// Copies and equality, for the keys and values that can do them.
+HTable<K impl Key impl Clone, V impl Clone> {
+    const fn clone => default;
+}
+
+Map<K impl Key impl Clone, V impl Clone> {
+    const fn clone => default;
+    // `Vec[&m...]`, `Map[&m..., k: v]`: the pairs, copied (the compiler writes the call).
+    pub const fn to_spread(&self) -> Vec<(K, V)> {
+        mut out: Vec<(K, V)> = Vec[];
+        for p in self.iter.&() { out.push((p.0.clone(), p.1.clone())); }
+        return out;
+    }
+}
+
+Set<K impl Key impl Clone> {
+    const fn clone => default;
+    // `Vec[&s...]`, and `&s` where an `impl $Iter<T>` is wanted: a list of copies (the compiler writes the call).
+    pub const fn to_spread(&self) -> Vec<K> {
+        mut out: Vec<K> = Vec[];
+        for k in self.iter.&() { out.push(k.clone()); }
+        return out;
+    }
+}
+
+Map<K impl Key, V impl Equatable> {
+    pub const fn ==(&self, o: &Map<K, V>) -> bool {
+        if .len() != o.len() { return false; }
+        for (k, v) in self.iter.&() {
+            if var Some(w) = o.table.get(k) {
+                if v != w { return false; }
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+}
+
+// The text of one thing, as a list shows it: a text has its quotes, a char its marks.
+const fn htable_shown<T impl As<str>>(x: &T) -> str {
+    mut one: Vec<&T> = Vec[x];
+    mut body = f"{one}";
+    body.pop();
+    if var Some(open) = body.find("[") { body.remove(open); }
+    return body;
+}
+
+Map<K impl Key impl As<str>, V impl As<str>> {
+    const fn as<str>(&self) -> str {
+        mut out = "{";
+        mut first = true;
+        for (k, v) in self.table.refs() {
+            if !first { out = f"{out}, "; }
+            first = false;
+            var piece = htable_shown(k);
+            out = f"{out}{piece}";
+            out = f"{out}: ";
+            var other = htable_shown(v);
+            out = f"{out}{other}";
+        }
+        out = f"{out}}}";
+        return out;
+    }
+}
+
+Set<K impl Key impl As<str>> {
+    const fn as<str>(&self) -> str {
+        mut out = "{";
+        mut first = true;
+        for (k, v) in self.table.refs() {
+            if !first { out = f"{out}, "; }
+            first = false;
+            var piece = htable_shown(k);
+            out = f"{out}{piece}";
+        }
+        out = f"{out}}}";
+        return out;
+    }
+}
+
+// A map of numbers and the like gives copies: the compiler calls this where `get(k)` is written.
+Map<K impl Key, V impl Copy> {
+    pub const fn $get_copy(&self, k: &K) -> Option<V> => self.table.get(k).copy();
+}
+
+// A map from each item to how often it is there, and one from each key to the items that have it.
+$Iter<T> {
+    pub const native fn counts(self) -> Map<$Own<T>, i32>;
+    pub const native fn group.by_key<K>(self, f: mut fn(&T) -> K) -> Map<$Own<K>, Vec<$Own<T>>>;
+}
+
+// The default of the values, where they have one.
+Map<K impl Key, V impl Default> {
+    cat fn entry {
+        pub const fn or_default(&mut self, k: K) -> &mut V { return self.table.place(k, V.default()); }
+        cat fn and_modify {
+            pub const fn or_default(&mut self, k: K, f: fn(&mut V)) -> &mut V {
+                if var Some(x) = self.table.get_mut(&k) { f(x); }
+                return self.table.place(k, V.default());
+            }
+        }
+    }
+}

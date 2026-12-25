@@ -1,0 +1,16 @@
+0 0
+(0, 1) 0 0
+2 30 [5, 6]
+Err(WrongValue("ab"))
+ab cd
+Name?  Robin
+2
+1
+ended
+Ok((7, "seven")) Err(WrongValue("x"))
+Ok('x') Err(WrongValue("8"))
+?
+last one
+Ok(4) ["a", "b"] Err(Ended)
+4 3 5 5 2.5 1024 5
+2 3 -1 Some(10)

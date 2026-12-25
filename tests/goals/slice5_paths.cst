@@ -1,0 +1,81 @@
+// works for anything with * and one(), such as ModPrime or a matrix
+fn power<T impl MulMonoid>(@base: T, exponent: u64) -> T {
+    mut result = T.one();
+    mut square = base;
+    mut left = exponent;
+    while left > 0 {
+        if left % 2 == 1 { result = result * square; }
+        square = square * square;
+        left = left / 2;
+    }
+    result
+}
+
+class Matrix<T impl Semiring impl Copy, const size: usize> impl Zero, One, Copy {
+    cells: [T; size; size];
+
+    fn zero() => Matrix { cells: [T.zero(); size; size] };
+    fn one() -> Self {
+        mut result = Self.zero();
+        for i in 0..size { result.cells[i][i] = T.one(); }
+        result
+    }
+
+    fn +(&self, other: &Self) -> Self {
+        mut result = Self.zero();
+        for i in 0..size { for j in 0..size {
+            result.cells[i][j] = .cells[i][j] + other.cells[i][j];
+        } }
+        result
+    }
+    fn *(&self, other: &Self) -> Self {
+        mut result = Self.zero();
+        for i in 0..size { for j in 0..size { for k in 0..size {
+            result.cells[i][j] += .cells[i][k] * other.cells[k][j];
+        } } }
+        result
+    }
+
+    fn []!(&self, row: usize, col: usize) -> &T => &.cells[row][col];
+}
+
+// only when the numbers inside have a minus
+Matrix<T impl Ring impl Copy, const size: usize> impl Sub {
+    fn -(&self, other: &Self) -> Self {       // the same as +, with -
+        mut result = Self.zero();
+        for i in 0..size { for j in 0..size {
+            result.cells[i][j] = .cells[i][j] - other.cells[i][j];
+        } }
+        result
+    }
+}
+
+// the cost of a way; None means that there is no way
+class Path impl Zero, One, Copy {
+    cost: Option<i64>;
+
+    fn zero() => Path(None);            // no way at all
+    fn one() => Path(Some(0));          // staying where you are
+
+    fn +(&self, other: &Self) -> Self => match (.cost, other.cost) {    // the shorter one
+        (Some(var a), Some(var b)) => Path(Some(min(a, b))),
+        (None, var b) => Path(b),
+        (var a, None) => Path(a),
+    };
+
+    fn *(&self, other: &Self) -> Self => match (.cost, other.cost) {    // one after the other
+        (Some(var a), Some(var b)) => Path(Some(a + b)),
+        else => Path(None),
+    };
+}
+
+fn main!() {
+    var no = Path(None);
+    var roads = Matrix { cells: [
+        [no, Path(Some(4)), Path(Some(1))],
+        [no, no,            Path(Some(5))],
+        [no, Path(Some(2)), no],
+    ] };
+    print(&roads.power(1)[0, 1].cost);      // Some(4), the direct road
+    print(&roads.power(2)[0, 1].cost);      // Some(3), through city 2
+}

@@ -1,0 +1,43 @@
+// A value is looked at more than once while it is checked, but each message about it comes one time.
+//==== warnings_come_once
+class P {
+    x: i32;
+    fn next(&self) -> P => P { x: .x + 1 };
+    fn with(&self, f: fn() -> i32) -> P => P { x: .x + f() };
+    fn save(&self) -> Result<i32, str> => Ok(.x);
+}
+fn work(x: i32) -> Result<i32, str> => Ok(x);
+fn run(f: fn() -> i32) -> i32 => f();
+fn run(f: fn() -> i32, times: i32) -> i32 => f() * times;
+fn two(f: fn() -> i32, x: i32) -> i32 => f() + x;
+fn two(f: fn() -> i32, x: &str) -> i32 => f();
+fn main() {
+    var p = P { x: 1 };
+    p.next().next().next().save();
+    print(p.next().with(fn() { work(1); 2 }).next().next().x);
+    print(run(fn() { work(2); 3 }), two(fn() { work(3); 4 }, 5));
+    print(Vec[1, 2].iter().map(fn(x) { work(x); x + 1 }).map(fn(x) => x * 2).filter(fn(x) => x > 0).sum());
+}
+//==== error_deep_in_a_chain
+class P { x: i32; fn next(&self) -> P => P { x: .x + 1 }; fn +(&self, other: &P) -> P => P { x: .x + other.x }; }
+fn main() {
+    var p = P { x: 1 };
+    print(p.next().nope().next().next().next().x);
+    print((missing + p + p + p + p).x);
+    print((p + p + p.nope() + p + p).x);
+}
+//==== error_in_a_lambda_in_a_chain
+class P { x: i32; fn next(&self) -> P => P { x: .x + 1 }; fn with(&self, f: fn() -> i32) -> P => P { x: .x + f() }; }
+fn main() {
+    var p = P { x: 1 };
+    print(p.next().with(fn() { var a = nope1; 2 }).next().next().x);
+    print(Vec[1, 2].iter().map(fn(x) { nope2(x); x + 1 }).map(fn(x) => x * 2).sum());
+}
+//==== types_that_come_late
+fn half(x: f64) -> f64 => x / 2.0;
+fn main() {
+    var a: u8 = 1 + 2 + 3 + 4;
+    var b: u8 = 200 + 50 + 5 + 1;
+    var c: u8 = (1 + 2).max(300);
+    print(a, b, c, half(1.0 + 2.0 + 0.5));
+}

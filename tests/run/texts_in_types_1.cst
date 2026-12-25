@@ -1,0 +1,241 @@
+// A borrowed text inside another type: `Option<&str>` and the like. Each case is a `cat` and prints its own lines, in the order of `main`.
+
+// case: l5_map
+cat l5_map {
+    pub fn run() {
+        var m = Map["a": "x"];
+        print(m.get("a").unwrap.or("z"), m.get("b").unwrap.or("z"));
+    }
+}
+
+// case: l5_eq
+cat l5_eq {
+    pub fn run() {
+        var m = Map["a": "x"];
+        print(m.get("a") == Some("x"));
+    }
+}
+
+// case: l5_typed
+cat l5_typed {
+    pub fn run() {
+        var m = Map["a": "x"];
+        var t: Option<&str> = m.get("a");
+        print(t);
+    }
+}
+
+// case: l5_fn
+cat l5_fn {
+    fn pick(m: &Map<str, str>, k: &str) -> &str from m => m.get(k).unwrap.or("none");
+    pub fn run() {
+        var m = Map["a": "x"];
+        print(pick(&m, "a"));
+    }
+}
+
+// case: l5_match
+cat l5_match {
+    fn pick(m: &Map<str, str>, k: &str) -> &str from m => match m.get(k) { Some(var s) => s, None => "none" };
+    pub fn run() {
+        var m = Map["a": "x"];
+        print(pick(&m, "a"), pick(&m, "q"));
+    }
+}
+
+// case: l5_sorted
+cat l5_sorted {
+    pub fn run() {
+        var m = SortedMap["a": "x"];
+        print(m.get("a").unwrap.or("z"), m.get("a") == Some("x"));
+        print(m.first());
+    }
+}
+
+// case: l5_set
+cat l5_set {
+    pub fn run() {
+        var m = Set["a"];
+        for x in &m { print(x); }
+        print(m.iter.&().max(), m.iter.&().max() == Some("a"));
+    }
+}
+
+// case: l5_sset
+cat l5_sset {
+    pub fn run() {
+        var m = SortedSet["a", "b"];
+        print(m.first().unwrap.or("z"), m.last() == Some("b"));
+    }
+}
+
+// case: l5_deque
+cat l5_deque {
+    pub fn run() {
+        mut m: Deque<str> = Deque();
+        m.push("a");
+        m.push("b");
+        print(m.get(0).unwrap.or("z"), m.first() == Some("a"), m.last().unwrap.or("q"));
+    }
+}
+
+// case: l5_heap
+cat l5_heap {
+    pub fn run() {
+        mut m: Heap<str> = Heap();
+        m.push("a");
+        print(m.first().unwrap.or("z"), m.first() == Some("a"));
+    }
+}
+
+// case: l5_list
+cat l5_list {
+    pub fn run() {
+        mut m: List<str> = List();
+        m.push("a");
+        print(m.first().unwrap.or("z"), m.first() == Some("a"));
+    }
+}
+
+// case: l5_class
+cat l5_class {
+    class Shelf { names: Vec<str>; cats: Map<i32, str>; fn one(&self, k: i32) -> Option<&str> => .cats.get(&k); fn fst(&self) -> Option<&str> => .names.first(); }
+    pub fn run() {
+        var s = Shelf { names: Vec["n"], cats: Map[1: "c"] };
+        print(s.one(1).unwrap.or("-"), s.fst().unwrap.or("-"), s.one(2));
+    }
+}
+
+// case: l5_generic
+cat l5_generic {
+    class Holder<T> { one: T; fn peek(&self) -> Option<&T> => Some(&.one); fn both(&self) -> (&T, i32) => (&.one, 1); }
+    pub fn run() {
+        var h = Holder("t");
+        print(h.peek().unwrap.or("z"), h.peek() == Some("t"));
+    }
+}
+
+// case: l5_ascii
+cat l5_ascii {
+    pub fn run() {
+        var m = Map[1: a"x"];
+        print(m.get(&1).unwrap.or(&a"z"));
+    }
+}
+
+// case: l5_slice
+cat l5_slice {
+    pub fn run() {
+        var m = Map[1: Vec[1, 2]];
+        var s: Option<&Vec<i32>> = m.get(&1);
+        print(s);
+    }
+}
+
+// case: l5_iflet
+cat l5_iflet {
+    pub fn run() {
+        var m = Map["a": "x"];
+        if var Some(s) = m.get("a") { var t: &str = s; print(t.len(), t == "x"); }
+    }
+}
+
+// case: l5_match2
+cat l5_match2 {
+    pub fn run() {
+        var m = Map["a": "x"];
+        print(match m.get("a") { Some("x") => 1, Some(_) => 2, None => 3 });
+    }
+}
+
+// case: l5_list_of
+cat l5_list_of {
+    pub fn run() {
+        var m = Map["a": "x"];
+        var v: Vec<Option<&str>> = Vec[m.get("a"), Some("lit"), None];
+        print(&v);
+    }
+}
+
+// case: l5_tuple
+cat l5_tuple {
+    pub fn run() {
+        var m = Map["a": "x"];
+        var t: (Option<&str>, i32) = (m.get("a"), 1);
+        print(t);
+    }
+}
+
+// case: l5_field
+cat l5_field {
+    class H { o: Option<&str>; }
+    pub fn run() {
+        var m = Map["a": "x"];
+        var h = H { o: m.get("a") };
+        print(h.o);
+    }
+}
+
+// case: l5_if
+cat l5_if {
+    pub fn run() {
+        var m = Map["a": "x"];
+        var b = true;
+        var t = if b { m.get("a") } else { Some("z") };
+        print(t);
+    }
+}
+
+// case: l5_result
+cat l5_result {
+    fn f(m: &Map<str, str>) -> Result<&str, str> from m { var s = m.get("a").to.result("no")^; Ok(s) }
+    pub fn run() {
+        var m = Map["a": "x"];
+        print(f(&m));
+    }
+}
+
+// case: l5_map_fn
+cat l5_map_fn {
+    pub fn run() {
+        var m = Map["a": "x"];
+        print(m.get("a").map(fn(s) => s.len()), m.get("a").map(fn(s) => s.to.upper()));
+    }
+}
+
+// case: l5_paramok
+cat l5_paramok {
+    fn pick<T>(x: Option<&T>, d: &T) -> &T from x | d => x.unwrap.or(d);
+    fn name<T impl Clone>(x: &T) -> T => x.clone();
+    pub fn run() {
+        var m = Map["a": Vec[4]];
+        print(pick(m.get("a"), &Vec[1]));
+    }
+}
+
+fn main() {
+    l5_map.run();
+    l5_eq.run();
+    l5_typed.run();
+    l5_fn.run();
+    l5_match.run();
+    l5_sorted.run();
+    l5_set.run();
+    l5_sset.run();
+    l5_deque.run();
+    l5_heap.run();
+    l5_list.run();
+    l5_class.run();
+    l5_generic.run();
+    l5_ascii.run();
+    l5_slice.run();
+    l5_iflet.run();
+    l5_match2.run();
+    l5_list_of.run();
+    l5_tuple.run();
+    l5_field.run();
+    l5_if.run();
+    l5_result.run();
+    l5_map_fn.run();
+    l5_paramok.run();
+}

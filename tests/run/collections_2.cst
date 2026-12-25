@@ -1,0 +1,352 @@
+// Collections. Each case prints its own lines, in the order of `main`.
+import std.ds.*;
+
+// case: sorted_by
+// SortedSet<T>.by, SortedSet<T>.by_key and SortedMap<K, V>.by (spec section 9, "Ordering with a lambda").
+class Task { name: str; deadline: i32; id: i32; }
+
+fn sorted_by_case!() {
+    // by: biggest first. The order decides first, last, from, after, before and range.
+    mut down = SortedSet<i32>.by(fn(a, b) => a > b);
+    print(down.insert(3), down.insert(9), down.insert(1), down.insert(9));
+    print(&down, down.len(), down.first(), down.last());
+    print(down.first.from(&5), down.first.after(&3), down.last.before(&3), down.has?(&3), down.has?(&4));
+    var hi = 5;
+    var lo = 0;
+    print(&down.range(hi..lo).collect());
+    var a = down.pop.first();
+    var b = down.pop();
+    print(a, b, &down);
+    // a copy keeps the order of the original
+    mut copy = down.clone();
+    copy.insert(8);
+    copy.insert(1);
+    print(&copy, &down);
+
+    // by_key: items without a `<`, ordered by a key. The same key is the same item.
+    mut tasks = SortedSet<Task>.by_key(fn(t) => (t.deadline, t.id));
+    print(tasks.insert(Task("write", 5, 1)), tasks.insert(Task("test", 2, 2)), tasks.insert(Task("ship", 5, 0)), tasks.insert(Task("dup", 2, 2)));
+    print(tasks.len());
+    for t in &tasks {
+        print(f"{t.name} {t.deadline} {t.id}");
+    }
+    print(tasks.has?(&Task("x", 5, 0)), tasks.has?(&Task("y", 9, 9)));
+
+    // a map; text keys; two keys that count as equal are one key (the first one stays)
+    mut m = SortedMap<str, i32>.by(fn(a, b) => a.len() < b.len());
+    m.insert("bb", 1);
+    m.insert("a", 2);
+    m.insert("cc", 3);
+    m.insert("dddd", 4);
+    print(&m, m.len(), m["zz"], m.has?("xyz"));
+    mut rev: SortedMap<i32, str> = SortedMap<i32, str>.by(fn(a, b) => a > b);
+    rev.insert(1, "a");
+    rev.insert(3, "c");
+    rev.insert(2, "b");
+    print(&rev, rev.first(), rev.last.before(&2));
+
+    // a collection made without `by` still orders by `<`
+    mut plain: SortedSet<i32> = SortedSet();
+    plain.insert(5);
+    plain.insert(2);
+    print(&plain);
+}
+
+// case: pool_default
+// A Pool and a List are collections, so they are empty by default (spec section 5, "Default values"): a class with one can say
+// `=> default`.
+class Roster {
+    names: Pool<i32>;
+    order: List<i32>;
+
+    pub fn Roster() => default;
+
+    pub fn add(&mut self, n: i32) -> Spot<i32> => .names.insert(n);
+
+    pub fn count(&self) -> usize => .names.len() + .order.len();
+}
+
+fn pool_default_case() {
+    mut r = Roster();
+    print(r.count());
+    var a = r.add(7);
+    r.add(9);
+    print(r.count());
+}
+
+// case: spot_borrow
+// A Spot is small and can be copied (spec section 9), so a borrowed Spot stands for a Spot where a Spot is wanted: in a union case,
+// in a call and in a struct (spec issue 57, after docs/game/arena.cst).
+union Command { Strike(target: Spot<i32>, damage: i32), Guard }
+
+struct Aim { at: Spot<i32>; }
+
+fn strike(slot: &Spot<i32>) -> Command => Strike(slot, 3);
+
+fn aim(slot: &Spot<i32>) -> Aim => Aim(slot);
+
+fn spot_borrow_case() {
+    mut pool: Pool<i32> = Pool();
+    var a = pool.insert(5);
+    var c = strike(&a);
+    match c {
+        var Strike(t, d) => { if var Some(v) = pool.get(t) { print(v, d); } }
+        Guard => print(0),
+    }
+    var m = aim(&a);
+    if var Some(v) = pool.get(m.at) { print(v); }
+}
+
+// case: class_holds_any
+// A class that holds a Box<any T>, alone, in a Vec or in a Pool, is a normal class (arena.cst): it cannot be cloned or printed, as a
+// stored function cannot, but it can be built, changed and read.
+trait Named { fn name(&self) -> str; }
+
+class Rock impl Named {
+    fn Rock() => default;
+    fn name(&self) -> str => f"rock";
+}
+
+class Tree impl Named {
+    fn Tree() => default;
+    fn name(&self) -> str => f"tree";
+}
+
+class World {
+    things: Vec<Box<any Named>>;
+    pool: Pool<Box<any Named>>;
+    one: Option<Box<any Named>> = None;
+
+    pub fn World() => default;
+
+    pub fn add(&mut self, thing: Box<any Named>) -> Spot<Box<any Named>> {
+        .things.push(Box(Rock()));
+        .pool.insert(thing)
+    }
+
+    pub fn count(&self) -> usize => .things.len() + .pool.len();
+
+    pub fn first(&self, spot: Spot<Box<any Named>>) -> str => match .pool.get(spot) { var Some(t) => t.name(), None => f"none" };
+}
+
+fn class_holds_any_case() {
+    mut w = World();
+    var s = w.add(Box(Tree()));
+    print(w.count());
+    print(w.first(s));
+}
+
+// case: ds_unionfind
+// std.ds: UnionFind(n), find(a), union(a, b) gives true if they were apart, same?(a, b), size(a), count.
+
+fn ds_unionfind_case() {
+    mut uf = UnionFind(6);
+    print(uf.count);
+    print(uf.union(0, 1));
+    print(uf.union(1, 0));
+    print(uf.union(2, 3));
+    print(uf.count);
+    print(uf.same?(0, 1), uf.same?(0, 2));
+    print(uf.union(1, 3));
+    print(uf.same?(0, 2), uf.size(0), uf.size(5), uf.count);
+    print(uf.find(0) == uf.find(3), uf.find(4) == 4);
+
+    // a long chain
+    mut big = UnionFind(100000);
+    for i in 1..100000 {
+        big.union(i - 1, i);
+    }
+    print(big.size(77777), big.same?(0, 99999), big.count);
+
+    // no items
+    mut none = UnionFind(0);
+    print(none.count);
+}
+
+// case: map_set_loop
+// `for` over a `Map` and a `Set`. They have no order, so the loops only add up.
+fn map_set_loop_case() {
+    mut ages: Map<str, i32> = Map();
+    ages.insert("ann", 30);
+    ages.insert("bob", 25);
+    ages.insert("cy", 41);
+    mut total = 0;
+    mut letters = 0;
+    for (name, age) in &ages {
+        total += age;
+        letters += name.len();
+    }
+    print(total, letters, ages.len());
+
+    // A value that cannot be copied is borrowed.
+    mut lists: Map<usize, Vec<i32>> = Map();
+    lists.insert(1, Vec[1, 2, 3]);
+    lists.insert(2, Vec[10]);
+    mut items = 0;
+    for (key, list) in &lists {
+        items += list.len() * key;
+    }
+    print(items);
+
+    // Without `&` the map is used up and the items are the values themselves.
+    mut sizes = 0;
+    for (_, list) in lists {
+        sizes += list.len();
+    }
+    print(sizes);
+
+    mut seen: Set<i32> = Set();
+    seen.insert(3);
+    seen.insert(4);
+    seen.insert(3);
+    mut sum = 0;
+    for x in &seen {
+        sum += x;
+    }
+    print(sum);
+
+    mut words: Set<str> = Set();
+    words.insert("a");
+    words.insert("bb");
+    mut length = 0;
+    for w in &words {
+        length += w.len();
+    }
+    for w in words {
+        length += w.len();
+    }
+    print(length);
+
+    var empty: Map<i32, i32> = Map();
+    mut none = 0;
+    for (k, v) in &empty {
+        none += k + v;
+    }
+    print(none);
+}
+
+// case: spot_field
+// A cache that keeps its order in a `List` field: `.order.at(spot).move_first()` and `.remove()` on a field.
+class Cache {
+    limit: usize;
+    order: List<(i32, i32)>;        // newest first
+    spots: Map<i32, Spot<(i32, i32)>>;
+
+    fn Cache(limit: usize) => default;
+
+    fn get(&mut self, key: i32) -> Option<i32> {
+        var Some(spot) = .spots.get(&key) else { return None; };
+        .order.at(spot).move_first();
+        var Some(pair) = .order.get(spot) else { return None; };
+        Some(pair.1)
+    }
+
+    fn put(&mut self, key: i32, value: i32) {
+        if var Some(spot) = .spots.get(&key) { .order.at(spot).remove(); }
+        .spots.insert(key, .order.push.first((key, value)));
+        if .order.len() > .limit {
+            if var Some((old, _)) = .order.pop() { .spots.remove(&old); }
+        }
+    }
+}
+
+fn spot_field_case() {
+    mut c = Cache(2);
+    c.put(1, 10);
+    c.put(2, 20);
+    print(c.get(1));
+    c.put(3, 30);
+    print(c.get(2));
+    print(c.get(3));
+    print(c.get(1));
+    c.put(3, 31);
+    print(c.get(3));
+}
+
+// case: map_mut_loop
+// Change the values of a map in a loop: values.&mut(), iter.&mut() and for (k, v) in &mut map.
+class Table {
+    cells: Map<i32, i32>;
+    fn Table() => default;
+    fn add(&mut self, key: i32, value: i32) { .cells.insert(key, value); }
+    fn double(&mut self) {
+        for v in .cells.values.&mut() { *v *= 2; }
+    }
+    fn get(&self, key: i32) -> Option<i32> => .cells.get(&key);
+}
+
+fn map_mut_loop_case() {
+    mut m: Map<i32, i32> = Map();
+    m.insert(1, 2);
+    m.insert(2, 5);
+    for v in m.values.&mut() { *v += 10; }
+    print(m.get(&1), m.get(&2));
+    for (k, v) in &mut m { *v += k; }
+    print(m.get(&1), m.get(&2));
+    for (k, v) in m.iter.&mut() { *v -= k * 10; }
+    print(m.get(&1), m.get(&2));
+
+    mut s: SortedMap<str, i32> = SortedMap();
+    s.insert("b", 1);
+    s.insert("a", 2);
+    for (name, n) in &mut s {
+        *n *= 2;
+        print(name);
+    }
+    print(s.get("a"), s.get("b"));
+
+    mut t = Table();
+    t.add(7, 3);
+    t.double();
+    print(t.get(7));
+
+    mut empty: Map<i32, i32> = Map();
+    for v in empty.values.&mut() { *v = 1; }
+    print(empty.len());
+}
+
+// case: map_insert_new
+// insert.new adds a pair only when the key is missing (spec section 9).
+fn map_insert_new_case() {
+    mut ages: Map<str, i32> = Map();
+    print(&ages.insert.new("Minh", 20));
+    print(&ages.insert.new("Minh", 30));
+    print(&ages.get("Minh"));
+    ages.insert("Minh", 31);
+    print(&ages.get("Minh"));
+    print(&ages.insert.new("An", 5));
+    print(&ages.len());
+    mut sorted: SortedMap<i32, str> = SortedMap();
+    print(&sorted.insert.new(2, "b"));
+    print(&sorted.insert.new(2, "c"));
+    print(&sorted.insert.new(1, "a"));
+    print(&sorted.get(&2));
+    print(&sorted.len());
+}
+
+// case: grid
+fn grid_case!() {
+    mut g = Grid[0; 2; 3];
+    g[0, 1] = 5;
+    g[1, 2] += 2;
+    print(g[0, 1], g.rows(), g.cols());
+    print(&g);
+    print(&g.neighbors(0, 0));
+    print(&g.neighbors.diagonal(1, 1));
+    var rows: usize = 2;
+    var flags = Grid[false; rows; 2];
+    print(&flags);
+}
+
+fn main!() {
+    sorted_by_case!();
+    pool_default_case();
+    spot_borrow_case();
+    class_holds_any_case();
+    ds_unionfind_case();
+    map_set_loop_case();
+    spot_field_case();
+    map_mut_loop_case();
+    map_insert_new_case();
+    grid_case!();
+}

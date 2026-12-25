@@ -1,0 +1,143 @@
+// Heap<T> of std, written in C* (docs/std_heap_plan.md). A binary heap on a Vec: the smallest comes out first.
+// `before` says "does a come first?". A strict order is made from it, as the old Rust heap did: a before b and not b before a.
+const fn heap_copy<T impl Clone>(x: &T) -> T => x.clone();
+
+class Heap<T> {
+    items: Vec<T>;
+    before: fn(&T, &T) -> bool;
+
+    pub const fn Heap.by(before: fn(&T, &T) -> bool) -> Heap<T> {
+        return Heap { items: Vec[], before: before };
+    }
+    pub const fn Heap.by_key<K impl Comparable>(key: fn(&T) -> K) -> Heap<T> {
+        return Heap { items: Vec[], before: fn(a, b; key) => key(a) < key(b) };
+    }
+    const fn first_of(&self, a: usize, b: usize) -> bool {
+        trust { return (self.before)(&self.items[a], &self.items[b]) && !(self.before)(&self.items[b], &self.items[a]); }
+    }
+    const fn sift_up(&mut self, from: usize) {
+        mut at = from;
+        while at > 0 {
+            var parent = (at - 1) / 2;
+            if !.first_of(at, parent) { break; }
+            trust { self.items.swap(at, parent); }
+            at = parent;
+        }
+    }
+    const fn sift_down(&mut self, from: usize) {
+        mut at = from;
+        while true {
+            var n = .items.len();
+            mut best = at;
+            if at * 2 + 1 < n && .first_of(at * 2 + 1, best) { best = at * 2 + 1; }
+            if at * 2 + 2 < n && .first_of(at * 2 + 2, best) { best = at * 2 + 2; }
+            if best == at { break; }
+            trust { self.items.swap(at, best); }
+            at = best;
+        }
+    }
+    cat fn push {
+        pub const fn push(&mut self, x: T) {
+            self.items.push(x);
+            var last = self.items.len() - 1;
+            .sift_up(last);
+        }
+    }
+    pub const fn pop(&mut self) -> Option<T> {
+        if self.items.empty?() { return None; }
+        var last = self.items.len() - 1;
+        trust { self.items.swap(0, last); }
+        var top = self.items.pop();
+        .sift_down(0);
+        return top;
+    }
+    // The positions of the items in the order they would come out. It runs the pops on a list of positions, so
+    // the items are not copied.
+    const fn pop_order(&self) -> Vec<usize> {
+        mut perm: Vec<usize> = (0..self.items.len()).collect();
+        mut out: Vec<usize> = Vec[];
+        while !perm.empty?() {
+            var last = perm.len() - 1;
+            trust { perm.swap(0, last); }
+            var Some(top) = perm.pop() else { break; };
+            var n = perm.len();
+            mut at = 0usize;
+            while true {
+                mut best = at;
+                var left = at * 2 + 1;
+                var right = at * 2 + 2;
+                trust {
+                    if left < n && .first_of(perm[left], perm[best]) { best = left; }
+                    if right < n && .first_of(perm[right], perm[best]) { best = right; }
+                    if best == at { break; }
+                    perm.swap(at, best);
+                }
+                at = best;
+            }
+            out.push(top);
+        }
+        return out;
+    }
+    const fn in_order(&self) -> Vec<&T> {
+        mut out: Vec<&T> = Vec[];
+        for i in .pop_order() {
+            trust { out.push(&self.items[i]); }
+        }
+        return out;
+    }
+    cat fn first {
+        pub const fn first(&self) -> Option<&T> { return self.items.first(); }
+        pub const fn &mut(&mut self) -> Option<&mut T> { return self.items.first.&mut(); }
+    }
+    cat fn replace {
+        pub const fn first(&mut self, x: T) -> Option<T> {
+            if self.items.empty?() {
+                .push(x);
+                return None;
+            }
+            mut old: T = x;
+            trust { old = replace(&mut self.items[0], old); }
+            .sift_down(0);
+            return Some(old);
+        }
+    }
+    // Puts the heap in order again, for when items were changed where they are (spec issue 110).
+    pub const fn heapify(&mut self) {
+        var n = .items.len();
+        mut i = n / 2;
+        while i > 0 {
+            i -= 1;
+            .sift_down(i);
+        }
+    }
+    pub const fn len(&self) -> usize { return self.items.len(); }
+    pub const fn empty?(&self) -> bool { return self.items.empty?(); }
+    const fn clone => default;
+    pub const fn clear(&mut self) { self.items.clear(); }
+}
+
+Heap<T impl Comparable> {
+    pub const fn Heap() -> Heap<T> {
+        return Heap { items: Vec[], before: fn(a, b) => a < b };
+    }
+}
+
+
+Heap<T impl Clone> {
+    cat fn push {
+        pub const fn all(&mut self, items: &[T]) {
+            for item in items { .push(heap_copy(item)); }
+        }
+    }
+    pub const fn sorted(&self) -> Vec<T> {
+        mut out: Vec<T> = Vec[];
+        for i in .pop_order() {
+            trust { out.push(heap_copy(&self.items[i])); }
+        }
+        return out;
+    }
+}
+
+Heap<T impl As<str>> {
+    const fn as<str>(&self) -> str => f"{.in_order()}";
+}

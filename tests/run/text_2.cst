@@ -1,0 +1,152 @@
+// Text. Each case prints its own lines, in the order of `main`.
+
+// case: formats
+// Formats in f"..." (section 10).
+fn formats_case() {
+    var price = 3.14159;
+    var name = "Rex";
+    var hp = 42;
+    var id = 42;
+    var score = 50;
+    var x = 5.0;
+    print(f"{price:.2}|{name:<6}|{hp:>5}|{id:05}|{score=}|{x:.1}|{x}");
+}
+
+// case: text_compare
+// Texts compare letter by letter, also an owned `str` with an `&str`.
+fn bigger(a: &str, b: &str) -> bool => a > b;
+
+fn text_compare_case() {
+    var word = "pear";
+    var other: &str = "apple";
+    print(word == "pear", word != other, "a" < "b", bigger("b", "ab"), word >= other);
+    var names = Vec["bo", "al"];
+    print(names.any?(fn(n) => n == "al"), names.filter(fn(n) => n < "b").collect().len());
+}
+
+// case: text_order_borrows
+// `<` and the other orderings on texts only borrow, like `==`.
+fn text_order_borrows_case!() {
+    var words = Vec["ant", "bee"];
+    print(words[0] < words[1], words[1] >= words[0]);
+    var pairs = Vec[("a", 1), ("c", 2)];
+    print(&pairs.map(fn(p) => p.0 < "b").collect(), pairs.find.binary.first(fn(p) => p.0 >= "b"));
+    var a: str = "x";
+    var k = fn(w: &str; &a) => w < a;
+    print(k("b"), &a);
+}
+
+// case: names_and_long_text
+// Only the words in "Words that cannot be names" are kept back (section 1). `"""` text runs over lines.
+fn union(a: i32, b: i32) -> i32 => a + b;
+
+fn names_and_long_text_case() {
+    mut open: Vec<i32> = Vec[];
+    open.push(1);
+    var cat = 2;
+    var override = union(cat, 3);
+    var from = """one
+two "quoted"
+three""";
+    print(&open, override, &from);
+    print(from.split.lines().collect().len());
+}
+
+// case: match_text
+// Text literals as patterns (section 7, "Patterns for text").
+fn kind(word: &str) -> i32 {
+    match word {
+        "+" | "-" => 1,
+        "*" => 2,
+        "" => 0,
+        else => -1,
+    }
+}
+
+fn match_text_case() {
+    print(kind("+"), kind("-"), kind("*"), kind(""), kind("x"));
+    var owned = "end";
+    match owned {
+        "end" => print("stop"),
+        var other => print(&other),
+    }
+    var words = Vec["while", "x"];
+    for w in &words {
+        match Some(w) {
+            Some("while" | "if") => print("block"),
+            Some(var plain) => print(plain),
+            None => print("none"),
+        }
+    }
+    match (words.len(), "a") {
+        (2, "a") => print("two a"),
+        else => print("other"),
+    }
+    match a"go" {
+        "go" => print("ascii go"),
+        else => print("ascii other"),
+    }
+    var first = "x y".split.words().first();
+    match first {
+        Some("x") => print("x first"),
+        else => print("no x"),
+    }
+}
+
+// case: fstring_patterns
+// f-string patterns take text apart (section 7, "Patterns for text").
+fn command(line: &str) -> str {
+    match line.trim() {
+        "" => "empty",
+        f"let {var name} = {var rest}" => f"set {name} to {rest}",
+        f"while {var rest}" | f"if {var rest}" => f"test {rest}",
+        f"move {var count: i32} from {var spot: usize}" => f"move {count + 1} {spot}",
+        f"{var a}, {var b}!" => f"pair {a} {b}",
+        else => f"what is {line}",
+    }
+}
+
+fn fstring_patterns_case() {
+    for line in ["", "let x = 1 + 2", "while n < 3", "if a", "move 4 from 7", "move four from 7", "hi, you!", "hi, you", "dance"] {
+        print(&command(&line));
+    }
+    var f"{key}={value}" = "size=10" else { return; };
+    print(key, value);
+    if var f"<{tag}>" = "<b>" { print(tag); }
+    mut text: &str = "a-b-c";
+    while var f"{head}-{tail}" = text {
+        print(head);
+        text = tail;
+    }
+    print(text);
+    match Some("go north") {
+        Some(f"go {var way}") => print(way),
+        else => print("stay"),
+    }
+    var line = "x = 5 = 6";
+    var f"{left} = {right}" = line else { return; };
+    print(left, right);
+}
+
+// case: text_to_number
+// Text to number is a cast (section 5): a `Result` with `NotANumber`.
+fn text_to_number_case() {
+    print(cast<i32>("12"), "-7".cast<i64>(), "x".cast<i32>(), "300".cast<u8>(), "".cast<i32>());
+    print("2.5".cast<f64>(), cast<usize>("-1"));
+    var Ok(n) = "41".cast<i32>() else { return; };
+    print(n + 1);
+    match "abc".cast<i32>() {
+        Ok(var v) => print(v),
+        Err(_) => print("not a number"),
+    }
+}
+
+fn main!() {
+    formats_case();
+    text_compare_case();
+    text_order_borrows_case!();
+    names_and_long_text_case();
+    match_text_case();
+    fstring_patterns_case();
+    text_to_number_case();
+}

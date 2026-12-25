@@ -1,0 +1,83 @@
+// Speed test for N2e (docs/native_plan.md): a hash table written in C* (open addressing, linear probing).
+// Run with `cstar --allow-native run`: `native fn hash_key` is the one primitive it needs. It is for `u64` keys only:
+// `K impl Key` as a bound is not supported yet (found by this test).
+native fn hash_key(k: &u64) -> u64;
+
+class HTable {
+    keys: Vec<Option<u64>>;
+    vals: Vec<Option<u64>>;
+    state: Vec<u8>;
+    live: usize;
+
+    pub fn HTable.new() -> HTable {
+        return HTable { keys: Vec[None; 16], vals: Vec[None; 16], state: Vec[0u8; 16], live: 0 };
+    }
+    pub fn len(&self) -> usize {
+        return self.live;
+    }
+    // The slot that holds `k`, or the empty slot where it goes.
+    fn slot_of(&self, k: &u64) -> usize {
+        var cap = self.state.len();
+        mut i = 0usize;
+        trust {
+            i = as<usize>(hash_key(k) % as<u64>(cap));
+            while self.state[i] != 0 {
+                if var Some(existing) = &self.keys[i] {
+                    if existing == k { return i; }
+                }
+                i = (i + 1) % cap;
+            }
+        }
+        return i;
+    }
+    pub fn has?(&self, k: &u64) -> bool {
+        var i = .slot_of(k);
+        trust { return self.state[i] == 1; }
+    }
+    pub fn insert(&mut self, k: u64, v: u64) {
+        if (self.live + 1) * 2 > self.state.len() { .grow(); }
+        var i = .slot_of(&k);
+        trust {
+            if self.state[i] == 0 { self.live += 1; }
+            self.keys[i] = Some(k);
+            self.vals[i] = Some(v);
+            self.state[i] = 1;
+        }
+    }
+    fn grow(&mut self) {
+        var cap = self.state.len() * 2;
+        mut old_keys = replace(&mut self.keys, Vec[None; cap]);
+        mut old_vals = replace(&mut self.vals, Vec[None; cap]);
+        var old_state = replace(&mut self.state, Vec[0u8; cap]);
+        self.live = 0;
+        mut j = 0usize;
+        while j < old_state.len() {
+            trust {
+                if old_state[j] == 1 {
+                    var k = old_keys[j].take();
+                    var v = old_vals[j].take();
+                    if var Some(key) = k {
+                        if var Some(val) = v { .insert(key, val); }
+                    }
+                }
+            }
+            j += 1;
+        }
+    }
+}
+
+fn main() {
+    mut t = HTable.new();
+    mut i = 0u64;
+    while i < 1000000 {
+        t.insert((i * 7919) % 1000003, i);
+        i += 1;
+    }
+    mut hits = 0u64;
+    i = 0;
+    while i < 2000000 {
+        if t.has?(&i) { hits += 1; }
+        i += 1;
+    }
+    print(t.len(), hits);
+}

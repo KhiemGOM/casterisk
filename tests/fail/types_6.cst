@@ -1,0 +1,384 @@
+// Mistakes of the kind "types". Every marked line is an error, and no other line is.
+import std.process.*;
+
+// case: n3_const_zero
+// `Mod` divides by `n`, so `n` may not be 0.
+class Mod<const n: i64> impl Copy {
+    pub v: i64;
+    pub fn Mod(v: i64) => Mod { v: v % n };
+}
+
+fn case_n3_const_zero() {
+    var a = Mod<0>(5);    //~ bad-const
+    print(a.v);
+}
+
+// case: n3_assert_false
+// The condition is false for 4, so `Odd<4>` is a compile error with the written text.
+const fn is_odd(n: i64) -> bool => n % 2 == 1;
+
+class Odd<const n: i64> impl Copy {
+    const assert(is_odd(n), f"{n} is not odd");
+    pub v: i64;
+    fn Odd(v: i64) => default;
+}
+
+fn case_n3_assert_false() {
+    var a = Odd<4>(1);    //~ const-assert
+    print(a.v);
+}
+
+// case: n3_assert_not_prime
+// 15 is not a prime.
+class ModPrime<const p: i64> impl Copy {
+    const assert(prime?(p), f"{p} is not a prime");
+    pub v: i64;
+    fn ModPrime(v: i64) => default;
+}
+
+fn case_n3_assert_not_prime() {
+    var a: ModPrime<15> = ModPrime(1);    //~ const-assert
+    print(a.v);
+}
+
+// case: n3_const_wrong_size_type
+// The number must fit the type of the const argument: `u8` is at most 255.
+class Small<const k: u8> impl Copy {
+    pub v: u8;
+    fn Small(v: u8) => default;
+}
+
+fn case_n3_const_wrong_size_type() {
+    var a = Small<300>(1);    //~ literal-too-big
+    print(a.v);
+}
+
+// case: n3_generic_class_lacks_trait_fn
+// A generic class that says `impl Named` must write what `Named` asks for.
+trait Named {
+    fn label(&self) -> str;
+}
+
+class Tagged<T impl Copy> impl Named {    //~ missing-method
+    pub value: T;
+    fn Tagged(value: T) => default;
+}
+
+fn case_n3_generic_class_lacks_trait_fn() {
+    var t = Tagged(1);
+    print(t.value);
+}
+
+// case: n3_generic_class_bound
+// `Pair` asks for `Add` of its type argument, and `str` has none.
+class Pair<T impl Add impl Copy> impl Copy {
+    pub a: T;
+    pub b: T;
+    fn Pair(a: T, b: T) => default;
+}
+
+fn case_n3_generic_class_bound() {
+    var p = Pair("a", "b");    //~ missing-trait
+    print(p.a);
+}
+
+// case: n3_assert_plain_fn
+// A function in a `const assert` must be a `const fn`.
+fn is_odd2(n: i64) -> bool => n % 2 == 1;
+
+class Odd2<const n: i64> impl Copy {
+    const assert(is_odd2(n));    //~ not-const
+    pub v: i64;
+    fn Odd2(v: i64) => default;
+}
+
+fn case_n3_assert_plain_fn() {
+    var a = Odd2<3>(1);
+    print(a.v);
+}
+
+// case: n3_const_fn_runs_loose
+// A `const fn` is a normal function too: its body is checked as usual.
+const fn bad(n: i64) -> bool {
+    return n;    //~ type-mismatch
+}
+
+fn case_n3_const_fn_runs_loose() { }
+
+// case: n3_const_mismatch
+// `Mod<7>` and `Mod<11>` are different types.
+class Mod2<const n: i64> impl Copy {
+    pub v: i64;
+    pub fn Mod2(v: i64) => Mod2 { v: v % n };
+    fn +(&self, other: &Self) -> Self => Mod2(.v + other.v);
+}
+
+fn case_n3_const_mismatch() {
+    var a = Mod2<7>(5);
+    var b = Mod2<11>(5);
+    var c = a + b;    //~ type-mismatch
+    print(c.v);
+}
+
+// case: n3_const_not_number
+// A const argument is a number, not a type.
+class Mod3<const n: i64> impl Copy {
+    pub v: i64;
+    pub fn Mod3(v: i64) => Mod3 { v: v % n };
+}
+
+fn case_n3_const_not_number() {
+    var a = Mod3<i32>(5);    //~ type-mismatch
+    print(a.v);
+}
+
+// case: n3_type_given_number
+// A type argument is a type, not a number.
+class Box2<T impl Copy> impl Copy {
+    pub item: T;
+    fn Box2(item: T) => default;
+}
+
+fn case_n3_type_given_number() {
+    var a = Box2<7>(5);    //~ type-mismatch
+    print(a.item);
+}
+
+// case: n3_assert_unused_param
+// A `const assert` that names something that is not a const argument or a `const fn`.
+class Odd3<const n: i64> impl Copy {
+    const assert(m > 1);    //~ unknown-name
+    pub v: i64;
+    fn Odd3(v: i64) => default;
+}
+
+fn case_n3_assert_unused_param() {
+    var a = Odd3<3>(1);
+    print(a.v);
+}
+
+
+// case: nl_library_name_in_message
+// The library's class keeps its plain name in an error, also beside a class of the program with that name.
+class Map {
+    pub size: i32;
+}
+fn case_nl_library_name_in_message() {
+    var words = ["a", "b", "a"];
+    var seen = words.counts();
+    var n: i32 = seen;  //~ type-mismatch
+    print(n, Map { size: 1 }.size);
+}
+
+// case: nl_number_lines_wrong
+// case: names
+fn case_wrong_name() {
+    print(5.clamp(low: 1, top: 9));    //~ unknown-name
+}
+
+fn case_missing() {
+    print(5.clamp(1));    //~ wrong-argument-count
+}
+
+// case: only for one kind of number
+fn case_decimal_only() {
+    print(5.cbrt());    //~ no-method
+}
+
+fn case_whole_only() {
+    print(5.5.multiple_of?(2.0));    //~ no-method
+}
+
+fn case_bit_of_decimal() {
+    print(5.5.bit.width());    //~ type-mismatch
+}
+
+// case: the arguments
+fn case_other_type(a: i32, b: i64) {
+    print(a.max(b));    //~ type-mismatch
+}
+
+fn case_decimal_for_whole() {
+    print(5.max(1.5));    //~ type-mismatch
+}
+
+fn case_shift_by_decimal() {
+    print(5.bit.left.wrapping(1.5));    //~ missing-trait
+}
+
+fn case_power_of_text() {
+    print(2.0.power("a"));    //~ type-mismatch
+}
+
+fn case_power_too_wide(n: i64) {
+    print(2.0.power(n));    //~ type-mismatch
+}
+
+// case: marks
+fn case_mark!() {
+    print(5.max!(3));    //~ wrong-mark
+}
+
+fn case_zero!() {
+    print(5.rem.positive!(0));    //~ divide-by-zero
+}
+
+fn case_can_panic(n: i32) {
+    print(5.add!(n));    //~ can-panic
+}
+
+// case: no such method
+fn case_no_method() {
+    print(5.wiggle());    //~ no-method
+}
+
+fn case_add_two() {
+    print(5.add(1, 2));    //~ wrong-argument-count
+}
+
+
+// case: ob_fn_methods_wrong
+// impl: C3b-4
+// The wrong uses of `map`, `and_then` and `or_else` keep their errors.
+fn case_ob_fn_methods_wrong() {
+    var a: Option<i32> = Some(1);
+    print(a.map(5));                       //~ type-mismatch
+    print(a.map());                        //~ wrong-argument-count
+    print(a.and_then(fn(x) => x + 1));     //~ type-mismatch
+    print(a.or_else(fn() => 5));           //~ type-mismatch
+    print(a.map(fn(x, y) => x));           //~ type-mismatch
+}
+
+// case: ob_last_wrong
+// impl: C3b-6
+// The wrong uses of the last methods of `Option` and `Result` keep their errors.
+fn half(n: i32) -> Result<i32, str> {
+    if n % 2 == 0 { return Ok(n / 2); }
+    return Err("odd");
+}
+fn look(o: &Option<str>) {
+    print(o.filter(fn => true));               //~ not-supported
+}
+fn case_ob_last_wrong!() {
+    var a: Option<i32> = Some(1);
+    mut m: Option<i32> = Some(1);
+    mut r: Result<i32, str> = Ok(1);
+    print(half(2).filter(fn => true));         //~ no-method
+    print(a.filter());                         //~ wrong-argument-count
+    print(a.filter(fn => 1));                  //~ type-mismatch
+    print(a.unwrap("why"));                    //~ missing-mark
+    print(a.unwrap!(5));                       //~ type-mismatch
+    print(a.unzip());                          //~ type-mismatch
+    print(half(2).unzip());                    //~ no-method
+    print(a.flatten());                        //~ type-mismatch
+    print(half(2).flatten());                  //~ no-method
+    print(a.transpose());                      //~ type-mismatch
+    print(a.get.&(1));                         //~ wrong-argument-count
+    print(r.take());                           //~ no-method
+    print(a.take());                           //~ not-mutable
+    print(m.replace("x"));                     //~ type-mismatch
+    print(m.or_insert());                      //~ wrong-argument-count
+    print(m.or_insert_with(5));                //~ type-mismatch
+    print(m.or_insert!(0));                    //~ wrong-mark
+    print(r.replace(2));                       //~ no-method
+    print(a.get.&mut());                       //~ not-mutable
+}
+
+// case: ob_or_zip_wrong
+// impl: C3b-3
+// The wrong uses of `or` and `zip` keep their errors.
+fn half2(n: i32) -> Result<i32, str> {
+    if n % 2 == 0 { return Ok(n / 2); }
+    return Err("odd");
+}
+fn case_ob_or_zip_wrong() {
+    var a: Option<i32> = Some(1);
+    print(a.or(5));                 //~ type-mismatch
+    print(a.or());                  //~ wrong-argument-count
+    print(a.zip(3));                //~ type-mismatch
+    print(half2(2).zip(Some(1)));    //~ no-method
+    print(a.zip(a, a));             //~ wrong-argument-count
+}
+
+// case: pg_look_wrong
+// A getter with `->` gives the type of the property, or a borrow of it.
+class A {
+    cat hp: i32 = 1 { fn get -> i64 => default; } //~ type-mismatch
+}
+class B {
+    cat bag: Vec<i32> = [1] { fn get -> str => default; } //~ type-mismatch
+}
+class C {
+    cat hp: i32 = 1 { fn set -> i32 => default; } //~ syntax
+}
+
+
+// case: pr_process_wrong
+
+fn case_pr_process_wrong!() {
+    var c = Command();   //~ missing-argument
+    var d = Command("a").args(5);   //~ type-mismatch
+    var e = Command("a").args!(["b"]);   //~ wrong-mark
+    exit!(0);   //~ wrong-mark
+    var g = env.get(5);   //~ type-mismatch
+    mut child = Command("a").spawn!();
+    var twin = child.clone();   //~ no-method
+    child.kill(1);   //~ wrong-argument-count
+}
+
+// case: pw_print_to_wrong
+// What `to:` of `print` does not take (docs/core_sig_plan.md, C26).
+class Plain { x: i32; }
+class Odd4 { pub fn write(&mut self, n: i32) { } }
+class Look { pub fn write(&self, text: &str) -> i32 => 1; }
+fn a() { mut n = 5; print("a", to: &mut n); }    //~ type-mismatch
+fn b() { mut p = Plain(1); print("a", to: &mut p); }    //~ type-mismatch
+fn c() { mut o = Odd4(); print("a", to: &mut o); }    //~ type-mismatch
+fn d() { mut l = Look(); print("a", to: &mut l); }    //~ type-mismatch
+fn e<T>(x: &mut T) { print("a", to: x); }    //~ type-mismatch
+fn f() { mut t = ""; print("a", to: t); }    //~ type-mismatch
+fn g() { var t = ""; print("a", to: &mut t); }    //~ not-mutable
+fn h() { mut t = ""; print(to: &mut t); }    //~ wrong-argument-count
+fn i() { print("a", to: &mut missing); }    //~ unknown-name
+
+
+// case: range_decimal
+fn case_range_decimal() {
+    var r = 1.0..2.0;    //~ type-mismatch
+    print(r.start);
+}
+
+// case: range_open_decimal
+fn case_range_open_decimal() {
+    var r = 1.5..;    //~ type-mismatch
+    print(r.start);
+}
+
+// case: range_slice_type
+fn case_range_slice_type!() {
+    var xs = Vec[1, 2, 3];
+    var r: Range<i32> = 0..2;
+    print(&xs[r]);    //~ type-mismatch
+}
+
+// case: range_to_loop
+fn case_range_to_loop() {
+    var r: RangeTo<i32> = ..3;
+    for i in r {    //~ type-mismatch
+        print(i);
+    }
+}
+
+// case: range_type_wrong
+fn case_range_type_wrong() {
+    var r: Range<i32> = 1u8..3u8;    //~ type-mismatch
+    print(r.start);
+}
+
+// case: range_wrong_use
+fn total(r: Range<i32>) -> i32 => r.start;
+fn case_range_wrong_use() {
+    print(total(1..4u8));    //~ type-mismatch
+}
+
+fn main() { }

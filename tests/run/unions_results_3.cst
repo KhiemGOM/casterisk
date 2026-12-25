@@ -1,0 +1,336 @@
+// Unions results. Each case prints its own lines, in the order of `main`.
+
+// case: ok_empty_pattern
+// `Ok()` is also a pattern: success with nothing inside.
+fn check(n: i32) -> Result<void, str> {
+    if n < 0 {
+        return Err("negative");
+    }
+    return Ok();
+}
+
+fn ok_empty_pattern_case() {
+    match check(1) {
+        Ok() => print("ok"),
+        Err(var e) => print(&e),
+    }
+    match check(-1) {
+        Ok() => print("ok"),
+        Err(var e) => print(&e),
+    }
+    if var Ok() = check(2) {
+        print("fine");
+    }
+}
+
+// case: borrowed_option
+// `&Option`, `&mut Option`, `&Result` and `&(a, b)` as types, and patterns through them.
+fn show(x: &Option<i32>) -> i32 {
+    if var Some(n) = x { n } else { -1 }
+}
+
+fn bump(x: &mut Option<i32>) {
+    if var Some(n) = x {
+        *n += 1;
+    }
+}
+
+fn fill(x: &mut Option<i32>, value: i32) {
+    if var None = x {
+        *x = Some(value);
+    }
+}
+
+fn check2(r: &Result<i32, str>) -> str {
+    match r {
+        Ok(var n) => f"ok {n}",
+        Err(var e) => f"bad {e}",
+    }
+}
+
+fn sum(pair: &(i32, i32)) -> i32 {
+    var (a, b) = pair;
+    a + b
+}
+
+fn label(row: &(str, i32)) -> str {
+    var (name, n) = row;
+    f"{name}={n}"
+}
+
+fn len_of(x: &Option<str>) -> usize {
+    match x {
+        Some(var s) => s.len(),
+        None => 0,
+    }
+}
+
+fn borrowed_option_case() {
+    mut a: Option<i32> = Some(4);
+    print(show(&a));
+    bump(&mut a);
+    print(show(&a));
+    mut b: Option<i32> = None;
+    print(show(&b));
+    fill(&mut b, 9);
+    fill(&mut b, 10);
+    print(show(&b));
+
+    print(check2(&Ok(3)), check2(&Err("no")));
+    print(sum(&(3, 4)));
+    print(label(&("x", 5)));
+    print(len_of(&Some("four")), len_of(&None));
+}
+
+// case: union_hand_up
+// A union of your own with `fn ^ => Done;`: `x^` gives the good value, or the function returns the other cases.
+union Download<T> {
+    Done(T),
+    Waiting(percent: i32),
+    Cancelled,
+
+    fn ^ => Done;
+}
+
+fn fetch(n: i32) -> Download<i32> {
+    if n < 0 { return Download.Cancelled; }
+    if n == 0 { return Download.Waiting(50); }
+    Download.Done(n)
+}
+
+fn doubled(n: i32) -> Download<i32> {
+    var x = fetch(n)^;
+    Download.Done(x * 2)
+}
+
+fn as_text(n: i32) -> Download<str> {
+    var x = fetch(n)^;
+    Download.Done(f"got {x}")
+}
+
+fn twice(a: i32, b: i32) -> Download<i32> {
+    var x = fetch(a)^;
+    var y = fetch(b)^;
+    Download.Done(x + y)
+}
+
+fn describe(d: Download<i32>) -> str {
+    match d {
+        Done(var v) => f"done {v}",
+        Waiting(var p) => f"waiting {p}",
+        Cancelled => f"cancelled",
+    }
+}
+
+fn describe_text(d: Download<str>) -> str {
+    match d {
+        Done(var v) => f"done {v}",
+        Waiting(var p) => f"waiting {p}",
+        Cancelled => f"cancelled",
+    }
+}
+
+fn union_hand_up_case() {
+    print(describe(doubled(4)));
+    print(describe(doubled(0)));
+    print(describe(doubled(-1)));
+    print(describe_text(as_text(3)));
+    print(describe_text(as_text(0)));
+    print(describe(twice(1, 2)));
+    print(describe(twice(1, 0)));
+    print(describe(twice(-1, 0)));
+}
+
+// case: union_unwrap
+// The free methods of `fn ^`: unwrap!, unwrap.or, unwrap.or_default, unwrap.or_else, to.option, to.result.
+union Download2<T> {
+    Done(T),
+    Waiting(percent: i32),
+    Cancelled,
+
+    fn ^ => Done;
+}
+
+fn fetch2(n: i32) -> Download2<i32> {
+    if n < 0 { return Download2.Cancelled; }
+    if n == 0 { return Download2.Waiting(10); }
+    Download2.Done(n)
+}
+
+fn parse(text: str) -> Result<i32, str> {
+    if text == f"1" { Ok(1) } else { Err(f"bad") }
+}
+
+fn union_unwrap_case!() {
+    print(fetch2(3).unwrap!());
+    print(fetch2(-3).unwrap.or(7));
+    print(fetch2(0).unwrap.or_default());
+    print(fetch2(5).unwrap.or_else(fn() => 9));
+    print(fetch2(-5).unwrap.or_else(fn() => 9));
+    print(fetch2(5).to.option());
+    print(fetch2(-5).to.option());
+    print(fetch2(8).to.result(f"no"));
+    print(fetch2(-8).to.result(f"no"));
+    print(parse(f"1").to.option());
+    print(parse(f"2").to.option());
+    var some: Option<i32> = Some(4);
+    print(some.to.option());
+}
+
+// case: error_message
+// `Error` has one open method, `message`, and by default it gives the name of the class (spec section 8). A class
+// that writes its own `message` keeps it, a child of an error class gets its own name, and `any Error` reaches the
+// real one.
+class BadAge inher Error { }
+
+open class Missing inher Error {
+    pub key: str;
+}
+
+class Tiny inher Missing { }
+
+class Custom inher Error {
+    over fn message(&self) -> str => f"custom text";
+}
+
+fn error_message_case() {
+    print(&BadAge().message());
+    print(&Missing(f"k").message());
+    print(&Tiny(f"k").message());
+    print(&Custom().message());
+    var boxed: Box<any Error> = Box(BadAge());
+    print(&boxed.message());
+    var other: Box<any Error> = Box(Tiny(f"x"));
+    print(&other.message());
+}
+
+// case: result
+fn checked_half(n: i32) -> Result<i32, str> {
+    if n % 2 != 0 { return Err(f"{n} is odd"); }
+    Ok(n / 2)
+}
+
+fn half_code(n: i32) -> Result<i32, i32> {
+    if n % 2 == 0 { Ok(n / 2) } else { Err(n) }
+}
+
+fn describe2(r: Result<i32, str>) -> str {
+    match r {
+        Ok(0) => "zero",
+        Ok(var v) => f"ok {v}",
+        Err(var e) => f"error: {e}",
+    }
+}
+
+fn result_case() {
+    print(checked_half(8), checked_half(7));
+    print(&describe2(checked_half(0)), &describe2(checked_half(10)), &describe2(checked_half(3)), separator: ", ");
+    if var Ok(h) = checked_half(6) { print("got", h); }
+    if var Err(e) = checked_half(5) { print(&e); }
+    if var Ok(h) = half_code(5) { print("never", h); } else { print("odd"); }
+    mut n = 48;
+    while var Ok(h) = half_code(n) { n = h; }
+    print(n);
+    var Ok(first) = half_code(20) else { return; };
+    print(first);
+    var Err(code) = half_code(9) else { return; };
+    print(code);
+    print(half_code(4) == Ok(2), half_code(3) == Ok(1), half_code(3) != Err(3));
+    var r: Result<bool, i32> = Err(404);
+    print(r);
+    var good: Result<(i32, str), i32> = Ok((1, "one"));
+    print(&good);
+    var nested: Option<Result<i32, i32>> = Some(Ok(5));
+    print(nested);
+}
+
+// case: hand_up
+fn half(n: i32) -> Option<i32> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn quarter(n: i32) -> Option<i32> {
+    var h = half(n)^;
+    half(h)
+}
+
+fn quarter_and_eighth(n: i32) -> Option<(i32, i32)> {
+    Some((quarter(n)^, half(quarter(n)^)^))
+}
+
+fn check_age(age: i32) -> Result<i32, str> {
+    if age < 0 { return Err(f"{age} is negative"); }
+    Ok(age)
+}
+
+fn ages_sum(a: i32, b: i32) -> Result<i64, str> {
+    var x = check_age(a)^;
+    var y = check_age(b)^;
+    Ok(x as i64 + y as i64)
+}
+
+fn first_doubled(items: &[i32]) -> Option<i32> {
+    Some(items.first()^ * 2)
+}
+
+fn pair_number(pairs: &[(i32, str)], i: usize) -> Option<i32> {
+    Some(pairs.get(i)^.0)
+}
+
+fn hand_up_case() {
+    print(quarter(8), quarter(6), quarter(5));
+    print(quarter_and_eighth(16), quarter_and_eighth(4));
+    print(ages_sum(20, 22), ages_sum(-1, 5), ages_sum(3, -2));
+    var none: Vec<i32> = Vec[];
+    print(first_doubled(&[21, 1]), first_doubled(&none));
+    var pairs = [(7, "seven"), (8, "eight")];
+    print(pair_number(&pairs, 1), pair_number(&pairs, 2));
+}
+
+// case: unwrap
+fn half2(n: i32) -> Option<i32> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn check3(n: i32) -> Result<i32, str> {
+    if n < 0 { Err("negative") } else { Ok(n) }
+}
+
+fn find_big!(items: &[i32]) -> Option<i32> {
+    if items[0] > 100 { Some(items[0]) } else { None }
+}
+
+fn unwrap_case!() {
+    print(half2(8).unwrap!(), check3(5).unwrap!());
+    print(half2(7).unwrap.or(-1), check3(-3).unwrap.or(0));
+    print(half2(7).unwrap.or_default(), half2(6).unwrap.or_default());
+    var words: Option<str> = None;
+    print(f"[{words.unwrap.or_default()}]");
+    print(half2!(10), check3!(7));
+    print(find_big!(&[500, 1]), find_big!(&[5]).unwrap.or(0));
+    mut scores = Vec[3, 9, 4];
+    print(scores.first!(), scores.last!(), scores.get!(1), scores.max!(), scores.min!());
+    print(scores.pop!(), scores.remove!(0));
+    print(&scores);
+    var names = Vec["ann", "bo"];
+    print(names.first!(), names.get!(1));
+    mut ages: Map<str, i32> = Map();
+    ages.insert("ann", 30);
+    print(ages.get!("ann"));
+    var maybe = half2(12);
+    var value = maybe.unwrap!();
+    print(value, maybe);
+    var big: Result<i64, i32> = Ok(5000000000);
+    print(big.unwrap!());
+}
+
+fn main!() {
+    ok_empty_pattern_case();
+    borrowed_option_case();
+    union_hand_up_case();
+    union_unwrap_case!();
+    error_message_case();
+    result_case();
+    hand_up_case();
+    unwrap_case!();
+}

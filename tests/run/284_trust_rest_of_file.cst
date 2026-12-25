@@ -1,0 +1,18 @@
+// `trust;` at the top level trusts every function below it, also the methods of classes.
+trust;
+
+class Bag {
+    items: Vec<i32>;
+    fn Bag(items: Vec<i32>) => default;
+    fn top(&self) -> i32 => .items[0];
+}
+
+fn second(xs: &[i32]) -> i32 { xs[1] }
+
+fn main() {
+    var v = Vec[3, 4, 5];
+    var b = Bag(v.clone());
+    print(b.top());
+    print(second(&v));
+    print(v[2]);
+}

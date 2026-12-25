@@ -1,0 +1,29 @@
+// The library traits that Rust supplies (docs/native_traits_plan.md). Each is a declaration like any other trait: bounds, class
+// headers, `syn` and traits that build on them read it the same way. What is native: the Rust bound, and which built-in types
+// have it (`src/native.rs`). One trait per line: a program that writes its own trait of that name does not get the line.
+pub native trait Copy { }
+pub native trait Clone { }
+pub native trait Equatable { fn ==(&self, other: &Self) -> bool; }
+pub native trait Comparable impl Equatable { fn <(&self, other: &Self) -> bool; }
+pub native trait Key impl Equatable { }
+// A whole number, and a decimal. Only the built-in number types have them. Both can be copied and compared, and a whole
+// number can be a key (`src/native.rs`). The lines name no other trait, so a program may still write one of that name.
+pub native trait Integer { }
+pub native trait Float { }
+// A range: `1..3`, `1..=3`, `1..`, `..3` and `..`. `T` is the type of its ends. Only the built-in ranges have it.
+pub native trait Span<T> { }
+pub native trait Unwrap<T> { }
+pub native trait As<T> { }
+pub native trait Cast<T> { }
+pub native trait Iterator<T> { fn next(&mut self) -> Option<T>; }
+pub native trait $Iter<T> { fn next(&mut self) -> Option<T>; }
+// `Send`: the value can go to another thread. `Sync`: two threads can use it at once. A type has them when all its parts do.
+pub native trait Send { }
+pub native trait Sync { }
+// What an `Atomic` of `std.thread` holds: a whole number or a `bool`.
+pub native trait $Atom { }
+// What `read<T>()` can read, what `arbitrary<T>()` can make up, and a built-in number, the target of `to.capped<U>()`.
+pub native trait $Read { }
+pub native trait $Made { }
+pub native trait $Number { }
+pub native trait Drop { fn drop(&mut self); }

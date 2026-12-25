@@ -1,0 +1,52 @@
+// Mistakes of the kind "types". Every marked line is an error, and no other line is.
+
+// case: vs_vector_space_wrong
+// What does not fit `Module` and `VecSpace` (section 5, "Algebra").
+class Name { text: str; }
+
+trait Joins<T> { fn join(&self, other: &T) -> i32; }
+
+class Pen impl Joins<Name> {
+    fn join(&self, other: Name) -> i32 => 1;    //~ type-mismatch
+}
+
+fn half<F, V impl VecSpace<F>>(v: V, by: F) -> V => v * by;    //~ missing-trait
+
+fn third<V impl VecSpace<i32>>(v: V) -> V => v * 3;    //~ missing-trait
+
+fn case_vs_vector_space_wrong() {
+    print(lerp(1.0, 5.0));    //~ missing-argument
+    var x: f64 = mean(&[1.0]);    //~ type-mismatch
+}
+
+// case: x_suffix_const_too_big
+const A = 300u8;    //~ literal-too-big
+
+fn case_x_suffix_const_too_big() { }
+
+// case: x_suffix_negative_unsigned
+fn case_x_suffix_negative_unsigned() {
+    var x = -5u8;    //~ literal-too-big
+}
+
+// case: x_suffix_short_form_too_big
+fn case_x_suffix_short_form_too_big() {
+    var x = 1e9u8;    //~ literal-too-big
+}
+
+// case: x_suffix_too_big
+fn case_x_suffix_too_big() {
+    var x = 300u8;    //~ literal-too-big
+}
+
+// case: x_suffix_decimal_on_whole
+fn case_x_suffix_decimal_on_whole() {
+    var x = 2.5u8;    //~ type-mismatch
+}
+
+// case: x_suffix_wrong_type
+fn case_x_suffix_wrong_type() {
+    var x: i64 = 5u8;    //~ type-mismatch
+}
+
+fn main() { }

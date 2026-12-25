@@ -1,0 +1,273 @@
+// Regex. Each case prints its own lines, in the order of `main`.
+
+// case: regex_basic
+// `Regex` (section 10): a pattern known while compiling, `has?`, `find` and `matches?` take a `&Regex`.
+const DIGITS = Regex(r"\d+");
+
+fn all_digits(text: &str, re: &Regex) -> bool {
+    return text.matches?(re);
+}
+
+fn regex_basic_case() {
+    print("abc123".has?(&DIGITS), "abc".has?(&DIGITS));
+    print("123".matches?(&DIGITS), "123a".matches?(&DIGITS), "".matches?(&DIGITS));
+    var re = Regex(r"a+b");
+    print("xaab".find(&re), "xyz".find(&re));
+    print("xaab".has?(&re));
+    print(all_digits("2024", &DIGITS), all_digits("20x4", &DIGITS));
+    // The old way still works.
+    print("banana".has?("nan"), "banana".find("an"));
+}
+
+// case: regex_methods
+// `matches`, `split`, `replace`, `starts?`, `ends?` and `cut` take a `&Regex` too (section 10).
+const DIGITS2 = Regex(r"\d+");
+const COMMA = Regex(r"\s*,\s*");
+
+fn regex_methods_case() {
+    print(&"a1b22c333".matches(&DIGITS2).collect());
+    print(&"a1b22c".split(&DIGITS2).collect(), &"a , b,c".split(&COMMA).collect());
+    print(&"a1b22".replace(&DIGITS2, "#"), &"a1b22".replace.first(&DIGITS2, "#"));
+    print("123ab".starts?(&DIGITS2), "ab123".starts?(&DIGITS2));
+    print("ab123".ends?(&DIGITS2), "123ab".ends?(&DIGITS2));
+    print("123ab".cut.prefix(&DIGITS2), "ab123".cut.suffix(&DIGITS2), "ab".cut.prefix(&DIGITS2));
+    for m in "x1y22".matches(&DIGITS2) {
+        print(m);
+    }
+    print("a1b22c333".matches(&DIGITS2).count(), "none".matches(&DIGITS2).count());
+    // A text pattern still works the old way.
+    print(&"a-b-c".split("-").collect(), &"a-b".replace("-", "+"));
+}
+
+// case: regex_parts
+// `matches.parts(&re)`: each match with its parts in brackets, by name or by number (section 10).
+const DATE = Regex(r"(?<year>\d{4})-(?<month>\d\d)");
+const ALT = Regex(r"(a)|(b)");
+
+fn regex_parts_case() {
+    var line = "on 2024-05-17 and 2025-12-01";
+    var Some(date) = line.matches.parts(&DATE).first() else { return; };
+    print(date.text, date.get("year"), date.get(2));
+    for m in line.matches.parts(&DATE) {
+        print(m.text, m.get("month"), m.get(0), m.get(3), m.get("day"));
+    }
+    print(line.matches.parts(&DATE).count(), "none".matches.parts(&DATE).count());
+    // A part that did not take part gives `None`.
+    var Some(alt) = "b".matches.parts(&ALT).first() else { return; };
+    print(alt.get(1), alt.get(2));
+}
+
+// case: regex_cast
+// `cast<Regex>(text)` for a pattern that is not known while compiling: a `Result` (section 10).
+fn pattern_ok(text: &str) -> bool {
+    return cast<Regex>(text).ok?();
+}
+
+fn regex_cast_case() {
+    var Ok(re) = cast<Regex>("a+b") else { return; };
+    print("xaab".has?(&re), "xyz".has?(&re));
+    var Err(message) = cast<Regex>("(a") else { return; };
+    print(&message);
+    var runtime = "\\d+";
+    var Ok(digits) = runtime.cast<Regex>() else { return; };
+    print(&"a12b3".matches(&digits).collect());
+    print(pattern_ok("[a-z]+"), pattern_ok("[a-z"), pattern_ok(""));
+}
+
+// case: regex_is_a_class
+// `Regex` and `RegexMatch` are classes of the library (PLAN.md goal 2): they stand where every class stands. A field, an
+// item of a list, a type argument, an argument of a generic function, a name in a signature, and `Cast<Regex>` as a bound.
+class Rule {
+    name: str;
+    re: Regex;
+    fn fits?(&self, text: &str) -> bool => text.matches?(&.re);
+}
+
+fn keep<T>(x: T) -> T => x;
+fn year(m: &RegexMatch) -> Option<&str> => m.get("year");
+fn part(m: &RegexMatch, n: usize) -> Option<&str> => m.get(n);
+fn good<T impl Cast<Regex>>(v: T) -> bool => cast<Regex>(v).to.option().some?();
+
+fn regex_is_a_class_case() {
+    var rule = Rule("digits", Regex(r"\d+"));
+    print(rule.fits?("123"), rule.fits?("12a"));
+    var list: Vec<Regex> = Vec[Regex("a+"), Regex("b+")];
+    for re in &list { print("xaab".has?(re)); }
+    var maybe: Option<Regex> = Some(Regex("c"));
+    var Some(c) = maybe else { return; };
+    print("abc".has?(&c));
+    var kept = keep(Regex(r"(?<year>\d{4})-(\d\d)"));
+    for m in "in 2024-05 and 1999-12".matches.parts(&kept) {
+        print(m.text, year(&m), part(&m, 2), part(&m, 7));
+    }
+    print(good("a|b"), good("(a"));
+}
+
+// case: regex_first_match
+// The place of the first match and its text: greedy and lazy, counted repeats, sets, escapes, places, empty choices.
+fn first_of(pattern: &str, text: &str) -> str {
+    var Ok(re) = cast<Regex>(pattern) else { return f"bad pattern"; };
+    var Some(at) = text.find(&re) else { return f"None"; };
+    var Some(m) = text.matches(&re).first() else { return f"no match"; };
+    f"{at} {m}"
+}
+fn regex_first_match_case() {
+    print(first_of("abc", "xxabcx"));
+    print(first_of("abc", "xxabx"));
+    print(first_of("", "abc"));
+    print(first_of("a.c", "abc"));
+    print(first_of("a.c", "a\nc"));
+    print(first_of(".", "ñ"));
+    print(first_of("é+", "aééb"));
+    print(first_of("a|ab", "ab"));
+    print(first_of("ab|a", "ab"));
+    print(first_of("a+", "aaa"));
+    print(first_of("a+?", "aaa"));
+    print(first_of("<.+>", "<a><b>"));
+    print(first_of("<.+?>", "<a><b>"));
+    print(first_of("a*?b", "aab"));
+    print(first_of("a??", "a"));
+    print(first_of("a?", "a"));
+    print(first_of("a*", "baaa"));
+    print(first_of("a*", "aaab"));
+    print(first_of("x*", ""));
+    print(first_of("a{2,3}", "aaaa"));
+    print(first_of("a{2}", "aaaa"));
+    print(first_of("a{2,}", "aaaa"));
+    print(first_of("a{2,3}", "a"));
+    print(first_of("a{0}b", "ab"));
+    print(first_of("(ab){2}", "ababab"));
+    print(first_of("a{2,3}?", "aaaa"));
+    print(first_of("a{x", "a{x"));
+    print(first_of("[a-c]+", "xxabcabd"));
+    print(first_of("[^a-c]+", "xxabc"));
+    print(first_of(r"[\d_]+", "ab_1_2c"));
+    print(first_of(r"[\w.]+", "-- a.b_c --"));
+    print(first_of("[]a]+", "x]a]"));
+    print(first_of("[a-]+", "x-a-"));
+    print(first_of(r"[\]]", "a]"));
+    print(first_of("[^\\n]+", "ab\ncd"));
+    print(first_of(r"a\.b", "a.b"));
+    print(first_of(r"a\.b", "axb"));
+    print(first_of(r"\\", "a\\b"));
+    print(first_of(r"\w+", "  ab_9 "));
+    print(first_of(r"\s+", "ab \t c"));
+    print(first_of(r"\D+", "12ab34"));
+    print(first_of(r"\W", "ab-c"));
+    print(first_of(r"\S+", "  ab  "));
+    print(first_of(r"a\nb", "a\nb"));
+    print(first_of(r"a\tb", "a\tb"));
+    print(first_of(r"\(x\)", "(x)"));
+    print(first_of("^abc", "abcabc"));
+    print(first_of("abc$", "abcabc"));
+    print(first_of("^$", ""));
+    print(first_of("^$", "a"));
+    print(first_of(r"\bcat\b", "concat cat"));
+    print(first_of(r"\Bcat", "concat cat"));
+    print(first_of(r"\b", "  "));
+    print(first_of("a|", "b"));
+    print(first_of("(|a)b", "ab"));
+    print(first_of("()", "x"));
+}
+
+// case: regex_every_match
+// Every match, also the empty ones, the pieces, the new text, the whole text and both ends.
+fn all_of(pattern: &str, text: &str) -> Vec<str> {
+    var Ok(re) = cast<Regex>(pattern) else { return Vec[f"bad pattern"]; };
+    text.matches(&re).map(fn(m) => f"{m}").collect()
+}
+fn pieces(pattern: &str, text: &str) -> Vec<str> {
+    var Ok(re) = cast<Regex>(pattern) else { return Vec[f"bad pattern"]; };
+    text.split(&re).map(fn(m) => f"{m}").collect()
+}
+fn put(pattern: &str, text: &str, new: &str) -> str {
+    var Ok(re) = cast<Regex>(pattern) else { return f"bad pattern"; };
+    text.replace(&re, new)
+}
+fn whole?(pattern: &str, text: &str) -> bool {
+    var Ok(re) = cast<Regex>(pattern) else { return false; };
+    text.matches?(&re)
+}
+fn ends(pattern: &str, text: &str) -> str {
+    var Ok(re) = cast<Regex>(pattern) else { return f"bad pattern"; };
+    f"{text.cut.prefix(&re)} {text.cut.suffix(&re)}"
+}
+fn groups(pattern: &str, text: &str) -> str {
+    var Ok(re) = cast<Regex>(pattern) else { return f"bad pattern"; };
+    var Some(m) = text.matches.parts(&re).first() else { return f"none"; };
+    f"{m.get(0)} {m.get(1)} {m.get(2)}"
+}
+fn regex_every_match_case() {
+    print(&all_of("a*", "baaac"), &all_of("", "ab"), &all_of("x*", "ñ"), &all_of("aa", "aaaaa"));
+    print(&pieces(r"\d+", "1a"), &pieces(r"\d+", "a1"), &pieces(r"\d+", ""), &pieces("", "abc"));
+    print(&put(r"(\d)", "a1", "$1\\1"), &put("x*", "ab", "-"));
+    print(whole?(r"\d*", ""), whole?("a|ab", "ab"), whole?("(a|ab)(c|bcd)", "abcd"), whole?(r"\d+", "a123"));
+    print(&ends("a|ab", "abc"), &ends("é+", "aéé"), &ends(r"\d+", "123"));
+    print(&all_of(r"\d+", "a1b22c333"), &all_of(r"\d+", "abc"), &all_of(r"\d+", ""), &all_of("^abc", "abcabc"));
+    print(&pieces(r"\d+", "a1b22c"), &pieces(r"\d+", "a b"), &pieces(r"\s*,\s*", "a , b,c"));
+    print(&put(r"\d+", "a1b22", "#"), &put(r"\d+", "abc", "#"));
+    print(whole?(r"\d+", "123"), whole?(r"\d+", "123a"), whole?(r"\d+", ""));
+    print(&ends(r"\d+", "123ab"), &ends(r"\d+", "ab123"), &ends(r"\d*", "ab"));
+}
+
+// case: regex_groups
+// A group keeps its last turn, and a group that took no part is `None`.
+fn regex_groups_case() {
+    print(&groups("(a|b)+", "abab"), &groups("(?:ab)+(c)", "ababc"), &groups("(a)|(b)", "b"));
+}
+
+// case: regex_never_slow
+fn regex_never_slow_case() {
+    var many = "a".repeat(5000);
+    print(whole?("(a|aa)+", &f"{many}b"), whole?("(a*)*b", &many), whole?("(x+x+)+y", &"x".repeat(2000)));
+    print(all_of("(?:ab)+", &"ab".repeat(20000)).len(), all_of("(ab)*c", &"ab".repeat(20000)).len());
+    print(first_of("(a*)*b", &"a".repeat(40)), first_of("(a|aa)+$", &f"{many}b"));
+}
+
+// case: regex_bad_at_run_time
+fn good_pattern?(p: &str) -> bool => cast<Regex>(p).ok?();
+fn regex_bad_at_run_time_case() {
+    print(good_pattern?("("));
+    print(good_pattern?(")"));
+    print(good_pattern?("(a"));
+    print(good_pattern?("a)"));
+    print(good_pattern?("[a"));
+    print(good_pattern?("["));
+    print(good_pattern?("*"));
+    print(good_pattern?("+a"));
+    print(good_pattern?("?"));
+    print(good_pattern?("a**"));
+    print(good_pattern?("a{2,1}"));
+    print(good_pattern?("\\"));
+    print(good_pattern?("(?<n>a)(?<n>b)"));
+    print(good_pattern?("(?=a)"));
+    print(good_pattern?("(?!a)"));
+    print(good_pattern?("\\1"));
+    print(good_pattern?("(a)\\1"));
+    print(good_pattern?("(?<a"));
+    print(good_pattern?("(?<>a)"));
+    print(good_pattern?("(?i)a"));
+    print(good_pattern?("a{99999}"));
+    print(good_pattern?("(?<1a>x)"));
+    print(good_pattern?("\\q"));
+    print(good_pattern?("[z-a]"));
+    print(good_pattern?("a|*"));
+    print(good_pattern?("(|"));
+    print(good_pattern?("x{"));
+    print(good_pattern?("a{1000}"));
+    print(good_pattern?("(?P<x>a)"));
+    print(good_pattern?("(|a)b"));
+}
+
+fn main() {
+    regex_basic_case();
+    regex_methods_case();
+    regex_parts_case();
+    regex_cast_case();
+    regex_is_a_class_case();
+    regex_first_match_case();
+    regex_every_match_case();
+    regex_groups_case();
+    regex_never_slow_case();
+    regex_bad_at_run_time_case();
+}

@@ -1,0 +1,129 @@
+// Programs that stop with a panic.
+// Each part after a line `//====` is a program of its own, because the compiler stops at its first mistake.
+
+//==== 15_unwrap_why
+fn main!() {
+    var nothing: Option<i32> = None;
+    print(nothing.unwrap!("there must be a value"));    //~ panic
+}
+
+//==== 16_power_overflow
+fn main() {
+    var big = 2;
+    print(big.power(31));    //~ panic
+}
+
+//==== 17_product_overflow
+fn main() {
+    var big = Vec[100000, 100000];
+    print(big.product());    //~ panic
+}
+
+//==== 18_todo
+fn main!() {
+    var x: i32 = todo!("not yet");    //~ panic
+    print(x);
+}
+
+//==== 20_assert_fails
+fn main!() {
+    var a = 2 + 2;
+    assert!(a == 5);    //~ panic
+    print("not here");
+}
+
+//==== 21_assert_message
+fn checked!(n: i32) -> i32 {
+    assert!(n < 10, "n is too big");    //~ panic
+    n
+}
+
+fn main!() {
+    print(checked!(3));
+    print(checked!(12));
+}
+
+//==== 22_fixed_map_missing
+const ROMAN = ['I': 1, 'V': 5];
+
+fn main!() {
+    var letters = Vec['I', 'Q'];
+    for letter in &letters {
+        print(ROMAN[*letter]);    //~ panic
+    }
+}
+
+//==== 23_fixed_const_type
+const SMALL: u8 = 200;
+const K = ['a': SMALL];
+
+fn main() {
+    print(K['a'] + 100);    //~ panic
+}
+
+//==== 24_pick_sure
+fn main!() {
+    var nums = Vec[1, 2, 3];
+    print(&nums.pick.sure!(Vec[0, 5]).collect()); //~ panic
+}
+
+//==== 25_regex_cast
+fn main!() {
+    var text = "(a";
+    var re = cast!<Regex>(text); //~ panic
+    print("a".has?(&re));
+}
+
+//==== 26_div_from_function
+class Frac {
+    n: f64;
+
+    fn div(&self, o: &Frac) -> Option<Frac> => if o.n == 0.0 { None } else { Some(Frac(.n / o.n)) };
+}
+
+fn main!() {
+    var a = Frac(1.0);
+    var b = Frac(0.0);
+    var c = a / b; //~ panic
+    print(c.n);
+}
+
+//==== 27_index_from_get
+class Deck {
+    items: Vec<i32>;
+
+    fn get(&self, i: usize) -> Option<i32> => .items.get(i);
+}
+
+fn main!() {
+    var deck = Deck(Vec[1, 2]);
+    print(deck[5]); //~ panic
+}
+
+//==== 28_cast_bang_conversion
+class Port {
+    number: i32;
+
+    fn cast<Port>(@number: i32) -> Result<Port, OutOfRange> {
+        var small = cast<u16>(number)^;
+        Ok(Port(small as i32))
+    }
+}
+
+fn main!() {
+    var p = cast!<Port>(70000); //~ panic
+    print(p.number);
+}
+
+//==== 29_cast_str_bad_bytes
+fn main!() {
+    var bad: Vec<u8> = Vec[104, 255];
+    var t = cast!<str>(&bad);    //~ panic
+    print(&t);
+}
+
+//==== heap_pop_empty
+fn main!() {
+    mut h: Heap<i32> = Heap();
+    print(h.pop!());    //~ panic
+}

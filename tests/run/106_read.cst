@@ -1,0 +1,14 @@
+// Reading input (section 10, "Input").
+fn main!() {
+    var (n, m) = read!<(usize, i64)>();
+    var nums = read.many!<i32>(n);
+    print(n, m, &nums);
+    print(read<i32>(), read<str>());
+    var line = read.line!();
+    print(&line);
+    var name = read.line!("Name? ");
+    print(&name);
+    for l in read.lines() { print(l.len(), end: " "); }
+    print("");
+    print(read<i32>(), read.line());
+}

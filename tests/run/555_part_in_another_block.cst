@@ -1,0 +1,19 @@
+// A type that exists gets a trait in one block, and a trait that builds on it in another (docs/core_sig_plan.md, C26).
+trait Named { fn name(&self) -> str; }
+trait Sized2 { fn size(&self) -> i32 => 2; }
+trait Labelled impl Named, Sized2 { fn label(&self) -> str => f"<{self.name()} {self.size()}>"; }
+i32 impl Labelled { }
+i32 impl Named { fn name(&self) -> str => "int"; }
+bool impl Named { fn name(&self) -> str => "yes or no"; }
+bool impl Sized2 { fn size(&self) -> i32 => 1; }
+bool impl Labelled { }
+struct P { x: i32; }
+P impl Named { fn name(&self) -> str => "P"; }
+P impl Labelled { fn size(&self) -> i32 => 9; }
+fn show<T impl Labelled>(x: &T) { print(x.label(), x.name()); }
+fn main() {
+    show(&5);
+    show(&true);
+    show(&P { x: 1 });
+    print(7.size(), 7.name());
+}

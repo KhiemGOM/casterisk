@@ -1,0 +1,120 @@
+// A generic hash table written in C* (docs/native_plan.md, N2e): open addressing, linear probing, tombstones.
+// The one primitive it needs is `native fn hash_key`.
+native fn hash_key<K impl Key>(k: &K) -> u64;
+
+// `Vec[None; n]` needs `Clone` in Rust, which a type argument does not have, so the empty slots are built by hand.
+fn nones<T>(n: usize) -> Vec<Option<T>> {
+    mut out: Vec<Option<T>> = Vec[];
+    mut i = 0usize;
+    while i < n { out.push(None); i += 1; }
+    return out;
+}
+
+class HTable<K impl Key, V> {
+    keys: Vec<Option<K>>;
+    vals: Vec<Option<V>>;
+    state: Vec<u8>;       // 0 empty, 1 full, 2 removed
+    live: usize;          // full slots
+    used: usize;          // full and removed slots
+
+    pub fn HTable.new() -> HTable<K, V> {
+        return HTable { keys: nones(8), vals: nones(8), state: Vec[0u8; 8], live: 0, used: 0 };
+    }
+    pub fn len(&self) -> usize {
+        return self.live;
+    }
+    // The slot that holds `k`, or the slot where it goes (the first removed one on the way, else the empty one).
+    fn slot_of(&self, k: &K) -> usize {
+        var cap = self.state.len();
+        mut i = 0usize;
+        mut first_removed = cap;
+        trust {
+            i = as<usize>(hash_key(k) % as<u64>(cap));
+            while self.state[i] != 0 {
+                if self.state[i] == 2 {
+                    if first_removed == cap { first_removed = i; }
+                } else if var Some(existing) = &self.keys[i] {
+                    if existing == k { return i; }
+                }
+                i = (i + 1) % cap;
+            }
+        }
+        if first_removed != cap { return first_removed; }
+        return i;
+    }
+    pub fn has?(&self, k: &K) -> bool {
+        var i = .slot_of(k);
+        trust { return self.state[i] == 1; }
+    }
+    pub fn get(&self, k: &K) -> Option<&V> {
+        var i = .slot_of(k);
+        trust {
+            if self.state[i] != 1 { return None; }
+            if var Some(v) = &self.vals[i] { return Some(v); }
+        }
+        return None;
+    }
+    // Gives the old value back when the key was there.
+    pub fn insert(&mut self, k: K, v: V) -> Option<V> {
+        if (self.used + 1) * 2 > self.state.len() { .grow(); }
+        var i = .slot_of(&k);
+        trust {
+            var was = self.state[i];
+            if was == 1 {
+                self.keys[i] = Some(k);
+                return replace(&mut self.vals[i], Some(v));
+            }
+            if was == 0 { self.used += 1; }
+            self.live += 1;
+            self.keys[i] = Some(k);
+            self.vals[i] = Some(v);
+            self.state[i] = 1;
+        }
+        return None;
+    }
+    pub fn remove(&mut self, k: &K) -> Option<V> {
+        var i = .slot_of(k);
+        trust {
+            if self.state[i] != 1 { return None; }
+            self.state[i] = 2;
+            self.live -= 1;
+            self.keys[i] = None;
+            return self.vals[i].take();
+        }
+    }
+    fn grow(&mut self) {
+        var cap = if self.live * 4 >= self.state.len() { self.state.len() * 2 } else { self.state.len() };
+        mut old_keys = replace(&mut self.keys, nones(cap));
+        mut old_vals = replace(&mut self.vals, nones(cap));
+        var old_state = replace(&mut self.state, Vec[0u8; cap]);
+        self.live = 0;
+        self.used = 0;
+        mut j = 0usize;
+        while j < old_state.len() {
+            trust {
+                if old_state[j] == 1 {
+                    var k = old_keys[j].take();
+                    var v = old_vals[j].take();
+                    if var Some(key) = k {
+                        if var Some(val) = v { .insert(key, val); }
+                    }
+                }
+            }
+            j += 1;
+        }
+    }
+}
+
+
+fn main() {
+    mut t: HTable<u64, u64> = HTable.new();
+    mut i = 0u64;
+    while i < 1000000 { t.insert((i * 7919) % 1000003, i); i += 1; }
+    mut hits = 0u64;
+    i = 0;
+    while i < 2000000 {
+        if t.has?(&i) { hits += 1; }
+        i += 1;
+    }
+    print(t.len(), hits);
+}

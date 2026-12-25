@@ -1,0 +1,16 @@
+// `trust;` in a class body trusts the methods written below it, up to the `}` of the class.
+class Bag {
+    items: Vec<i32>;
+    fn Bag(items: Vec<i32>) => default;
+    fn size(&self) -> usize => .items.len();
+    trust;
+    fn top(&self) -> i32 => .items[0];
+    fn last(&self) -> i32 { .items[.items.len() - 1] }
+}
+
+fn main() {
+    var b = Bag(Vec[3, 4, 5]);
+    print(b.top());
+    print(b.last());
+    print(b.size());
+}

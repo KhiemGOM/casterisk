@@ -1,0 +1,18 @@
+// What a test prints comes before its result line. `main` does not run.
+test fn talks() {
+    print("inside talks");
+    assert!("a" < "b");
+}
+
+test fn talks_then_fails() {
+    print("about to fail");
+    assert!(Some(1) == None);
+}
+
+test fn still_runs() {
+    print("after a failed test");
+}
+
+fn main() {
+    print("main never runs here");
+}

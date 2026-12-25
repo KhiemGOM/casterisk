@@ -1,0 +1,14 @@
+260 Some(8) Some(1) Some(7) Some(6)
+[8, 5, 9, 2, 7]
+[4, 8, 6]
+[6, 1, 8, 4, 7]
+5 26
+0 7 1 4 2 8 3 1 4 6 
+true true
+[7, 4] [1, 6]
+[49, 64, 36]
+[5, 4, 3]
+Some("pear") Some("apple") Some("apple") Some("fig")
+["fig", "pear", "apple"]
+12 3
+0 None 0 []

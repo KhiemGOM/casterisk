@@ -1,0 +1,42 @@
+0 0
+5000 12502500
+10000 50005000
+15000 112507500
+done 199990000
+example:80 x3
+example:8080 x3
+example:80 x5
+example:21 x1
+a:1 x2
+(4, 4, 16) (4, 2, 8) (2, 2, 9)
+[1] [1] [5, 1]
+hi HI
+7 3 9
+Some("a") Some("b")
+x c b 111
+129
+true true true 3 5
+Point(x: 1, y: 2)
+Point(x: 11, y: 2) Point(x: 1, y: 2)
+2 true
+Point(x: 7, y: 8) Edge(to: 2, cost: 1) Edge(to: 3, cost: 9)
+Named(name: "ann", score: 2.5) Named(name: "ann", score: 3.5)
+Segment(from: Point(x: 4, y: 0), to: Point(x: 1, y: 1), label: "seg") 4 3
+[Point(x: 1, y: 1), Point(x: 1, y: 2), Point(x: 3, y: 1)] true
+same
+9 0
+9
+35 0 true Rex
+60 false Tim
+40 3
+a 0 0
+b 60 60
+Rex 45 42
+slime 15 3
+slime 8 40 true
+62 Rex
+29 12 3
+45 16 7
+8 4
+cc! 1 9 1 a 2 t 4
+a

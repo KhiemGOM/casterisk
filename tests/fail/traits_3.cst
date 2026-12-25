@@ -1,0 +1,289 @@
+// Mistakes of the kind "traits". Every marked line is an error, and no other line is.
+
+// case: n4_div_unchecked
+class Mod6 impl One, Mul, Inverse, Copy {
+    pub v: i64;
+    pub fn Mod6(v: i64) => Mod6 { v: (v % 6 + 6) % 6 };
+    fn one() => Mod6(1);
+    fn *(&self, o: &Self) -> Self => Mod6(.v * o.v);
+    fn inverse(&self) -> Option<Self> => None;
+}
+fn half(a: &Mod6, b: &Mod6) -> Mod6 => a / b;    //~ can-panic
+fn case_n4_div_unchecked() {
+}
+
+// case: n4_dot_generic_wrong_type
+// `power` needs `MulMonoid`, and a text has no `*`.
+fn power<T impl MulMonoid>(@base: T, exponent: u64) -> T {
+    mut result = T.one();
+    mut square = base;
+    mut left = exponent;
+    while left > 0 {
+        if left % 2 == 1 { result = result * square; }
+        square = square * square;
+        left = left / 2;
+    }
+    result
+}
+
+fn case_n4_dot_generic_wrong_type() {
+    var s = "ab";
+    print(s.power(2));    //~ missing-trait
+}
+
+// case: n4_power_no_one
+class Plain impl Mul, Copy {
+    pub v: i64;
+    pub fn Plain(v: i64) => Plain { v };
+    fn *(&self, o: &Self) -> Self => Plain(.v * o.v);
+}
+fn case_n4_power_no_one() {
+    var p = Plain(2);
+    var q = p.power(3);    //~ missing-trait
+}
+
+// case: n4_sum_no_zero
+class Bad impl Add, Copy {
+    pub v: i64;
+    pub fn Bad(v: i64) => Bad { v };
+    fn +(&self, o: &Self) -> Self => Bad(.v + o.v);
+}
+fn case_n4_sum_no_zero() {
+    var xs = Vec[Bad(1), Bad(2)];
+    print(xs.sum().v);    //~ missing-trait
+}
+
+// case: n4_sum_prefix_text
+fn case_n4_sum_prefix_text() {
+    var xs = Vec["a", "b"];
+    print(xs.sum.prefix());    //~ missing-trait
+}
+
+// case: n4_invertible_without_trust
+class Mod7 impl One, Mul, Inverse, Copy {
+    pub v: i64;
+    pub fn Mod7(v: i64) => Mod7 { v };
+    fn one() => Mod7(1);
+    fn *(&self, o: &Self) -> Self => Mod7(.v * o.v);
+    fn inverse(&self) -> Option<Self> => None;
+    fn invertible?(&self) -> bool => .v != 0;    //~ needs-trust
+}
+fn case_n4_invertible_without_trust() {
+}
+
+// case: n4_gcd_float
+fn case_n4_gcd_float() {
+    print(gcd(1.5, 2.5));    //~ no-match
+}
+
+// case: n4_gcd_mixed
+fn case_n4_gcd_mixed() {
+    var a: i32 = 4;
+    var b: i64 = 6;
+    print(gcd(a, b));    //~ no-match
+}
+
+// case: n4_div_no_inverse
+class Plain2 impl Mul, Copy {
+    pub v: i64;
+    pub fn Plain2(v: i64) => Plain2 { v };
+    fn *(&self, o: &Self) -> Self => Plain2(.v * o.v);
+}
+fn case_n4_div_no_inverse() {
+    var a = Plain2(4);
+    var b = Plain2(2);
+    var c = a / b;    //~ no-method
+}
+
+// case: n4_array_size_variable
+fn case_n4_array_size_variable() {
+    var n = 3;
+    var a = [0; 2; n];    //~ not-const
+}
+
+// case: n4_array_size_not_const
+class Bad2<T impl Copy> {
+    cells: [i32; T];    //~ type-mismatch
+}
+fn case_n4_array_size_not_const() {
+}
+
+// case: n4_array_size_wrong_count
+class Square<T impl Copy, const size: usize> {
+    cells: [T; size; size];
+    pub fn Square(fill: T) => Square { cells: [fill; size; size] };
+}
+fn case_n4_array_size_wrong_count() {
+    var a: Square<i32, 3> = Square(1);
+    var b: Square<i32, 4> = a;    //~ type-mismatch
+}
+
+
+// case: n_ambiguous_literal
+fn size(x: i64) -> str => "i64";
+fn size(x: u8) -> str => "u8";
+
+fn case_n_ambiguous_literal() {
+    print(size(5));    //~ ambiguous
+}
+
+// case: n_ambiguous_none
+fn maybe(x: Option<i32>) -> str => "number";
+fn maybe(x: Option<bool>) -> str => "yes/no";
+
+fn case_n_ambiguous_none() {
+    print(maybe(None));    //~ ambiguous
+}
+
+// case: n_value_ambiguous
+fn describe(x: i32) -> str => "number";
+fn describe(x: bool) -> str => "yes/no";
+
+fn case_n_value_ambiguous() {
+    var f = describe;    //~ ambiguous
+}
+
+// case: n_no_match
+fn describe2(x: i32) -> str => "number";
+fn describe2(x: bool) -> str => "yes/no";
+
+fn case_n_no_match() {
+    print(describe2(2.5));    //~ no-match
+}
+
+// case: n_no_match_count
+fn describe3(x: i32) -> str => "number";
+fn describe3(x: bool) -> str => "yes/no";
+
+fn case_n_no_match_count() {
+    print(describe3(1, 2));    //~ no-match
+}
+
+// case: n_value_no_match
+fn describe4(x: i32) -> str => "number";
+fn describe4(x: bool) -> str => "yes/no";
+fn apply(action: fn(str) -> str) -> str => action("a");
+
+fn case_n_value_no_match() {
+    print(apply(describe4));    //~ no-match
+}
+
+// case: n_version_mark
+fn pick!(items: &[i32]) -> i32 => items[0];
+fn pick(text: &str) -> i32 => 0;
+
+fn case_n_version_mark() {
+    print(pick(&[1]));    //~ no-match
+}
+
+// case: n_wrong_mark_same_types
+fn get(x: i32) -> i32 => x;
+fn get!(x: i32) -> i32 => 100 / x;
+fn get!(x: bool) -> i32 => 1;
+
+fn case_n_wrong_mark_same_types() {
+    print(get(true));    //~ no-match
+}
+
+// case: n_default_overlap
+fn connect(host: &str, port: i32 = 80, retries: i32 = 3) {}
+fn connect(host: &str) {}    //~ overlap
+
+fn case_n_default_overlap() {
+    connect("a");
+}
+
+// case: n_fn_types
+fn run(action: fn(i32) -> i32) -> i32 => action(1);
+fn run(action: fn!(i32) -> i32) -> i32 => action!(1);    //~ overlap
+
+fn case_n_fn_types() {
+    print(1);
+}
+
+// case: n_marks_same_types_twice
+fn get2!(x: i32) -> i32 => x;
+fn get2!(x: i32) -> i32 => x / 0;    //~ overlap
+
+fn case_n_marks_same_types_twice!() {
+    print(get2!(1));
+}
+
+// case: n_named_default_overlap
+fn f(a: i32 = 0, b: bool = true) -> i32 => a;
+fn f(b: bool) -> i32 => 1;    //~ overlap
+
+fn case_n_named_default_overlap() {
+    print(f(b: true));
+}
+
+
+// case: n_only_return_differs
+fn parse(text: &str) -> i32 => 1;
+fn parse(text: &str) -> bool => true;    //~ overlap
+
+fn case_n_only_return_differs() {
+    print(parse("x"));
+}
+
+// case: n_same_types
+fn area(side: i32) -> i32 => side * side;
+fn area(width: i32) -> i32 => width;    //~ overlap
+
+fn case_n_same_types() {
+    print(area(2));
+}
+
+// case: n_shared_and_mut
+fn fill(items: &[i32]) {}
+fn fill(items: &mut [i32]) {}    //~ overlap
+
+fn case_n_shared_and_mut() {
+    print(1);
+}
+
+// case: n_value_and_borrow
+fn twice(x: i32) -> i32 => x * 2;
+fn twice(x: &i32) -> i32 => x * 2;    //~ overlap
+
+fn case_n_value_and_borrow() {
+    print(twice(2));
+}
+
+// case: n_value_and_mut_borrow
+fn d(x: i32) -> i32 => x;
+fn d(x: &mut i32) -> i32 => x;    //~ overlap
+
+fn case_n_value_and_mut_borrow() {
+    print(d(1));
+}
+
+// case: n_real_error_kept
+fn d2(x: i32) -> i32 => x;
+fn d2(x: bool) -> i32 => 0;
+
+fn case_n_real_error_kept() {
+    print(d2(nothere));    //~ unknown-name
+}
+
+// case: n_mark_without_version
+fn get3(x: i32) -> i32 => x;
+fn get3(x: bool) -> i32 => 1;
+
+fn case_n_mark_without_version() {
+    print(get3!(1));    //~ wrong-mark
+}
+
+
+// case: nc_number_conversions_wrong
+// The mistakes in `to.round<T>()` and the others (docs/core_sig_plan.md, C24).
+fn a() { print(5.to.round<i32>()); }    //~ no-method
+fn b() { print("5".to.round<i32>()); }    //~ no-method
+fn c() { print(2.5.to.round<f64>()); }    //~ missing-trait
+fn d3() { print(5.to.capped<str>()); }    //~ missing-trait
+fn e() { print(5.to.capped<bool>()); }    //~ missing-trait
+fn f2() { var x: i64 = 2.5.to.round<i32>(); print(x); }    //~ type-mismatch
+fn g() { var x: i64 = 300.to.capped(); print(x); }    //~ type-unknown
+fn h() { print(2.5.to.round()); }    //~ type-unknown
+
+fn main() { }

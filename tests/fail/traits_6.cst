@@ -1,0 +1,70 @@
+// Mistakes of the kind "traits". Every marked line is an error, and no other line is.
+
+// case: tt_trait_twice_calls_wrong
+// Calls on a type that has a trait twice.
+trait Eats<T> { fn eat(&self, food: &T) -> str; }
+class Cat impl Eats<i32>, Eats<str> {
+    fn eat(&self, food: &i32) -> str => "number";
+    fn eat(&self, food: &str) -> str => "text";
+}
+
+fn feed<T, A impl Eats<T>>(a: &A, food: &T) -> str => a.eat(food);
+fn only_bool<A impl Eats<bool>>(a: &A) { }
+fn both<A impl Eats<i32> impl Eats<str>>(a: &A) {
+    print(a.eat(&true));    //~ no-match
+}
+fn some<T, A impl Eats<T>>(a: &A) { }
+fn twice<A impl Eats<i32> impl Eats<i32>>(a: &A) { }    //~ overlap
+
+fn one() { print(Cat().eat(&true)); }    //~ no-match
+fn two() { print(feed(&Cat(), &true)); }    //~ missing-trait
+fn three() { only_bool(&Cat()); }    //~ missing-trait
+fn four() { var cat = Cat(); var wrong: &any Eats<bool> = &cat; }    //~ type-mismatch
+fn five() { some(&Cat()); }    //~ type-unknown
+
+
+// case: tt_trait_twice_wrong
+// The versions that two traits ask for follow the overload rules (section 3), and the header is where that is checked.
+trait Eats2<T> { fn eat(&self, food: &T) -> str; }
+trait Makes<T> { fn make(&self) -> T; }
+trait Takes<T> { fn take(&self, x: T) -> i32; }
+
+// Only the result differs.
+class A impl Makes<i32>, Makes<str> {    //~ overlap
+    fn make(&self) -> i32 => 1;
+}
+
+// `T` could be `i32`.
+class B<T> impl Eats2<T>, Eats2<i32> {    //~ overlap
+    one: T;
+    fn eat(&self, food: &T) -> str => "any";
+}
+
+// A `Vec` can be passed as a slice, and a number and its borrow stand in for each other.
+class C impl Takes<&[i32]>, Takes<&Vec<i32>> { fn take(&self, x: &[i32]) -> i32 => 1; }    //~ overlap
+class D impl Takes<i32>, Takes<&i32> { fn take(&self, x: i32) -> i32 => 1; }    //~ overlap
+
+// The same one twice.
+class E impl Eats2<i32>, Eats2<i32> { fn eat(&self, food: &i32) -> str => "e"; }    //~ overlap
+
+// One body is missing.
+class F impl Eats2<i32>, Eats2<str> { fn eat(&self, food: &i32) -> str => "f"; }    //~ missing-method
+
+// In blocks for a type that exists.
+i32 impl Makes<bool> { fn make(&self) -> bool => true; }
+i32 impl Makes<str> { }    //~ overlap
+
+// case: ov_gaps_wrong
+// What `over` cannot do, each with an error at its own line.
+// The method gives the borrowed type back, and C* has no way to write how long it lives.
+trait Gives<T> { fn give(&self) -> T; }
+class Shop impl Gives<&str> { name: str; fn give(&self) -> &str => &.name; }    //~ not-supported
+
+// It could take the same arguments as the parent's version.
+open class Pet { n: i32; fn eat(&self, food: i32) -> str => "a"; fn sit(&self, x: &str) -> str => "s"; }
+class Dog inher Pet {
+    fn eat(&self, food: &i32) -> str => "b";    //~ overlap
+    over fn sit(&self, x: i32) -> str => "t";    //~ nothing-to-override
+}
+
+fn main() { }

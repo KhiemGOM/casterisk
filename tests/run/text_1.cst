@@ -1,0 +1,391 @@
+// Text. Each case prints its own lines, in the order of `main`.
+
+// case: print
+fn print_case() {
+    print("score:", 5);
+    print(1, 2, 3, separator: ", ");
+    print("loading", end: "");
+    print(" done");
+    print(true, 'x', 2.5);
+    print("a", "b", separator: "");
+    print("tab", 1, end: "!\n");
+    print(5.0);
+}
+
+// case: fstring_names
+// Spec issue 33: `var` in front covers every part; a plain name in a part must exist and match its text.
+fn fstring_names_case() {
+    var line = "move 3 from 7";
+    var f"move {count: i32} from {spot: usize}" = line else { return; };
+    print(count + 1, spot);
+    var target = "orc";
+    for text in ["hit orc", "hit elf"] {
+        match text {
+            f"hit {target}" => print("the target"),
+            f"hit {var other}" => print(other),
+            else => print("?"),
+        }
+    }
+    if var f"<{tag}>" = "<b>" { print(tag); }
+    print("inf".cast<f64>(), "NaN".cast<f64>(), "1e3".cast<f64>(), " 5".cast<i32>(), "+5".cast<i32>());
+}
+
+// case: print_error
+// `print.error` writes to stderr (section 10); stdout keeps only `print`.
+fn print_error_case() {
+    print("one");
+    print.error("problem:", 42, separator: " = ");
+    print("two", end: "!\n");
+    print.error(f"{3 + 4}");
+}
+
+// case: ascii_fstrings
+// `af"..."` gives an `ascii` (section 10, "Filling in values").
+fn ascii_fstrings_case() {
+    var count = 3;
+    var name = a"cat";
+    var letter = a'z';
+    var text = af"{count} {name}s and {letter}";
+    print(&text, text.len());
+    var pair = (1, a"b");
+    var list = Vec[1, 2];
+    print(af"{pair} {list} {true} {2.5}");
+    print(af"[{count:>4}] [{count:03}] [{name:<5}]");
+    print(af"{{{count}}}");
+    var maybe = Some(a"x");
+    print(af"{maybe}");
+    var word = "chào".to.ascii.or_replace("?");
+    print(&af"{word}!");
+}
+
+// case: ascii_patterns
+// f-string patterns and `cast` on `ascii` (section 7, "Patterns for text").
+fn step(line: &ascii) -> i32 {
+    match line {
+        f"move {var n: i32} from {var a: i32}" => n * 10 + a,
+        af"say {var word}" => word.len() as i32,
+        "stop" => 0,
+        else => -1,
+    }
+}
+
+fn ascii_patterns_case() {
+    print(step(&a"move 3 from 2"), step(&a"say hello"), step(&a"stop"), step(&a"move x from 2"), step(&a"jump"));
+    var line = a"key=value";
+    if var f"{key}={value}" = &line {
+        print(key, value, key.len());
+    }
+    var pair = a"ab,cd";
+    var f"{left},{right}" = &pair else { return; };
+    print(left, right);
+    var number = a"42";
+    print(cast<i32>(&number), number.cast<i64>(), cast<u8>(&a"300"), cast<i32>(&a"4x"));
+    var parts = a"7 8";
+    match &parts {
+        f"{var a: i32} {var b: i32}" => print(a + b),
+        else => print("no"),
+    }
+}
+
+// case: fstrings
+fn fstrings_case() {
+    var n = 4;
+    var pi = 3.5;
+    var ok = true;
+    var name = "Lan";
+    print(f"n={n}, pi={pi}, ok={ok}, sum={n + 1}, char={'z'}, name={name}");
+    print(f"{{braces}} and {n * n}");
+    print(f"no parts");
+    print(f"{n}{n}");
+}
+
+// case: text
+/* Plain text is printed exactly,
+   and braces only mean something in f"...". */
+fn text_case() {
+    print("xin chào, {name} 100%");
+    print("a \"quote\", a \\ and a\ttab");
+    print("");    // an empty line
+    print("end")
+}
+
+// case: text_methods
+// Text methods (library.md section 5).
+fn text_methods_case!() {
+    var path = "a.b.txt";
+    print(&path.split.keep(".").collect(), &path.split.up_to(2, ".").collect(), &path.split.up_to_last(2, ".").collect());
+    print(path.split.last_once("."), &path.split.backwards(".").collect(), &"banana".find.all("an").collect());
+    print("xxhixx".trim('x'), "xxhixx".trim.start('x'), "xxhixx".trim.end('x'), "  pad  ".trim());
+    print(&"hé!".iter.positions().collect(), &"hé".bytes().collect(), "Straße".equals.ignore_case("STRASSE"), "ÉCOLE".equals.ignore_case("école"));
+    print("a\tb\n".escape(), '\n'.control?(), '!'.punctuation?(), "ff".hex?(), 'f'.digit(base: 16), 'z'.digit(base: 16));
+    mut s = "héllo";
+    var last = s.pop();
+    var bad = s.at.byte(2);
+    var good = s.insert(s.at.letter!(2), "X");
+    print(last, bad, &good, &s);
+    var gone = s.remove(s.find!("X"));
+    var cut = s.truncate(s.at.letter!(3));
+    print(&gone, &cut, &s);
+    mut t = "abcdef";
+    var mid = t.remove.range(t.at.byte!(1)..t.at.byte!(3));
+    var put = t.replace.range(t.at.byte!(0)..t.at.byte!(1), "ZZ");
+    print(&mid, &put, &t);
+    t.remove.where(fn(c) => c == 'Z');
+    print(&t);
+    t.clear();
+    print(t.len(), t.empty?(), cast<char>(97), cast<char>(55296));
+}
+
+// case: text_review
+// Review of LB7: insert on a str takes ascii, as push does.
+fn text_review_case!() {
+    mut s = "abc";
+    var a = s.insert(s.at.byte!(0), a"xy");
+    var b = s.insert(s.at.byte!(1), a'z');
+    var w = a"q";
+    var c = s.insert(s.at.byte!(0), &w);
+    print(&a, &b, &c, &s);
+}
+
+// case: strpos
+// A position in a str is a StrPos (spec section 10, spec issue 62).
+fn strpos_case!() {
+    var word = "héllo wörld";
+    var space = word.find!(" ");
+    print(space, space.byte(), space.letter(&word), word.split.at(space));
+    var third = word.at.letter!(3);
+    print(third.byte(), word.at.byte(2), word.at.byte(4) == Some(third), third < space);
+    mut other = word.clone();
+    print(other.split.at(space));
+    print(other.insert(space, "!"));
+    var a = a"hello";
+    print(a.find(a"l"), a.split.at(2));
+}
+
+// case: raw_texts
+// Raw texts and the prefixes together (section 10, spec issue 66).
+fn raw_texts_case() {
+    var path = r"C:\new\table";
+    var quote = r"""say "hi" now""";
+    var plain = """a "b" c\n""";
+    var n = 3;
+    var r = 1;
+    print(&path, &quote, plain.len(), r);
+    print(fr"{n}\n", ar"x\y", afr"{n}\t", f"""{n} "q" """);
+    var lines = "one
+two";
+    print(lines.split.lines().count(), r"\");
+}
+
+// case: ascii_get
+// get(i) on an ascii gives the letter at i, as an Option (spec section 9). The calculator of program 6 uses it.
+fn ascii_get_case() {
+    var t = a"hi 7";
+    print(t.get(0) == Some('h'), t.get(9) == None, t.get(1).copy() == Some('i'));
+    var Some(c) = t.get(3) else { return; };
+    print(c.digit?(), c.letter?());
+    print(t.get(1..3), t.get(2..9));
+    var Some(space) = t.get(2) else { return; };
+    print(space == ' ');
+}
+
+// case: text_loops
+fn count_vowels(text: &str) -> i32 {
+    mut count = 0;
+    for letter in text {
+        match letter {
+            'a' | 'e' | 'i' | 'o' | 'u' => count += 1,
+            else => {},
+        }
+    }
+    count
+}
+
+fn text_loops_case() {
+    print(count_vowels("education"));
+    var word = "hé!";
+    for c in &word { print(c, end: "."); }
+    print("");
+    for c in "ab" { print(c); }
+}
+
+// case: ascii
+fn count!(rows: &[ascii], wanted: achar) -> i32 {
+    mut total = 0;
+    for r in 0..rows.len() {
+        for c in 0..rows[r].len() {
+            if rows[r][c] == wanted { total += 1; }
+        }
+    }
+    total
+}
+
+fn ascii_case!() {
+    print(count!(&["#.#", "..#"], '#'));
+    var row = a"hello";
+    print(&row);
+    print(row[1], row.len());
+    for c in &row { print(c, end: "-"); }
+    print("");
+    print(row[0] < row[1]);
+    var letter = a'z';
+    print(letter, letter == 'z');
+    var names: &[ascii] = &["ab", "c"];
+    print(names);
+}
+
+// case: letters_and_borrows
+fn add(items: &mut Vec<i32>, src: &mut Vec<i32>) {
+    items.push.all(src);
+}
+
+fn letters_and_borrows_case() {
+    var c = a'x';
+    print('x' == c, min('a', a'b'), max(a'a', 'z'));
+    var words: Vec<ascii> = Vec["ab", "c"];
+    for w in &words { for letter in w { print(letter, end: ""); } }
+    print("");
+    mut more: Vec<ascii> = Vec[];
+    more.push.all(["y", "z"]);
+    print(&more);
+    mut nums = Vec[1, 2];
+    if var Some(x) = nums.first.&mut() {
+        print(x + 1, x == 1);
+        x += x;
+    }
+    if var Some(y) = nums.last.&mut() { *y = 7; }
+    print(&nums);
+    mut a = Vec[1];
+    mut b = Vec[2];
+    add(&mut a, &mut b);
+    print(&a);
+}
+
+// case: text_lines_and_own_methods
+// The methods of `str`, `ascii` and `char` are lines of std text (PLAN.md goal 2). One name may have several lines, and the
+// arguments say which one is meant. A trait of the program may give text a method with a name that the library has, for
+// other arguments. A method of a block may give back a part of the text, also when another argument is borrowed.
+class Pat { c: char; }
+
+trait HasIn {
+    fn has?(&self, p: &Pat) -> bool;
+    fn first_of(&self, p: &Pat) -> Option<&str>;
+    fn trim(&self, n: usize) -> &str;
+}
+str impl HasIn {
+    fn has?(&self, p: &Pat) -> bool => self.iter().any?(fn(c) => c == p.c);
+    fn first_of(&self, p: &Pat) -> Option<&str> {
+        for part in self.split(" ") { if part.iter().first() == Some(p.c) { return Some(part); } }
+        return None;
+    }
+    // The library line is meant inside, because the arguments are its arguments.
+    fn trim(&self, n: usize) -> &str => if n == 0 { self } else { self.trim() };
+}
+
+fn both<T impl HasIn>(x: &T, p: &Pat) -> bool => x.has?(p);
+
+fn text_lines_and_own_methods_case() {
+    var p = Pat('b');
+    var t = "a bb c ";
+    print(t.has?(&p), t.has?("bb"), t.has?("x"), both(&t, &p));
+    print(t.first_of(&p), "xyz".first_of(&p));
+    print(f"[{t.trim()}] [{t.trim(0)}] [{t.trim(1)}] [{"--a--".trim('-')}] [{"--a--".trim.start('-')}] [{" a ".trim.end()}]");
+    // One name, a text or a letter.
+    mut s = "ab";
+    s.push('c');
+    s.push("de");
+    s.push(a"fg");
+    s.push(a'h');
+    print(&s, s.at.letter(2).some?(), s.at.byte(99).some?());
+    mut l = a"xy";
+    l.push('z');
+    l.push(a"w");
+    print(&l, l.len(), l.get(0), l.get(9), l.trim(), l.has?(a"yz"), l.find(a"z"));
+    // A letter, also an ascii one.
+    print('f'.digit(), 'f'.digit(base: 16), a'7'.digit(), 'A'.upper?(), a'A'.upper?(), "AB".upper?(), "Ab".upper?(), "".upper?());
+    print("abc".len(), "é".len.bytes(), "é".len.signed() - 2, "".empty?(), a"".empty?());
+}
+
+// case: letters
+// A letter minus a letter is an i32 (section 10, example 16.2), so it can be an index.
+fn counts!(word: &ascii) -> [i32; 26] {
+    mut count = [0; 26];
+    for letter in word {
+        count[letter - a'a'] += 1;
+    }
+    count
+}
+
+fn letters_case!() {
+    var c = counts!(a"banana");
+    print(c[0], c[1], c[13], c[25]);
+    print(a'z' - a'a', a'a' - a'z');
+    var shift = a'd' - a'a';
+    print(shift + 1);
+}
+
+// case: text_methods
+// The methods of `str` (section 10).
+fn text_methods_case_2!() {
+    var line = "  key = value  ";
+    print(f"[{line.trim()}] [{line.trim.start()}] [{line.trim.end()}]");
+    var word = "xin chào";
+    print(word.len(), word.len.bytes(), "".empty?(), word.empty?());
+    print(word.has?("chà"), word.starts?("xin"), word.ends?("o"));
+    print("banana".find("an"), "banana".find.last("an"), "banana".find("z"));
+    print(&"banana".replace("an", "AN"), &"banana".replace.first("an", "AN"));
+    var parts: Vec<&str> = "a,b,,c".split(",").collect();
+    print(&parts);
+    print(&"  two  words ".split.words().collect(), &"l1\nl2".split.lines().collect());
+    print("k=v=w".split.once("="), "kv".split.once("="));
+    var hello = "hello";
+    var two = hello.at.byte!(2);
+    print(hello.split.at(two), hello.at.byte(9));
+    print("unhappy".cut.prefix("un"), "file.txt".cut.suffix(".txt"), "x".cut.prefix("y"));
+    print(&"Hello".to.upper(), &"Hello".to.lower(), &"a-b c!1".to.alphanumeric());
+    print("chào".to.ascii(), "cat".to.ascii(), &"chào".to.ascii.or_replace("?"));
+    print(&"ab".repeat(3));
+    mut name = "ann";
+    name.push("e");
+    name.push('!');
+    print(&name);
+    name.reverse();
+    print(&name);
+    var names = Vec["a", "b", "c"];
+    print(&names.join(", "));
+    print('7'.digit(), 'x'.digit(), '7'.digit?(), "123".digit?(), "12a".digit?());
+    print('A'.upper?(), "abc".lower?(), ' '.space?(), "héllo".ascii?(), 'é'.letter?(), "ab1".alphanumeric?());
+}
+
+// case: ascii_methods
+// The same methods on `ascii` give `ascii` back.
+fn ascii_methods_case() {
+    var text = a"  Hi there ";
+    print(f"[{text.trim()}]", text.len(), text.len.bytes());
+    print(a"abc".has?(a"b"), a"abc".find(a"c"), a"abc".starts?(a"ab"));
+    var words: Vec<&ascii> = a"x y  z".split.words().collect();
+    print(&words, &a"Mixed".to.upper(), &a"aXb".replace(a"X", a"-"));
+    print(a"5".digit?(), a'q'.letter?(), a"key=v".split.once(a"="));
+}
+
+fn main!() {
+    print_case();
+    fstring_names_case();
+    print_error_case();
+    ascii_fstrings_case();
+    ascii_patterns_case();
+    fstrings_case();
+    text_case();
+    text_methods_case!();
+    text_review_case!();
+    strpos_case!();
+    raw_texts_case();
+    ascii_get_case();
+    text_loops_case();
+    ascii_case!();
+    letters_and_borrows_case();
+    text_lines_and_own_methods_case();
+    letters_case!();
+    text_methods_case_2!();
+    ascii_methods_case();
+}

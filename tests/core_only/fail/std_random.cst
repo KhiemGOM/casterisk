@@ -1,0 +1,2 @@
+import std.random.*;    //~ unknown-name
+fn main() { }

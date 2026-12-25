@@ -1,0 +1,71 @@
+// What a program shows on both outputs, in the order in which it is written, and its exit code.
+//==== main_gives_an_error
+fn main() -> Result<void, str> {
+    print("first");
+    return Err("boom");
+}
+//==== main_gives_a_class_error
+class Missing { name: str; fn as<str>(&self) -> str => f"no {.name}"; }
+fn find(name: &str) -> Result<i32, Missing> => if name == "a" { Ok(1) } else { Err(Missing(name.clone())) };
+fn main() -> Result<void, Missing> {
+    print(find("a")^);
+    print(find("b")^);
+    Ok()
+}
+//==== main_is_fine
+fn main() -> Result<void, str> { print("fine"); Ok() }
+//==== error_text_in_order
+fn main() { print("a"); print.error("b"); print("c"); print.error("d", 1, separator: "-", end: ".\n"); }
+//==== error_text_before_a_panic
+fn main!() {
+    print("one"); print.error("two");
+    var v: Vec<i32> = Vec[];
+    print(v[3]);
+}
+//==== panic_with_two_lines
+fn main!() { var x: Option<i32> = None; print(x.unwrap!("first\nsecond")); }
+//==== panic_in_std_text_is_at_the_call
+fn main!() {
+    var m = Map["a": 1];
+
+    print(m["b"]);
+}
+//==== unused_result
+class Bad { }
+fn work(ok?: bool) -> Result<i32, str> => if ok? { Ok(1) } else { Err("bad") };
+fn maybe() -> Option<i32> => Some(1);
+fn main() {
+    mut v = Vec[1];
+    v.insert(9, 1);
+    cast<i32>("x");
+    work(false);
+    maybe();
+    work#(false);
+    v.insert#(9, 1);
+    var kept = work(true);
+    if true { work(false); }
+    print(&v, kept == Ok(1));
+}
+//==== moved_names_the_variable
+fn eat(names: Vec<str>) { }
+fn main() { var names = Vec["a"]; var other = 1; eat(names); print(other, names.len(), other); }
+//==== nothing_follows_from_a_broken_case
+trait Named { fn name(&self) -> str; fn loud(&self) -> str => f"{.name()}!"; }
+union Maybe<T> { Yes(Nope), No }
+Maybe<T impl Named> impl Named { fn name(&self) -> str { match self { var Yes(x) => x.name(), No => "no" } } }
+fn main() { print(1); }
+//==== nothing_follows_from_a_broken_field
+class Held { held: Nope; more: Vec<Nope2>; fn get(&self) -> i32 => .held.size() + .more[0]; }
+fn main() { var h = Held { held: 1, more: Vec[] }; print(h.get()); }
+//==== nothing_follows_from_a_broken_header
+open class A { open fn f(&self) -> i32 => 1; }
+class B inher A { over fn f(&self) -> Nope => 2; }
+trait Has { fn holds(&self) -> bool; }
+class Has { }
+fn main() { print(B { }.f()); }
+//==== panic_in_a_thread
+import std.thread.*;
+fn main!() {
+    var worker = thread.spawn(fn!() => "x".repeat(2).cast<i32>().unwrap!("not a number"));
+    print(if var Err(_) = worker.join() { "went wrong" } else { "fine" });
+}

@@ -1,0 +1,184 @@
+// Mistakes of the kind "later". Every marked line is an error, and no other line is.
+
+// case: lib_pop_first_needs_mut
+fn case_lib_pop_first_needs_mut() {
+    var s: SortedSet<i32> = SortedSet();
+    print(s.pop.first());    //~ not-mutable
+}
+
+// case: lib_reader_needs_mut
+// A Reader changes when it reads, so it needs mut (LB13b).
+fn case_lib_reader_needs_mut!() {
+    var words = Reader("1 2");
+    print(words.read!<i32>());    //~ not-mutable
+}
+
+// case: lib_replace_not_mut
+fn case_lib_replace_not_mut() {
+    var v = Vec[1];
+    var old = replace(&mut v, Vec[2]);    //~ not-mutable
+}
+
+// case: lib_take_needs_mut
+fn case_lib_take_needs_mut() {
+    var a: Option<i32> = Some(1);
+    print(a.take());    //~ not-mutable
+}
+
+// case: lib_text_pop_borrowed
+fn case_lib_text_pop_borrowed() {
+    mut s: &str = "ab";
+    print(s.pop());    //~ not-mutable
+}
+
+// case: lib_and_modify_alone
+fn case_lib_and_modify_alone() {
+    mut m = Map["a": 1];
+    m.entry("a").and_modify(fn(v) => v += 1);    //~ not-supported
+}
+
+// case: lib_ascii_insert
+fn case_lib_ascii_insert() {
+    mut a = a"ab";
+    var r = a.insert(0, a"x");    //~ not-supported
+}
+
+// case: lib_cycle_in_zip
+fn case_lib_cycle_in_zip() {
+    mut c = 0;
+    var v = Vec[1, 2];
+    print(&v.zip(v.map(mut fn(x) { c += 1; x })).cycle().take(3).collect());    //~ not-supported
+}
+
+// case: lib_cycle_mut_fn
+fn case_lib_cycle_mut_fn() {
+    mut c = 0;
+    var v = Vec[1, 2];
+    print(&v.map(mut fn(x) { c += 1; x }).cycle().take(3).collect());    //~ not-supported
+}
+
+// case: lib_cycle_mut_fn_var
+fn case_lib_cycle_mut_fn_var() {
+    mut c = 0;
+    var f = mut fn(x: i32) { c += 1; x };
+    var v = Vec[1, 2];
+    print(&v.copied().map(f).cycle().take(3).collect());    //~ not-supported
+}
+
+// case: lib_lazy_in_field
+// A lazy list cannot be kept inside a Vec yet.
+fn case_lib_lazy_in_field() {
+    var nums = Vec[1, 2];
+    var all = Vec[nums.iter()];    //~ not-supported
+}
+
+// case: lib_list_at_alone
+fn case_lib_list_at_alone() {
+    mut a: List<i32> = List();
+    var s = a.push(1);
+    var place = a.at(s);    //~ no-method
+}
+
+
+// case: entry_alone
+fn case_entry_alone() {
+    mut counts: Map<str, i32> = Map();
+    var e = counts.entry("a");    //~ not-supported
+}
+
+// case: er_no_start
+fn case_er_no_start() {
+    print(&(..3).take(2).collect()); //~ not-supported
+}
+
+// case: ft_leaf_refutable
+fn case_ft_leaf_refutable() {
+    var rows: Vec<(str, Option<i32>)> = Vec[("a", Some(1))];
+    for (name, Some(x)) in &rows { //~ not-supported
+        print(name, x);
+    }
+}
+
+// case: generic_sort_no_bound
+fn sort_it<T>(v: &mut Vec<T>) {
+    v.sort();    //~ missing-trait
+}
+fn case_generic_sort_no_bound() {
+    mut v = Vec[3, 1, 2];
+    sort_it(&mut v);
+}
+
+// case: letter_plus_number
+fn case_letter_plus_number() {
+    var next = a'a' + 2;    //~ not-supported
+    print(next);
+}
+
+// case: ls_unique_no_compare
+class Blob {
+    n: i32;
+    fn Blob(n: i32) => Blob { n };
+}
+
+fn case_ls_unique_no_compare() {
+    mut v = Vec[Blob(1), Blob(2)];
+    v.unique(); //~ missing-trait
+}
+
+// case: mm_set_values_mut
+fn case_mm_set_values_mut() {
+    mut s: Set<i32> = Set();
+    for v in s.values.&mut() { //~ no-method
+        print(v);
+    }
+}
+
+// case: or_default_no_default
+fn case_or_default_no_default() {
+    var g: Option<Grid<i32>> = None;
+    var grid = g.unwrap.or_default();    //~ missing-trait
+    print(&grid);
+}
+
+// case: or_text_inside_tuple
+fn case_or_text_inside_tuple() {
+    var p = (1, "b");
+    match p {
+        (1, "a") | (1, "b") => print(1),    //~ not-supported
+        else => print(0),
+    }
+}
+
+// case: pv_cat_var_order
+// The kind word comes first: `var cat age: i32 { ... }`. The order `cat var age: i32` is not a property: a `cat` group inside a class is not supported yet.
+class Person {
+    pub;
+    cat var age: i32 = 7 { fn get => age; }    //~ not-supported
+}
+
+fn case_pv_cat_var_order() {
+}
+
+// case: read_bad_type
+fn case_read_bad_type() {
+    var v = read<Vec<i32>>();    //~ missing-trait
+}
+
+// case: result_error_union
+fn check(n: i32) -> Result<i32, str | i32> {    //~ not-supported
+    Ok(n)
+}
+
+fn case_result_error_union() {
+    print(check(1));
+}
+
+
+// case: ob_not_std
+// impl: C3b-1
+// A block for `Option` is for std text only.
+Option<T> {
+    pub fn has_it(&self) -> bool { return self.some?(); }    //~ not-supported
+}
+
+fn main() { }

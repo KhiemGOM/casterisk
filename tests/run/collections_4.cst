@@ -1,0 +1,334 @@
+// Collections. Each case prints its own lines, in the order of `main`.
+
+// case: sorted_bag_default_loop
+// A SortedBag is empty by `=> default` (a collection, as `Pool` and `List`), and `for x in bag` takes the items out in order.
+class Shelf {
+    books: SortedBag<str>;
+    pub fn Shelf() => default;
+}
+
+fn sorted_bag_default_loop_case() {
+    mut s = Shelf();
+    s.books.insert("b");
+    s.books.insert("a");
+    s.books.insert("b");
+    var copy = s.books.clone();
+    for w in copy {
+        print(&w);
+    }
+    print(s.books.len());
+}
+
+// case: sorted_map_more
+// More of SortedMap that no other test pins: entry forms, values.&mut, range.&mut, remove.where, clone, ==, default field, moved for.
+class Board {
+    scores: SortedMap<str, i32>;
+    pub fn Board() => default;
+}
+fn sorted_map_more_case!() {
+    mut m: SortedMap<str, i32> = SortedMap();
+    m.entry("b").or_insert_with(fn() => 10);
+    m.entry("a").or_default();
+    m.entry("b").and_modify(fn(v) => v += 1).or_insert(0);
+    m.entry("c").and_modify(fn(v) => v += 1).or_insert(7);
+    print(&m, m.len(), m.empty?());
+    for v in m.values.&mut() { *v *= 2; }
+    print(&m);
+    var copy = m.clone();
+    m.insert("a", 99);
+    print(&copy, &m, copy == m);
+    mut nums: SortedMap<i32, i32> = SortedMap();
+    for i in 1..=6 { nums.insert(i, i * i); }
+    for (_, v) in nums.range.&mut(2..5) { *v += 100; }
+    print(&nums);
+    nums.remove.where(fn(k, v) => k % 2 == 1);
+    print(&nums, nums.get(&4), nums.get(&5));
+    print(&nums.remove(&2), &nums.remove(&2), nums.len());
+    mut b = Board();
+    b.scores.insert("x", 1);
+    print(&b.scores);
+    for (k, v) in m { print(&k, v); }
+    nums.clear();
+    print(nums.empty?(), nums.first(), &nums.pop());
+}
+
+// case: sorted_set_more
+// More of SortedSet that no other test pins: clone, ==, default field, moved for, remove, split, empty cases.
+class Seen {
+    ids: SortedSet<i32>;
+    pub fn Seen() => default;
+}
+fn sorted_set_more_case!() {
+    mut s: SortedSet<i32> = SortedSet();
+    print(s.empty?(), s.first(), s.last(), &s.pop(), s.len());
+    for i in [5, 3, 9, 3, 1] { s.insert(i); }
+    print(&s, s.len(), s.has?(&3), s.has?(&4));
+    mut copy = s.clone();
+    print(s.remove(&3), s.remove(&3), &s, &copy, copy == s);
+    var cut = copy.split.off(&4);
+    print(&copy, &cut);
+    mut w: SortedSet<str> = SortedSet();
+    w.insert("pear");
+    w.insert("apple");
+    print(&w, w.has?("apple"), w.first.from("b"));
+    mut t = Seen();
+    t.ids.insert(2);
+    print(&t.ids);
+    for x in cut { print(x); }
+}
+
+// case: deque_in_places
+// A `Deque` used in the places a type can stand: a field, a parameter, an item of another collection, a default,
+// a class item, a copy. Written before the switch of `Deque` to std text (Plan D, D4): the answers must not change.
+class Job {
+    name: str;
+    cost: i32;
+}
+
+class Queue {
+    waiting: Deque<Job>;
+    done: Deque<str>;
+
+    pub fn Queue.new() -> Queue {
+        return Queue { waiting: Deque(), done: Deque() };
+    }
+    pub fn add(&mut self, name: str, cost: i32) {
+        self.waiting.push(Job { name: name, cost: cost });
+    }
+    pub fn run(&mut self) -> i32 {
+        mut total = 0;
+        while var Some(job) = self.waiting.pop.first() {
+            total += job.cost;
+            self.done.push(job.name);
+        }
+        return total;
+    }
+}
+
+fn fill(d: &mut Deque<i32>, n: i32) {
+    for i in 0..n { d.push(i); }
+}
+
+fn total(d: &Deque<i32>) -> i32 {
+    mut sum = 0;
+    for x in d { sum += *x; }
+    return sum;
+}
+
+fn deque_in_places_case!() {
+    mut q = Queue.new();
+    q.add("a", 3);
+    q.add("b", 4);
+    q.add("c", 5);
+    print(q.run(), q.waiting.len(), &q.done);
+
+    mut d: Deque<i32> = Deque();
+    fill(&mut d, 5);
+    print(total(&d), d.len());
+
+    mut groups: Map<str, Deque<i32>> = Map();
+    for (k, v) in Vec[("x", 1), ("y", 2), ("x", 3), ("x", 4)] {
+        groups.entry(k).or_default().push(v);
+    }
+    print(groups.get("x").unwrap!().len(), groups.get("y").unwrap!().len());
+    print(&groups["x"]);
+
+    mut nested: Deque<Deque<i32>> = Deque();
+    nested.push(Deque());
+    nested.push(Deque());
+    nested[0].push(7);
+    nested[1].push(8);
+    nested[1].push.first(9);
+    print(nested[0].len(), nested[1].len(), &nested[1]);
+
+    var copy = d.clone();
+    d.push(99);
+    print(copy.len(), d.len(), &copy);
+
+    mut words: Deque<str> = Deque();
+    words.push("pear");
+    words.push.first("fig");
+    print(&words, words.first(), words.last());
+    mut d2: Deque<i32> = Deque();
+    print(d2.empty?(), d2.pop(), d2.first());
+}
+
+// case: deque_spread
+// A `Deque` in a spread: `[&d...]` copies the items, in order, also after pushes at the front.
+fn deque_spread_case!() {
+    mut d: Deque<i32> = Deque();
+    d.push(2);
+    d.push(3);
+    d.push.first(1);
+    var all = Vec[&d..., 4];
+    print(&all);
+    var more = Vec[0, &d...];
+    print(&more, d.len());
+}
+
+// case: take_of_std_classes
+// `take(&mut x)` leaves the empty value behind. It works for a `Deque`, a `Map` and a `Set` too (they are classes of std).
+fn take_of_std_classes_case!() {
+    mut d: Deque<i32> = Deque();
+    d.push(1);
+    d.push(2);
+    var got = take(&mut d);
+    print(got.len(), d.len(), &got);
+    d.push(9);
+    print(&d);
+
+    mut m: Map<str, i32> = Map();
+    m.insert("a", 1);
+    var old = take(&mut m);
+    print(old.len(), m.len());
+
+    mut s: Set<i32> = Set();
+    s.insert(5);
+    var olds = take(&mut s);
+    print(olds.len(), s.len());
+
+    // An empty one stays usable, and take of an empty one gives an empty one.
+    var none = take(&mut d);
+    var again = take(&mut d);
+    print(none.len(), again.len());
+}
+
+// case: grid_in_places
+// A `Grid` in the places a type can stand: a field, a parameter, an item of a `Vec`, items that are text, an `Option` or a
+// class, a copy, an empty grid. Written before `Grid` moved to std text (Plan G): the answers must not change.
+class Cell {
+    name: str;
+    cost: i32;
+}
+
+class Board2 {
+    cells: Grid<i32>;
+
+    pub fn Board2.new(rows: usize, cols: usize) -> Board2 {
+        return Board2 { cells: Grid[0; rows; cols] };
+    }
+    pub fn mark!(&mut self, r: usize, c: usize, v: i32) {
+        self.cells[r, c] = v;
+    }
+    pub fn total!(&self) -> i32 {
+        mut sum = 0;
+        for r in 0..self.cells.rows() {
+            for c in 0..self.cells.cols() { sum += self.cells[r, c]; }
+        }
+        return sum;
+    }
+}
+
+fn bump!(g: &mut Grid<i32>) {
+    for r in 0..g.rows() {
+        for c in 0..g.cols() { g[r, c] += 1; }
+    }
+}
+
+fn count(g: &Grid<i32>) -> usize => g.rows() * g.cols();
+
+fn grid_in_places_case!() {
+    mut b = Board2.new(2, 3);
+    b.mark!(0, 1, 5);
+    b.mark!(1, 2, 7);
+    print(b.total!(), b.cells.rows(), b.cells.cols());
+    print(&b.cells);
+
+    mut g = Grid[1; 2; 2];
+    bump!(&mut g);
+    print(&g, count(&g));
+
+    var copy = g.clone();
+    g[0, 0] = 99;
+    print(&copy, &g);
+
+    mut words = Grid["a"; 2; 2];
+    words[1, 1] = "z";
+    print(&words, words[1, 1], words.get(0, 0));
+
+    mut maybe: Grid<Option<i32>> = Grid[None; 1; 3];
+    maybe[0, 1] = Some(4);
+    print(&maybe, maybe[0, 1], maybe.get(0, 2));
+
+    mut cells = Grid[Cell { name: "x", cost: 1 }; 1; 2];
+    cells[0, 1] = Cell { name: "y", cost: 2 };
+    print(cells[0, 1].name, cells[0, 0].cost, cells.rows());
+    if var Some(cell) = cells.get.&mut(0, 0) { cell.cost += 10; }
+    print(cells[0, 0].cost);
+
+    var many = Vec[Grid[0; 1; 1], Grid[5; 2; 1]];
+    print(many.len(), many[1].rows(), many[1][1, 0]);
+
+    var empty = Grid[0; 0; 5];
+    print(empty.rows(), empty.cols(), &empty, empty.get(0, 0));
+}
+
+// case: sorted_basics
+// `SortedMap<K, V>` (std, C* on BTree) next to the built-in `SortedMap<K, V>`: the same operations give the same answers (plan S, step S0).
+// `check` prints nothing when the two sides agree, and `DIFF` with both texts when they do not.
+fn some(x: Option<i32>) -> str { return if var Some(v) = x { f"{v}" } else { "none" }; }
+fn pair(x: Option<(i32, i32)>) -> str { return if var Some(p) = x { f"{p.0}={p.1}" } else { "none" }; }
+fn pairs(a: &SortedMap<i32, i32>) -> str {
+    mut out = "";
+    for (k, v) in a { out = f"{out} {k}:{v}"; }
+    return out;
+}
+
+fn sorted_basics_case() {
+    mut a: SortedMap<i32, i32> = SortedMap();
+    print("empty", f"{a.len()} {a.empty?()}");
+    print("empty first", pair(a.first()));
+    for k in [5, 3, 9, 1, 7] { a.insert(k, k * 10); }
+    print("order", pairs(&a));
+    print("len", f"{a.len()}");
+    print("get", some(a.get(&3)));
+    print("get missing", some(a.get(&4)));
+    print("has", f"{a.has?(&9)} {a.has?(&2)}");
+    // insert on a key that is there replaces the value; insert.new keeps it
+    a.insert(3, 33);
+    print("replace", pairs(&a));
+    print("insert.new", f"{a.insert.new(3, 0)} {a.insert.new(4, 40)}");
+    print("after new", pairs(&a));
+    // the ends and the neighbours
+    print("first last", f"{pair(a.first())} {pair(a.last())}");
+    print("first.from", f"{pair(a.first.from(&4))} {pair(a.first.from(&5))} {pair(a.first.from(&10))}");
+    print("first.after", f"{pair(a.first.after(&4))} {pair(a.first.after(&9))}");
+    print("last.before", f"{pair(a.last.before(&4))} {pair(a.last.before(&1))}");
+    // remove gives the value back, then nothing
+    print("remove", f"{a.remove(&5)} {a.remove(&5)}");
+    print("after remove", pairs(&a));
+    // the smallest and the largest
+    print("pop.first", f"{a.pop.first()} {a.len()}");
+    print("pop", f"{a.pop()} {a.len()}");
+    print("after pop", pairs(&a));
+    // split.off: the part from the key on
+    for k in 10..20 { a.insert(k, k); }
+    var ta = a.split.off(&14);
+    print("split kept", pairs(&a));
+    print("split cut", pairs(&ta));
+    // a copy does not follow the original
+    var ca = a.clone();
+    a.insert(100, 1);
+    print("clone", pairs(&ca));
+    print("clone orig", pairs(&a));
+    a.clear();
+    print("clear", f"{a.len()} {pairs(&a)}");
+    // many keys in a scrambled order
+    mut i = 0;
+    while i < 1000 { var k = (i * 7919) % 1009; a.insert(k, i); i += 1; }
+    print("many", pairs(&a));
+    print("many len", f"{a.len()}");
+    print("done");
+}
+
+
+fn main!() {
+    sorted_bag_default_loop_case();
+    sorted_map_more_case!();
+    sorted_set_more_case!();
+    deque_in_places_case!();
+    deque_spread_case!();
+    take_of_std_classes_case!();
+    grid_in_places_case!();
+    sorted_basics_case();
+}

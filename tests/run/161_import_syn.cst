@@ -1,0 +1,39 @@
+// import and syn (section 4): one name from a cat, every member with `*`, a new name with `syn` and `as`,
+// aliases of a function, a constant, a cat and a type, an alias as a member of a cat, an imported function that
+// meets a local one as versions (section 3, rule 3), and aliases used above the line they are written on.
+cat geometry {
+    pub const UNIT = 10;
+    pub fn area(w: i32, h: i32) -> i32 => w * h;
+    pub fn area(side: i32) -> i32 => side * side;
+    pub fn perimeter(w: i32, h: i32) -> i32 => 2 * (w + h);
+    pub cat shapes {
+        pub fn square(side: i32) -> i32 => side * 4;
+    }
+    pub area syn surface;
+}
+
+cat tools {
+    pub fn twice(x: i32) -> i32 => x * 2;
+    pub fn half(x: i32) -> i32 => x / 2;
+}
+
+fn area(w: f64, h: f64) -> f64 => w * h;
+
+fn main() {
+    print(area(2, 3), area(4), area(1.5, 3.0), geometry.surface(5));
+    print(square_edge(3), twice(4), half(9), around(1, 2), sh.square(1), U);
+    var t: Triple = [1, 2, 3];
+    print(total(t), add((1, 2), (3, 4)));
+}
+
+fn total(t: Triple) -> i32 => t[0] + t[1] + t[2];
+fn add(a: Point, b: Point) -> Point => (a.0 + b.0, a.1 + b.1);
+
+import geometry.area;
+import geometry.shapes.square syn square_edge;
+import tools.*;
+import geometry.perimeter as around;
+geometry.shapes syn sh;
+geometry.UNIT syn U;
+[i32; 3] syn Triple;
+(i32, i32) syn Point;

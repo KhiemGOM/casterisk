@@ -1,0 +1,373 @@
+// Collections. Each case prints its own lines, in the order of `main`.
+
+// case: map_set_literals
+// Map and set literals (sections 9 and 3): a later key replaces an earlier one.
+fn map_set_literals_case() {
+    var ages = Map["Robin": 19, "Minh": 20, "Robin": 21];
+    print(ages.len(), ages.get("Robin"), ages.get("Minh"));
+    var empty: Map<str, i32> = [:];
+    var fixed: Map<str, i32> = ["a": 1];
+    print(empty.len(), fixed.get("a"));
+    var s = Set[3, 1, 3];
+    print(s.len(), s.has?(&1), s.has?(&2));
+}
+
+// case: map_keys_values
+// keys() and values() on every map (library.md section 3). A Map has no order, so its keys are sorted first here.
+fn map_keys_values_case() {
+    var ages: SortedMap<str, i32> = ["Cy": 30, "Ann": 25];
+    print(&ages.keys().collect(), &ages.values().collect(), ages.values().sum());
+    for name in ages.keys() {
+        print(name);
+    }
+    var counts: Map<i32, i32> = [3: 1, 1: 2];
+    mut keys: Vec<i32> = counts.keys().collect();
+    keys.sort();
+    print(&keys, counts.values().sum());
+}
+
+// case: sorted_review
+// Review of LB6b1: range with text and list keys, ! on the sorted methods.
+fn sorted_review_case!() {
+    mut m: SortedMap<str, i32> = SortedMap();
+    m.insert("bob", 1);
+    m.insert("cy", 2);
+    var lo = "a";
+    print(&m.range("a".."c").collect(), &m.range(lo..).collect());
+    mut f: SortedSet<Vec<i32>> = SortedSet();
+    f.insert(Vec[2]);
+    print(&f.range(Vec[1]..Vec[3]).collect());
+    mut s: SortedSet<i32> = SortedSet();
+    s.insert(5);
+    s.insert(7);
+    print(s.first!(), s.last!(), s.pop!(), s.len());
+}
+
+// case: list_pool
+// List and Pool with spots (spec section 9).
+fn list_pool_case!() {
+    mut songs: List<str> = List();
+    var b = songs.push("Song B");
+    songs.at(b).insert_before("Song A");
+    var c = songs.at(b).insert_after!("Song C");
+    var z = songs.push.first("Song Z");
+    print(&songs, songs.len(), songs.first(), songs.last());
+    print(songs.at(c).move_first(), &songs);
+    var gone = songs.at(b).remove();
+    print(&gone, songs.get(b), songs.get(c), songs.at(b).move_first());
+    for s in &songs {
+        print(s);
+    }
+    print(&songs.pop(), &songs.pop.first(), songs.len());
+    mut pool: Pool<i32> = Pool();
+    var x = pool.insert(10);
+    var y = pool.insert(20);
+    if var Some(v) = pool.get.&mut(x) {
+        v += 5;
+    }
+    if var Some((p, q)) = pool.get.both.&mut(x, y) {
+        p += q;
+    }
+    print(pool.get(x), pool.remove(y), pool.get(y), pool.len());
+    var w = pool.insert(30);
+    print(pool.get(y), pool.get(w), pool.spots().count());
+    var other = songs.push("Other");
+    var mine: List<str> = List();
+    print(mine.get(other), z == z);
+}
+
+// case: fixed_maps
+// Fixed maps (section 9, "Fixed maps"): exactly the keys that are written, in that order.
+const ROMAN = ['I': 1, 'V': 5, 'X': 10, 'L': 50, 'C': 100, 'D': 500, 'M': 1000];
+
+fn total(values: &FixedMap<char, i32>) -> i32 {
+    mut sum = 0;
+    for (_, v) in values { sum += v; }
+    sum
+}
+
+fn roman!(text: &str) -> i32 {
+    mut result = 0;
+    mut previous = 0;
+    for letter in text.rev() {
+        var value = ROMAN[letter];
+        if value < previous { result -= value; } else { result += value; previous = value; }
+    }
+    result
+}
+
+fn fixed_maps_case!() {
+    print(ROMAN.get('X'), ROMAN.get('Z'), ROMAN['V'], ROMAN.len());
+    print(ROMAN.has?('M'), ROMAN.has?('m'));
+    print(roman!("MCMXCIV"), roman!("XLII"));
+    for (letter, value) in &ROMAN { print(f"{letter}={value}", end: " "); }
+    print("");
+    print(&ROMAN.keys().collect(), &ROMAN.values().collect());
+    print(total(&ROMAN));
+    var colors = ["red": 3, "green": 5];
+    print(&colors, total2(&colors));
+    mut scores = ["ann": 1, "bob": 2];
+    scores["bob"] += 10;
+    if var Some(s) = scores.get.&mut("ann") { s += 5; }
+    print(&scores);
+    var as_map = scores as Map<str, i32>;
+    print(as_map.get("bob"), as_map.len());
+    var flags = [true: "yes", false: "no"];
+    print(flags[true], flags.get(false));
+}
+
+fn total2(values: &FixedMap<str, i32>) -> i32 => values.values().sum();
+
+// case: number_methods_review
+// Review of LB1: the smallest number divided by -1 wraps, and to.capped between decimals.
+fn number_methods_review_case() {
+    var m = -1;
+    var a = i32.MIN;
+    if m != 0 { print(a.div.floor!(m), a.div.ceil!(m), a.rem.positive!(m)); }
+    print(i32.MIN.div.floor(-1), 1e300.to.capped<f32>() == f32.MAX, (-1e300).to.capped<f32>() == f32.MIN);
+}
+
+// case: map_set_methods
+// Methods on Map and Set (library.md section 3).
+fn map_set_methods_case!() {
+    mut counts = Map["a": 1];
+    counts.entry("a").and_modify(fn(v) => v += 10).or_insert(0);
+    counts.entry("b").and_modify(fn(v) => v += 10).or_insert(5);
+    counts.entry("c").or_insert_with(fn() => 7);
+    counts.entry("d").or_default();
+    var gone = counts.remove.entry("c");
+    print(counts["a"], counts["b"], counts["d"], &gone, counts.len());
+    mut both = Map[1: "one", 2: "two"];
+    if var Some((x, y)) = both.get.both.&mut(&1, &2) {
+        x.push('!');
+        y.push('?');
+    }
+    var same = both.get.both.&mut(&1, &1).none?();
+    var missing = both.get.both.&mut(&1, &9).none?();
+    print(both[1], both[2], same, missing);
+    mut seen = Set[1, 2];
+    var added = seen.insert(3);
+    var again = seen.insert(3);
+    var removed = seen.remove(&9);
+    var other = Set[2, 3, 4];
+    print(added, again, removed, seen.subset?(&other), Set[2].subset?(&other), seen.superset?(&Set[1]), seen.disjoint?(&Set[7]));
+    print(seen.union(&other).count(), seen.intersection(&other).sum(), &seen.difference(&other).collect(), seen.symmetric_difference(&other).sum());
+    seen.clear();
+    counts.clear();
+    print(seen.len(), seen.empty?(), counts.len());
+}
+
+// case: sorted_map_set
+// SortedMap and SortedSet (spec section 9, library.md section 3).
+fn sorted_map_set_case!() {
+    mut ages: SortedMap<str, i32> = SortedMap();
+    ages.insert("Cy", 30);
+    ages.insert("Ann", 25);
+    ages.insert("Bo", 41);
+    ages.entry("Dee").or_insert(0) += 5;
+    print(&ages, ages.len(), ages["Bo"], ages.has?("Ann"));
+    for (name, age) in &ages {
+        print(name, age);
+    }
+    print(ages.first(), ages.last());
+    var gone = ages.pop.first();
+    print(&gone, ages.len());
+    mut marks: SortedMap<i32, str> = [3: "c", 1: "a", 7: "g", 5: "e"];
+    print(&marks.range(2..6).collect(), marks.first.from(&4), marks.first.after(&5), marks.last.before(&5));
+    var high = marks.split.off(&5);
+    print(&marks, &high);
+    var top = marks.pop();
+    print(&top, &marks);
+    mut seen: SortedSet<i32> = SortedSet();
+    print(seen.insert(4), seen.insert(1), seen.insert(4), seen.insert(9));
+    print(&seen, seen.first(), seen.last(), seen.first.after(&4), &seen.range(2..).collect());
+    mut other: SortedSet<i32> = SortedSet();
+    other.insert(9);
+    other.insert(2);
+    print(&seen.intersection(&other).collect(), seen.subset?(&other), seen.pop());
+}
+
+// case: heap
+// Heap gives the smallest first (spec section 9, spec issue 63).
+fn heap_case!() {
+    mut h: Heap<i32> = Heap();
+    h.push(5);
+    h.push(1);
+    h.push(3);
+    h.push.all(&Vec[4, 2]);
+    print(h.len(), h.first(), h.empty?());
+    print(&h.sorted(), &h);
+    var a = h.pop();
+    var b = h.pop!();
+    print(a, b, h.len());
+    mut words: Heap<str> = Heap();
+    words.push("pear");
+    words.push("apple");
+    print(words.first());
+    print(&words.pop());
+    h.clear();
+    print(h.pop(), h.empty?());
+}
+
+// case: heap_by
+// Heap<T>.by(f) and Heap<T>.by_key(f) (spec section 9, "Ordering with a lambda").
+class Step { node: usize; distance: i64; }
+
+fn nearest(queue: &Heap<Step>) -> Option<usize> {
+    var Some(step) = queue.first() else { return None; };
+    Some(step.node)
+}
+
+fn heap_by_case!() {
+    mut queue = Heap<Step>.by(fn(a, b) => a.distance < b.distance);
+    queue.push(Step(1, 5));
+    queue.push(Step(2, 3));
+    queue.push(Step(3, 9));
+    print(queue.len(), nearest(&queue));
+    while var Some(step) = queue.pop() {
+        print(step.node, step.distance);
+    }
+    mut big: Heap<i32> = Heap<i32>.by(fn(a, b) => a >= b);
+    big.push.all(&Vec[4, 9, 1, 9]);
+    print(&big, big.pop!(), big.len());
+    mut words = Heap<str>.by_key(fn(w) => w.len());
+    words.push("pear");
+    words.push("fig");
+    words.push("banana");
+    print(&words.pop(), &words.sorted());
+    mut odd = Heap<f64>.by(fn(a, b) => a < b);
+    odd.push(2.5);
+    odd.push(0.5);
+    print(odd.first());
+}
+
+// case: open_methods_more
+// open fn with arguments and with &mut self: a parent's method that changes fields and calls a replaced one, super
+// that reaches a method that changes the object, and a closed class whose own method calls the parent's.
+open class Counter {
+    pub total: i32;
+    pub items: Vec<i32>;
+
+    open fn bonus(&self, x: i32) -> i32 => x;
+    fn add(&mut self, x: i32) {
+        var b = .bonus(x);
+        .items.push(b);
+        .total += b;
+    }
+    fn sum(&self) -> i32 {
+        mut s = 0;
+        for x in &.items {
+            s += x;
+        }
+        s + .base()
+    }
+    fn base(&self) -> i32 => .total * 0;
+    open fn reset(&mut self) { .total = 0; }
+}
+
+open class Double inher Counter {
+    over fn bonus(&self, x: i32) -> i32 => super.bonus(x) * 2;
+    over fn reset(&mut self) {
+        super.reset();
+        .items.clear();
+    }
+}
+
+class Triple inher Double {
+    over fn bonus(&self, x: i32) -> i32 => x * 3;
+    fn twice(&mut self, x: i32) {
+        .add(x);
+        .add(x);
+    }
+}
+
+fn open_methods_more_case() {
+    mut c = Counter(0, Vec[]);
+    c.add(1);
+    mut d = Double(0, Vec[]);
+    d.add(5);
+    d.add(1);
+    mut t = Triple(0, Vec[]);
+    t.twice(2);
+    print(c.total, c.sum(), d.total, d.items, t.total, t.sum());
+    d.reset();
+    t.reset();
+    print(d.total, d.items.len(), t.total, t.items.len());
+}
+
+// case: sorted_bag
+// SortedBag (spec section 9): a SortedSet that keeps every copy.
+fn sorted_bag_case!() {
+    mut bag: SortedBag<i32> = SortedBag();
+    bag.insert(3);
+    bag.insert(1);
+    bag.insert(3);
+    bag.insert(1);
+    bag.insert(1);
+    bag.insert(7);
+    print(&bag, bag.len(), bag.count(&1), bag.count(&3), bag.count(&9), bag.has?(&7), bag.has?(&2));
+    print(bag.first(), bag.last(), bag.first.after(&1), bag.last.before(&7), bag.first.from(&2));
+    print(&bag.range(2..8).collect());
+    print(bag.remove(&1), bag.count(&1), bag.remove(&9));
+    print(bag.remove.all(&3), bag.len());
+    mut total = 0;
+    for x in &bag {
+        total += x;
+    }
+    print(total);
+    var first = bag.pop.first();
+    var last = bag.pop();
+    print(first, last, &bag);
+    bag.insert(5);
+    bag.insert(5);
+    var high = bag.split.off(&5);
+    print(&bag, &high, bag.len(), high.len());
+    mut words: SortedBag<str> = SortedBag();
+    words.insert("b");
+    words.insert("a");
+    words.insert("b");
+    print(&words, words.len());
+}
+
+// case: sorted_bag_edges
+// SortedBag edge cases: empty bags, the last copy, ranges that give nothing, split.off at the ends, and items
+// that are pairs.
+fn sorted_bag_edges_case!() {
+    mut bag: SortedBag<i32> = SortedBag();
+    print(bag.first(), bag.count(&1), bag.len(), bag.empty?());
+    print(bag.pop(), bag.remove(&1));
+    bag.insert(2);
+    bag.insert(2);
+    print(bag.remove(&2), bag.has?(&2), bag.remove(&2), bag.has?(&2), bag.len(), bag.empty?());
+    bag.insert(4);
+    bag.insert(4);
+    bag.insert(6);
+    print(&bag.range(5..2).collect(), &bag.range(0..).collect());
+    var rest = bag.split.off(&100);
+    print(rest.len(), bag.len());
+    mut all = bag.split.off(&0);
+    print(&all, &bag, bag.empty?());
+    all.clear();
+    print(all.len());
+    mut pairs: SortedBag<(i32, i32)> = SortedBag();
+    pairs.insert((1, 2));
+    pairs.insert((1, 2));
+    pairs.insert((0, 5));
+    print(&pairs, pairs.count(&(1, 2)));
+}
+
+fn main!() {
+    map_set_literals_case();
+    map_keys_values_case();
+    sorted_review_case!();
+    list_pool_case!();
+    fixed_maps_case!();
+    number_methods_review_case();
+    map_set_methods_case!();
+    sorted_map_set_case!();
+    heap_case!();
+    heap_by_case!();
+    open_methods_more_case();
+    sorted_bag_case!();
+    sorted_bag_edges_case!();
+}

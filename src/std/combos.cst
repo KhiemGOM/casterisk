@@ -1,0 +1,89 @@
+// `combinations(k)`, `pairs()` and `permutations()` of spec section 9, written in C* (docs/std_lazy_plan.md, step Z1). The compiler
+// collects what is looped over into a list, hands it to these and calls `next` in a loop (the classes cannot say `impl $Iter<Vec<T>>`); they give the choices by position, in the old order.
+class CCombos<T impl Copy> {
+    items: Vec<T>;
+    at: Vec<usize>;
+    first: bool;
+    done: bool;
+
+    pub const fn CCombos.of(items: Vec<T>, k: usize) -> CCombos<T> {
+        mut at: Vec<usize> = Vec[];
+        for q in 0..k { at.push(q); }
+        return CCombos { items: items, at: at, first: true, done: false };
+    }
+    pub const fn next(&mut self) -> Option<Vec<T>> {
+        if self.done { return None; }
+        var n = self.items.len();
+        var k = self.at.len();
+        if self.first {
+            self.first = false;
+            if k > n {
+                self.done = true;
+                return None;
+            }
+        } else {
+            mut i = k;
+            while true {
+                if i == 0 {
+                    self.done = true;
+                    return None;
+                }
+                i -= 1;
+                trust { if self.at[i] != i + n - k { break; } }
+            }
+            trust {
+                self.at[i] += 1;
+                for j in (i + 1)..k { self.at[j] = self.at[j - 1] + 1; }
+            }
+        }
+        mut out: Vec<T> = Vec[];
+        for q in 0..k {
+            trust { out.push(self.items[self.at[q]]); }
+        }
+        return Some(out);
+    }
+}
+
+class CPerms<T impl Copy> {
+    items: Vec<T>;
+    at: Vec<usize>;
+    first: bool;
+    done: bool;
+
+    pub const fn CPerms.of(items: Vec<T>) -> CPerms<T> {
+        mut at: Vec<usize> = Vec[];
+        for q in 0..items.len() { at.push(q); }
+        return CPerms { items: items, at: at, first: true, done: false };
+    }
+    pub const fn next(&mut self) -> Option<Vec<T>> {
+        if self.done { return None; }
+        var n = self.at.len();
+        if self.first {
+            self.first = false;
+        } else {
+            mut i = n;
+            trust { while i > 1 && self.at[i - 2] >= self.at[i - 1] { i -= 1; } }
+            if i < 2 {
+                self.done = true;
+                return None;
+            }
+            mut j = n - 1;
+            trust {
+                while self.at[j] <= self.at[i - 2] { j -= 1; }
+                self.at.swap(i - 2, j);
+                mut lo = i - 1;
+                mut hi = n - 1;
+                while lo < hi {
+                    self.at.swap(lo, hi);
+                    lo += 1;
+                    hi -= 1;
+                }
+            }
+        }
+        mut out: Vec<T> = Vec[];
+        for q in 0..n {
+            trust { out.push(self.items[self.at[q]]); }
+        }
+        return Some(out);
+    }
+}

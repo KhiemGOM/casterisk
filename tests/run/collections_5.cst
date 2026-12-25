@@ -1,0 +1,355 @@
+// Collections. Each case prints its own lines, in the order of `main`.
+
+// case: sorted_set_basics
+// SortedSet<T> of std: the basics and the set algebra. The answers were first made by the old built-in set (plan S).
+fn items(a: &SortedSet<i32>) -> str {
+    mut out = "";
+    for x in a { out = f"{out} {x}"; }
+    return out;
+}
+fn sorted_set_basics_case() {
+    mut a: SortedSet<i32> = SortedSet();
+    print("empty", f"{a.len()} {a.empty?()} {a.first()} {a.last()}");
+    for k in [5, 3, 9, 1, 7, 3] { a.insert(k); }
+    print("order", items(&a));
+    print("insert", f"{a.insert(4)} {a.insert(4)}");
+    print("has", f"{a.has?(&9)} {a.has?(&2)}");
+    print("ends", f"{a.first()} {a.last()}");
+    print("from", f"{a.first.from(&4)} {a.first.from(&10)} {a.first.after(&4)} {a.first.after(&9)} {a.last.before(&4)} {a.last.before(&1)}");
+    print("remove", f"{a.remove(&5)} {a.remove(&5)}");
+    print("pop", f"{a.pop.first()} {a.pop()} {a.len()}");
+    var ta = a.split.off(&5);
+    print("split", f"{items(&a)} |{items(&ta)}");
+    mut x: SortedSet<i32> = SortedSet();
+    mut y: SortedSet<i32> = SortedSet();
+    for k in [1, 2, 3, 4, 5] { x.insert(k); }
+    for k in [4, 5, 6, 7] { y.insert(k); }
+    print("union", &x.union(&y).collect());
+    print("intersection", &x.intersection(&y).collect());
+    print("difference", &x.difference(&y).collect());
+    print("symmetric", &x.symmetric_difference(&y).collect());
+    print("relations", f"{x.subset?(&y)} {x.superset?(&y)} {x.disjoint?(&y)}");
+    mut small: SortedSet<i32> = SortedSet();
+    small.insert(2); small.insert(3);
+    print("subset", f"{small.subset?(&x)} {x.superset?(&small)} {small.disjoint?(&y)}");
+    var cx = x.clone();
+    x.insert(100);
+    print("clone", items(&cx));
+    print("same", f"{cx == x} {cx == cx.clone()}");
+    print("range", &x.range(2..5).collect(), &x.range(..=3).collect(), &x.range(4..).collect());
+    x.remove.where(fn(v) => v % 2 == 0);
+    print("where", items(&x));
+    x.clear();
+    print("clear", f"{x.len()} {items(&x)}");
+}
+
+// case: sorted_by_order
+// SortedSet.by, SortedSet.by_key and SortedMap.by: the lambda gives the order of first, last, from, after and range.
+fn sorted_by_order_case() {
+    mut a = SortedSet<i32>.by(fn(x, y) => x > y);
+    print("insert", f"{a.insert(3)} {a.insert(9)} {a.insert(1)} {a.insert(9)}");
+    print("order", &a, a.len());
+    print("ends", f"{a.first()} {a.last()}");
+    print("from", f"{a.first.from(&5)} {a.first.after(&3)} {a.last.before(&3)}");
+    print("has", f"{a.has?(&3)} {a.has?(&4)}");
+    mut ac = a.clone();
+    ac.insert(8); ac.insert(1);
+    print("clone order", &ac);
+    print("pop", f"{a.pop.first()} {a.pop()}");
+    mut w = SortedSet<str>.by_key(fn(s) => s.len());
+    w.insert("ccc"); w.insert("a"); w.insert("bb"); w.insert("dd");
+    print("by_key", &w);
+    mut m = SortedMap<i32, str>.by(fn(x, y) => x > y);
+    m.insert(1, "a"); m.insert(3, "c"); m.insert(2, "b");
+    print("map by", &m, m.first(), m.last());
+    print("map range", &m.range(3..1).collect());
+}
+
+// case: sorted_forms
+// LS2 (sorted.by_key, sorted.by, sorted(desc?: true))
+// Spec section 9: `sorted()` has the same forms as `sort()`: `.by_key(f)`, `.by(before)`, and the named `desc?` and `stable?`.
+// It gives a new `Vec` and leaves the list as it was. On a lazy list it collects first.
+fn sorted_forms_case() {
+    var nums = Vec[3, 1, 2];
+    var words = Vec["bb", "a", "ccc"];
+    print(nums.sorted(desc?: true));
+    print(nums.sorted.by_key(fn(x) => -x));
+    print(nums.sorted.by(fn(a, b) => a > b));
+    print(words.sorted.by_key(fn(w) => w.len()));
+    print(words.sorted.by_key(fn(w) => w.len(), desc?: true));
+    print(words.sorted(desc?: true));
+    print(&nums);
+    print(&words);
+    print(nums.map(fn(x) => x * 2).sorted.by_key(fn(x) => -x));
+    print(nums.map(fn(x) => x * 2).sorted(desc?: true));
+    print(nums.map(fn(x) => x + 1).sorted.by(fn(a, b) => a > b).first());
+    var down = true;
+    print(nums.sorted(desc?: !down));
+    print(nums.sorted.by_key(fn(x) => x % 2, stable?: true));
+    print(nums.sorted.by(fn(a, b) => a < b, stable?: false));
+}
+
+// case: std_class_defaults
+// The classes of std that have an empty value: as a field of `=> default`, and after `take`.
+class Shelf {
+    pub name: str;
+    pub by_name: Map<str, i32>;
+    pub seen: Set<i32>;
+    pub line: Deque<i32>;
+    pub ranked: SortedMap<i32, str>;
+    pub order: SortedSet<i32>;
+    pub bag: SortedBag<i32>;
+    pub items: List<i32>;
+    pub slots: Pool<i32>;
+    fn Shelf(name: str) => default;
+}
+fn std_class_defaults_case() {
+    var s = Shelf("a");
+    print(s.by_name.len(), s.seen.len(), s.line.len(), s.ranked.len(), s.order.len(), s.bag.len(), s.items.len(), s.slots.len());
+    mut m: Map<str, i32> = Map["a": 1];
+    var old = take(&mut m);
+    print(old.len(), m.len());
+    mut d: Deque<i32> = Deque();
+    d.push(1);
+    var before = take(&mut d);
+    print(before.len(), d.len());
+}
+
+// case: hash_maps
+// Hash maps: is one word an anagram of another, the first letter that appears once, and top k frequent numbers.
+fn counts(text: &ascii) -> Map<achar, i32> {
+    mut seen: Map<achar, i32> = Map();
+    for c in text {
+        seen.entry(c).or_insert(0) += 1;
+    }
+    seen
+}
+
+fn is_anagram(a: &ascii, b: &ascii) -> bool {
+    var (ca, cb) = (counts(a), counts(b));
+    if ca.len() != cb.len() { return false; }
+    for c in a {
+        if cb.get(&c) != ca.get(&c) { return false; }
+    }
+    true
+}
+
+fn first_unique(text: &ascii) -> Option<usize> {
+    var seen = counts(text);
+    for (i, c) in text.enumerate() {
+        if seen.get(&c) == Some(1) { return Some(i); }
+    }
+    None
+}
+
+fn top_k(nums: &[i32], k: usize) -> Vec<i32> {
+    mut freq: Map<i32, i32> = Map();
+    for x in nums {
+        freq.entry(x).or_insert(0) += 1;
+    }
+    mut pairs: Vec<(i32, i32)> = Vec[];
+    for x in nums {
+        if !pairs.any?(fn(p) => p.0 == x) {
+            pairs.push((*x, freq.get(x).unwrap.or(0)));
+        }
+    }
+    pairs.sort.by(fn(a, b) => a.1 > b.1);
+    pairs.map(fn(p) => p.0).take(k).collect()
+}
+
+fn hash_maps_case() {
+    print(is_anagram(a"anagram", a"nagaram"), is_anagram(a"rat", a"car"));
+    print(first_unique(a"leetcode"), first_unique(a"loveleetcode"), first_unique(a"aabb"));
+    print(&top_k(&[1, 1, 1, 2, 2, 3], 2));
+}
+
+// case: grid_bfs
+// The shortest path in a grid of open (.) and wall (#) cells, with a list used as a queue.
+// It panics when the rows have different lengths, so it keeps its `!`.
+fn shortest!(rows: &[&ascii]) -> Option<usize> {
+    var (height, width) = (rows.len(), rows.first()^.len());
+    mut grid = Grid[a'.'; height; width];
+    for (r, row) in rows.enumerate() {
+        for (c, letter) in row.enumerate() { grid[r, c] = letter; }
+    }
+    mut dist: Grid<Option<usize>> = Grid[None; height; width];
+    mut queue = Vec[(0, 0)];
+    dist[0, 0] = Some(0);
+    mut head = 0;
+    while var Some((r, c)) = queue.get(head) {
+        head += 1;
+        var here = dist[r, c].unwrap!();
+        for (nr, nc) in grid.neighbors(r, c) {
+            if grid[nr, nc] == a'#' || dist[nr, nc] != None { continue; }
+            dist[nr, nc] = Some(here + 1);
+            queue.push((nr, nc));
+        }
+    }
+    dist[height - 1, width - 1]
+}
+
+fn grid_bfs_case!() {
+    print(shortest!(&[a"..#", a".#.", a"..."]));
+    print(shortest!(&[a".#", a"#."]));
+}
+
+// case: window_and_set
+// Sliding window: the longest run of letters with no letter twice. And: does a list have a repeat?
+fn longest_unique(text: &ascii) -> usize {
+    mut last: Map<achar, usize> = Map();
+    mut start = 0;
+    mut best = 0;
+    for (i, c) in text.enumerate() {
+        if var Some(seen) = last.get(&c) {
+            if seen >= start { start = seen + 1; }
+        }
+        last.insert(c, i);
+        best = max(best, i + 1 - start);
+    }
+    best
+}
+
+fn has_repeat(nums: &[i32]) -> bool {
+    mut seen: Set<i32> = Set();
+    for x in nums {
+        if seen.has?(x) { return true; }
+        seen.insert(x);
+    }
+    false
+}
+
+fn window_and_set_case() {
+    print(longest_unique(a"abcabcbb"), longest_unique(a"bbbbb"), longest_unique(a"pwwkew"), longest_unique(a""));
+    print(has_repeat(&[1, 2, 3, 1]), has_repeat(&[1, 2, 3]));
+}
+
+// case: entry
+// `map.entry(key).or_insert(value)` gives the value to change, and adds `value` first when the key is missing.
+fn entry_case() {
+    mut counts: Map<str, i32> = Map();
+    for w in Vec["a", "b", "a", "a"] {
+        counts.entry(w).or_insert(0) += 1;
+    }
+    print(counts.get("a"), counts.get("b"), counts.get("c"));
+    mut groups: Map<i32, Vec<i32>> = Map();
+    for x in [1, 2, 3, 4, 5, 6] {
+        groups.entry(x % 2).or_insert(Vec[]).push(x);
+    }
+    print(groups.get(&0), groups.get(&1));
+    var slot = groups.entry(9).or_insert(Vec[7]);
+    slot.push(8);
+    print(groups.get(&9), groups.len());
+}
+
+// case: deque
+// `Deque`: push and pop at both ends (section 9).
+fn deque_case!() {
+    mut d: Deque<i32> = Deque();
+    d.push(2);
+    d.push(3);
+    d.push.first(1);
+    print(&d, d.len(), d.empty?());
+    print(d[0], d[2]);
+    print(d.pop(), d.pop.first(), &d);
+    for x in &d { print(x); }
+    print(d.map(fn(x) => x * 10).sum());
+    mut e: Deque<str> = Deque();
+    print(e.pop(), e.empty?());
+}
+
+// case: text_and_deque_more
+// More of step G: padding ascii, changing owned ascii, joining ascii, Deque like a list, ascii as str.
+fn grow(d: &mut Deque<i32>) {
+    d.push(9);
+}
+
+fn text_and_deque_more_case() {
+    var a = a"hi";
+    var r: &ascii = a.trim();
+    print(f"[{a:>5}][{r:<4}]");
+    mut code = a"ab";
+    code.push(a'c');
+    code.push(a"de");
+    code.reverse();
+    print(&code);
+    var parts = Vec[a"x", a"y"];
+    print(&parts.join(a"-"));
+    mut d: Deque<i32> = Deque();
+    d.push(3);
+    d.push(1);
+    d.push(2);
+    grow(&mut d);
+    print(d.first(), d.last(), d.max(), d.min());
+    for (i, x) in d.enumerate() { print(i, x, end: " "); }
+    print("");
+    var word = a"abc" as str;
+    print(&word, word.len());
+}
+
+// case: grid_neighbors
+// `grid[r, c]` needs no `!` for positions that come from `grid.neighbors` (section 8).
+fn around(g: &Grid<i32>, r: usize, c: usize) -> i32 {
+    mut total = 0;
+    for (nr, nc) in g.neighbors(r, c) {
+        total += g[nr, nc];
+    }
+    for (nr, nc) in g.neighbors.diagonal(r, c) {
+        total += g[nr, nc];
+    }
+    total
+}
+
+fn grid_neighbors_case() {
+    mut g = Grid[1; 3; 3];
+    print(around(&g, 1, 1), around(&g, 0, 0));
+}
+
+// case: grid_get_mut
+// `get.&mut` on a `Grid` gives an `Option<&mut T>`.
+fn grid_get_mut_case() {
+    mut g = Grid[0; 2; 3];
+    if var Some(cell) = g.get.&mut(1, 2) { cell += 5; }
+    if var Some(_) = g.get.&mut(2, 0) { print("in"); } else { print("out"); }
+    print(g.get(1, 2));
+    var Some(corner) = g.get.&mut(0, 0) else { return; };
+    *corner = 7;
+    print(g.get(0, 0));
+}
+
+// case: entry_default
+// `or_default` works for every type that has `Default`, also a class of the program.
+cat entry_default {
+    class Score impl Default { n: i32; fn default() => Score(7); }
+    fn empty_list() -> Vec<i32> { print("made"); Vec[] }
+    pub fn run!() {
+        mut scores: Map<i32, Score> = Map();
+        scores.entry(1).or_default().n += 1;
+        scores.entry(1).or_default().n += 1;
+        print(scores[1].n);
+        mut sorted: SortedMap<str, Vec<i32>> = SortedMap();
+        sorted.entry("a").or_default().push(3);
+        sorted.entry("a").and_modify(fn(list) => list.push(4)).or_default();
+        sorted.entry("b").and_modify(fn(list) => list.push(5)).or_default();
+        print(&sorted["a"], sorted["b"].len());
+        sorted.entry("a").or_insert_with(empty_list).push(6);
+        print(sorted["a"].len());
+        mut maybe: Map<str, Option<i32>> = Map();
+        print(maybe.entry("x").or_default().none?());
+    }
+}
+
+fn main!() {
+    sorted_set_basics_case();
+    sorted_by_order_case();
+    sorted_forms_case();
+    std_class_defaults_case();
+    hash_maps_case();
+    grid_bfs_case!();
+    window_and_set_case();
+    entry_case();
+    deque_case!();
+    text_and_deque_more_case();
+    grid_neighbors_case();
+    grid_get_mut_case();
+    entry_default.run!();
+}

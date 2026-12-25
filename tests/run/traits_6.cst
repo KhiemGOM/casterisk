@@ -1,0 +1,113 @@
+// Traits. Each case prints its own lines, in the order of `main`.
+
+// case: trait_arguments_on_list
+// A trait with type arguments on a built-in type with type arguments. The arguments may name those of the block.
+trait Holds<X> { fn held(&self) -> X; fn again(&self) -> X => self.held(); }
+trait Named { fn name(&self) -> str; }
+i32 impl Named { fn name(&self) -> str => "int"; }
+Vec<T> impl Holds<usize> { fn held(&self) -> usize => self.len(); }
+Option<T impl Copy> impl Holds<Vec<T>> {
+    fn held(&self) -> Vec<T> {
+        match self { var Some(v) => Vec[v], None => Vec[] }
+    }
+}
+fn ask<X, H impl Holds<X>>(h: &H) -> X => h.held();
+fn ask_any(h: &any Holds<usize>) -> usize => h.held();
+fn trait_arguments_on_list_case() {
+    var xs = [1, 2, 3];
+    var v = Vec["a", "b"];
+    var o: Option<i32> = Some(7);
+    var n: usize = ask(&xs);
+    var got: Vec<i32> = ask(&o);
+    print(xs.held(), v.held(), v.again(), n, ask_any(&v), ask_any(&xs), &o.held(), &got);
+}
+
+// case: methods_that_keep
+// A method keeps a value when its signature says so: `&mut self`, and an argument of the item type (docs/core_sig_plan.md, C27).
+class Jobs {
+    all: Vec<fn() -> i32>;
+    last: Option<fn() -> i32>;
+    pub fn fill(&mut self, f: fn() -> i32) { .all.resize(2, f); }
+    pub fn swap(&mut self, f: fn() -> i32) { .last.replace(f); }
+    pub fn run(&self) -> i32 { mut n = 0; for f in &self.all { n += f(); } n }
+}
+class Words {
+    all: Vec<&str>;
+    pub fn fill(&mut self, w: &str from .all) { .all.resize(3, w); }
+}
+class Shelf<T> {
+    items: Vec<T>;
+    pub fn store(&mut self, item: T) { .items.push(item); }
+}
+class Board {
+    shelf: Shelf<fn() -> i32>;
+    pub fn add(&mut self, f: fn() -> i32) { .shelf.store(f); }
+}
+// These change no length, so the index stays safe.
+fn total(items: &mut Vec<i32>) -> i32 {
+    mut sum = 0;
+    for i in 0..items.len() {
+        items.reverse();
+        items.sort();
+        items.rotate(1);
+        sum += items[i];
+    }
+    sum
+}
+fn methods_that_keep_case() {
+    mut jobs = Jobs(Vec[], None);
+    var k = 5;
+    jobs.fill(fn(; k) => k + 1);
+    jobs.swap(fn() => 3);
+    print(jobs.run(), jobs.last.some?());
+    mut words = Words(Vec[]);
+    words.fill("ab");
+    print(words.all.len());
+    mut board = Board(Shelf(Vec[]));
+    board.add(fn(; k) => k * 2);
+    for f in &board.shelf.items { print(f()); }
+    mut list = Vec[3, 1, 2];
+    print(total(&mut list));
+}
+
+// case: class_name_everywhere
+// `class_name()` for a `struct`, a union and an `enum` too: they take the trait `ClassName` as a class does.
+struct Point { x: i32; y: i32; }
+struct Pair<A, B> { a: A; b: B; }
+union Shape { Circle(f64), Square(side: f64), Empty }
+union Maybe<T> { Yes(T), No }
+enum Color { Red, Green }
+cat zoo {
+    pub struct Cage { n: i32; }
+    pub enum Kind { Cat, Dog }
+}
+trait Labelled { fn class_name(&self) -> str; }
+struct Mine { n: i32; }
+Mine impl Labelled { fn class_name(&self) -> str => "my own"; }
+struct Asked { n: i32; }
+Asked impl ClassName { fn class_name(&self) -> str => "asked"; }
+struct Field { class_name: i32; }
+
+fn show(x: &impl ClassName) -> str => x.class_name();
+fn named<T impl ClassName>(x: &T) -> str => f"<{x.class_name()}>";
+class Holder { pub at: Point; }
+
+fn class_name_everywhere_case() {
+    var point = Point(1, 2);
+    print(point.class_name(), Pair(1, "a").class_name());
+    var shape = Shape.Circle(1.0);
+    print(shape.class_name(), Shape.Empty.class_name(), Maybe.Yes(3).class_name());
+    print(Color.Red.class_name(), zoo.Cage(1).class_name(), zoo.Kind.Dog.class_name());
+    print(Mine(1).class_name(), Asked(1).class_name());
+    print(show(&point), named(&shape), named(&Color.Green), show(&Pair(1, 2)));
+    var things: Vec<Box<any ClassName>> = [Box(Point(1, 2)), Box(Color.Red), Box(Holder(point))];
+    for thing in &things { print(thing.class_name()); }
+    print(Field(4).class_name);
+    print(Holder(point).at.class_name());
+}
+
+fn main() {
+    trait_arguments_on_list_case();
+    methods_that_keep_case();
+    class_name_everywhere_case();
+}

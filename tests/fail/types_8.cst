@@ -1,0 +1,264 @@
+// Mistakes of the kind "types". Every marked line is an error, and no other line is.
+import std.iter.*;
+import std.random.*;
+
+// case: sa_shared_any_wrong
+trait Speaker { fn speak(&self) -> str; }
+class Rock { kg: i32; }
+class Bird impl Speaker { fn speak(&self) -> str => "tweet"; }
+fn one() { var s: Shared<any Speaker> = Shared(Rock { kg: 2 }); }    //~ type-mismatch
+fn two() { var v: Vec<any Speaker> = Vec[]; }                       //~ wrong-kind
+fn case_sa_shared_any_wrong() { one(); two(); }
+
+// case: sv_sources_wrong
+// What the lines of std for `Shared`, `std.iter`, the value functions and an `Rng` refuse (Plan C22).
+
+class Plain { x: i32; }
+
+fn case_1() {
+    var s = Shared(1, 2);    //~ wrong-argument-count
+}
+fn case_2() {
+    var s = Shared!(1);    //~ wrong-mark
+}
+fn case_3() {
+    var s = Shared(1);
+    s.frob();    //~ no-method
+}
+fn case_4() {
+    var s = Shared(1);
+    print(s.look());
+    s.share!();    //~ wrong-mark
+}
+fn case_5() {
+    var w: Weak<str> = Shared(1).weak();    //~ type-mismatch
+}
+fn case_6() {
+    mut p = Plain(1);
+    var q = take(&mut p);    //~ missing-trait
+}
+fn case_7() {
+    mut n = 1;
+    var old = replace(&mut n, "x");    //~ type-mismatch
+}
+fn case_8() {
+    var n = 1;
+    var old = take(n);    //~ type-mismatch
+}
+fn case_9() {
+    for x in repeat(Plain(1)).take(2) { }    //~ missing-trait
+}
+fn case_10() {
+    for x in from_fn(fn() => 5).take(2) { }    //~ type-mismatch
+}
+fn case_11() {
+    mut r = Rng(1);
+    var x = r.int(0.5..1.5);    //~ missing-trait
+}
+fn case_12() {
+    mut r = Rng(1);
+    var x = r.pick(5);    //~ type-mismatch
+}
+fn case_13() {
+    mut r = Rng(1);
+    var x = r.pick.weighted(&[1, 2], &["a", "b"]);    //~ missing-trait
+}
+fn case_14() {
+    var r = Rng(1);
+    print(r.int(1..5));    //~ not-mutable
+}
+fn case_15() {
+    var x = todo("later");    //~ missing-mark
+}
+
+
+// case: t_wrong_signature
+trait Drawable {
+    fn draw(&self) -> str;
+}
+
+class Circle impl Drawable {
+    fn draw(&self) -> i32 => 1;    //~ type-mismatch
+}
+
+fn case_t_wrong_signature() { }
+
+// case: t_unknown_trait
+trait Drawable2 {
+    fn draw(&self) -> str;
+}
+
+class Circle2 impl Drawabel {    //~ unknown-name
+    r: f64;
+}
+
+fn case_t_unknown_trait() { }
+
+// case: t_impl_extra_method
+trait Drawable3 {
+    fn draw(&self) -> str;
+}
+
+i32 impl Drawable3 {
+    fn draw(&self) -> str => f"n";
+    fn other(&self) -> i32 => 1;    //~ wrong-kind
+}
+
+fn case_t_impl_extra_method() { }
+
+// case: t_impl_own_class
+trait Drawable4 {
+    fn draw(&self) -> str;
+}
+
+class Circle3 {
+    r: f64;
+}
+
+Circle3 impl Drawable4 {    //~ wrong-kind
+    fn draw(&self) -> str => f"c";
+}
+
+fn case_t_impl_own_class() { }
+
+// case: t_not_a_trait
+class Circle4 {
+    r: f64;
+}
+
+class Ring impl Circle4 {    //~ wrong-kind
+    r: f64;
+}
+
+fn case_t_not_a_trait() { }
+
+// case: t_mark_not_needed
+trait Drawable5 {
+    fn draw(&self) -> str;
+}
+
+class Circle5 impl Drawable5! {    //~ wrong-mark
+    fn draw(&self) -> str => f"c";
+}
+
+fn case_t_mark_not_needed() { }
+
+
+// case: ta_trait_arguments_in_block_wrong
+// A trait with type arguments in a block: the arguments are counted, and they decide what the methods give.
+trait Holder<T> {
+    fn held(&self) -> T;
+}
+struct Point { x: i32; y: i32; }
+struct Size { w: i32; }
+union Shape { Circle(i32), Dot }
+Point impl Holder { fn held(&self) -> i32 => self.x; }  //~ wrong-argument-count
+Size impl Holder<str> {
+    fn held(&self) -> i32 => self.w;  //~ type-mismatch
+}
+Shape impl Holder<i32> { fn held(&self) -> i32 => 1; }
+struct Label { text: str; }
+Label impl Holder<&str> { fn held(&self) -> &str => &self.text; }  //~ not-supported
+class Kept impl Holder<&str> {  //~ not-supported
+    text: str;
+    fn held(&self) -> &str => &self.text;
+}
+fn held_text(h: &any Holder<str>) -> str => h.held();
+fn held_of<H impl Holder<str>>(h: &H) -> str => h.held();
+fn by_any() -> str {
+    held_text(&Shape.Dot)  //~ type-mismatch
+}
+fn by_bound() -> str {
+    held_of(&Shape.Dot)  //~ missing-trait
+}
+fn case_ta_trait_arguments_in_block_wrong() {
+    print(by_any(), by_bound());
+}
+
+// case: tl_text_lines_wrong
+// A wrong call of a text method. The methods are lines of std text, and a name may have several lines.
+fn case_tl_text_lines_wrong() {
+    var t = "abc";
+    print(t.trim("a"));   //~ type-mismatch
+    print(t.trim('a', 'b'));   //~ wrong-argument-count
+    print(t.has?(5));   //~ type-mismatch
+    print(t.digit());   //~ not-supported
+    print('a'.trim());   //~ no-method
+    print('a'.digit(radix: 3));   //~ unknown-name
+    print(t.has?!("a"));   //~ wrong-mark
+    t.push("d");   //~ not-mutable
+    mut n = t.clone();
+    n.push(5);   //~ no-match
+}
+
+// case: tn_two_traits_wrong
+// Two traits with one method name, used wrongly (docs/core_sig_plan.md, C26).
+trait Reads { fn mark(&self, n: i32) -> i32; }
+trait Changes { fn mark(&mut self, text: &str); }
+class Pen impl Changes, Reads {
+    used: i32;
+    pub fn mark(&self, n: i32) -> i32 => n;
+    pub fn mark(&mut self, text: &str) { }
+}
+class Half impl Changes, Reads {
+    pub fn mark(&self, n: i32) -> i32 => n;    //~ type-mismatch
+}
+fn a() { mut p = Pen(1); p.mark(true); }    //~ no-match
+
+
+// case: tp_parent_arguments_wrong
+// A trait that builds on a trait with type arguments: the arguments are counted and checked.
+trait Holder2<T> { fn get(&self) -> T; }
+trait Named { fn name(&self) -> str; }
+trait NamedHolder<T> impl Holder2<T>, Named { }
+trait Bad<T> impl Holder2 { }    //~ wrong-argument-count
+class OnlyNamed impl Named {
+    fn OnlyNamed() => default;
+    fn name(&self) -> str => "n";
+}
+class Wrong impl NamedHolder<i32> {
+    fn Wrong() => default;
+    fn get(&self) -> str => "no";    //~ type-mismatch
+    fn name(&self) -> str => "w";
+}
+fn a2<H impl NamedHolder<i32>>(h: &H) -> i32 => h.get();
+fn g<H impl NamedHolder<i32>>(h: &H) -> str => h.get();    //~ type-mismatch
+fn case_tp_parent_arguments_wrong() {
+    print(a2(&OnlyNamed()));    //~ missing-trait
+}
+
+// case: vec_fill_needs_clone
+// A repeated value is cloned, so a type argument must say `impl Clone`.
+fn rep<T>(x: T, n: usize) -> Vec<T> {
+    return Vec[x; n];    //~ missing-trait
+}
+
+fn case_vec_fill_needs_clone() {
+    print(rep(1, 3).len());
+}
+
+// case: vec_block_user_code
+// Only std text may add methods to `Vec`. This is user code.
+Vec<T> {
+    pub fn second(&self) -> Option<&T> => self.get(1);    //~ not-supported
+}
+
+fn case_vec_block_user_code() { }
+
+// case: vec_elements_differ
+fn case_vec_elements_differ() {
+    var items = Vec[1, true];    //~ type-mismatch
+}
+
+// case: vec_fill_count_not_usize
+fn case_vec_fill_count_not_usize() {
+    var n: i32 = 2;
+    var items = Vec[0; n];    //~ type-mismatch
+}
+
+// case: vec_unknown
+fn case_vec_unknown() {
+    var items = Vec[];    //~ type-unknown
+}
+
+fn main() { }

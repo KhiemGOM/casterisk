@@ -1,0 +1,134 @@
+// Mistakes of the kind "names". Every marked line is an error, and no other line is.
+
+// case: double_var
+fn case_double_var() {
+    var pair = (1, 2);
+    var (a, var b) = pair;    //~ already-var
+}
+
+// case: vt_var_inside
+fn case_vt_var_inside() {
+    var t = (1, 2);
+    match t {
+        var (var a, b) => print(a + b), //~ already-var
+    }
+}
+
+
+// case: ga_same_parameter
+(T, T) syn Pair<T, T>;  //~ name-taken
+
+fn case_ga_same_parameter() { }
+
+// case: gm_method_same_name
+class Pile<T impl Copy> {
+    items: Vec<T>;
+
+    fn Pile(items: Vec<T>) => default;
+    fn bad<T impl Copy>(&self, x: T) -> T => x;  //~ name-taken
+}
+
+fn case_gm_method_same_name() { }
+
+// case: r_alias_name_taken
+const A = 1;
+const B = 2;
+A syn B;    //~ name-taken
+
+fn case_r_alias_name_taken() {
+    print(A);
+}
+
+
+// case: pc_literal_outside
+// `Wallet { cents: 5 }` fills the stored value directly, so only the class's own cat may write it. Privacy is by the
+// cat that holds the class, so the class is inside cat zoo and main is outside.
+cat zoo {
+    pub class Wallet {
+        pub;
+
+        cat cents: i32 { fn get => cents; fn set(value) => cents = value; }
+    }
+}
+
+fn case_pc_literal_outside() {
+    var w = zoo.Wallet { cents: 5 };    //~ not-visible
+}
+
+// case: pi_private_from_child
+// A property with nothing written is private to its cat, so a child in another cat cannot read it: the same error as for a method.
+cat zoo2 {
+    pub open class Animal {
+        cat secret: i32 { fn get => default; fn set => default; }
+
+        pub;
+
+        fn Animal() => default;
+    }
+}
+
+class Dog inher zoo2.Animal {
+    pub fn Dog() => Dog { zoo2.Animal()... };
+
+    pub fn peek(&self) -> i32 => .secret;    //~ not-visible
+}
+
+fn case_pi_private_from_child() { }
+
+// case: q_private_variant
+cat fn grow {
+    fn hidden(@x: i32) -> i32 => x;
+}
+
+fn case_q_private_variant() {
+    print(4.grow.hidden());    //~ not-visible
+}
+
+// case: type_constructor_still_private
+cat game {
+    class Boss {
+        hp: i32 = 10;
+        fn Boss() => default;
+    }
+}
+fn case_type_constructor_still_private() {
+    var b = game.Boss();    //~ not-visible
+}
+
+// case: type_field_still_private
+cat game2 {
+    class Boss {
+        secret: i32 = 10;
+        pub fn Boss() => default;
+    }
+    pub fn make() -> Boss => Boss();
+}
+fn case_type_field_still_private() {
+    var b = game2.make();
+    print(b.secret);    //~ not-visible
+}
+
+// case: type_with_a_primitive_name
+Vec<u8> syn char;    //~ name-taken
+class i32 { pub x: i32; }    //~ name-taken
+struct str { a: bool; }    //~ name-taken
+union bool { Yes, No }    //~ name-taken
+trait f64 { fn go(&self) -> i32; }    //~ name-taken
+fn case_type_with_a_primitive_name<u16>(x: u16) { }    //~ syntax
+
+// case: name_of_a_built_in_case
+fn Ok(a: i32) -> i32 => a;    //~ name-taken
+class None { pub x: i32; }    //~ name-taken
+cat Some { pub fn go() { } }    //~ name-taken
+const Err = 4;    //~ name-taken
+fn case_name_of_a_built_in_case() { }
+
+// case: own_trait_is_not_the_one_of_std
+// `sorted` and `sum` ask for the traits of std. A trait of the program with such a name is another one.
+trait Zero { fn zero() -> Self; }
+class Coin2 impl Zero impl Copy { pub n: i32; fn zero() -> Coin2 => Coin2(0); fn +(&self, other: &Coin2) -> Coin2 => Coin2(.n + other.n); }
+fn case_own_trait_is_not_the_one_of_std() {
+    print([Coin2(1), Coin2(2)].sum().n);    //~ missing-trait
+}
+
+fn main() { }

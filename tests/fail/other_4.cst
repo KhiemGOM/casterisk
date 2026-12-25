@@ -1,0 +1,155 @@
+// Mistakes of the kind "other". Every marked line is an error, and no other line is.
+
+// case: r_type_cycle
+Vec<B> syn A;    //~ cycle
+Vec<A> syn B;
+
+fn case_r_type_cycle() {
+    print(1);
+}
+
+// case: calls_outside_mut_fn
+fn each(items: &[i32], visit: mut fn(i32)) {
+    for x in items { visit(x); }
+}
+
+fn run(visit: mut fn(i32)) {
+    each(&[1], fn(x) => visit(x));    //~ needs-mut-fn
+}
+
+fn case_calls_outside_mut_fn() {
+    run(fn(x) => print(x));
+}
+
+// case: negate_unsigned
+fn case_negate_unsigned() {
+    var count: usize = 3;
+    print(-count);    //~ negate-unsigned
+}
+
+// case: no_such_field
+fn case_no_such_field() {
+    var pair = (1, 2);
+    print(pair.2);    //~ no-field
+}
+
+// case: tuple_not_mutable
+fn case_tuple_not_mutable() {
+    var p = (1, 2);
+    p.0 = 5;    //~ not-mutable
+}
+
+// case: star_only_on_left
+fn case_star_only_on_left() {
+    mut v = Vec[f"a"];
+    if var Some(x) = v.first.&mut() {
+        var y = *x;    //~ not-owned
+    }
+}
+
+// case: conv_as_twice
+class Color {
+    code: i32;
+
+    fn as<Color>(@code: i32) -> Color => Color(code);
+    fn as<Color>(@other: i32) -> Color => Color(1);    //~ overlap
+}
+
+fn case_conv_as_twice() { }
+
+// case: question_needs_bool
+fn count?(x: i32) -> i32 => x;    //~ question-needs-bool
+
+fn case_question_needs_bool() { }
+
+// case: pn_no_set
+// A property with no set cannot be changed, also by name: p.age.set(5) is read-only.
+class Person {
+    pub;
+    cat age: i32 = 7 { fn get => age; }
+    fn Person() => default;
+}
+
+fn case_pn_no_set() {
+    mut p = Person();
+    p.age.set(5);    //~ read-only
+}
+
+// case: slice_needs_borrow
+fn show(items: [i32]) {    //~ slice-needs-borrow
+    print(1);
+}
+
+fn case_slice_needs_borrow() {
+    print(2);
+}
+
+
+// case: native_class_user_code
+// A program cannot write `native class` either.
+native class Mine<K> {    //~ native-not-allowed
+    pub fn len(&self) -> usize;
+}
+
+fn case_native_class_user_code() { }
+
+// case: native_user_code
+// `native` is for the std files only. A user cannot write it.
+native fn probe_add(a: i32, b: i32) -> i32;    //~ native-not-allowed
+
+fn case_native_user_code() {
+    print(probe_add(1, 2));
+}
+
+// case: native_user_code_no_body
+// A fn with no body is no way around it either: it is still a `native` word.
+native fn mine(a: i32) -> i32;    //~ native-not-allowed
+
+fn case_native_user_code_no_body() { }
+
+
+// case: caret_bit_operator
+fn case_caret_bit_operator() {
+    var x = 6 ^ 3;    //~ no-bit-operator
+    print(x);
+}
+
+// case: caret_on_number
+fn f(a: i32, b: i32) -> i32 {
+    a ^ -b    //~ no-bit-operator
+}
+
+fn case_caret_on_number() {
+    print(f(3, 1));
+}
+
+
+// case: move_fn
+fn keep(action: move fn(i32)) {    //~ syntax
+    action(1);
+}
+
+fn case_move_fn() {
+    keep(fn(x) => print(x));
+}
+
+// case: move_mut_lambda
+fn case_move_mut_lambda() {
+    var f = move mut fn(x: i32) => x;    //~ move-on-lambda
+    print(f(1));    //~ type-mismatch
+}
+
+// case: mut_move_lambda
+fn case_mut_move_lambda() {
+    var f = mut move fn(x: i32) => x;    //~ move-on-lambda
+    print(f(1));    //~ type-mismatch
+}
+
+// case: obc_delete_with_body
+class Count {
+    n: i32;
+
+    fn clone(&self) => delete { Count(1) }    //~ syntax
+}    //~ syntax
+
+fn main() { }

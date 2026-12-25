@@ -1,0 +1,489 @@
+// The structure traits of spec section 5, "Algebra", and what the number types have of them.
+// A block ends at an empty line. A block is put after the program when the program, or a block that is loaded already,
+// names something that the block declares (`src/stdc.rs`, `add_blocks`). A name that the program declares itself
+// stays the program's: that block is left out.
+
+trait Zero { fn zero() -> Self; }
+i8 impl Zero { fn zero() -> i8 => 0; }
+i16 impl Zero { fn zero() -> i16 => 0; }
+i32 impl Zero { fn zero() -> i32 => 0; }
+i64 impl Zero { fn zero() -> i64 => 0; }
+isize impl Zero { fn zero() -> isize => 0; }
+u8 impl Zero { fn zero() -> u8 => 0; }
+u16 impl Zero { fn zero() -> u16 => 0; }
+u32 impl Zero { fn zero() -> u32 => 0; }
+u64 impl Zero { fn zero() -> u64 => 0; }
+usize impl Zero { fn zero() -> usize => 0; }
+f32 impl Zero { fn zero() -> f32 => 0.0; }
+f64 impl Zero { fn zero() -> f64 => 0.0; }
+// `sum()` on a type with the traits.
+$Iter<&T impl Zero impl Add> {
+    pub const native fn sum(self) -> T;
+}
+$Iter<T impl Zero impl Add> {
+    pub const native fn sum(self) -> T;
+}
+
+trait One { fn one() -> Self; }
+i8 impl One { fn one() -> i8 => 1; }
+i16 impl One { fn one() -> i16 => 1; }
+i32 impl One { fn one() -> i32 => 1; }
+i64 impl One { fn one() -> i64 => 1; }
+isize impl One { fn one() -> isize => 1; }
+u8 impl One { fn one() -> u8 => 1; }
+u16 impl One { fn one() -> u16 => 1; }
+u32 impl One { fn one() -> u32 => 1; }
+u64 impl One { fn one() -> u64 => 1; }
+usize impl One { fn one() -> usize => 1; }
+f32 impl One { fn one() -> f32 => 1.0; }
+f64 impl One { fn one() -> f64 => 1.0; }
+// `product()` on a type with the traits.
+$Iter<&T impl One impl Mul> {
+    pub const native fn product(self) -> T;
+}
+$Iter<T impl One impl Mul> {
+    pub const native fn product(self) -> T;
+}
+
+// Every trait with an operator that never panics has the function of it too (section 5, "Every operator has a function"):
+// `fn add(&self, other: &Self) -> Option<Self> => Some(self + other);` (`checker/traits.rs`, `operator_defaults`). A type may write
+// its own, as the whole numbers do: `None` where the answer does not fit.
+trait Add { fn +(&self, other: &Self) -> Self; }
+i8 impl Add { fn +(&self, other: &i8) -> i8 => self + other; fn add(&self, other: &i8) -> Option<i8> => self.add(other); }
+i16 impl Add { fn +(&self, other: &i16) -> i16 => self + other; fn add(&self, other: &i16) -> Option<i16> => self.add(other); }
+i32 impl Add { fn +(&self, other: &i32) -> i32 => self + other; fn add(&self, other: &i32) -> Option<i32> => self.add(other); }
+i64 impl Add { fn +(&self, other: &i64) -> i64 => self + other; fn add(&self, other: &i64) -> Option<i64> => self.add(other); }
+isize impl Add { fn +(&self, other: &isize) -> isize => self + other; fn add(&self, other: &isize) -> Option<isize> => self.add(other); }
+u8 impl Add { fn +(&self, other: &u8) -> u8 => self + other; fn add(&self, other: &u8) -> Option<u8> => self.add(other); }
+u16 impl Add { fn +(&self, other: &u16) -> u16 => self + other; fn add(&self, other: &u16) -> Option<u16> => self.add(other); }
+u32 impl Add { fn +(&self, other: &u32) -> u32 => self + other; fn add(&self, other: &u32) -> Option<u32> => self.add(other); }
+u64 impl Add { fn +(&self, other: &u64) -> u64 => self + other; fn add(&self, other: &u64) -> Option<u64> => self.add(other); }
+usize impl Add { fn +(&self, other: &usize) -> usize => self + other; fn add(&self, other: &usize) -> Option<usize> => self.add(other); }
+f32 impl Add { fn +(&self, other: &f32) -> f32 => self + other; }
+f64 impl Add { fn +(&self, other: &f64) -> f64 => self + other; }
+
+trait Sub { fn -(&self, other: &Self) -> Self; }
+i8 impl Sub { fn -(&self, other: &i8) -> i8 => self - other; fn sub(&self, other: &i8) -> Option<i8> => self.sub(other); }
+i16 impl Sub { fn -(&self, other: &i16) -> i16 => self - other; fn sub(&self, other: &i16) -> Option<i16> => self.sub(other); }
+i32 impl Sub { fn -(&self, other: &i32) -> i32 => self - other; fn sub(&self, other: &i32) -> Option<i32> => self.sub(other); }
+i64 impl Sub { fn -(&self, other: &i64) -> i64 => self - other; fn sub(&self, other: &i64) -> Option<i64> => self.sub(other); }
+isize impl Sub { fn -(&self, other: &isize) -> isize => self - other; fn sub(&self, other: &isize) -> Option<isize> => self.sub(other); }
+u8 impl Sub { fn -(&self, other: &u8) -> u8 => self - other; fn sub(&self, other: &u8) -> Option<u8> => self.sub(other); }
+u16 impl Sub { fn -(&self, other: &u16) -> u16 => self - other; fn sub(&self, other: &u16) -> Option<u16> => self.sub(other); }
+u32 impl Sub { fn -(&self, other: &u32) -> u32 => self - other; fn sub(&self, other: &u32) -> Option<u32> => self.sub(other); }
+u64 impl Sub { fn -(&self, other: &u64) -> u64 => self - other; fn sub(&self, other: &u64) -> Option<u64> => self.sub(other); }
+usize impl Sub { fn -(&self, other: &usize) -> usize => self - other; fn sub(&self, other: &usize) -> Option<usize> => self.sub(other); }
+f32 impl Sub { fn -(&self, other: &f32) -> f32 => self - other; }
+f64 impl Sub { fn -(&self, other: &f64) -> f64 => self - other; }
+
+trait Mul { fn *(&self, other: &Self) -> Self; }
+i8 impl Mul { fn *(&self, other: &i8) -> i8 => self * other; fn mul(&self, other: &i8) -> Option<i8> => self.mul(other); }
+i16 impl Mul { fn *(&self, other: &i16) -> i16 => self * other; fn mul(&self, other: &i16) -> Option<i16> => self.mul(other); }
+i32 impl Mul { fn *(&self, other: &i32) -> i32 => self * other; fn mul(&self, other: &i32) -> Option<i32> => self.mul(other); }
+i64 impl Mul { fn *(&self, other: &i64) -> i64 => self * other; fn mul(&self, other: &i64) -> Option<i64> => self.mul(other); }
+isize impl Mul { fn *(&self, other: &isize) -> isize => self * other; fn mul(&self, other: &isize) -> Option<isize> => self.mul(other); }
+u8 impl Mul { fn *(&self, other: &u8) -> u8 => self * other; fn mul(&self, other: &u8) -> Option<u8> => self.mul(other); }
+u16 impl Mul { fn *(&self, other: &u16) -> u16 => self * other; fn mul(&self, other: &u16) -> Option<u16> => self.mul(other); }
+u32 impl Mul { fn *(&self, other: &u32) -> u32 => self * other; fn mul(&self, other: &u32) -> Option<u32> => self.mul(other); }
+u64 impl Mul { fn *(&self, other: &u64) -> u64 => self * other; fn mul(&self, other: &u64) -> Option<u64> => self.mul(other); }
+usize impl Mul { fn *(&self, other: &usize) -> usize => self * other; fn mul(&self, other: &usize) -> Option<usize> => self.mul(other); }
+f32 impl Mul { fn *(&self, other: &f32) -> f32 => self * other; }
+f64 impl Mul { fn *(&self, other: &f64) -> f64 => self * other; }
+
+trait Neg { fn -(&self) -> Self; }
+i8 impl Neg { fn -(&self) -> i8 => -self; fn neg(&self) -> Option<i8> => self.neg(); }
+i16 impl Neg { fn -(&self) -> i16 => -self; fn neg(&self) -> Option<i16> => self.neg(); }
+i32 impl Neg { fn -(&self) -> i32 => -self; fn neg(&self) -> Option<i32> => self.neg(); }
+i64 impl Neg { fn -(&self) -> i64 => -self; fn neg(&self) -> Option<i64> => self.neg(); }
+isize impl Neg { fn -(&self) -> isize => -self; fn neg(&self) -> Option<isize> => self.neg(); }
+f32 impl Neg { fn -(&self) -> f32 => -self; }
+f64 impl Neg { fn -(&self) -> f64 => -self; }
+
+// `/` of whole numbers can panic, so they have `Div!`. Decimals have `Div` without the mark.
+// Each of the two comes from the other, so a type writes one. A `/!` alone gives no `div`: that one never panics.
+trait Div {
+    fn /!(&self, other: &Self) -> Self => .div(other).unwrap!();
+    fn div(&self, other: &Self) -> Option<Self> => Some(self / other);
+}
+i8 impl Div! { fn /!(&self, other: &i8) -> i8 => self / other; fn div(&self, other: &i8) -> Option<i8> => self.div(other); }
+i16 impl Div! { fn /!(&self, other: &i16) -> i16 => self / other; fn div(&self, other: &i16) -> Option<i16> => self.div(other); }
+i32 impl Div! { fn /!(&self, other: &i32) -> i32 => self / other; fn div(&self, other: &i32) -> Option<i32> => self.div(other); }
+i64 impl Div! { fn /!(&self, other: &i64) -> i64 => self / other; fn div(&self, other: &i64) -> Option<i64> => self.div(other); }
+isize impl Div! { fn /!(&self, other: &isize) -> isize => self / other; fn div(&self, other: &isize) -> Option<isize> => self.div(other); }
+u8 impl Div! { fn /!(&self, other: &u8) -> u8 => self / other; fn div(&self, other: &u8) -> Option<u8> => self.div(other); }
+u16 impl Div! { fn /!(&self, other: &u16) -> u16 => self / other; fn div(&self, other: &u16) -> Option<u16> => self.div(other); }
+u32 impl Div! { fn /!(&self, other: &u32) -> u32 => self / other; fn div(&self, other: &u32) -> Option<u32> => self.div(other); }
+u64 impl Div! { fn /!(&self, other: &u64) -> u64 => self / other; fn div(&self, other: &u64) -> Option<u64> => self.div(other); }
+usize impl Div! { fn /!(&self, other: &usize) -> usize => self / other; fn div(&self, other: &usize) -> Option<usize> => self.div(other); }
+f32 impl Div { fn /(&self, other: &f32) -> f32 => self / other; }
+f64 impl Div { fn /(&self, other: &f64) -> f64 => self / other; }
+
+// `%` of whole numbers can panic, so they have `Rem!`. Decimals have `Rem` without the mark.
+trait Rem {
+    fn %!(&self, other: &Self) -> Self => .rem(other).unwrap!();
+    fn rem(&self, other: &Self) -> Option<Self> => Some(self % other);
+}
+i8 impl Rem! { fn %!(&self, other: &i8) -> i8 => self % other; fn rem(&self, other: &i8) -> Option<i8> => self.rem(other); }
+i16 impl Rem! { fn %!(&self, other: &i16) -> i16 => self % other; fn rem(&self, other: &i16) -> Option<i16> => self.rem(other); }
+i32 impl Rem! { fn %!(&self, other: &i32) -> i32 => self % other; fn rem(&self, other: &i32) -> Option<i32> => self.rem(other); }
+i64 impl Rem! { fn %!(&self, other: &i64) -> i64 => self % other; fn rem(&self, other: &i64) -> Option<i64> => self.rem(other); }
+isize impl Rem! { fn %!(&self, other: &isize) -> isize => self % other; fn rem(&self, other: &isize) -> Option<isize> => self.rem(other); }
+u8 impl Rem! { fn %!(&self, other: &u8) -> u8 => self % other; fn rem(&self, other: &u8) -> Option<u8> => self.rem(other); }
+u16 impl Rem! { fn %!(&self, other: &u16) -> u16 => self % other; fn rem(&self, other: &u16) -> Option<u16> => self.rem(other); }
+u32 impl Rem! { fn %!(&self, other: &u32) -> u32 => self % other; fn rem(&self, other: &u32) -> Option<u32> => self.rem(other); }
+u64 impl Rem! { fn %!(&self, other: &u64) -> u64 => self % other; fn rem(&self, other: &u64) -> Option<u64> => self.rem(other); }
+usize impl Rem! { fn %!(&self, other: &usize) -> usize => self % other; fn rem(&self, other: &usize) -> Option<usize> => self.rem(other); }
+f32 impl Rem { fn %(&self, other: &f32) -> f32 => self % other; }
+f64 impl Rem { fn %(&self, other: &f64) -> f64 => self % other; }
+
+// Whole numbers have no inverse, so they are not a `Field`.
+trait Inverse { fn inverse(&self) -> Option<Self>; }
+f32 impl Inverse { fn inverse(&self) -> Option<f32> { if self == 0.0 { return None; } Some(1.0 / self) } }
+f64 impl Inverse { fn inverse(&self) -> Option<f64> { if self == 0.0 { return None; } Some(1.0 / self) } }
+
+// Traits with a type argument.
+trait Dot<F> { fn dot(&self, other: &Self) -> F; }
+
+// `velocity * 2.0`. A number scales by its own type: it is the `*` that it has already.
+// A number has the `*` of `Mul`.
+// needs: Mul
+trait Scale<F> { fn *(&self, by: &F) -> Self; }
+i8 impl Scale<i8> { }
+i16 impl Scale<i16> { }
+i32 impl Scale<i32> { }
+i64 impl Scale<i64> { }
+isize impl Scale<isize> { }
+u8 impl Scale<u8> { }
+u16 impl Scale<u16> { }
+u32 impl Scale<u32> { }
+u64 impl Scale<u64> { }
+usize impl Scale<usize> { }
+f32 impl Scale<f32> { }
+f64 impl Scale<f64> { }
+
+trait Has<T> { fn has?(&self, item: &T) -> bool; }
+
+// A promise with no method. Every number makes it.
+trait MulComm { }
+i8 impl MulComm { }
+i16 impl MulComm { }
+i32 impl MulComm { }
+i64 impl MulComm { }
+isize impl MulComm { }
+u8 impl MulComm { }
+u16 impl MulComm { }
+u32 impl MulComm { }
+u64 impl MulComm { }
+usize impl MulComm { }
+f32 impl MulComm { }
+f64 impl MulComm { }
+
+// A decimal has `NoZeroDivisors` through `NonzeroInverse`, which builds on it.
+trait NoZeroDivisors { }
+i8 impl NoZeroDivisors { }
+i16 impl NoZeroDivisors { }
+i32 impl NoZeroDivisors { }
+i64 impl NoZeroDivisors { }
+isize impl NoZeroDivisors { }
+u8 impl NoZeroDivisors { }
+u16 impl NoZeroDivisors { }
+u32 impl NoZeroDivisors { }
+u64 impl NoZeroDivisors { }
+usize impl NoZeroDivisors { }
+f32 impl NonzeroInverse { }
+f64 impl NonzeroInverse { }
+
+// Every value except zero has an inverse.
+trait NonzeroInverse impl NoZeroDivisors, Inverse, Zero { }
+// `b.invertible?()` for such a type that has `==` too: nothing but zero has no inverse, so `inverse()` need not run.
+const fn invertible_nonzero?<T impl NonzeroInverse impl Equatable>(value: &T) -> bool => value != &T.zero();
+
+// The structures: each is a name for a list of traits. A `!` keeps the mark of that part.
+
+impl Add, Zero syn AddMonoid;
+
+impl Mul, One syn MulMonoid;
+
+impl AddMonoid, Sub syn Group;
+
+impl MulMonoid, Inverse syn MulGroup;
+
+impl AddMonoid, MulMonoid syn Semiring;
+
+impl Semiring, Sub syn Ring;
+
+impl Ring, MulComm, NoZeroDivisors syn Domain;
+
+// Every value but zero can divide.
+impl Domain, NonzeroInverse syn Field;
+
+impl Domain, Div!, Rem! syn Euclidean;
+
+impl Group, Scale<F> syn Module<F>;
+
+// The same, when `F` can divide.
+impl Module<F impl Field> syn VecSpace<F>;
+
+impl VecSpace<F>, Dot<F> syn InnerSpace<F>;
+
+// The library functions and classes of spec section 5, "Algebra".
+
+// `prime?(p)`: the divisor `d` starts at 2 and only grows, so the `%` cannot panic.
+const fn prime?(n: i64) -> bool {
+    if n < 2 { return false; }
+    mut d = 2;
+    while d * d <= n {
+        // d starts at 2 and only grows, so it is never 0
+        var rest = trust { n % d };
+        if rest == 0 { return false; }
+        d += 1;
+    }
+    true
+}
+
+// `gcd` and `lcm` for every whole number type. A signed number is worked out as its size without a sign.
+const fn gcd(a: u8, b: u8) -> u8 {
+    mut x = a;
+    mut y = b;
+    while y != 0 {
+        var rest = x % y;
+        x = y;
+        y = rest;
+    }
+    x
+}
+const fn lcm(a: u8, b: u8) -> u8 {
+    if a == 0 || b == 0 { return 0; }
+    var g = gcd(a, b);
+    trust { a / g * b }
+}
+const fn gcd(a: u16, b: u16) -> u16 {
+    mut x = a;
+    mut y = b;
+    while y != 0 {
+        var rest = x % y;
+        x = y;
+        y = rest;
+    }
+    x
+}
+const fn lcm(a: u16, b: u16) -> u16 {
+    if a == 0 || b == 0 { return 0; }
+    var g = gcd(a, b);
+    trust { a / g * b }
+}
+const fn gcd(a: u32, b: u32) -> u32 {
+    mut x = a;
+    mut y = b;
+    while y != 0 {
+        var rest = x % y;
+        x = y;
+        y = rest;
+    }
+    x
+}
+const fn lcm(a: u32, b: u32) -> u32 {
+    if a == 0 || b == 0 { return 0; }
+    var g = gcd(a, b);
+    trust { a / g * b }
+}
+const fn gcd(a: u64, b: u64) -> u64 {
+    mut x = a;
+    mut y = b;
+    while y != 0 {
+        var rest = x % y;
+        x = y;
+        y = rest;
+    }
+    x
+}
+const fn lcm(a: u64, b: u64) -> u64 {
+    if a == 0 || b == 0 { return 0; }
+    var g = gcd(a, b);
+    trust { a / g * b }
+}
+const fn gcd(a: usize, b: usize) -> usize {
+    mut x = a;
+    mut y = b;
+    while y != 0 {
+        var rest = x % y;
+        x = y;
+        y = rest;
+    }
+    x
+}
+const fn lcm(a: usize, b: usize) -> usize {
+    if a == 0 || b == 0 { return 0; }
+    var g = gcd(a, b);
+    trust { a / g * b }
+}
+const fn gcd(a: i8, b: i8) -> i8 => gcd(a.abs.diff(0), b.abs.diff(0)) as i8;
+const fn lcm(a: i8, b: i8) -> i8 => lcm(a.abs.diff(0), b.abs.diff(0)) as i8;
+const fn gcd(a: i16, b: i16) -> i16 => gcd(a.abs.diff(0), b.abs.diff(0)) as i16;
+const fn lcm(a: i16, b: i16) -> i16 => lcm(a.abs.diff(0), b.abs.diff(0)) as i16;
+const fn gcd(a: i32, b: i32) -> i32 => gcd(a.abs.diff(0), b.abs.diff(0)) as i32;
+const fn lcm(a: i32, b: i32) -> i32 => lcm(a.abs.diff(0), b.abs.diff(0)) as i32;
+const fn gcd(a: i64, b: i64) -> i64 => gcd(a.abs.diff(0), b.abs.diff(0)) as i64;
+const fn lcm(a: i64, b: i64) -> i64 => lcm(a.abs.diff(0), b.abs.diff(0)) as i64;
+const fn gcd(a: isize, b: isize) -> isize => gcd(a.abs.diff(0), b.abs.diff(0)) as isize;
+const fn lcm(a: isize, b: isize) -> isize => lcm(a.abs.diff(0), b.abs.diff(0)) as isize;
+
+// The value at `t` between `a` and `b`: `a` at 0, `b` at 1.
+const fn lerp<F impl Field, V impl VecSpace<F>>(a: V, b: V, t: F) -> V => a + (b - a) * t;
+
+// The sum divided by how many there are. `None` for an empty list, and where that number has no inverse.
+const fn mean<F impl Field, V impl VecSpace<F>>(values: &[V]) -> Option<V> {
+    mut total = V.zero();
+    mut count = F.zero();
+    for value in values {
+        total = total + value;
+        count = count + F.one();
+    }
+    if var Some(part) = count.inverse() { return Some(total * part); }
+    None
+}
+// Decimals divide once, so 49 ones have the mean 1. The way above rounds twice.
+over fn mean(values: &[f64]) -> Option<f64> {
+    if values.empty?() { return None; }
+    mut total = 0.0;
+    for value in values { total += value; }
+    Some(total / values.len() as f64)
+}
+over fn mean(values: &[f32]) -> Option<f32> {
+    if values.empty?() { return None; }
+    mut total = 0.0;
+    for value in values { total += value; }
+    Some(total / values.len() as f32)
+}
+
+// `x.power(n)` by squaring, for a type with `*` and `one()`. A number has its own `power`, so this block is
+// loaded only when the compiler asks for it.
+// on request
+const fn power<T impl MulMonoid>(@base: T, exponent: u64) -> T {
+    mut result = T.one();
+    mut square = base;
+    mut left = exponent;
+    while left > 0 {
+        if left % 2 == 1 { result = result * square; }
+        square = square * square;
+        left = left / 2;
+    }
+    result
+}
+
+// `items.sum.prefix()` is `sum_prefix(items)`.
+// on request
+const fn sum_prefix<T impl Add impl Zero impl Copy>(items: &[T]) -> Vec<T> {
+    mut out: Vec<T> = Vec[];
+    mut total = T.zero();
+    out.push(total);
+    for item in items {
+        total = total + item;
+        out.push(total);
+    }
+    out
+}
+
+// `determinant(rows)` of a square matrix over a `Field`. A shape that is not square gives zero.
+const fn determinant<F impl Field impl Copy impl Equatable>(rows: &[Vec<F>]) -> F {
+    trust {
+    var n = rows.len();
+    for row in rows { if row.len() != n { return F.zero(); } }
+    mut m: Vec<Vec<F>> = Vec[];
+    for row in rows { m.push(row.clone()); }
+    mut det = F.one();
+    for c in 0..n {
+        mut pivot = c;
+        while pivot < n && m[pivot][c] == F.zero() { pivot += 1; }
+        if pivot == n { return F.zero(); }
+        if pivot != c {
+            m.swap(pivot, c);
+            det = F.zero() - det;
+        }
+        var p = m[c][c];
+        det = det * p;
+        for r in (c + 1)..n {
+            var factor = m[r][c] / p;
+            for k in c..n {
+                var sub = factor * m[c][k];
+                m[r][k] = m[r][k] - sub;
+            }
+        }
+    }
+    det
+    }
+}
+
+// `solve(rows)` over a `Field`.
+const fn solve<F impl Field impl Copy impl Equatable>(rows: &[Vec<F>]) -> Option<Vec<F>> {
+    var n = rows.len();
+    for row in rows { if row.len() != n + 1 { return None; } }
+    trust {
+        mut m: Vec<Vec<F>> = Vec[];
+        for row in rows { m.push(row.clone()); }
+        for c in 0..n {
+            mut pivot = c;
+            while pivot < n && m[pivot][c] == F.zero() { pivot += 1; }
+            if pivot == n { return None; }
+            m.swap(pivot, c);
+            var p = m[c][c];
+            for k in c..(n + 1) { m[c][k] = m[c][k] / p; }
+            for r in 0..n {
+                if r == c { continue; }
+                var factor = m[r][c];
+                for k in c..(n + 1) {
+                    var sub = factor * m[c][k];
+                    m[r][k] = m[r][k] - sub;
+                }
+            }
+        }
+        mut answer: Vec<F> = Vec[];
+        for r in 0..n { answer.push(m[r][n]); }
+        Some(answer)
+    }
+}
+
+// `Fraction<T>`.
+class Fraction<T impl Euclidean impl Copy impl Equatable impl Comparable impl As<str>> impl Copy, Zero, One, Inverse, MulComm, NonzeroInverse {
+    top: T;
+    bottom: T;
+    pub const fn Fraction(top: T, bottom: T) -> Option<Fraction<T>> {
+        if bottom == T.zero() { return None; }
+        Some(reduced(top, bottom))
+    }
+    const fn reduced(top: T, bottom: T) -> Fraction<T> {
+        mut a = top;
+        mut b = bottom;
+        if b < T.zero() { a = T.zero() - a; b = T.zero() - b; }
+        mut x = if a < T.zero() { T.zero() - a } else { a };
+        mut y = b;
+        trust {
+            while y != T.zero() {
+                var rest = x % y;
+                x = y;
+                y = rest;
+            }
+            Fraction { top: a / x, bottom: b / x }
+        }
+    }
+    const fn zero() => reduced(T.zero(), T.one());
+    const fn one() => reduced(T.one(), T.one());
+    const fn +(&self, other: &Self) -> Self => reduced(.top * other.bottom + other.top * .bottom, .bottom * other.bottom);
+    const fn -(&self, other: &Self) -> Self => reduced(.top * other.bottom - other.top * .bottom, .bottom * other.bottom);
+    const fn *(&self, other: &Self) -> Self => reduced(.top * other.top, .bottom * other.bottom);
+    const fn inverse(&self) -> Option<Self> {
+        if .top == T.zero() { return None; }
+        Some(reduced(.bottom, .top))
+    }
+    const fn ==(&self, other: &Self) -> bool => .top * other.bottom == other.top * .bottom;
+    const fn <(&self, other: &Self) -> bool => .top * other.bottom < other.top * .bottom;
+    const fn as<str>(&self) -> str => if .bottom == T.one() { f"{.top}" } else { f"{.top}/{.bottom}" };
+}
+
+// `Reverse(x)`: the order of `x` the other way, for a sort key.
+class Reverse<T impl Comparable> {
+    pub value: T;
+    pub const fn Reverse(value: T) => Reverse { value };
+    pub const fn <(&self, other: &Reverse<T>) -> bool => other.value < .value;
+    pub const fn ==(&self, other: &Reverse<T>) -> bool => .value == other.value;
+}

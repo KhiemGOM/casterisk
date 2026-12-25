@@ -1,0 +1,8 @@
+class Heap {
+    pub n: i32;
+    fn size(&self) -> i32 => .n;
+}
+fn main() {
+    var h = Heap(4);
+    print(h.size());
+}

@@ -1,0 +1,393 @@
+// Mistakes of the kind "traits". Every marked line is an error, and no other line is.
+import std.thread.*;
+
+// case: lib_thread_borrows
+// A thread may outlive the function, so its lambda must own what it uses: list it after ; (LB14a).
+fn case_lib_thread_borrows() {
+    var nums = Vec[1, 2];
+    var job = thread.spawn(fn() => nums.len());    //~ not-owned
+}
+
+// case: lib_thread_list_borrow
+// A thread may outlive the function, so its list cannot borrow (LB14a).
+fn case_lib_thread_list_borrow() {
+    var nums = Vec[1, 2];
+    var job = thread.spawn(fn(; &nums) => nums.len());    //~ not-owned
+}
+
+// case: lib_job_print
+// A Job has no text form (LB14a).
+fn case_lib_job_print() {
+    var job = thread.spawn(fn() => 1);
+    print(&job);    //~ no-method
+}
+
+// case: lib_thread_lock_later
+// A Lock has no text form; print what look() gives (LB14b; this test pinned Lock as not-supported before).
+fn case_lib_thread_lock_later() {
+    var lock = Lock(5);
+    print(&lock);    //~ no-method
+}
+
+// case: lib_atomic_float
+// An Atomic holds a whole number or a bool (LB14b).
+fn case_lib_atomic_float() {
+    var a = Atomic(1.5);    //~ missing-trait
+}
+
+// case: lib_channel_wrong_item
+// A channel carries values of its one type (LB14a).
+fn case_lib_channel_wrong_item() {
+    var (send, receive) = channel<i32>();
+    send.send("x");    //~ type-decided
+}
+
+// case: lib_lock_shared
+// A Lock is for threads, so what it holds must be able to go to one: a Shared cannot (LB14b).
+fn case_lib_lock_shared() {
+    var lock = Lock(Shared(5));    //~ missing-trait
+}
+
+// case: lib_scope_shared
+// A scoped thread may borrow, but not something that two threads cannot use at once (LB14b).
+fn case_lib_scope_shared() {
+    var doc = Shared(5);
+    thread.scope(fn(s) {
+        s.spawn(fn(; &doc) => print(1));    //~ missing-trait
+    });
+}
+
+// case: lib_thread_fn_args
+// thread.spawn takes a function without arguments (LB14a).
+fn square(n: i32) -> i32 => n * n;
+fn case_lib_thread_fn_args() {
+    var job = thread.spawn(square);    //~ type-mismatch
+}
+
+
+// case: ll_list_bound_missing
+// What a list method asks of the items is a bound in std text, so a missing one is `missing-trait`.
+class Blob {
+    n: i32;
+    fn Blob(n: i32) => Blob { n };
+}
+
+class Same {
+    n: i32;
+    fn Same(n: i32) => Same { n };
+    fn == => default;
+}
+
+fn case_starts_no_equal() {
+    var v = Vec[Blob(1)];
+    print(v.starts?(&[Blob(1)]));    //~ missing-trait
+}
+
+fn case_cut_no_equal() {
+    var v = Vec[Blob(1)];
+    print(v.cut.prefix(&[Blob(1)]).some?());    //~ missing-trait
+}
+
+fn case_dedup_no_equal() {
+    mut v = Vec[Blob(1)];
+    v.dedup();    //~ missing-trait
+}
+
+fn case_rotated_no_clone() {
+    var v = Vec[Same(1)];
+    print(v.rotated(1).len());    //~ missing-trait
+}
+
+fn case_unique_no_clone() {
+    var v = Vec[Same(1)];
+    print(v.unique().len());    //~ missing-trait
+}
+
+fn case_no_bound<T>(all: &[T]) -> bool => all.starts?(all);    //~ missing-trait
+
+fn case_not_bytes() {
+    var v: Vec<i32> = Vec[1, 2];
+    print(v.to.str.or_replace());    //~ type-mismatch
+}
+
+fn case_array_dedup() {
+    mut a = [1, 1];
+    a.dedup();    //~ no-method
+}
+
+fn case_wrong_list() {
+    var v = Vec[1, 2];
+    print(v.starts?(&["a"]));    //~ type-mismatch
+    print(v.starts?(1));    //~ type-mismatch
+    print(v.rotated());    //~ wrong-argument-count
+    print(v.unique!());    //~ wrong-mark
+}
+
+
+// case: block_constructor_needs_bound
+// The constructor in the block exists only when T has an order. A Step has none.
+class Pile<T> {
+    items: Vec<T>;
+    before: fn(&T, &T) -> bool;
+    pub fn Pile.by(before: fn(&T, &T) -> bool) -> Pile<T> {
+        return Pile { items: Vec[], before: before };
+    }
+}
+
+Pile<T impl Comparable> {
+    pub fn Pile() -> Pile<T> {
+        return Pile { items: Vec[], before: fn(a, b) => a < b };
+    }
+}
+
+class Step { n: i32; }
+
+fn case_block_constructor_needs_bound() {
+    var c: Pile<Step> = Pile();    //~ missing-trait
+}
+
+// case: cb_not_a_ring
+class Cost impl Zero, One, Copy {
+    c: i64;
+    fn zero() => Cost(0);
+    fn one() => Cost(1);
+    fn +(&self, other: &Self) -> Self => Cost(.c.min(other.c));
+    fn *(&self, other: &Self) -> Self => Cost(.c + other.c);
+}
+class Row<T impl Semiring impl Copy> impl Zero, Copy {
+    v: T;
+    fn zero() => Row { v: T.zero() };
+    fn +(&self, other: &Self) -> Self => Row { v: .v + other.v };
+}
+Row<T impl Ring impl Copy> impl Sub {
+    fn -(&self, other: &Self) -> Self => Row { v: .v - other.v };
+}
+fn case_cb_not_a_ring() {
+    var a = Row { v: Cost(3) };
+    var b = a - a;    //~ missing-trait
+}
+
+// case: class_key_decimal
+class Spot2 {
+    x: f64;
+    fn == => default;
+}
+
+fn case_class_key_decimal() {
+    mut seen: Set<Spot2> = Set();
+    print(seen.len());    //~ missing-trait
+}
+
+// case: class_key_no_eq
+class Point {
+    x: i32;
+    y: i32;
+}
+
+fn case_class_key_no_eq() {
+    mut seen: Set<Point> = Set();
+    print(seen.len());    //~ missing-trait
+}
+
+// case: ds_not_a_field
+fn case_ds_not_a_field() {
+    var rows = Vec[Vec[1, 2], Vec[3, 4]];
+    print(determinant(&rows));    //~ missing-trait
+}
+
+// case: fraction_not_euclidean
+class Point2 impl Copy { x: i64; }
+fn case_fraction_not_euclidean() {
+    var f = Fraction(Point2(1), Point2(2));    //~ missing-trait
+}
+
+// case: gm_method_bound
+class Bag {
+    n: i64;
+
+    fn Bag(n: i64) => default;
+    fn pair<T impl Add impl Copy>(&self, a: T, b: T) -> T => a + b;
+}
+
+fn case_gm_method_bound() {
+    var b = Bag(1);
+    print(b.pair(true, false));  //~ missing-trait
+}
+
+// case: gq_no_bound
+open class Box2<T impl Copy> {
+    pub item: T;
+    pub fn Box2(item: T) => Box2 { item };
+}
+
+class Tagged<U> inher Box2<U> {    //~ missing-trait
+    pub fn Tagged(item: U) => Tagged { item };
+}
+
+fn case_gq_no_bound() { }
+
+// case: no_zero_divisors_not_nonzero_inverse
+class Mod7 impl Zero, Mul, NoZeroDivisors, Copy {
+    pub v: i64;
+    pub fn Mod7(v: i64) => Mod7 { v: v % 7 };
+    fn zero() => Mod7(0);
+    fn *(&self, o: &Self) -> Self => Mod7(.v * o.v);
+}
+fn keep_inverse<T impl NonzeroInverse>(x: T) -> T => x;
+fn case_no_zero_divisors_not_nonzero_inverse() {
+    print(keep_inverse(Mod7(3)).v);    //~ missing-trait
+}
+
+// case: field_needs_nonzero_inverse
+// An `inverse()` and no zero divisors are not enough: whole numbers have both, with 1 and -1 as the only inverses.
+class Whole impl Zero, One, Inverse, MulComm, NoZeroDivisors, Copy {
+    pub v: i64;
+    pub fn Whole(v: i64) => default;
+    fn zero() => Whole(0);
+    fn one() => Whole(1);
+    fn +(&self, o: &Self) -> Self => Whole(.v + o.v);
+    fn -(&self, o: &Self) -> Self => Whole(.v - o.v);
+    fn *(&self, o: &Self) -> Self => Whole(.v * o.v);
+    fn inverse(&self) -> Option<Self> => if .v == 1 || .v == -1 { Some(*self) } else { None };
+}
+fn in_field<T impl Field>(x: T) -> T => x;
+fn case_field_needs_nonzero_inverse() {
+    print(in_field(Whole(3)).v);    //~ missing-trait
+}
+
+// case: nonzero_inverse_needs_inverse
+class Bad impl Zero, Mul, NonzeroInverse, Copy {    //~ missing-method
+    pub v: i64;
+    pub fn Bad(v: i64) => Bad { v };
+    fn zero() => Bad(0);
+    fn *(&self, o: &Self) -> Self => Bad(.v * o.v);
+}
+fn case_nonzero_inverse_needs_inverse() {}
+
+// case: nonzero_inverse_whole_number
+fn keep_inverse2<T impl NonzeroInverse>(x: T) -> T => x;
+fn case_nonzero_inverse_whole_number() {
+    print(keep_inverse2(4));    //~ missing-trait
+}
+
+// case: rv_reverse_not_comparable
+class Blob2 {
+    pub x: i32;
+    pub fn Blob2(x: i32) => Blob2 { x };
+}
+
+fn case_rv_reverse_not_comparable() {
+    var r = Reverse(Blob2(1)); //~ missing-trait
+    print(r.value.x);
+}
+
+
+// case: n1_class_lacks_add
+// `Tag` has a zero but no `+`, so it does not fit `Add`.
+class Tag impl Zero, Copy {
+    pub n: i32;
+    fn Tag(n: i32) => default;
+    fn zero() => Tag(0);
+}
+
+fn total<T impl Add impl Zero>(items: &[T]) -> T {
+    mut sum = T.zero();
+    for x in items { sum = sum + x; }
+    sum
+}
+
+fn case_n1_class_lacks_add() {
+    var tags = Vec[Tag(1)];
+    print(total(&tags).n);    //~ missing-trait
+}
+
+// case: n1_usize_neg
+// `usize` has no minus (spec: `fn -(&self) => delete`), so it does not fit `Neg`.
+fn flip<T impl Neg>(x: T) -> T => -x;
+
+fn case_n1_usize_neg() {
+    var n: usize = 3;
+    print(flip(n));    //~ missing-trait
+}
+
+// case: n1_missing_zero
+// `T` asks only for `Add`, so `T.zero()` is not there.
+fn total2<T impl Add>(items: &[T]) -> T {
+    mut sum = T.zero();    //~ no-method
+    for x in items { sum = sum + x; }
+    sum
+}
+
+fn case_n1_missing_zero() { print(total2(&Vec[1, 2])); }
+
+// case: n1_one_wrong_type
+// `one()` of `One` gives `Self`. Here it gives an `i32`.
+class Unit impl One {
+    pub v: i32;
+    fn Unit(v: i32) => default;
+    fn one() -> i32 => 1;    //~ type-mismatch
+}
+
+fn case_n1_one_wrong_type() { print(Unit.one()); }
+
+
+// case: n2_circular_syn
+// Two structures that are made of each other never end.
+impl Beta, Add syn Alpha;    //~ circular-syn
+impl Alpha, Mul syn Beta;
+
+fn f<T impl Alpha>(x: &T) -> T => x + x;
+
+fn case_n2_circular_syn() { print(f(&1)); }
+
+// case: n2_class_lacks_sub
+// A class with `+` and `zero` is an `AddMonoid`, but not a `Group`: it has no `-`.
+class Score impl Zero, Copy {
+    pub n: i32;
+    fn Score(n: i32) => default;
+    fn zero() => Score(0);
+    fn +(&self, other: &Self) -> Self => Score(.n + other.n);
+}
+
+fn change<T impl Group>(a: &T, b: &T) -> T => a - b;
+
+fn case_n2_class_lacks_sub() {
+    var a = Score(5);
+    var b = Score(2);
+    print(change(&a, &b).n);    //~ missing-trait
+}
+
+// case: n2_structure_not_met
+// `Tag` has no `+`, so it is not an `AddMonoid`.
+class Tag2 impl Zero, Copy {
+    pub n: i32;
+    fn Tag2(n: i32) => default;
+    fn zero() => Tag2(0);
+}
+
+fn total3<T impl AddMonoid>(items: &[T]) -> T {
+    mut sum = T.zero();
+    for x in items { sum = sum + x; }
+    sum
+}
+
+fn case_n2_structure_not_met() {
+    var tags = Vec[Tag2(1)];
+    print(total3(&tags).n);    //~ missing-trait
+}
+
+// case: n2_structure_not_a_type
+// A structure is a name for a list of bounds, not a type: `T impl Arith`, never `Arith` alone.
+impl Add, Mul syn Arith;
+
+fn f2(x: Arith) { }    //~ needs-any
+
+fn case_n2_structure_not_a_type() { }
+
+// case: n2_syn_unknown_trait
+// A structure is made of traits that exist.
+impl Add, Nothing syn Strange;    //~ unknown-name
+
+fn case_n2_syn_unknown_trait() { }
+
+fn main() { }

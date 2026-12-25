@@ -1,0 +1,197 @@
+// Unions results. Each case prints its own lines, in the order of `main`.
+
+// case: unions_more
+// Unions in a cat used by their path, a case and a function with the same name, a match on &mut that
+// changes a value in place, while var, an enum as a map key, and a case inside Some (section 7).
+cat game {
+    pub union Command {
+        Hit(target: usize, damage: i32),
+        Say(text: str),
+        Stop,
+    }
+    pub enum Mood { Calm, Angry }
+}
+
+fn Stop() -> i32 => 7;
+
+
+fn unions_more_case!() {
+    twice();
+    var a: game.Command = Stop;
+    print(Stop(), &a);
+    mut said = game.Command.Say(f"hey");
+    print(&said);
+    mut queue = Vec[game.Command.Hit(1, 2), game.Command.Stop];
+    while var Some(next) = queue.pop() {
+        print(&next);
+    }
+    mut moods: Map<game.Mood, i32> = [:];
+    moods.insert(game.Mood.Angry, 3);
+    print(moods[game.Mood.Angry], game.Mood.Calm < game.Mood.Angry);
+    var nested: Option<game.Command> = Some(game.Command.Stop);
+    match nested {
+        Some(game.Command.Stop) => print(f"stop inside"),
+        else => print(f"other"),
+    }
+}
+
+union Order {
+    Hit(target: usize, damage: i32),
+    Stop,
+}
+
+fn double(c: &mut Order) {
+    match c {
+        var Hit(target, damage) => *damage *= 2,
+        Stop => {},
+    }
+}
+
+fn twice() {
+    mut c = Order.Hit(1, 5);
+    double(&mut c);
+    print(c);
+}
+
+// case: optional
+fn half(n: i32) -> Option<i32> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn describe(n: i32) -> str {
+    match half(n) {
+        Some(0) => "zero",
+        Some(var h) => f"half is {h}",
+        None => "odd",
+    }
+}
+
+fn optional_case() {
+    print(half(8), half(7));
+    print(&describe(0), &describe(8), &describe(3));
+    if var Some(x) = half(10) { print("got", x); }
+    if var Some(x) = half(3) { print("never"); } else { print("none"); }
+    mut n = 64;
+    while var Some(h) = half(n) { n = h; }
+    print(n);
+    var Some(first) = half(6) else { return; };
+    print(first);
+    print(half(4) == Some(2), half(4) != None);
+    var maybe: Option<(i32, bool)> = Some((1, true));
+    print(maybe);
+}
+
+// case: joined_errors
+// Errors joined with `|` (spec section 8): `Err(Missing(..))` goes into its case by itself, `^` puts an error of one
+// class into the joined error, and `var Err(e: Missing)` goes down to the class.
+class BadAge inher Error { }
+class Missing inher Error { pub key: str; }
+class BadNumber inher Error { pub key: str; }
+
+fn age(text: &str) -> Result<i32, BadAge> {
+    var Ok(n) = text.cast<i32>() else { return Err(BadAge()); };
+    if n < 0 { return Err(BadAge()); }
+    Ok(n)
+}
+
+fn lookup(settings: &Map<str, str>, key: &str) -> Result<i32, Missing | BadNumber | BadAge> {
+    var text = settings.get(key).to.result(Missing(key.clone()))^;
+    var Ok(n) = text.cast<i32>() else { return Err(BadNumber(key.clone())); };
+    var checked = age(&text)^;
+    Ok(n + checked)
+}
+
+fn show(settings: Map<str, str>) {
+    match lookup(&settings, "age") {
+        var Ok(n) => print(n),
+        var Err(e: Missing) => print(f"missing {e.key}"),
+        var Err(e: BadNumber) => print(f"{e.key} is not a number"),
+        var Err(e: BadAge) => print(f"bad age"),
+    }
+}
+
+fn joined_errors_case() {
+    show(Map["age": "30"]);
+    show(Map["other": "1"]);
+    show(Map["age": "x"]);
+    show(Map["age": "-5"]);
+}
+
+// case: match
+fn kind(c: char) -> str {
+    match c {
+        'a' | 'e' | 'i' | 'o' | 'u' => "vowel",
+        '0'..='9' => "digit",
+        ' ' => "space",
+        else => "other",
+    }
+}
+
+fn sign(n: i32) -> i32 {
+    match n {
+        0 => 0,
+        var x if x > 0 => 1,
+        else => -1,
+    }
+}
+
+fn both(a: bool, b: bool) -> i32 {
+    match (a, b) {
+        (true, true) => 3,
+        (true, false) => 2,
+        (false, var other) => if other { 1 } else { 0 },
+    }
+}
+
+fn match_case() {
+    print(&kind('e'), &kind('7'), &kind(' '), &kind('z'));
+    print(sign(0), sign(5), sign(-3));
+    print(both(true, true), both(true, false), both(false, true), both(false, false));
+    var limit = 5;
+    var same = match 5 { limit => "same", else => "different" };
+    print(&same);
+    var other = match 6 { limit => "same", else => "different" };
+    print(&other);
+    var total = match 3 {
+        1 => { print("one"); 10 }
+        3 => { print("three"); 30 }
+        else => 0,
+    };
+    print(total);
+}
+
+// case: assign_through_hand_up
+// A field can be assigned through what `^` opens (program 11: `.units.get.&mut(attacker)^.hp += power / 2`) and
+// through what `!` opens.
+class Unit {
+    pub hp: i32;
+    pub target: Option<i32> = None;
+    fn Unit(hp: i32) => default;
+}
+
+fn heal(units: &mut Vec<Unit>, at: usize) -> Option<void> {
+    units.get.&mut(at)^.hp += 5;
+    Some()
+}
+
+fn aim(units: &mut Vec<Unit>, at: usize, to: i32) -> Option<void> {
+    units.get.&mut(at)^.target = Some(to);
+    Some()
+}
+
+fn assign_through_hand_up_case!() {
+    mut units = Vec[Unit(10), Unit(20)];
+    print(heal(&mut units, 1), heal(&mut units, 9));
+    aim(&mut units, 0, 7);
+    print(units[0].hp, units[1].hp, units[0].target, units[1].target);
+    units.get.&mut!(0).hp -= 3;
+    print(units[0].hp);
+}
+
+fn main!() {
+    unions_more_case!();
+    optional_case();
+    joined_errors_case();
+    match_case();
+    assign_through_hand_up_case!();
+}

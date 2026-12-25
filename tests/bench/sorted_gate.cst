@@ -1,0 +1,17 @@
+// Speed of SortedMap and SortedSet (plan S gate: not worse than 1.5 times the built-in ones). Inserts, lookups, range walks and removes.
+fn main!() {
+    mut m: SortedMap<i32, i32> = SortedMap();
+    mut i = 0;
+    while i < 300000 { var k = (i as i64 * 7919 % 1000003) as i32; m.insert(k, i); i += 1; }
+    mut sum = 0i64;
+    i = 0;
+    while i < 300000 { var k = (i as i64 * 31 % 1000003) as i32; if var Some(v) = m.get(&k) { sum += v as i64; } i += 1; }
+    for (k, v) in &m { sum += (k as i64) + (v as i64); }
+    for (_, v) in m.range(1000..500000) { sum += v as i64; }
+    mut s: SortedSet<i32> = SortedSet();
+    i = 0;
+    while i < 300000 { s.insert((i as i64 * 104729 % 999983) as i32); i += 1; }
+    i = 0;
+    while i < 150000 { if s.remove(&((i as i64 * 104729 % 999983) as i32)) { sum += 1; } i += 1; }
+    print(sum, m.len(), s.len());
+}

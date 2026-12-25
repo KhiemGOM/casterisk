@@ -1,0 +1,73 @@
+// A test has no arguments. `arbitrary<T>()` makes a value inside a test, and the test loops itself.
+// These all hold.
+import std.random.*;
+
+test fn order_flips() {
+    for _ in 0..50 {
+        var a = arbitrary<i32>();
+        var b = arbitrary<i32>();
+        assert!((a < b) == (b > a));
+    }
+}
+
+test fn double_not() {
+    for _ in 0..10 {
+        var on = arbitrary<bool>();
+        assert!(!(!on) == on);
+    }
+}
+
+test fn every_letter_is_itself() {
+    for _ in 0..20 {
+        var c = arbitrary<char>();
+        assert!(c == c);
+    }
+}
+
+test fn long_enough() {
+    for _ in 0..20 {
+        var text = arbitrary<str>();
+        assert!(text.len() >= 0);
+    }
+}
+
+test fn empty_or_not() {
+    for _ in 0..30 {
+        var items = arbitrary<Vec<i32>>();
+        assert!(items.empty?() == (items.len() == 0));
+    }
+}
+
+test fn small_unsigned() {
+    for _ in 0..50 {
+        var n = arbitrary<u8>();
+        var m = arbitrary<u8>();
+        assert!((n <= m) == !(n > m));
+    }
+}
+
+test fn maybe_number() {
+    for _ in 0..30 {
+        var value = arbitrary<Option<i32>>();
+        match value {
+            Some(var n) => assert!(n == n),
+            None => assert!(true),
+        }
+    }
+}
+
+test fn pair_sums() {
+    for _ in 0..30 {
+        var p = arbitrary<(i32, bool)>();
+        assert!(p.1 == p.1);
+    }
+}
+
+test fn a_number_of_each_size() {
+    var a = arbitrary<i8>();
+    var b = arbitrary<u64>();
+    var c = arbitrary<f64>();
+    assert!(a == a && b == b && c == c);
+}
+
+fn main() { }

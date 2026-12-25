@@ -1,0 +1,45 @@
+8 true true false 8
+3 Some("inner")
+not found
+false
+art/cat.png Some("cat.final.png") Some("cat.final") Some("png")
+Some("art") art/cat.final.jpg None
+false
+3 apples 4.5
+second line
+Err(WrongValue("last"))
+last
+one
+x 7
+Ok("")
+Err(Ended)
+[1, 2, 3]
+Err(WrongValue("x"))
+x
+11
+hp: 5
+1, 2!
+2 9
+Some(0) true 0
+Some(1)
+not found: cstar_no_such_program
+true
+before
+inside
+10
+Ok(42)
+60
+it panicked
+true
+after
+[0, 1, 2, 10, 11, 12]
+Some("hello") Some("world") None
+6
+shout 2
+300
+7
+7
+11
+5
+12
+5

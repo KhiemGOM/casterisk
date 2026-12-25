@@ -1,0 +1,179 @@
+// Mistakes of the kind "names". Every marked line is an error, and no other line is.
+
+// case: pa_name_taken
+class P {
+    pub;
+
+    n: i32;
+
+    cat n: i32 { fn get => default; }    //~ name-taken
+}
+
+fn case_pa_name_taken() { }
+
+// case: pa_borrow_mut
+class P2 {
+    pub;
+
+    first: str;
+
+    cat full: str { fn get => .first.clone(); }
+    cat n: i32 { fn get => default; fn set => default; }
+    cat hidden: i32 { fn set => default; }
+    cat locked: i32 { fn get => default; prot fn set => default; }
+
+    fn P2(first: str) => default;
+}
+
+fn case_pa_borrow_mut() {
+    mut p = P2(f"a");
+    var r = &mut p.n;    //~ no-borrow
+}
+
+// case: pa_set_private
+cat zoo {
+    pub class P {
+        pub;
+
+        first: str;
+
+        cat locked: i32 { fn get => default; prot fn set => default; }
+
+        fn P(first: str) => default;
+    }
+}
+
+fn case_pa_set_private() {
+    mut p = zoo.P(f"a");
+    print(p.locked);
+    p.locked = 1;    //~ not-visible
+}
+
+// case: pa_read_only
+class P3 {
+    pub;
+
+    first: str;
+
+    cat full: str { fn get => .first.clone(); }
+    cat n: i32 { fn get => default; fn set => default; }
+    cat hidden: i32 { fn set => default; }
+    cat locked: i32 { fn get => default; prot fn set => default; }
+
+    fn P3(first: str) => default;
+}
+
+fn case_pa_read_only() {
+    mut p = P3(f"a");
+    p.full = f"b";    //~ read-only
+}
+
+// case: pa_no_get
+class P4 {
+    pub;
+
+    first: str;
+
+    cat full: str { fn get => .first.clone(); }
+    cat n: i32 { fn get => default; fn set => default; }
+    cat hidden: i32 { fn set => default; }
+    cat locked: i32 { fn get => default; prot fn set => default; }
+
+    fn P4(first: str) => default;
+}
+
+fn case_pa_no_get() {
+    var p = P4(f"a");
+    print(p.hidden);    //~ write-only
+}
+
+
+// case: s_missing_argument
+struct Point { x: i32; y: i32; }
+
+fn case_s_missing_argument() {
+    var p = Point(1);    //~ missing-argument
+}
+
+// case: s_missing_field
+struct Point2 { x: i32; y: i32; }
+
+fn case_s_missing_field() {
+    var p = Point2 { x: 1 };    //~ missing-field
+}
+
+// case: s_decimal_key
+struct Named { name: str; score: f64; }
+
+fn case_s_decimal_key() {
+    var seen = Set[Named(f"a", 1.0)];    //~ missing-trait
+}
+
+// case: s_field_declared_twice
+struct Point3 {
+    x: i32;
+    x: i32;    //~ name-taken
+}
+
+fn case_s_field_declared_twice() { }
+
+// case: s_field_twice
+struct Point4 { x: i32; y: i32; }
+
+fn case_s_field_twice() {
+    var p = Point4 { x: 1, x: 2, y: 3 };    //~ name-taken
+}
+
+// case: s_name_taken
+struct Point5 { x: i32; }
+
+fn Point5(x: i32) -> i32 => x;    //~ name-taken
+
+fn case_s_name_taken() { }
+
+// case: s_print_needs_borrow
+struct Named2 { name: str; score: f64; }
+
+fn case_s_print_needs_borrow() {
+    var n = Named2(f"a", 1.0);
+    print(n);    //~ needs-borrow
+}
+
+// case: s_unknown_field
+struct Point6 { x: i32; y: i32; }
+
+fn case_s_unknown_field() {
+    var p = Point6 { x: 1, z: 2 };    //~ no-field
+}
+
+// case: s_not_mutable
+struct Point7 { x: i32; y: i32; }
+
+fn case_s_not_mutable() {
+    var p = Point7(1, 2);
+    p.x = 3;    //~ not-mutable
+}
+
+// case: s_method_not_yet
+struct Point8 {
+    x: i32;
+    fn twice(&self) -> i32 => .x * 2;    //~ not-supported
+}
+
+fn case_s_method_not_yet() { }
+
+// case: s_wrong_type
+struct Point9 { x: i32; y: i32; }
+
+fn case_s_wrong_type() {
+    var p = Point9(1, true);    //~ type-mismatch
+}
+
+// case: s_unknown_type
+struct Point10 {
+    x: Nothing;    //~ unknown-name
+}
+
+fn case_s_unknown_type() { }
+
+fn main() { }

@@ -1,0 +1,39 @@
+// Program 11 of docs/programs.md, "with shared objects", for Ann and Bob in two rounds (the program says it crashes as soon as
+// Cat takes her turn, because she targets herself). `turn` is as the program writes it; the rest is added.
+class Unit {
+    pub name: str;
+    pub hp: i32;
+    power: i32;
+    target: Weak<Unit>;
+}
+
+fn turn!(unit: &Shared<Unit>) {
+    var me = unit.edit!();
+    var Some(target) = me.target.open() else { return; };
+    var enemy = target.edit!();         // panics when the target is the unit itself
+    enemy.hp -= me.power;
+    me.hp += me.power / 2;
+}
+
+fn aim!(unit: &Shared<Unit>, at: &Shared<Unit>) {
+    unit.edit!().target = at.weak();
+}
+
+fn main!() {
+    var ann = Shared(Unit("Ann", 20, 6, Weak()));
+    var bob = Shared(Unit("Bob", 10, 4, Weak()));
+    aim!(&ann, &bob);
+    aim!(&bob, &ann);
+    mut units = Vec[ann.share(), bob.share()];
+    for _ in 0..2 {
+        for unit in &units {
+            if unit.look!().hp > 0 {
+                turn!(unit);
+            }
+        }
+        units.remove.where(fn!(unit) => unit.look!().hp <= 0);
+    }
+    for unit in &units {
+        print(f"{unit.look!().name} {unit.look!().hp}hp");
+    }
+}

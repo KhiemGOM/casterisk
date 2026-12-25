@@ -1,0 +1,43 @@
+// Mistakes of the kind "other". Every marked line is an error, and no other line is.
+
+// case: class_method_unknown
+native class BTree<K impl Comparable, V> {
+    pub fn BTree.new() -> BTree<K, V>;
+    pub fn bogus(&self) -> usize;    //~ native-unknown
+}
+
+
+// case: class_unknown
+native class Nope<K> {    //~ native-unknown
+    pub fn len(&self) -> usize;    //~ native-unknown
+}
+
+
+// case: has_body
+native fn probe_add(a: i32, b: i32) -> i32 { a + b }    //~ native-body
+
+fn case_has_body() {
+    print(probe_add(1, 2));
+}
+
+// case: in_cat
+cat game {
+    native fn probe_add(a: i32, b: i32) -> i32;    //~ native-unknown
+}
+
+
+// case: no_rust_body
+native fn nobody_wrote_this(a: i32) -> i32;    //~ native-unknown
+
+fn case_no_rust_body() {
+    print(nobody_wrote_this(1));
+}
+
+// case: ob_native_unknown
+// impl: C3b-2
+// A `native fn` in a block for `Option` is a signature. A name with no Rust for it is refused.
+Option<T> {
+    pub native fn nothing_such(&self) -> bool;    //~ native-unknown
+}
+
+fn main() { }

@@ -1,0 +1,41 @@
+== pluses_on_a_class
+31
+== pluses_on_a_type_argument
+31 15.5
+== chain_of_calls
+31
+== chain_that_can_panic
+1
+== minus_in_minus
+1
+== pluses_on_numbers
+31 31 536870912
+== conditions
+true true
+== methods_of_text
+x X
+== lazy_chain
+63
+== calls_in_calls
+31 1
+== versions_and_operators
+61
+== methods_in_arguments
+31
+== brackets_in_brackets
+31
+== items_in_items
+0 0
+== lambdas_in_lambdas
+1 1
+== lists_and_options
+7
+== hints_in_arguments
+31 2 41
+== what_a_call_gives
+[5, 2, 6]
+Some(3) 5
+a cat 9
+== versions_that_take_a_lambda
+31
+2 3

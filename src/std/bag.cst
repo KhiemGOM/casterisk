@@ -1,0 +1,142 @@
+// SortedBag<T> of std, written in C* on the native BTree (docs/native_plan.md, N2d). A sorted set that keeps every copy.
+// The tree has the first copy of each item as the key, and the other copies in a list as the value.
+
+
+class BagCopies<T> {
+    more: Vec<T>;
+    const fn clone => default;
+}
+
+class SortedBag<T impl Comparable> {
+    tree: BTree<T, BagCopies<T>>;
+    total: usize;
+
+    const fn clone => default;
+
+    pub const fn insert(&mut self, x: T) {
+        .total += 1;
+        if var Some(extra) = self.tree.get_mut(&x) {
+            extra.more.push(x);
+        } else {
+            self.tree.insert(x, BagCopies { more: Vec[] });
+        }
+    }
+    pub const fn count(&self, x: &T) -> usize {
+        return match self.tree.get(x) { var Some(extra) => extra.more.len() + 1, None => 0 };
+    }
+    pub const fn has?(&self, x: &T) -> bool => .count(x) > 0;
+    pub const fn len(&self) -> usize => .total;
+    pub const fn empty?(&self) -> bool => .total == 0;
+    pub const fn clear(&mut self) {
+        .tree.clear();
+        .total = 0;
+    }
+    cat fn remove {
+        pub const fn remove(&mut self, x: &T) -> bool {
+            if var Some(extra) = self.tree.get_mut(x) {
+                .total -= 1;
+                if extra.more.empty?() {
+                    self.tree.remove(x);
+                } else {
+                    extra.more.pop();
+                }
+                return true;
+            }
+            return false;
+        }
+        pub const fn all(&mut self, x: &T) -> usize {
+            var Some(extra) = self.tree.remove(x) else { return 0; };
+            var n = extra.more.len() + 1;
+            .total -= n;
+            return n;
+        }
+    }
+    cat fn first {
+        pub const fn first(&self) -> Option<&T> { return match self.tree.first() { var Some((k, e)) => Some(k), None => None }; }
+        pub const fn from(&self, x: &T) -> Option<&T> { return match self.tree.first_from(x) { var Some((k, e)) => Some(k), None => None }; }
+        pub const fn after(&self, x: &T) -> Option<&T> { return match self.tree.first_after(x) { var Some((k, e)) => Some(k), None => None }; }
+    }
+    cat fn last {
+        pub const fn last(&self) -> Option<&T> { return match self.tree.last() { var Some((k, e)) => Some(k), None => None }; }
+        pub const fn before(&self, x: &T) -> Option<&T> { return match self.tree.last_before(x) { var Some((k, e)) => Some(k), None => None }; }
+    }
+    cat fn pop {
+        pub const fn pop(&mut self) -> Option<T> {
+            var Some((k, e)) = self.tree.pop_last() else { return None; };
+            mut extra = e.more;
+            .total -= 1;
+            if var Some(copy) = extra.pop() {
+                self.tree.insert(k, BagCopies { more: extra });
+                return Some(copy);
+            }
+            return Some(k);
+        }
+        pub const fn first(&mut self) -> Option<T> {
+            var Some((k, e)) = self.tree.pop_first() else { return None; };
+            mut extra = e.more;
+            .total -= 1;
+            if var Some(copy) = extra.pop() {
+                self.tree.insert(k, BagCopies { more: extra });
+                return Some(copy);
+            }
+            return Some(k);
+        }
+    }
+    cat fn split {
+        pub const fn off(&mut self, x: &T) -> SortedBag<T> {
+            var tail = self.tree.split_off(x);
+            mut n = 0;
+            for p in tail.entries() {
+                n += p.1.more.len() + 1;
+            }
+            .total -= n;
+            return SortedBag { tree: tail, total: n };
+        }
+    }
+    const fn span(&self, lo: Option<&T>, hi: Option<&T>, incl: bool) -> Vec<&T> {
+        mut out: Vec<&T> = Vec[];
+        for p in self.tree.between(lo, hi, incl) {
+            out.push(p.0);
+            for x in &p.1.more { out.push(x); }
+        }
+        return out;
+    }
+    const fn refs(&self) -> Vec<&T> => .span(None, None, false);
+    cat fn range {
+        pub const fn between(&self, a: &T, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), Some(b), false));
+        pub const fn between_incl(&self, a: &T, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), Some(b), true));
+        pub const fn from(&self, a: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), None, false));
+        pub const fn to(&self, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(None, Some(b), false));
+        pub const fn to_incl(&self, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(None, Some(b), true));
+        pub const fn all(&self) -> impl $Iter<&T> => vec_into_iter(.refs());
+    }
+    cat fn iter {
+        pub const fn &(&self) -> impl $Iter<&T> => vec_into_iter(.refs());
+        pub const fn iter(self) -> Vec<T> {
+            mut me = self;
+            mut out: Vec<T> = Vec[];
+            while var Some((k, e)) = me.tree.pop_first() {
+                out.push(k);
+                for x in e.more { out.push(x); }
+            }
+            return out;
+        }
+    }
+}
+
+SortedBag<T impl As<str>> {
+    const fn as<str>(&self) -> str {
+        mut body = f"{.refs()}";
+        body.pop();
+        if var Some(open) = body.find("[") { body.remove(open); }
+        return f"{{{body}}}";
+    }
+}
+
+// A bag is made for a key: a type with `==` and no decimal in it, as for a `SortedSet` (spec section 9).
+SortedBag<T impl Key impl Comparable> impl Default {
+    pub const fn default() -> Self { return SortedBag(); }
+    pub const fn SortedBag() -> SortedBag<T> {
+        return SortedBag { tree: btree_new(), total: 0 };
+    }
+}

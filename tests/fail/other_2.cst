@@ -1,0 +1,242 @@
+// Mistakes of the kind "other". Every marked line is an error, and no other line is.
+
+// case: ib_unfinished_create
+trait Speaker {
+    fn sound(&self) -> str;
+}
+
+open class Animal impl Speaker {
+    pub name: str;
+}
+
+fn case_ib_unfinished_create() {
+    var a = Animal(f"x");    //~ unfinished-class
+}
+
+// case: keyword_as_name
+fn case_keyword_as_name() {
+    var match = 1;    //~ syntax
+}
+
+// case: lambda_list_bad_entry
+fn case_lambda_list_bad_entry() {
+    var bonus = 10;
+    var f = fn(x: i32; bonus + 1) => x + bonus;    //~ syntax
+    print(f(1));    //~ type-mismatch
+}
+
+// case: m_positional_after_named
+fn three(a: i32, b: i32 = 2, c: i32 = 3) {}
+
+fn case_m_positional_after_named() {
+    three(a: 1, 2);    //~ syntax
+}
+
+// case: many_strings_and_braces
+// The parser skips to the end of the bad statement: a `}` in a text and a block after it do not confuse it.
+fn case_many_strings_and_braces() {
+    var x = (1 + ;    //~ syntax
+    print("a } b");
+    if true {
+        print(1);
+    }
+    var y: i32 = true;    //~ type-mismatch
+}
+
+// case: many_syntax
+// After a syntax error the parser goes on at the next statement.
+fn first() {
+    var x 5;    //~ syntax
+}
+
+fn second() {
+    var y = ;    //~ syntax
+}
+
+
+// case: many_syntax_statements
+// A syntax error, then a type error in the same function. The bad `var` makes no new errors later.
+fn case_many_syntax_statements() {
+    var x 5;    //~ syntax
+    print(x);
+    var y: i32 = true;    //~ type-mismatch
+}
+
+// case: map_literal_mixed
+fn case_map_literal_mixed() {
+    var m = Map["a": 1, "b"];    //~ syntax
+}
+
+// case: assert_known_false
+// assert! with a condition that is known to be false is an error while compiling (spec section 8 [P]).
+fn case_assert_known_false() {
+    assert!(1 > 2);    //~ assert-false
+}
+
+// case: assert_known_false_const
+// A const item counts as known, also with a message.
+const LIMIT: i32 = 3;
+fn check() {
+    assert!(LIMIT > 5, "LIMIT is too small");    //~ assert-false
+}
+fn case_assert_known_false_const() { check(); }
+
+
+// case: bad_format_text_zeros
+fn case_bad_format_text_zeros() {
+    var name = "Rex";
+    print(f"{name:05}");    //~ bad-format
+}
+
+// case: bad_format_whole_precision
+fn case_bad_format_whole_precision() {
+    var n = 5;
+    print(f"{n:.2}");    //~ bad-format
+}
+
+// case: format_width_too_big
+fn case_format_width_too_big() {
+    var x = 5;
+    print(f"[{x:>100000000000}]");    //~ bad-format
+}
+
+
+// case: hand_up_in_plain
+fn half(n: i32) -> Option<i32> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn quarter(n: i32) -> i32 {
+    half(n)^ / 2    //~ cannot-hand-up
+}
+
+fn case_hand_up_in_plain() {
+    print(quarter(8));
+}
+
+// case: hand_up_in_void
+fn half2(n: i32) -> Option<i32> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn case_hand_up_in_void() {
+    var h = half2(4)^;    //~ cannot-hand-up
+    print(h);
+}
+
+
+// case: obc_deleted_clone
+class Count {
+    n: i32;
+
+    fn clone(&self) => delete;
+}
+
+fn case_obc_deleted_clone() {
+    var a = Count(1);
+    var b = a.clone();    //~ deleted
+}
+
+// case: obc_deleted_neg
+class Count2 {
+    n: i32;
+
+    fn -(&self, other: &Count2) -> Count2 => Count2(.n - other.n);
+    fn -(&self) => delete;
+}
+
+fn case_obc_deleted_neg() {
+    var a = Count2(1);
+    var b = -a;    //~ deleted
+}
+
+
+// case: if_var_always
+fn case_if_var_always() {
+    if var x = 5 { print(x); }    //~ always-matches
+}
+
+// case: sb_bad_key
+// A SortedBag needs T to have `<`, as a SortedSet does (spec section 9).
+class P {
+    pub x: i32;
+}
+fn case_sb_bad_key() {
+    mut bag: SortedBag<P> = SortedBag();    //~ bad-key
+}
+
+// case: list_pattern_two_rests
+fn case_list_pattern_two_rests() {
+    var nums = [1, 2, 3];
+    match &nums {
+        &[var a..., var b...] => print(1),    //~ bad-pattern
+        else => print(0),
+    }
+}
+
+// case: rem_int_without_mark
+fn remainder<T impl Rem impl Copy>(a: T, b: T) -> T => a % b;
+fn case_rem_int_without_mark() {
+    print(&remainder(7, 2));    //~ broken-promise
+}
+
+// case: ga_cycle
+Vec<Loop<T>> syn Loop<T>;  //~ cycle
+
+fn case_ga_cycle() { }
+
+// case: divide_by_zero
+fn case_divide_by_zero() {
+    var x = 10;
+    print(x / 0);    //~ divide-by-zero
+}
+
+// case: let_else_must_leave
+fn half3(n: i32) -> Option<i32> => if n > 0 { Some(n) } else { None };
+
+fn case_let_else_must_leave() {
+    var Some(x) = half3(1) else { print("no"); };    //~ else-must-leave
+    print(x);
+}
+
+// case: for_is_var
+fn case_for_is_var() {
+    for var i in 0..3 { }    //~ for-is-var
+}
+
+// case: literal_too_big
+fn case_literal_too_big() {
+    var x = 3000000000;    //~ literal-too-big
+    print(x);
+}
+
+// case: loop_value
+fn case_loop_value() {
+    loop {
+        break 5;    //~ loop-has-no-value
+    }
+}
+
+// case: unreachable_arm
+fn case_unreachable_arm() {
+    var n = 4;
+    match n {
+        var x => print(x),
+        5 => print("five"),    //~ unreachable-arm
+    }
+}
+
+// case: pn_no_get
+// A property with no get cannot be read, also by name: p.age.get() is write-only.
+class Person {
+    pub;
+    cat age: i32 = 7 { fn set(value) => age = value; }
+    fn Person() => default;
+}
+
+fn case_pn_no_get() {
+    mut p = Person();
+    print(p.age.get());    //~ write-only
+}
+
+fn main() { }

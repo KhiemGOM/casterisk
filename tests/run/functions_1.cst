@@ -1,0 +1,359 @@
+// Functions. Each case prints its own lines, in the order of `main`.
+
+// case: functions
+fn add(a: i32, b: i32) -> i32 { a + b }
+fn square(x: i32) -> i32 => x * x;
+fn even?(x: i32) -> bool => x % 2 == 0;
+
+fn fib(n: i32) -> i32 {
+    if n < 2 { return n; }
+    fib(n - 1) + fib(n - 2)
+}
+
+fn greet(name: &str) { print("hi", name); }
+
+fn functions_case() {
+    print(add(2, square(3)));
+    print(even?(7));
+    print(fib(20));
+    var who = "Robin";
+    greet(&who);
+    greet("Lan");
+}
+
+// case: spreads
+// Spreading into a list or a map (section 3, "`...`").
+fn spreads_case() {
+    var nums = Vec[1, 2];
+    var more = Vec[0, &nums..., 9];
+    print(&more, &nums);
+    var all = Vec[(1..=3)..., 10];
+    var doubled = Vec[0, nums.map(fn(x) => x * 2)..., 99];
+    print(&all, &doubled);
+    var pair = [5, 6];
+    var arr = [0, pair..., 9];
+    print(&arr, arr.len());
+    var names = Vec["a", "b"];
+    var copies = Vec[&names..., "c"];
+    print(&copies, &names);
+    var defaults = Map["w": 1, "h": 2];
+    var size = Map[&defaults..., "w": 5];
+    print(size.get("w"), size.get("h"), size.len());
+    var s = Set[&nums..., 1, 7];
+    print(s.len());
+    var joined = Vec[nums..., 3];
+    print(&joined);
+}
+
+// case: chains
+// Comparing several at once (section 2): the middle is worked out once, the rest only when needed.
+fn middle(log: &mut Vec<i32>, x: i32) -> i32 {
+    log.push(x);
+    x
+}
+
+fn chains_case() {
+    var rows = 3;
+    for r in [-1, 0, 2, 3] { print(0 <= r < rows, end: " "); }
+    print("");
+    mut log: Vec<i32> = Vec[];
+    var first = 1 < middle(&mut log, 5) <= 5;
+    var second = 9 < middle(&mut log, 6) < middle(&mut log, 7);
+    print(first, second, &log);
+    print(5 >= 3 > 1, 'a' <= 'c' <= 'z', 1 <= 2 <= 2 < 3);
+}
+
+// case: short_lambdas
+// The short lambda (section 3, "The short form"): one argument, called `it`.
+fn twice(x: i32, action: fn(i32) -> i32) -> i32 => action(action(x));
+
+fn each(items: &[i32], visit: mut fn(i32)) {
+    for x in items { visit(x); }
+}
+
+fn short_lambdas_case!() {
+    var numbers = Vec[3, 1, 4, 1, 5];
+    print(&numbers.map(fn => it * 2).collect());
+    print(&numbers.filter(fn => it > 2).collect());
+    print(twice(5, fn => it + 10));
+    print(numbers.any?(fn => it == 4), numbers.all?(fn => it > 0));
+    // A body in braces.
+    print(&numbers.map(fn { var y = it + 1; y * y }).collect());
+    // It can panic with `fn!`.
+    print(&numbers.map(fn! => 12 / it).collect());
+    // It can change something outside with `mut fn`.
+    mut total = 0;
+    each(&numbers, mut fn => total += it);
+    print(total);
+    // `it` hides an outside `it`, and is a normal name again after the lambda.
+    var it = 100;
+    print(&numbers.map(fn => it + 1).collect(), it);
+    // A normal lambda inside a short one sees the outer `it`.
+    print(&numbers.map(fn => numbers.filter(fn(x) => x < it).collect().len()).collect());
+    // A short form inside a normal lambda is fine.
+    print(&numbers.map(fn(x) => twice(x, fn => it * 3)).collect());
+    var words = Vec["pear", "fig", "banana"];
+    print(&words.map(fn => it.len()).collect());
+}
+
+// case: calling_functions
+fn calling_functions_case() {
+    greet2();
+    type();
+    greet2();
+}
+
+// defined after main, and named like a Rust keyword
+fn type() { print("in between"); }
+fn greet2() { print("hi"); }
+
+// case: call_order
+// Arguments run in the order the call is written, the receiver first (section 3), also when the marked
+// arguments of show are written in another order than the declaration.
+class Log {
+    n: i32 = 0;
+    fn Log() => default;
+    fn note(&mut self, what: str) -> i32 {
+        .n += 1;
+        print(&what, .n);
+        .n
+    }
+}
+
+fn num(log: &mut Log) -> i32 => log.note(f"a");
+fn text(log: &mut Log) -> str {
+    log.note(f"b");
+    f"x"
+}
+fn flag(log: &mut Log) -> bool => log.note(f"c") > 0;
+fn real(log: &mut Log) -> f64 => log.note(f"d") as f64;
+
+fn show(@a: i32, @b: str, @c: bool, d: f64) -> str => f"{a} {b} {c} {d}";
+
+fn call_order_case() {
+    mut log = Log();
+    print(text(&mut log).show(num(&mut log), flag(&mut log), real(&mut log)));
+    print(add2(num(&mut log), num(&mut log), log.note(f"e")));
+}
+
+fn add2(a: i32, b: i32, c: i32) -> i32 => a * 100 + b * 10 + c;
+
+// case: lambda_return
+// C4: `return` inside a lambda leaves the lambda only.
+fn apply(x: i32, action: fn(i32) -> i32) -> i32 => action(x);
+
+fn size(x: i32) -> str {
+    var label = apply(x, fn(n) {
+        if n < 0 { return -n; }
+        n * 2
+    });
+    if label > 100 { return "big"; }
+    return "small";
+}
+
+fn find_first(items: &[i32]) -> i32 {
+    var hit: Vec<i32> = items.map(fn(n) {
+        for step in 0..n {
+            if step == 3 { return step; }
+        }
+        return -1;
+    }).collect();
+    return trust { hit[0] };
+}
+
+fn lambda_return_case() {
+    print(apply(4, fn(x) { return x + 1; }));
+    print(apply(-5, fn(x) { if x < 0 { return 0; } x }));
+    print(size(-3), size(80));
+    var nested = apply(2, fn(x) {
+        var inner = apply(x, fn(y) { return y * 10; });
+        return inner + 1;
+    });
+    print(nested);
+    var kind = fn(n: i32) {
+        match n {
+            0 => return "zero",
+            _ => {}
+        }
+        if n > 0 { "plus" } else { "minus" }
+    };
+    print(kind(0), kind(5), kind(-1));
+    var v = Vec[5, 1, 9];
+    var kept: Vec<i32> = v.map(fn(n) { if n > 4 { return *n; } 0 }).collect();
+    print(&kept);
+    print(find_first(&v));
+}
+
+// case: fn_field_borrow_params
+// A field of type `fn(&T, &T) -> bool` does not hold a borrow: the borrows are only in its arguments.
+// So a function may return the class (this is what a `Heap` written in C* needs).
+class Cmp<T> {
+    before: fn(&T, &T) -> bool;
+
+    pub fn Cmp.by(before: fn(&T, &T) -> bool) -> Cmp<T> {
+        return Cmp { before: before };
+    }
+    pub fn lt(&self, a: &T, b: &T) -> bool {
+        return (self.before)(a, b);
+    }
+}
+
+fn smallest<U impl Comparable>() -> Cmp<U> {
+    return Cmp { before: fn(a, b) => a < b };
+}
+
+fn fn_field_borrow_params_case() {
+    var c: Cmp<i32> = Cmp.by(fn(a, b) => a < b);
+    print(c.lt(&1, &2), c.lt(&2, &1));
+    var s: Cmp<f64> = smallest();
+    print(s.lt(&0.5, &1.5), s.lt(&1.5, &0.5));
+}
+
+// case: typed_std_call
+// `Heap<i32>()`, `SortedSet<i32>()` and `SortedMap<str, i32>()` take their type arguments on the call, like
+// `Stack<i32>()` does for a class (test 219). a std name is no special case.
+fn typed_std_call_case() {
+    mut h = Heap<i32>();
+    h.push(3);
+    h.push(1);
+    print(h.len(), h.first());
+    mut s = SortedSet<i32>();
+    s.insert(5);
+    s.insert(2);
+    print(s.len());
+    mut m = SortedMap<str, i32>();
+    m.insert("b", 2);
+    m.insert("a", 1);
+    print(m.len());
+}
+
+// case: lambdas
+fn apply_twice(x: i32, action: fn(i32) -> i32) -> i32 => action(action(x));
+
+fn apply_twice_again(x: i32, action: fn(i32) -> i32) -> i32 => apply_twice(x, action);
+
+fn double(x: i32) -> i32 => x * 2;
+
+fn each2(items: &[i32], visit: mut fn(i32)) {
+    for x in items { visit(x); }
+}
+
+fn each_twice(items: &[i32], visit: mut fn(i32)) {
+    each2(items, visit);
+    each2(items, visit);
+}
+
+fn apply_mut(x: i32, action: mut fn(i32) -> i32) -> i32 => action(x);
+
+fn lambdas_case() {
+    print(apply_twice(5, fn(x) => x * 2));
+    print(apply_twice(3, double), apply_twice_again(3, double));
+    var offset = 10;
+    print(apply_twice(1, fn(x) => x + offset));
+    var triple = fn(x: i32) => x * 3;
+    print(triple(4), apply_twice(2, triple));
+    mut total = 0;
+    each2(&[1, 2, 3], mut fn(x) => total += x);
+    print(total);
+    mut seen: Vec<i32> = Vec[];
+    each2(&[4, 5], mut fn(x) { seen.push(x * 10); });
+    print(&seen);
+    mut count = 0;
+    each_twice(&[7, 8], mut fn(x) => count += 1);
+    print(count);
+    print(apply_mut(7, fn(x) => x - 1), apply_mut(7, triple));
+    var greet = fn(name: &str) => f"hi {name}";
+    print(&greet("ann"));
+    var answer = fn() => 42;
+    print(answer());
+    var both = fn(a: i32, b: bool) => (a, b);
+    print(both(1, true));
+    {
+        var double = fn(x: i32) => x + 100;
+        print(double(1));
+    }
+    print(double(1));
+}
+
+// case: method_arg_uses_receiver
+// `b.add(b.total() + 1)`: an argument that reads the object that the method changes. Rust takes this for a method call
+// (two-phase borrow); the generated plain call must do the same.
+class Bag {
+    items: Vec<i32>;
+    pub fn Bag() => default;
+    pub fn add(&mut self, x: i32) { self.items.push(x); }
+    pub fn add_both(&mut self, x: i32, y: i32) { self.items.push(x); self.items.push(y); }
+    pub fn total(&self) -> i32 {
+        mut s = 0;
+        for x in &self.items { s += x; }
+        return s;
+    }
+    pub fn size(&self) -> usize => self.items.len();
+}
+
+class Holder {
+    bag: Bag;
+    pub fn Holder() { return Holder { bag: Bag() }; }
+}
+
+fn twice2(x: i32) -> i32 => x * 2;
+
+fn method_arg_uses_receiver_case() {
+    mut b = Bag();
+    b.add(1);
+    b.add(b.total() + 1);
+    b.add_both(b.total(), twice2(b.total()));
+    print(b.total(), b.size());
+
+    mut h = Holder();
+    h.bag.add(5);
+    h.bag.add(h.bag.total());
+    print(h.bag.total());
+
+    // the arguments still run in the order they are written
+    b.add_both(twice2(b.total()), b.total());
+    print(b.total());
+}
+
+// case: lambda_marks
+fn apply2(x: i32, action: fn!(i32) -> i32) -> i32 => action!(x);
+
+fn half!(x: i32) -> i32 => apply2(x, fn!(x) => 10 / x);
+
+fn safe(x: i32) -> i32 => apply2(x, fn(x) => x + 1);
+
+fn ten_over!(x: i32) -> i32 => 10 / x;
+
+fn named!(x: i32) -> i32 => apply2(x, ten_over);
+
+fn twice3(x: i32, action: fn!(i32) -> i32) -> i32 => apply2(apply2(x, action), fn!(y) => action!(y));
+
+fn lambda_marks_case!() {
+    print(half!(5), safe(5), named!(2), twice3(1, fn(x) => x * 3));
+}
+
+// case: lambda_extras
+fn lambda_extras_case() {
+    var s = Vec[(1, "a"), (2, "b"), (3, "c")];
+    for p in s.filter(fn(p) => p.0 > 1) { print(p.0, &p.1); }
+    var big = Vec[2000000000, 100000000];
+    print(big.sum(), Vec[1.5, 2.0].sum());
+    var first_of = fn(v: &[i32]) => v.first();
+    print(first_of(&[7, 8]));
+}
+
+fn main!() {
+    functions_case();
+    spreads_case();
+    chains_case();
+    short_lambdas_case!();
+    calling_functions_case();
+    call_order_case();
+    lambda_return_case();
+    fn_field_borrow_params_case();
+    typed_std_call_case();
+    lambdas_case();
+    method_arg_uses_receiver_case();
+    lambda_marks_case!();
+    lambda_extras_case();
+}

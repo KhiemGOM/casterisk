@@ -1,0 +1,194 @@
+// Generics. Each case prints its own lines, in the order of `main`.
+
+// case: generic_parent
+// C6: a class can have a parent with type arguments. The child has the fields and methods with `T` put in place.
+open class Box2<T impl Copy> {
+    pub item: T;
+
+    pub fn Box2(item: T) => Box2 { item };
+    pub fn get(&self) -> T => .item;
+    pub fn put(&mut self, item: T) { .item = item; }
+    open fn show(&self) -> str => f"box";
+}
+
+open class IntBox inher Box2<i32> {
+    extra: i32;
+
+    fn IntBox(item: i32, extra: i32) => IntBox { item, extra };
+    fn total(&self) -> i32 => .item + .extra;
+}
+
+class Flag inher Box2<bool> {
+    fn Flag(on: bool) => Flag { item: on };
+    fn flip(&mut self) { .item = !.item; }
+}
+
+class Deeper inher IntBox {
+    more: i32;
+    fn Deeper(n: i32) => Deeper { IntBox(n, 1)..., more: 2 };
+    fn sum(&self) -> i32 => .total() + .more + .get();
+}
+
+fn generic_parent_case() {
+    mut a = IntBox(5, 2);
+    print(a.get(), a.total(), a.item, a.show());
+    a.put(9);
+    print(a.get(), a.total());
+    mut f = Flag(true);
+    f.flip();
+    print(f.get(), f.item);
+    var d = Deeper(10);
+    print(d.sum(), d.show(), d.item);
+    var plain = Box2(3);
+    print(plain.get(), plain.show());
+    var copy = IntBox { Box2(7)..., extra: 1 };
+    print(copy.total());
+}
+
+// case: generic_child
+// C6b: a class with its own type arguments can have a parent with type arguments.
+open class Box22<T impl Copy> {
+    pub item: T;
+
+    pub fn Box22(item: T) => Box22 { item };
+    pub fn get(&self) -> T => .item;
+    pub fn put(&mut self, item: T) { .item = item; }
+}
+
+class Tagged<U impl Copy> inher Box22<U> {
+    pub tag: i32;
+
+    pub fn Tagged(item: U, tag: i32) => Tagged { item, tag };
+    pub fn swap_in(&mut self, item: U) -> U {
+        var old = .item;
+        .item = item;
+        return old;
+    }
+}
+
+class Fixed<U impl Copy> inher Box22<i32> {
+    pub other: U;
+
+    pub fn Fixed(item: i32, other: U) => Fixed { item, other };
+    pub fn both(&self) -> i32 => .item + 1;
+}
+
+open class Mid<V impl Copy> inher Box22<V> {
+    pub mark: V;
+    pub fn Mid(item: V, mark: V) => Mid { item, mark };
+}
+
+class Low inher Mid<i32> {
+    pub fn Low(n: i32) => Low { Mid(n, n + 1)... };
+    pub fn sum(&self) -> i32 => .item + .mark + .get();
+}
+
+fn generic_child_case() {
+    mut a = Tagged(5, 1);
+    print(a.get(), a.item, a.tag);
+    print(a.swap_in(8), a.get());
+    a.put(3);
+    print(a.item);
+    mut b = Tagged(true, 2);
+    print(b.get(), b.tag);
+    b.item = false;
+    print(b.get());
+    var f = Fixed(4, true);
+    print(f.both(), f.other, f.get());
+    var l = Low(10);
+    print(l.sum(), l.mark);
+}
+
+// case: generic_type_call
+// `Name<Args>.method(...)` on a generic class written in C*: the type arguments come before the dot, as in
+// `Heap<Step>.by(f)`. Only `>` followed by `.name(` makes it a type; else `<` compares.
+class Queue2<T> {
+    items: Vec<T>;
+    before: fn(&T, &T) -> bool;
+
+    pub fn Queue2.by(before: fn(&T, &T) -> bool) -> Queue2<T> {
+        return Queue2 { items: Vec[], before: before };
+    }
+    pub fn push(&mut self, x: T) { self.items.push(x); }
+    pub fn len(&self) -> usize { return self.items.len(); }
+    pub fn lt(&self, a: &T, b: &T) -> bool { return (self.before)(a, b); }
+}
+
+class Step { n: i32; }
+
+fn generic_type_call_case() {
+    mut a = Queue2<Step>.by(fn(x, y) => x.n < y.n);
+    a.push(Step(2));
+    mut b = Queue2<i32>.by(fn(x, y) => x < y);
+    b.push(7);
+    b.push(8);
+    print(a.len(), b.len());
+    print(a.lt(&Step(2), &Step(3)), b.lt(&7, &1));
+    var c: Queue2<str> = Queue2.by(fn(x, y) => x.len() < y.len());
+    print(c.len());
+}
+
+// case: recursive_types
+// Types that hold their own kind the way Rust allows: through a Vec or a Box (spec issue 122).
+struct Tree { kids: Vec<Tree>; v: i32; }
+class Node { v: i32; kids: Vec<Node>; }
+class Link { v: i32; next: Option<Box<Link>>; }
+class A { bs: Vec<B>; n: i32; }
+class B { a: Option<Box<A>>; m: i32; }
+
+fn total(t: &Tree) -> i32 {
+    mut sum = t.v;
+    for k in &t.kids { sum += total(k); }
+    return sum;
+}
+fn count(n: &Node) -> i32 {
+    mut c = 1;
+    for k in &n.kids { c += count(k); }
+    return c;
+}
+fn length(l: &Link) -> i32 {
+    if var Some(next) = &l.next { return 1 + length(next); }
+    return 1;
+}
+
+fn recursive_types_case() {
+    var leaf = Tree { kids: Vec[], v: 2 };
+    var t = Tree { kids: Vec[leaf, Tree { kids: Vec[], v: 3 }], v: 1 };
+    print(total(&t));
+    print(t == t);
+    var n = Node { v: 1, kids: Vec[Node { v: 2, kids: Vec[] }, Node { v: 3, kids: Vec[Node { v: 4, kids: Vec[] }] }] };
+    print(count(&n));
+    var l = Link { v: 1, next: Some(Box(Link { v: 2, next: Some(Box(Link { v: 3, next: None })) })) };
+    print(length(&l));
+    var a = A { bs: Vec[B { a: None, m: 7 }], n: 5 };
+    print(a.bs.len(), a.n);
+}
+
+// case: written_types_calls
+// A name, then `<types>`, then `(`, is a call with written types. Else `<` compares.
+struct Counter {
+    read: i32;
+    cast: i32;
+}
+
+fn written_types_calls_case!() {
+    var size_of = 3;
+    var channel = 4;
+    var arbitrary = 5;
+    var c = Counter { read: 1, cast: 2 };
+    print(size_of < channel);
+    print(channel < arbitrary, arbitrary > (size_of));
+    print(c.read < c.cast, c.cast > (c.read));
+    print(size_of<i64>());
+    print(cast<u8>(200).ok?(), cast!<u8>(7));
+    print("5".cast<i32>().unwrap.or(0), 300.cast<u8>().ok?());
+    print(as<f64>(3), 2.7.to.round<i32>(), 2.7.to.floor<i64>(), 2.2.to.ceil<u8>(), 1e9.to.capped<i16>());
+}
+
+fn main!() {
+    generic_parent_case();
+    generic_child_case();
+    generic_type_call_case();
+    recursive_types_case();
+    written_types_calls_case!();
+}

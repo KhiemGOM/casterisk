@@ -1,0 +1,56 @@
+// Slice 3 goal: a function catalog with variants, a variant added from outside with `@`,
+// and `syn` names for a long path and a type.
+pub cat text.tools {
+    pub cat fn pad {
+        // "ab".pad(5) puts the spaces on the right.
+        pub fn pad(@text: &str, width: usize) -> str {
+            if text.len() >= width {
+                return f"{text}";
+            }
+            f"{text}{" ".repeat(width - text.len())}"
+        }
+        pub fn left(@text: &str, width: usize) -> str {
+            if text.len() >= width {
+                return f"{text}";
+            }
+            f"{" ".repeat(width - text.len())}{text}"
+        }
+        pub fn center(@text: &str, width: usize) -> str {
+            if text.len() >= width {
+                return f"{text}";
+            }
+            var room = width - text.len();
+            var before = room / 2;
+            f"{" ".repeat(before)}{text}{" ".repeat(room - before)}"
+        }
+    }
+}
+
+// A variant added from outside: the catalog is open.
+pub cat text.tools {
+    pub cat fn pad {
+        pub fn dots(@text: &str, width: usize) -> str {
+            if text.len() >= width {
+                return f"{text}";
+            }
+            f"{text}{".".repeat(width - text.len())}"
+        }
+    }
+}
+
+text.tools.pad syn pad;
+Map<str, Vec<i32>> syn Index;
+
+fn add(index: &mut Index, word: &str, line: i32) {
+    index.entry(f"{word}").or_insert(Vec[]).push(line);
+}
+
+fn main!() {
+    print(f"[{"ab".pad(5)}] [{"ab".pad.left(5)}] [{"ab".pad.center(6)}] [{"ab".pad.dots(5)}]");
+    print(f"[{pad.left("long word", 4)}] [{pad("x", 3)}]");
+    mut index: Index = Map[];
+    add(&mut index, "cat", 1);
+    add(&mut index, "dog", 2);
+    add(&mut index, "cat", 3);
+    print(&index["cat"], index.len());
+}

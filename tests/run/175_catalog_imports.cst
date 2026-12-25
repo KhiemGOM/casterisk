@@ -1,0 +1,29 @@
+// Two imports add variants to one catalog (section 4, rules 4 and 7, spec issue 64): both count, and the
+// library's own sort is still there.
+cat fastlib {
+    pub cat fn sort {
+        pub fn radix(@v: &mut [i32]) { v.sort(); }
+    }
+}
+cat slowlib {
+    pub cat fn sort {
+        pub fn down(@v: &mut [i32]) {
+            v.sort();
+            v.reverse();
+        }
+    }
+}
+import fastlib.sort;
+import slowlib.sort;
+
+fn main() {
+    mut v = Vec[3, 1, 2];
+    v.sort.radix();
+    print(&v);
+    v.sort.down();
+    print(&v);
+    v.sort();
+    print(&v);
+    slowlib.sort.down(&mut v);
+    print(&v);
+}

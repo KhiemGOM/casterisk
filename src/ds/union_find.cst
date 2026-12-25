@@ -1,0 +1,40 @@
+// UnionFind of std.ds (docs/ds_plan.md, step DS1). Written in C*, put in `cat std.ds` by src/stdc.rs. An index out of range panics.
+    pub class UnionFind {
+        parent: Vec<usize>;
+        sizes: Vec<usize>;
+        pub count: usize;
+
+        pub fn UnionFind(n: usize) -> UnionFind {
+            return UnionFind { parent: (0..n).collect(), sizes: (0..n).map(fn(i) => 1).collect(), count: n };
+        }
+        pub fn find(&mut self, a: usize) -> usize {
+            trust {
+                mut root = a;
+                while .parent[root] != root { root = .parent[root]; }
+                mut cur = a;
+                while .parent[cur] != root {
+                    var next = .parent[cur];
+                    .parent[cur] = root;
+                    cur = next;
+                }
+                return root;
+            }
+        }
+        pub fn union(&mut self, a: usize, b: usize) -> bool {
+            mut ra = .find(a);
+            mut rb = .find(b);
+            if ra == rb { return false; }
+            trust {
+                if .sizes[ra] < .sizes[rb] { var t = ra; ra = rb; rb = t; }
+                .parent[rb] = ra;
+                .sizes[ra] += .sizes[rb];
+            }
+            .count -= 1;
+            return true;
+        }
+        pub fn same?(&mut self, a: usize, b: usize) -> bool { return .find(a) == .find(b); }
+        pub fn size(&mut self, a: usize) -> usize {
+            var r = .find(a);
+            trust { return .sizes[r]; }
+        }
+    }

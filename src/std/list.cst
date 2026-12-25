@@ -1,0 +1,320 @@
+const native fn new_owner() -> u32;
+
+// Each pool and list has one owner id. A copy gets a new one, so the spots of the original do not point into it.
+class Owner {
+    id: u32;
+    const fn clone(&self) -> Owner => Owner(new_owner());
+}
+
+class Spot<T> impl Copy {
+    owner: u32;
+    at: usize;
+    reuse: u32;
+    const fn == => default;
+    const fn < => default;
+    const fn as<str>(&self) -> str => f"Spot({self.at})";
+}
+
+class PoolSlot<T> {
+    reuse: u32;
+    item: Option<T>;
+    const fn clone => default;
+}
+
+class Pool<T> impl Default {
+    slots: Vec<PoolSlot<T>>;
+    free: Vec<usize>;
+    owner: Owner;
+    count: usize;
+
+    pub const fn default() -> Self { return Pool(); }
+    pub const fn Pool() -> Pool<T> {
+        return Pool { slots: Vec[], free: Vec[], owner: Owner(new_owner()), count: 0 };
+    }
+    const fn spot_at(&self, at: usize) -> Spot<T> {
+        trust { return Spot { owner: self.owner.id, at: at, reuse: self.slots[at].reuse }; }
+    }
+    const fn find(&self, spot: Spot<T>) -> Option<usize> {
+        if spot.owner != self.owner.id { return None; }
+        var Some(slot) = self.slots.get(spot.at) else { return None; };
+        if slot.reuse != spot.reuse || slot.item.none?() { return None; }
+        return Some(spot.at);
+    }
+    pub const fn insert(&mut self, item: T) -> Spot<T> {
+        .count += 1;
+        var Some(at) = .free.pop() else {
+            .slots.push(PoolSlot { reuse: 0, item: Some(item) });
+            var last = .slots.len() - 1;
+            return .spot_at(last);
+        };
+        trust {
+            self.slots[at].reuse = self.slots[at].reuse.add.wrapping(1);
+            self.slots[at].item = Some(item);
+        }
+        return .spot_at(at);
+    }
+    cat fn get {
+        pub const fn get(&self, spot: Spot<T>) -> Option<&T> {
+            var Some(at) = .find(spot) else { return None; };
+            trust { return self.slots[at].item.get.&(); }
+        }
+        pub const fn &mut(&mut self, spot: Spot<T>) -> Option<&mut T> {
+            var Some(at) = .find(spot) else { return None; };
+            trust { return self.slots[at].item.get.&mut(); }
+        }
+            cat fn both {
+            pub const fn &mut(&mut self, a: Spot<T>, b: Spot<T>) -> Option<(&mut T, &mut T)> {
+                var Some(i) = .find(a) else { return None; };
+                var Some(j) = .find(b) else { return None; };
+                trust {
+                    var s = &mut self.slots;
+                    var Some((x, y)) = s.get.both.&mut(i, j) else { return None; };
+                    var Some(p) = x.item.get.&mut() else { return None; };
+                    var Some(q) = y.item.get.&mut() else { return None; };
+                    return Some((p, q));
+                }
+            }
+        }
+    }
+    pub const fn remove(&mut self, spot: Spot<T>) -> Option<T> {
+        var Some(at) = .find(spot) else { return None; };
+        .count -= 1;
+        .free.push(at);
+        trust { return self.slots[at].item.take(); }
+    }
+    pub const fn len(&self) -> usize { return self.count; }
+    pub const fn empty?(&self) -> bool { return self.count == 0; }
+    pub const fn spots(&self) -> Vec<Spot<T>> {
+        mut out: Vec<Spot<T>> = Vec[];
+        for at in 0..self.slots.len() {
+            trust { if self.slots[at].item.some?() { out.push(.spot_at(at)); } }
+        }
+        return out;
+    }
+    const fn clone => default;
+    const fn refs(&self) -> Vec<&T> {
+        mut out: Vec<&T> = Vec[];
+        for slot in &self.slots {
+            if var Some(x) = slot.item.get.&() { out.push(x); }
+        }
+        return out;
+    }
+    cat fn iter {
+        pub const fn &(&self) -> impl $Iter<&T> => .slots.iter.&().map.some(fn(s) => s.item.get.&());
+        pub const fn iter(self) -> Vec<T> {
+            mut me = self;
+            mut out: Vec<T> = Vec[];
+            for slot in &mut me.slots {
+                if var Some(x) = slot.item.take() { out.push(x); }
+            }
+            return out;
+        }
+    }
+}
+
+
+class ListNode<T> {
+    reuse: u32;
+    item: Option<T>;
+    prev: Option<usize>;
+    next: Option<usize>;
+    const fn clone => default;
+}
+
+class List<T> impl Default {
+    nodes: Vec<ListNode<T>>;
+    free: Vec<usize>;
+    owner: Owner;
+    count: usize;
+    head: Option<usize>;
+    tail: Option<usize>;
+
+    pub const fn default() -> Self { return List(); }
+    pub const fn List() -> List<T> {
+        return List { nodes: Vec[], free: Vec[], owner: Owner(new_owner()), count: 0, head: None, tail: None };
+    }
+    const fn spot_at(&self, at: usize) -> Spot<T> {
+        trust { return Spot { owner: self.owner.id, at: at, reuse: self.nodes[at].reuse }; }
+    }
+    const fn find(&self, spot: Spot<T>) -> Option<usize> {
+        if spot.owner != self.owner.id { return None; }
+        var Some(node) = self.nodes.get(spot.at) else { return None; };
+        if node.reuse != spot.reuse || node.item.none?() { return None; }
+        return Some(spot.at);
+    }
+    // A free node for the item, not linked yet.
+    const fn alloc(&mut self, item: T) -> usize {
+        .count += 1;
+        var Some(at) = .free.pop() else {
+            .nodes.push(ListNode { reuse: 0, item: Some(item), prev: None, next: None });
+            return .nodes.len() - 1;
+        };
+        trust {
+            self.nodes[at].reuse = self.nodes[at].reuse.add.wrapping(1);
+            self.nodes[at].item = Some(item);
+            self.nodes[at].prev = None;
+            self.nodes[at].next = None;
+        }
+        return at;
+    }
+    // Links the node between `before` and `after` (either may be None for the ends).
+    const fn link(&mut self, at: usize, before: Option<usize>, after: Option<usize>) {
+        trust {
+            self.nodes[at].prev = before;
+            self.nodes[at].next = after;
+            if var Some(b) = before { self.nodes[b].next = Some(at); } else { .head = Some(at); }
+            if var Some(a) = after { self.nodes[a].prev = Some(at); } else { .tail = Some(at); }
+        }
+    }
+    // Takes the node out of the chain, and gives its item back. The node is free then.
+    const fn unlink(&mut self, at: usize) -> Option<T> {
+        trust {
+            var before = self.nodes[at].prev;
+            var after = self.nodes[at].next;
+            if var Some(b) = before { self.nodes[b].next = after; } else { .head = after; }
+            if var Some(a) = after { self.nodes[a].prev = before; } else { .tail = before; }
+            self.nodes[at].prev = None;
+            self.nodes[at].next = None;
+            .count -= 1;
+            .free.push(at);
+            return self.nodes[at].item.take();
+        }
+    }
+    cat fn push {
+        pub const fn push(&mut self, item: T) -> Spot<T> {
+            var at = .alloc(item);
+            var tail = .tail;
+            .link(at, tail, None);
+            return .spot_at(at);
+        }
+        pub const fn first(&mut self, item: T) -> Spot<T> {
+            var at = .alloc(item);
+            var head = .head;
+            .link(at, None, head);
+            return .spot_at(at);
+        }
+    }
+    cat fn pop {
+        pub const fn pop(&mut self) -> Option<T> {
+            var Some(at) = .tail else { return None; };
+            return .unlink(at);
+        }
+        pub const fn first(&mut self) -> Option<T> {
+            var Some(at) = .head else { return None; };
+            return .unlink(at);
+        }
+    }
+    pub const fn clear(&mut self) {
+        .nodes = Vec[];
+        .free = Vec[];
+        .owner = Owner(new_owner());
+        .count = 0;
+        .head = None;
+        .tail = None;
+    }
+    cat fn get {
+        pub const fn get(&self, spot: Spot<T>) -> Option<&T> {
+            var Some(at) = .find(spot) else { return None; };
+            trust { return self.nodes[at].item.get.&(); }
+        }
+    }
+    pub const fn first(&self) -> Option<&T> {
+        var Some(at) = .head else { return None; };
+        trust { return self.nodes[at].item.get.&(); }
+    }
+    pub const fn last(&self) -> Option<&T> {
+        var Some(at) = .tail else { return None; };
+        trust { return self.nodes[at].item.get.&(); }
+    }
+    pub const fn len(&self) -> usize { return self.count; }
+    pub const fn empty?(&self) -> bool { return self.count == 0; }
+    // The nodes in the order of the chain.
+    const fn order(&self) -> Vec<usize> {
+        mut out: Vec<usize> = Vec[];
+        mut cur = self.head;
+        while var Some(at) = cur {
+            out.push(at);
+            trust { cur = self.nodes[at].next; }
+        }
+        return out;
+    }
+    const fn clone => default;
+    const fn refs(&self) -> Vec<&T> {
+        mut out: Vec<&T> = Vec[];
+        mut cur = self.head;
+        while var Some(at) = cur {
+            trust {
+                if var Some(x) = self.nodes[at].item.get.&() { out.push(x); }
+                cur = self.nodes[at].next;
+            }
+        }
+        return out;
+    }
+    cat fn iter {
+        pub const fn &(&self) -> impl $Iter<&T> => .refs().iter();
+        pub const fn iter(self) -> Vec<T> {
+            mut me = self;
+            mut out: Vec<T> = Vec[];
+            mut cur = me.head;
+            while var Some(at) = cur {
+                trust {
+                    cur = me.nodes[at].next;
+                    if var Some(x) = me.nodes[at].item.take() { out.push(x); }
+                }
+            }
+            return out;
+        }
+    }
+    // `list.at(spot).insert_after(x)` is the call `list.at.insert_after(spot, x)` (`checker/spots.rs`, `desugar_chain`).
+    cat fn at {
+        pub const fn insert_before(&mut self, spot: Spot<T>, item: T) -> Option<Spot<T>> {
+            var Some(at) = .find(spot) else { return None; };
+            var new = .alloc(item);
+            trust { var before = self.nodes[at].prev; .link(new, before, Some(at)); }
+            return Some(.spot_at(new));
+        }
+        pub const fn insert_after(&mut self, spot: Spot<T>, item: T) -> Option<Spot<T>> {
+            var Some(at) = .find(spot) else { return None; };
+            var new = .alloc(item);
+            trust { var after = self.nodes[at].next; .link(new, Some(at), after); }
+            return Some(.spot_at(new));
+        }
+        pub const fn move_first(&mut self, spot: Spot<T>) -> bool {
+            var Some(at) = .find(spot) else { return false; };
+            if .head == Some(at) { return true; }
+            .detach(at);
+            var head = .head;
+            .link(at, None, head);
+            return true;
+        }
+        pub const fn move_last(&mut self, spot: Spot<T>) -> bool {
+            var Some(at) = .find(spot) else { return false; };
+            if .tail == Some(at) { return true; }
+            .detach(at);
+            var tail = .tail;
+            .link(at, tail, None);
+            return true;
+        }
+        pub const fn remove(&mut self, spot: Spot<T>) -> Option<T> {
+            var Some(at) = .find(spot) else { return None; };
+            return .unlink(at);
+        }
+    }
+    // Takes the node out of the chain but keeps its item and its place in the table.
+    const fn detach(&mut self, at: usize) {
+        trust {
+            var before = self.nodes[at].prev;
+            var after = self.nodes[at].next;
+            if var Some(b) = before { self.nodes[b].next = after; } else { .head = after; }
+            if var Some(a) = after { self.nodes[a].prev = before; } else { .tail = before; }
+        }
+    }
+}
+
+Pool<T impl As<str>> {
+    const fn as<str>(&self) -> str => f"{.refs()}";
+}
+
+List<T impl As<str>> {
+    const fn as<str>(&self) -> str => f"{.refs()}";
+}

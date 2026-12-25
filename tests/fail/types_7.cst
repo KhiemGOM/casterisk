@@ -1,0 +1,178 @@
+// Mistakes of the kind "types". Every marked line is an error, and no other line is.
+
+// case: rw_map_no_function
+fn case_rw_map_no_function() {
+    mut m: Map<i32, i32> = Map();
+    m.remove.where();    //~ missing-argument
+}
+
+// case: rw_map_not_mutable
+fn case_rw_map_not_mutable() {
+    var m: Map<i32, i32> = Map();
+    m.remove.where(fn(k, v) => true);    //~ not-mutable
+}
+
+// case: rw_map_one_param
+fn case_rw_map_one_param() {
+    mut m: Map<i32, i32> = Map();
+    m.remove.where(fn(k) => true);    //~ type-mismatch
+}
+
+// case: rw_map_result
+fn case_rw_map_result() {
+    mut m: Map<i32, i32> = Map();
+    m.remove.where(fn(k, v) => 1);    //~ type-mismatch
+}
+
+// case: rw_set_two_params
+fn case_rw_set_two_params() {
+    mut s: Set<i32> = Set();
+    s.remove.where(fn(a, b) => true);    //~ type-mismatch
+}
+
+
+// case: rx_bad_pattern
+fn case_rx_bad_pattern() {
+    var re = Regex("(a");   //~ bad-pattern
+    print("a".has?(&re));
+}
+
+// case: rx_cast_no_mark
+fn case_rx_cast_no_mark() {
+    var re = cast!<Regex>("a");   //~ can-panic
+    print("a".has?(&re));
+}
+
+// case: rx_match_no_field
+const R = Regex("(a)");
+
+fn case_rx_match_no_field() {
+    var Some(m) = "a".matches.parts(&R).first() else { return; };
+    print(m.start);   //~ no-field
+}
+
+// case: rx_not_known
+fn case_rx_not_known() {
+    var p = "a+";
+    var re = Regex(p);   //~ not-const
+    print("a".has?(&re));
+}
+
+// case: rx_by_value
+fn case_rx_by_value() {
+    var re = Regex("a");
+    print("a".has?(re));   //~ no-match
+}
+
+// case: rx_cast_number
+fn case_rx_cast_number() {
+    print(cast<Regex>(5).ok?());   //~ type-mismatch
+}
+
+// case: rx_get_bad_arg
+const R2 = Regex("(a)");
+
+fn case_rx_get_bad_arg() {
+    var Some(m) = "a".matches.parts(&R2).first() else { return; };
+    print(m.get(1.5));   //~ no-match
+}
+
+// case: rx_matches_by_value
+fn case_rx_matches_by_value() {
+    var re = Regex("a");
+    print(&"a".matches(re).collect());   //~ type-mismatch
+}
+
+// case: rx_matches_text
+fn case_rx_matches_text() {
+    print("a".matches?("a"));   //~ type-mismatch
+}
+
+// case: rx_parts_by_value
+fn case_rx_parts_by_value() {
+    var re = Regex("a");
+    print("a".matches.parts(re).count());   //~ type-mismatch
+}
+
+// case: rx_replace_with_regex
+fn case_rx_replace_with_regex() {
+    var re = Regex("a");
+    print(&"a".replace("a", &re));   //~ no-match
+}
+
+// case: rx_args
+fn case_rx_args() {
+    var re = Regex();   //~ wrong-argument-count
+    print("a".has?(&re));
+}
+
+
+// case: rz_regex_class_wrong
+// `Regex` and `RegexMatch` are classes of the library: a wrong use gives the error of any class.
+fn first(m: &RegexMatch) -> Option<&str> => m.get(0);
+
+fn case_rz_regex_class_wrong() {
+    var m: RegexMatch = 5;   //~ type-mismatch
+    var re: Regex = "a+";   //~ type-mismatch
+}
+
+// case: s84_star_not_copy
+fn case_s84_star_not_copy() {
+    var s = f"hi";
+    var r = &s;
+    var t = *r;    //~ not-owned
+}
+
+// case: s84_assign_to_borrow
+fn case_s84_assign_to_borrow() {
+    mut x = 5;
+    mut r = &x;
+    r = 6;    //~ type-mismatch
+}
+
+// case: s84_borrow_stays
+fn case_s84_borrow_stays() {
+    var x = 5;
+    var r = &x;
+    var y = r;
+    var z: bool = y;    //~ type-mismatch
+}
+
+// case: s84_box_into_i32
+fn take(n: i32) -> i32 => n;
+
+fn case_s84_box_into_i32() {
+    var b = Box(4);
+    print(take(b));    //~ type-mismatch
+}
+
+// case: s84_shared_plus
+fn case_s84_shared_plus() {
+    var s = Shared(4);
+    print(s + 1);    //~ no-method
+}
+
+// case: s84_value_for_borrow
+fn show(r: &i32) { print(r); }
+
+fn case_s84_value_for_borrow() {
+    var x = 5;
+    show(x);    //~ type-mismatch
+}
+
+// case: const_that_nothing_says
+fn case_const_that_nothing_says() {
+    var made = make_seven();    //~ type-unknown
+}
+fn make_seven<const n: usize>() -> [i32; n] => [7; n];
+
+// case: const_of_two_classes_differs
+class Modulo<const p: i64> { pub v: i64; }
+fn both_modulo<const p: i64>(a: &Modulo<p>, b: &Modulo<p>) -> i64 => (a.v + b.v) % p;
+fn case_const_of_two_classes_differs() {
+    var seven: Modulo<7> = Modulo { v: 1 };
+    var five: Modulo<5> = Modulo { v: 1 };
+    print(both_modulo(&seven, &five));    //~ type-mismatch
+}
+
+fn main() { }

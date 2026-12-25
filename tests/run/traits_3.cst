@@ -1,0 +1,291 @@
+// Traits. Each case prints its own lines, in the order of `main`.
+
+// case: as_cast_bound
+// GB3 (Unwrap<T>, As<T> and Cast<T> as bounds)
+// `As<T>` and `Cast<T>` as bounds: what has `x as T` has `As<T>`, and what has `cast<T>(x)` or `As<T>` has `Cast<T>` (spec section 5).
+class Color {
+    code: i32;
+
+    fn as<Color>(@code: i32) -> Color => Color(code);
+    fn as<str>(&self) -> str => f"color {.code}";
+    fn as<i32>(&self) -> i32 => .code;
+}
+
+class Port {
+    number: u16;
+
+    fn cast<Port>(@number: i32) -> Result<Port, OutOfRange> {
+        var small = cast<u16>(number)^;
+        Ok(Port(small))
+    }
+}
+
+class Cel {
+    d: f64;
+    fn Cel(d: f64) => default;
+    fn as<f64>(&self) -> f64 => .d;
+}
+
+fn deg<T impl As<f64>>(v: &T) -> f64 => v as f64;                                   // GB
+fn twice<T impl As<f64>>(v: T) -> f64 => v.as<f64>() * 2.0;                         // GB
+fn paint<T impl As<Color>>(v: T) -> str => f"{v as Color}";                         // GB
+fn both<T impl As<f64> impl As<i64> impl Copy>(v: T) -> f64 => (v as f64) + ((v as i64) as f64);  // GB
+fn code_of<T impl As<i32>>(v: &T) -> i32 => v as i32;                               // GB
+fn relay<T impl As<f64>>(v: &T) -> f64 => deg(v) + 1.0;                             // GB
+fn port<T impl Cast<Port>>(v: T) -> bool => v.cast<Port>().to.option().some?();     // GB
+fn small<T impl Cast<u8>>(v: T) -> u8 => cast<u8>(v).unwrap.or(0);                  // GB
+fn wide<T impl Cast<f64>>(v: T) -> f64 => v.cast<f64>().unwrap.or(0.0);             // GB
+
+fn as_cast_bound_case() {
+    var b: u8 = 7;
+    print(Cel(3.5) as f64, 7 as Color, Color(9) as i32, cast<Port>(8080).ok?());
+    print(deg(&Cel(3.5)), deg(&2), deg(&b));                                        // GB
+    print(twice(Cel(1.5)), twice(4));                                               // GB
+    print(paint(5), both(3), relay(&Cel(0.5)));                                     // GB
+    print(code_of(&Color(9)), code_of(&true), code_of(&'a'));                       // GB
+    print(port(8080), port(70000), small(300), small(200), wide(2));                // GB
+}
+
+// case: bound_in_method
+// GB3 (Unwrap<T>, As<T> and Cast<T> as bounds)
+// A bound of a method may name a type argument of its class (spec section 6).
+trait Holder<T> { fn take(&self) -> T; }
+class Cell impl Holder<i32> { v: i32; fn take(&self) -> i32 => .v; }
+
+class Box<T impl Copy> {
+    item: T;
+    fn first(&self) -> T => .item;
+    fn from<H impl Holder<T>>(&self, x: &H) -> T => x.take();        // GB
+    fn or_mine<U impl Unwrap<T>>(&self, x: U) -> T => x.unwrap.or(.item);   // GB
+}
+
+fn bound_in_method_case() {
+    var b = Box(4);
+    print(b.first());
+    print(b.from(&Cell(6)), b.or_mine(Some(6)), b.or_mine(Err(f"e")));      // GB
+}
+
+// case: trait_catalog
+// GB4 (a trait can ask for catalog variants)
+// A trait asks for the variants of a catalog, written the same way as in a class (spec section 6, [P]).
+trait Sortable<T> {                                         // GB
+    cat fn sort {                                           // GB
+        fn sort(&mut self);                                 // GB
+        fn by_key(&mut self, key: fn(&T) -> i64);           // GB
+    }                                                       // GB
+    fn size(&self) -> usize;                                // GB
+}                                                           // GB
+
+class Bag impl Sortable<i32> {
+    items: Vec<i32>;
+
+    cat fn sort {
+        pub fn sort(&mut self) { .items.sort(); }
+        pub fn by_key(&mut self, key: fn(&i32) -> i64) { .items.sort.by_key(key); }
+    }
+    fn size(&self) -> usize => .items.len();
+}
+
+fn back(x: &i32) -> i64 => -(x as i64);
+
+fn tidy<S impl Sortable<i32>>(s: &mut S) -> usize {         // GB
+    s.sort();                                               // GB
+    s.size()                                                // GB
+}                                                           // GB
+fn tidy_back<S impl Sortable<i32>>(s: &mut S) {             // GB
+    s.sort.by_key(back);                                    // GB
+}                                                           // GB
+
+fn trait_catalog_case() {
+    mut b = Bag(Vec[3, 1, 2]);
+    b.sort.by_key(back);
+    print(&b.items);
+    b.sort();
+    print(&b.items, b.size());
+    mut c = Bag(Vec[5, 4, 6]);
+    print(tidy(&mut c), &c.items);                          // GB
+    tidy_back(&mut c);                                      // GB
+    print(&c.items);                                        // GB
+}
+
+// case: library_trait_declared
+// GB5 S1 (library traits are declarations)
+// `Comparable`, `Equatable`, `Copy`, `Clone` and `Key` are traits like any other: in a class header, under a trait of
+// the program, in a `syn`, and as a bound (spec section 6).
+class Deg impl Comparable {                                             // GB
+    d: i32;
+    fn <(&self, o: &Deg) -> bool => .d < o.d;
+    fn ==(&self, o: &Deg) -> bool => .d == o.d;
+}
+
+trait Ranked impl Comparable { fn rank(&self) -> i32; }                 // GB
+class Card impl Ranked {                                                // GB
+    n: i32;                                                             // GB
+    fn rank(&self) -> i32 => .n;                                        // GB
+    fn <(&self, o: &Card) -> bool => .n < o.n;                          // GB
+    fn ==(&self, o: &Card) -> bool => .n == o.n;                        // GB
+}                                                                       // GB
+
+impl Comparable, Copy syn Small;                                        // GB
+
+class Tag impl Equatable { t: i32; fn ==(&self, o: &Tag) -> bool => .t == o.t; }   // GB
+
+// A class that writes `<` has `Comparable` without saying so.
+class Plain { p: i32; fn <(&self, o: &Plain) -> bool => .p < o.p; fn ==(&self, o: &Plain) -> bool => .p == o.p; }
+
+fn less<T impl Comparable>(a: &T, b: &T) -> bool => a < b;
+fn top<T impl Ranked>(a: &T, b: &T) -> i32 => if a < b { b.rank() } else { a.rank() };   // GB
+fn least<T impl Small>(a: T, b: T) -> T => if a < b { a } else { b };  // GB
+fn same<T impl Equatable>(a: &T, b: &T) -> bool => a == b;
+
+fn library_trait_declared_case() {
+    print(less(&1, &2), less(&f"b", &f"a"), less(&Plain(1), &Plain(2)), same(&3, &3));
+    print(less(&Deg(1), &Deg(2)), Deg(3) < Deg(2));                    // GB
+    print(top(&Card(4), &Card(9)), least(3, 2), least(1.5, 2.5));      // GB
+    print(same(&Tag(1), &Tag(1)), same(&Tag(1), &Tag(2)));             // GB
+}
+
+// case: library_arg_trait_declared
+// GB5 S2 (Unwrap, As and Cast are declarations)
+// `As<T>` and `Cast<T>` are traits like any other: a class header may say them (spec sections 5 and 6).
+class Deg2 impl As<f64> {                                              // GB
+    n: i32;
+    fn as<f64>(&self) -> f64 => .n as f64;
+}
+
+// What has `As<f64>` has `Cast<f64>` too.
+class Tiny impl Cast<f64>, As<f64> {                                  // GB
+    n: i32;
+    fn as<f64>(&self) -> f64 => .n as f64;
+}
+
+// A class without the header has the trait too: writing the conversion is enough.
+class Cel2 {
+    d: f64;
+    fn as<f64>(&self) -> f64 => .d;
+}
+
+fn half<T impl As<f64>>(x: T) -> f64 => (x as f64) / 2.0;
+fn open<U impl Unwrap<i32>>(u: U) -> i32 => u.unwrap.or(-1);
+
+fn library_arg_trait_declared_case() {
+    print(half(Deg2(3)), half(5), half(Cel2(9.0)));                     // GB
+    print(half(Tiny(1)));                                             // GB
+    print(open(Some(4)), open(None));
+}
+
+// case: trait_under_condition
+// A generic class has a trait only when its type argument fits a condition (section 6):
+// `Stack<T impl Drawable> impl Drawable { ... }`. It works as a bound, as `&impl`, as `&any`, and for a class of std.
+trait Drawable { fn draw(&self) -> str; }
+trait Named { fn name(&self) -> str; }
+i32 impl Drawable { fn draw(&self) -> str => f"<{self}>"; }
+
+class Stack<T> {
+    pub items: Vec<T>;
+}
+Stack<T impl Drawable> impl Drawable, Named {
+    fn draw(&self) -> str {
+        mut out = "";
+        for x in &self.items { out = f"{out}{x.draw()}"; }
+        return out;
+    }
+    fn name(&self) -> str => "stack";
+}
+fn show<D impl Drawable>(d: &D) -> str => d.draw();
+fn show_impl(d: &impl Named) -> str => d.name();
+fn show_any(d: &any Drawable) -> str => d.draw();
+fn make<D impl Default>() -> D => D.default();
+
+fn trait_under_condition_case() {
+    var s = Stack { items: Vec[1, 2] };
+    print(s.draw(), show(&s), show_impl(&s), show_any(&s));
+    var deep = Stack { items: Vec[Stack { items: Vec[3] }, Stack { items: Vec[4, 5] }] };
+    print(show(&deep));
+    var set: SortedSet<i32> = make();
+    var map: SortedMap<str, i32> = make();
+    print(set.len(), map.len());
+}
+
+// case: trait_parents_with_arguments
+// A trait or a bound alias with type arguments can build on other traits (sections 5 and 6).
+trait Holder2<T> { fn get(&self) -> T; }
+trait Named2 { fn name(&self) -> str; }
+trait NamedHolder<T> impl Holder2<T>, Named2 {
+    fn both(&self) -> str => self.name();
+}
+trait IntHolder impl Holder2<i32> {
+    fn twice(&self) -> i32 => self.get() * 2;
+}
+impl Named2, Holder2<T> syn Labelled<T>;
+
+class Box1 impl NamedHolder<i32> {
+    pub v: i32;
+    fn get(&self) -> i32 => self.v;
+    fn name(&self) -> str => "box";
+}
+class Box2 impl IntHolder {
+    pub v: i32;
+    fn get(&self) -> i32 => self.v;
+}
+class Box3 impl Named2, Holder2<str> {
+    fn Box3() => default;
+    fn get(&self) -> str => "three";
+    fn name(&self) -> str => "b3";
+}
+
+fn a<H impl NamedHolder<i32>>(h: &H) -> i32 => h.get() + 1;
+fn b<H impl IntHolder>(h: &H) -> i32 => h.get() + h.twice();
+fn c<L impl Labelled<str>>(l: &L) -> str => f"{l.name()}={l.get()}";
+fn d(h: &impl NamedHolder<i32>) -> str => f"{h.name()}{h.get()}";
+fn e(h: &any NamedHolder<i32>) -> i32 => h.get();
+fn f<T, H impl NamedHolder<T>>(h: &H) -> T => h.get();
+
+fn trait_parents_with_arguments_case() {
+    var b1 = Box1 { v: 4 };
+    print(a(&b1), b1.both());
+    print(b(&Box2 { v: 3 }));
+    print(c(&Box3()));
+    print(d(&b1), e(&b1), f(&b1));
+}
+
+// case: trait_on_struct_and_union
+// A trait can be added to a `struct`, a union or an `enum` of the program, as to a number (section 6).
+trait Named3 {
+    fn name(&self) -> str;
+    fn loud(&self) -> str => f"{self.name()}!";
+}
+union Shape { Circle(i32), Dot }
+struct Point { x: i32; y: i32; }
+enum Dir { Up, Down }
+Shape impl Named3 {
+    fn name(&self) -> str {
+        match self {
+            var Circle(r) => f"circle{r}",
+            Dot => "dot",
+        }
+    }
+}
+Point impl Named3 { fn name(&self) -> str => f"p{self.x}"; }
+Dir impl Named3 { fn name(&self) -> str => "dir"; }
+fn show2<N impl Named3>(n: &N) -> str => n.name();
+fn show_impl2(n: &impl Named3) -> str => n.loud();
+fn show_any2(n: &any Named3) -> str => n.name();
+
+fn trait_on_struct_and_union_case() {
+    var s = Shape.Circle(2);
+    var p = Point(1, 2);
+    print(s.name(), p.name(), Dir.Up.name());
+    print(show2(&s), show2(&p), show_impl2(&p), show_any2(&s), p.loud());
+}
+
+fn main() {
+    as_cast_bound_case();
+    bound_in_method_case();
+    trait_catalog_case();
+    library_trait_declared_case();
+    library_arg_trait_declared_case();
+    trait_under_condition_case();
+    trait_parents_with_arguments_case();
+    trait_on_struct_and_union_case();
+}

@@ -1,0 +1,308 @@
+// Collections. Each case prints its own lines, in the order of `main`.
+
+// case: cmap_get_bang_index_print
+// `get!` on a Map gives the value (a copy for numbers), `print(m[k])` of a text value borrows it, and a class with a
+// `K impl Key` argument and a Map field can be shown (plan M, M2). The same steps with the built-in Map are the check.
+class Counter<K impl Key> {
+    counts: Map<K, i32>;
+
+    pub fn Counter() => default;
+    fn as<str> => default;
+    pub fn add(&mut self, key: K) {
+        self.counts.insert(key, 1);
+    }
+}
+
+fn cmap_get_bang_index_print_case!() {
+    mut a: Map<str, i32> = Map();
+    mut b: Map<str, i32> = Map.new();
+    a.insert("ann", 30); b.insert("ann", 30);
+    print(a.get!("ann"), b.get!("ann"));
+    var n: i32 = b.get!("ann");
+    print(n + 1);
+
+    mut c: Map<i32, str> = Map();
+    mut d: Map<i32, str> = Map.new();
+    c.insert(1, "one"); d.insert(1, "one");
+    print(c[1], d[1]);
+    print(d[1], 7, d[1]);
+    print(f"{d[1]}!");
+
+    mut k: Counter<str> = Counter();
+    k.add("x");
+    print(&k);
+    mut e: Counter<i32> = Counter();
+    print(&e);
+}
+
+// case: cmap_loop_borrowed
+// (The built-in Map cannot loop over a held `&mut Map`; the Map can.)
+// `for` over a Map or Set that a function holds as a borrow (`&Map`, `&mut Map`, `&Set`), next to the built-in Map and Set.
+fn total_a(m: &Map<str, i32>) -> i32 {
+    mut sum = 0;
+    for (k, v) in m { sum += v; }
+    return sum;
+}
+fn total_b(m: &Map<str, i32>) -> i32 {
+    mut sum = 0;
+    for (k, v) in m { sum += v; }
+    return sum;
+}
+fn bump_b(m: &mut Map<str, i32>) {
+    for (k, v) in m { *v += 100; }
+}
+fn sum_a(s: &Set<i32>) -> i32 {
+    mut n = 0;
+    for x in s { n += x; }
+    return n;
+}
+fn sum_b(s: &Set<i32>) -> i32 {
+    mut n = 0;
+    for x in s { n += x; }
+    return n;
+}
+
+fn cmap_loop_borrowed_case() {
+    mut a: Map<str, i32> = Map();
+    mut b: Map<str, i32> = Map.new();
+    a.insert("x", 1); a.insert("y", 2);
+    b.insert("x", 1); b.insert("y", 2);
+    print(total_a(&a), total_b(&b));
+    bump_b(&mut b);
+    print(total_b(&b));
+
+    mut s: Set<i32> = Set();
+    mut t: Set<i32> = Set.new();
+    s.insert(4); s.insert(5); t.insert(4); t.insert(5);
+    print(sum_a(&s), sum_b(&t));
+    mut empty: Map<str, i32> = Map.new();
+    print(total_b(&empty));
+}
+
+// case: cdeque_basics
+// Plan D, D0: both ends, wrap-around and growth of a Deque. The expected output is what the built-in Deque prints.
+fn dump(d: &Deque<i32>) -> Vec<i32> {
+    mut out: Vec<i32> = Vec[];
+    for i in 0..d.len() {
+        if var Some(x) = d.get(i) { out.push(x); }
+    }
+    return out;
+}
+fn dump_text(d: &Deque<str>) -> Vec<str> {
+    mut out: Vec<str> = Vec[];
+    for i in 0..d.len() {
+        if var Some(x) = d.get(i) { out.push(x.clone()); }
+    }
+    return out;
+}
+
+fn cdeque_basics_case!() {
+    mut d: Deque<i32> = Deque.new();
+    print(d.len(), d.empty?(), d.pop(), d.pop.first(), d.first(), d.last(), d.get(0));
+    d.push(2);
+    d.push(3);
+    d.push.first(1);
+    print(dump(&d), d.len(), d.empty?());
+    print(d.first(), d.last(), d.get(0), d.get(2), d.get(3));
+    print(d.pop(), d.pop.first(), dump(&d));
+    print(d.pop(), d.pop(), d.empty?());
+
+    // The ring wraps: pop at the front, then push at the back and the front, many times.
+    mut w: Deque<i32> = Deque.new();
+    for i in 0..6 { w.push(i); }
+    for i in 0..4 { w.pop.first(); }
+    for i in 10..16 { w.push(i); }
+    for i in 20..24 { w.push.first(i); }
+    print(dump(&w), w.len());
+    print(w.first(), w.last(), w.get(5), w.get(13), w.get(14));
+
+    // Growing while wrapped keeps the order.
+    mut g: Deque<i32> = Deque.new();
+    for i in 0..5 { g.push.first(i); }
+    for i in 0..3 { g.pop(); }
+    for i in 100..140 { g.push(i); }
+    for i in 200..230 { g.push.first(i); }
+    print(g.len(), g.first(), g.last(), g.get(29), g.get(30), g.get(31));
+    mut sum = 0;
+    for x in dump(&g) { sum += x; }
+    print(sum);
+
+    // Text items (moved in and out) and clear.
+    mut t: Deque<str> = Deque.new();
+    t.push("b");
+    t.push.first("a");
+    t.push("c");
+    print(dump_text(&t), t.first(), t.last());
+    print(t.pop.first(), t.pop(), t.pop(), t.pop());
+    t.push("x");
+    t.clear();
+    print(t.len(), t.empty?(), t.first());
+}
+
+// case: cdeque_list_methods
+// Plan D, D1: the list methods of a Deque, also when the ring has wrapped (the first item is not in slot 0).
+// The expected output is what the built-in Deque prints.
+fn dump2(d: &Deque<i32>) -> Vec<i32> {
+    mut out: Vec<i32> = Vec[];
+    for i in 0..d.len() {
+        if var Some(x) = d.get(i) { out.push(x); }
+    }
+    return out;
+}
+
+fn shrink(d: &mut Deque<i32>) {
+    d.remove.where(fn(x) => x > 4);
+}
+
+// A deque with the items 5 3 8 1 9 2 whose ring has wrapped: pushes at the front and pops at the back first.
+fn wrapped() -> Deque<i32> {
+    mut d: Deque<i32> = Deque.new();
+    for x in Vec[0, 0, 0, 2, 9] { d.push.first(x); }
+    for x in 0..3 { d.pop(); }
+    d.pop.first();
+    d.pop.first();
+    d.push(5);
+    d.push(3);
+    d.push(8);
+    d.push(1);
+    d.push.first(9);
+    d.pop.first();
+    d.push.first(5);
+    d.push.first(7);
+    d.pop.first();
+    d.pop.first();
+    d.push(9);
+    d.push(2);
+    d.pop.first();
+    d.pop.first();
+    return d;
+}
+
+fn cdeque_list_methods_case!() {
+    mut d: Deque<i32> = Deque.new();
+    for x in Vec[5, 3, 8, 1, 9, 2] { d.push(x); }
+    print(d.get(1), d.get(9));
+
+    d.swap!(0, 5);
+    print(dump2(&d));
+    d.sort();
+    print(dump2(&d));
+    d.reverse();
+    print(dump2(&d));
+    d.rotate(2);
+    print(dump2(&d));
+
+    print(d.remove(1), d.remove(9), dump2(&d));
+    shrink(&mut d);
+    print(dump2(&d));
+    d.truncate(1);
+    print(dump2(&d), d.len());
+    d.fill(7);
+    d.push(7);
+    d.push(7);
+    d.dedup();
+    print(dump2(&d));
+
+    mut runs: Deque<i32> = Deque.new();
+    for x in Vec[1, 1, 2, 2, 2, 1] { runs.push(x); }
+    runs.dedup();
+    print(dump2(&runs));
+
+    mut mixed: Deque<i32> = Deque.new();
+    mixed.push(3);
+    mixed.push.first(2);
+    mixed.push.first(1);
+    mixed.push(4);
+    mixed.reverse();
+    print(dump2(&mixed));
+    mixed.sort();
+    print(dump2(&mixed));
+
+    // The same methods on a ring that has wrapped.
+    mut w = wrapped();
+    print(dump2(&w), w.len());
+    w.swap!(0, 3);
+    print(dump2(&w));
+    w.sort();
+    print(dump2(&w));
+    w.reverse();
+    print(dump2(&w));
+    w.rotate(1);
+    print(dump2(&w));
+    w.rotate(0);
+    print(dump2(&w));
+    print(w.remove(0), w.remove(2), dump2(&w));
+    w.push.first(6);
+    w.push(6);
+    w.push(6);
+    w.dedup();
+    print(dump2(&w));
+    w.remove.where(fn(x) => x == 6);
+    print(dump2(&w));
+    w.truncate(100);
+    print(dump2(&w));
+    w.truncate(1);
+    print(dump2(&w));
+    w.fill(4);
+    print(dump2(&w));
+
+    // Empty and one item.
+    mut e: Deque<i32> = Deque.new();
+    e.sort();
+    e.reverse();
+    e.rotate(3);
+    e.dedup();
+    e.truncate(0);
+    print(dump2(&e), e.remove(0));
+    var bad = e.swap(0, 1);
+    print(&bad);
+    e.push(1);
+    e.rotate(5);
+    e.sort();
+    print(dump2(&e), e.swap(0, 0), e.swap(0, 1));
+
+    d.clear();
+    print(d.len(), d.empty?());
+    var bad2 = d.swap(0, 1);
+    print(&bad2);
+}
+
+// case: cdeque_surface
+// Plan D, D2a: `d[i]`, `for` over a Deque, `iter.&mut`, show and clone. The expected output is what the built-in prints.
+fn cdeque_surface_case!() {
+    mut d: Deque<i32> = Deque.new();
+    for x in Vec[4, 5, 6] { d.push(x); }
+    d.push.first(3);
+    d.push.first(2);
+    d.pop();
+    d.push(7);
+    print(&d, d.len());
+    d[1] = 30;
+    print(d[0], d[1], d[3]);
+    for x in &d { print(x, end: " "); }
+    print("");
+    for x in d.iter.&mut() { x += 1; }
+    print(&d);
+    mut c = d.clone();
+    c.push(9);
+    c[0] = 0;
+    print(&d, &c);
+    mut t: Deque<str> = Deque.new();
+    t.push("b");
+    t.push.first("a");
+    print(&t);
+    mut sum = 0;
+    for x in d { sum += x; }
+    print(sum);
+    mut e: Deque<i32> = Deque.new();
+    print(&e);
+    for x in &e { print(x); }
+}
+
+fn main!() {
+    cmap_get_bang_index_print_case!();
+    cmap_loop_borrowed_case();
+    cdeque_basics_case!();
+    cdeque_list_methods_case!();
+    cdeque_surface_case!();
+}

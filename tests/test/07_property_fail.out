@@ -1,0 +1,6 @@
+FAIL always_fails(made true): 7: assertion failed
+FAIL no_value_made: 13: assertion failed: left 2, right 1
+FAIL overflows(made 0): 19: attempt to add with overflow
+FAIL two_values_before_the_panic(made 1, ""): 26: assertion failed
+ok   the_same_twice
+5 tests, 4 failed

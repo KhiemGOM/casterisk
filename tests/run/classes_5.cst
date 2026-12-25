@@ -1,0 +1,344 @@
+// Classes. Each case prints its own lines, in the order of `main`.
+
+// case: property_borrow_views
+// `fn get.&` of a property: `p.pos.&` borrows the same stored value that `p.pos` copies. There is no `.&mut`:
+// a change goes through `set`.
+struct Point {
+    x: i32;
+    y: i32;
+}
+
+class Player {
+    cat pos: Point = Point { x: 1, y: 2 } {
+        fn get => default;
+        fn get.& => default;
+        fn set => default;
+    }
+    cat bag: Vec<i32> = [1, 2] {
+        fn get.& => default;
+    }
+    cat name: str = "Ann" {
+        fn get.& => default;
+    }
+    cat hp: i32 = 5 {
+        fn get => default;
+        fn get.& => default;
+    }
+}
+
+fn sum(p: &Point) -> i32 => p.x + p.y;
+fn twice(n: &i32) -> i32 => n * 2;
+
+fn property_borrow_views_case() {
+    mut p = Player();
+    var copy: Point = p.pos;
+    var look: &Point = p.pos.&;
+    print(copy.x, look.y, sum(p.pos.&));
+    p.pos = Point { x: 10, y: 20 };
+    print(copy.x, sum(p.pos.&));
+    print(p.name.&.len());
+    var bag: &[i32] = p.bag.&;
+    print(bag.len(), p.bag.&.len());
+    var name: &str = p.name.&;
+    print(name, twice(p.hp.&));
+}
+
+// case: default_message_any_class
+// The default `message` of an error class is the name of the class (spec section 8). It comes from the declaration of
+// `Error` in std text, so it reaches a class inside a `cat`, two classes with the same short name, and a class far below.
+cat a {
+    pub class Bad inher Error { }
+    pub open class Deep inher Error { pub key: str; }
+}
+
+cat b {
+    pub class Bad inher Error { }
+    pub class Deeper inher a.Deep { }
+}
+
+fn default_message_any_class_case() {
+    print(&a.Bad().message());
+    print(&b.Bad().message());
+    print(&b.Deeper(f"k").message());
+    print(&Error().message());
+    var boxed: Box<any Error> = Box(b.Deeper(f"x"));
+    print(&boxed.message());
+}
+
+// case: class_default
+// A class gets a default value with `impl Default` and `fn default()` (section 5, "Default values").
+class Counter impl Default {
+    pub n: i32;
+    fn default() -> Counter => Counter { n: 5 };
+}
+class Holder {
+    pub name: str;
+    pub count: Counter;
+    fn Holder(name: str) => default;
+}
+fn make<T impl Default>() -> T => T.default();
+fn class_default_case!() {
+    var h = Holder("a");
+    print(h.count.n);
+    mut c = Counter { n: 9 };
+    var old = take(&mut c);
+    print(old.n);
+    print(c.n);
+    var made: Counter = make();
+    print(made.n);
+    mut seen: Map<str, Counter> = Map[];
+    seen.entry("x").or_default();
+    print(seen["x"].n);
+}
+
+// case: class_spread
+// A class that wrote `to_spread()` can be spread: `[&c...]` is the list that it gives.
+class Trio {
+    pub items: Vec<i32>;
+    pub fn to_spread(&self) -> Vec<i32> => .items.clone();
+}
+fn class_spread_case() {
+    var t = Trio { items: Vec[1, 2, 3] };
+    var all = Vec[0, &t..., 4];
+    print(&all);
+    var m = Map["a": 1];
+    var pairs = Vec[&m...];
+    print(&pairs);
+}
+
+// case: class_literals
+// A class builds itself from a literal with `fn [,]`, `fn [:]` or `fn [;]` (section 5, "Brackets"). The name in front
+// decides, and a `[k: v]` with no name becomes the class that is expected.
+class Deck {
+    pub cards: Vec<i32>;
+    fn [,](items: impl Iterator<i32>) -> Deck => Deck { cards: items.collect() };
+}
+class Reg {
+    pub names: Vec<str>;
+    pub total: i32;
+    fn [:](items: impl Iterator<(str, i32)>) -> Reg {
+        mut names: Vec<str> = Vec[];
+        mut total = 0;
+        for (name, n) in items {
+            names.push(name);
+            total += n;
+        }
+        return Reg { names: names, total: total };
+    }
+}
+class Row {
+    pub cells: Vec<i32>;
+    fn [;](value: i32, count: usize) -> Row => Row { cells: Vec[value; count] };
+}
+class Bag<T> {
+    pub items: Vec<T>;
+    fn [,](items: impl Iterator<T>) -> Bag<T> => Bag { items: items.collect() };
+}
+fn class_literals_case() {
+    var d = Deck[1, 2, 3];
+    print(d.cards.len());
+    var more = Vec[8, 9];
+    var e = Deck[0, &more..., 7];
+    print(&e.cards);
+    var none = Deck[];
+    print(none.cards.len());
+    var r = Reg["a": 1, "b": 2];
+    print(&r.names, r.total);
+    var reg: Reg = ["x": 5];
+    print(reg.total);
+    var row = Row[7; 3];
+    print(&row.cells);
+    var b = Bag["x", "y"];
+    print(b.items.len());
+}
+
+// case: class_chains
+// What the classes of std do with `entry(k).or_insert(x)`, `at(spot).insert_after(x)`, `range(a..b)`, `==` and
+// `get.both.&mut`, a class of the program does the same way: by what it wrote, not by its name.
+class Tally {
+    pub total: i32;
+    cat fn entry {
+        pub fn or_insert(&mut self, k: i32, v: i32) -> &mut i32 {
+            .total += k + v;
+            return &mut .total;
+        }
+    }
+}
+class Line {
+    pub sum: i32;
+    cat fn at {
+        pub fn insert_after(&mut self, spot: i32, x: i32) {
+            .sum += spot * x;
+        }
+    }
+}
+class Span {
+    pub base: i32;
+    cat fn range {
+        pub fn between(&self, a: &i32, b: &i32) -> i32 => *b - *a + .base;
+        pub fn from(&self, a: &i32) -> i32 => *a + .base;
+    }
+}
+class Wrap<T> {
+    pub items: Vec<T>;
+    cat fn get {
+        pub fn get(&self, i: usize) -> Option<&T> => .items.get(i);
+        cat fn both {
+            pub fn &mut(&mut self, i: usize) -> Option<&mut T> => .items.get.&mut(i);
+        }
+    }
+}
+Wrap<T impl Equatable> {
+    pub fn ==(&self, o: &Wrap<T>) -> bool => .items == o.items;
+}
+fn class_chains_case() {
+    mut t = Tally { total: 0 };
+    *t.entry(1).or_insert(2) += 10;
+    print(t.total);
+    mut l = Line { sum: 0 };
+    l.at(2).insert_after(5);
+    print(l.sum);
+    var s = Span { base: 100 };
+    print(s.range(2..9), s.range(4..));
+    mut a = Wrap { items: Vec[1, 2] };
+    var b = Wrap { items: Vec[1, 2] };
+    print(a == b, a != b);
+    if var Some(x) = a.get.both.&mut(0) { *x += 5; }
+    print(a.get(0), a == b);
+}
+
+// case: default_default
+// `fn default => default;` (section 5): every field gets its own written value, or the `default()` of its type.
+class Config impl Default {
+    pub name: str;
+    pub size: i32 = 8;
+    pub tags: Vec<str>;
+    pub last: Option<i32>;
+    fn default => default;
+}
+class Outer impl Default {
+    pub inner: Config;
+    pub count: usize;
+    fn default => default;
+}
+class Pair<T impl Default> impl Default {
+    pub a: T;
+    pub b: T;
+    fn default => default;
+}
+fn make2<D impl Default>() -> D => D.default();
+
+fn default_default_case() {
+    var c = Config.default();
+    print(f"[{c.name}]", c.size, c.tags.len(), c.last);
+    var o: Outer = make2();
+    print(o.inner.size, o.count);
+    var p: Pair<i32> = Pair.default();
+    print(p.a + p.b);
+    var q: Pair<Config> = make2();
+    print(q.b.size);
+}
+
+// case: written_types_anywhere
+// Types written on a call work for every generic function and method (docs/core_sig_plan.md, C25).
+fn cap<T impl Integer>(x: T) -> i32 => x.to.capped<i32>();
+fn near<T impl Float>(x: T) -> i32 => x.to.round<i32>();
+class Shelf<K impl Clone> {
+    key: K;
+    fn put<V impl Default>(&self, v: V) -> (V, i32) => (v, 1);
+}
+fn make3<T impl Default>() -> T => T.default();
+fn written_types_anywhere_case() {
+    var big: i64 = i64.MAX;
+    print(cap(big), near(2.5), Shelf("a").put(3), Shelf(1).put<str>("k"));
+    print(Vec[1.5, 2.5].map(fn(x) => x.to.round<i32>()).collect(), make3<i64>(), 300.to.capped<u8>().to.capped<f64>());
+    // One written call inside another.
+    print(size_of<u16>() + make3<usize>(), cap<u8>(make3<u8>()));
+}
+
+// case: written_clone_generic
+// A class with type arguments can write its own `clone` (section 5).
+class Pair2<T impl Clone> {
+    a: T;
+    b: T;
+    copies: i32 = 0;
+    fn clone(&self) -> Self => Pair2 { a: .b.clone(), b: .a.clone(), copies: .copies + 1 };
+}
+
+// In a block with a bound: only then can it be cloned.
+class Crate<T> { item: T; }
+Crate<T impl Clone> { fn clone(&self) -> Self => Crate { item: .item.clone() }; }
+
+fn twice2<T impl Clone>(x: &T) -> (T, T) => (x.clone(), x.clone().clone());
+
+fn written_clone_generic_case!() {
+    var p = Pair2 { a: 1, b: 2 };
+    var q = p.clone();
+    print(q.a, q.b, q.copies);
+    var texts = Pair2 { a: "x", b: "y" };
+    var (one, two) = twice2(&texts);
+    print(one.a, one.copies, two.a, two.copies);
+    var list = Vec[texts];
+    print(list.clone()[0].a);
+    var c = Crate { item: "in" };
+    print(c.clone().item);
+}
+
+// case: clone
+fn clone_case() {
+    var nums = Vec[1, 2, 3];
+    mut copy = nums.clone();
+    copy.push(4);
+    print(&nums, &copy);
+    var name = "ann";
+    var again = name.clone();
+    print(&name, &again);
+    var borrowed: &str = "bo";
+    var owned = borrowed.clone();
+    print(&owned);
+    var pair = (1, "x");
+    var other = pair.clone();
+    print(&pair, &other);
+    var grid = Grid[0; 2; 2];
+    print(&grid.clone());
+    var maybe: Option<str> = Some("m");
+    print(&maybe.clone());
+}
+
+// case: chain_of_any_name
+// `desk.drawer(3).labeled("pens").put(10)` is one call of what the class wrote, whatever the names are.
+cat chain_of_any_name {
+    class Desk {
+        pub total: i32;
+        cat fn drawer {
+            pub fn put(&mut self, at: i32, n: i32) -> &mut i32 { .total += at * n; &mut .total }
+            cat fn labeled {
+                pub fn put(&mut self, at: i32, name: &str, n: i32) { .total += at * n; print(name); }
+            }
+        }
+        cat fn lamp {
+            pub fn lamp(&self, n: i32) -> Option<i32> => Some(n);
+            pub fn unwrap(&self, n: i32, m: i32) -> i32 => 0;
+        }
+    }
+    pub fn run() {
+        mut desk = Desk { total: 0 };
+        *desk.drawer(2).put(5) += 1;
+        desk.drawer(3).labeled("pens").put(10);
+        print(desk.total, desk.lamp(4).unwrap.or(1));
+    }
+}
+
+fn main!() {
+    property_borrow_views_case();
+    default_message_any_class_case();
+    class_default_case!();
+    class_spread_case();
+    class_literals_case();
+    class_chains_case();
+    default_default_case();
+    written_types_anywhere_case();
+    written_clone_generic_case!();
+    clone_case();
+    chain_of_any_name.run();
+}

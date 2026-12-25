@@ -1,0 +1,148 @@
+// Std modules. Each case prints its own lines, in the order of `main`.
+import std.random.*;
+import std.time.*;
+
+// case: rng_random_weighted
+// P1: Rng.random() with seed() back, rng.pick.weighted, nums.shuffled (library.md section 13). The numbers of a shuffle are not promised, so only what must hold is checked.
+fn rng_random_weighted_case!() {
+    mut a = Rng.random();
+    mut b = Rng(a.seed());
+    print(a.next() == b.next());
+    mut r = Rng(7);
+    var items = Vec["a", "b", "c"];
+    var w = Vec[0.0, 0.0, 5.0];
+    print(r.pick.weighted(&items, &w).unwrap!());
+    var none: Vec<str> = Vec[];
+    var nw: Vec<f64> = Vec[];
+    print(r.pick.weighted(&none, &nw).none?());
+    var nums = Vec[5, 3, 1, 4, 2];
+    var shuffled = nums.shuffled(&mut r);
+    print(&nums);
+    print(shuffled.len());
+    mut back = shuffled.clone();
+    back.sort();
+    print(&back);
+}
+
+// case: time_edges
+// Edges of std.time that `195_time` does not pin: zero, order, stopping subtraction, scaling, rounding, `elapsed`.
+
+fn time_edges_case() {
+    var zero = Duration.millis(0);
+    var one = Duration.seconds(1.0);
+    print(zero.nanos(), zero == Duration.nanos(0), zero < one, one > zero);
+    print((zero - one).nanos(), (one - one).millis(), (one - zero).millis());
+    print((one * 0).millis(), (one * 3).seconds(), (Duration.millis(250) * 4).millis());
+    print((one + one + one).seconds(), (Duration.micros(1500) + Duration.nanos(500)).nanos());
+    print(Duration.seconds(0.0000000004).nanos(), Duration.seconds(2.5).millis(), Duration.seconds(1e-9).nanos());
+    print(Duration.minutes(90).seconds(), Duration.hours(2).millis(), Duration.minutes(0).nanos());
+    var start = Instant.now();
+    var later = Instant.now();
+    print(later - start >= zero, (start - later).nanos() >= 0, start.elapsed() >= zero);
+    var stamp = SystemTime.now().since_1970();
+    print(stamp > Duration.hours(24 * 365 * 50), stamp < Duration.hours(24 * 365 * 400));
+}
+
+// case: shuffle_sample_methods
+// R2: shuffle, shuffled and sample on a list, with an Rng and an Rng64. The numbers of a shuffle are not promised,
+// so only what must hold is checked: the same items, the same seed gives the same order, the list that was asked is not changed.
+fn shuffle_sample_methods_case() {
+    mut r = Rng(5);
+    mut nums = Vec[1, 2, 3, 4, 5, 6];
+    nums.shuffle(&mut r);
+    print(&nums.sorted());
+    var words = Vec["a", "b", "c"];
+    var mixed = words.shuffled(&mut r);
+    print(&words, mixed.len());
+    var some = nums.sample(3, &mut r);
+    print(some.len());
+    var all = nums.sample(10, &mut r);
+    print(all.len(), &all.sorted());
+    var none = nums.sample(0, &mut r);
+    print(none.len());
+    var empty: Vec<i32> = Vec[];
+    print(empty.shuffled(&mut r).len(), empty.sample(3, &mut r).len());
+    // The same seed gives the same order, and shuffled uses the same draws as shuffle.
+    var base = Vec[1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    mut a = Rng(9);
+    mut b = Rng(9);
+    var x = base.shuffled(&mut a);
+    mut y = base.clone();
+    y.shuffle(&mut b);
+    print(x == y, a.next() == b.next());
+    mut wide = Rng64(11);
+    mut wide2 = Rng64(11);
+    print(base.shuffled(&mut wide) == base.shuffled(&mut wide2));
+    var sampled = base.sample(4, &mut wide);
+    print(sampled.len(), &base);
+    var arr = [1, 2, 3, 4];
+    print(arr.shuffled(&mut r).len(), arr.sample(2, &mut r).len());
+}
+
+// case: shuffle_array_in_place
+// shuffle works on an array too: it keeps the same items, and the same seed gives the same order as for a Vec.
+fn shuffle_array_in_place_case!() {
+    mut arr = [1, 2, 3, 4, 5, 6];
+    mut r = Rng(3);
+    arr.shuffle(&mut r);
+    mut back = arr.sorted();
+    print(&back);
+    mut list = Vec[1, 2, 3, 4, 5, 6];
+    mut same = Rng(3);
+    list.shuffle(&mut same);
+    print(arr[0] == list[0] && arr[5] == list[5]);
+    mut words = ["a", "b", "c"];
+    words.shuffle(&mut r);
+    print(words.len());
+}
+
+// case: shared_any
+// `Shared<any Trait>`, `Shared<any Class>` and `Weak` of them (section 5, "`any`").
+trait Speaker { fn speak(&self) -> str; fn rename(&mut self, name: &str); }
+class Bird impl Speaker {
+    name: str;
+    fn speak(&self) -> str => f"{.name} sings";
+    fn rename(&mut self, name: &str) { .name = name.clone(); }
+}
+class Clock impl Speaker {
+    hour: i32;
+    fn speak(&self) -> str => f"{.hour} o'clock";
+    fn rename(&mut self, name: &str) { .hour += 1; }
+}
+open class Entity { hp: i32; open fn kind(&self) -> str => "entity"; }
+class Boss inher Entity { over fn kind(&self) -> str => "boss"; }
+
+fn say!(x: &Shared<any Speaker>) -> str => x.look!().speak();
+
+fn shared_any_case!() {
+    var first: Shared<any Speaker> = Shared(Bird { name: "Tit" });
+    var again = first.share();
+    again.edit!().rename("Robin");
+    print(say!(&first));
+
+    var all: Vec<Shared<any Speaker>> = Vec[first.share(), Shared(Clock { hour: 3 })];
+    for x in &all { x.edit!().rename("Finch"); }
+    for x in &all { print(x.look!().speak()); }
+    print(again.look!().speak());
+
+    // One that is known goes up, and both names mean one object.
+    var bird = Shared(Bird { name: "Wren" });
+    var up: Shared<any Speaker> = bird.share();
+    up.edit!().rename("Owl");
+    print(bird.look!().name);
+
+    var back: Weak<any Speaker> = up.weak();
+    if var Some(open) = back.open() { print(open.look!().speak()); }
+
+    var e: Shared<any Entity> = Shared(Boss { Entity { hp: 5 }... });
+    e.edit!().hp -= 1;
+    print(e.look!().kind(), e.look!().hp);
+}
+
+fn main!() {
+    rng_random_weighted_case!();
+    time_edges_case();
+    shuffle_sample_methods_case();
+    shuffle_array_in_place_case!();
+    shared_any_case!();
+}

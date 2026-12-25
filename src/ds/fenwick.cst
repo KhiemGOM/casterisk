@@ -1,0 +1,79 @@
+// Fenwick of std.ds (docs/ds_plan.md, step DS3). Written in C*, put in `cat std.ds` by src/stdc.rs.
+// A list of numbers with a change of one item and a sum of a range, both in O(log n). An index out of range panics.
+// One bound for the whole class: `Group` (add, zero, subtract) and `Comparable` (for `find.prefix`).
+    pub class Fenwick<T impl Group impl Copy impl Comparable> {
+        tree: Vec<T>;
+        len: usize;
+
+        pub fn Fenwick(n: usize) -> Fenwick<T> {
+            return Fenwick { tree: (0..n + 1).map(fn(i) => T.zero()).collect(), len: n };
+        }
+        pub fn Fenwick.from(items: &[T]) -> Fenwick<T> {
+            var n = items.len();
+            mut tree: Vec<T> = (0..n + 1).map(fn(i) => T.zero()).collect();
+            trust {
+                for i in 1..=n {
+                    tree[i] = tree[i] + items[i - 1];
+                    mut low = 1usize;
+                    while i % (low * 2) == 0 { low *= 2; }
+                    var parent = i + low;
+                    if parent <= n { tree[parent] = tree[parent] + tree[i]; }
+                }
+            }
+            return Fenwick { tree: tree, len: n };
+        }
+        pub fn add(&mut self, i: usize, x: T) {
+            trust {
+                mut p = i + 1;
+                if i >= self.len { self.tree[0 + self.len + 1]; }
+                while p <= self.len {
+                    self.tree[p] = self.tree[p] + x;
+                    mut low = 1usize;
+                    while p % (low * 2) == 0 { low *= 2; }
+                    p += low;
+                }
+            }
+        }
+        cat fn sum {
+            pub fn sum(&self, a: usize, b: usize) -> T {
+                var high = .prefix(b);
+                var low = .prefix(a);
+                return high - low;
+            }
+            pub fn prefix(&self, i: usize) -> T {
+                trust {
+                    mut total = T.zero();
+                    mut p = i;
+                    if i > self.len { self.tree[self.len + 1]; }
+                    while p > 0 {
+                        total = total + self.tree[p];
+                        mut low = 1usize;
+                        while p % (low * 2) == 0 { low *= 2; }
+                        p -= low;
+                    }
+                    return total;
+                }
+            }
+        }
+        cat fn find {
+            pub fn prefix(&self, target: T) -> Option<usize> {
+                if !(T.zero() < target) { return Some(0); }
+                trust {
+                    mut step = 1usize;
+                    while step * 2 <= self.len { step *= 2; }
+                    mut at = 0usize;
+                    mut total = T.zero();
+                    while step > 0 {
+                        var next = at + step;
+                        if next <= self.len {
+                            var grown = total + self.tree[next];
+                            if grown < target { at = next; total = grown; }
+                        }
+                        step /= 2;
+                    }
+                    if at + 1 > self.len { return None; }
+                    return Some(at + 1);
+                }
+            }
+        }
+    }

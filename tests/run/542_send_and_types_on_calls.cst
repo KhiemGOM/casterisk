@@ -1,0 +1,70 @@
+// `Send` and `Sync` are bounds like any other, and `f<T>(..)` writes the type of any generic function
+// (docs/core_sig_plan.md, C21).
+import std.thread.*;
+
+fn make<T impl Default>() -> T => T.default();
+fn pair<A impl Default, B impl Default>(size: i32 = 1) -> (A, B, i32) => (A.default(), B.default(), size);
+
+struct Spot { x: i32; y: i32; }
+union Shape { Dot(at: Spot), Line(from: Spot, to: Spot) }
+class Wallet {
+    pub coins: Vec<i32>;
+}
+
+// Any type that can go to another thread.
+fn on_thread!<T impl Send>(value: T) -> T => thread.spawn(fn(; value) => value).join().unwrap!("it cannot panic");
+
+fn shown_by_two<T impl Sync impl As<str>>(value: &T) {
+    thread.scope(fn(s) {
+        var a = s.spawn(fn(; value) => f"{value}");
+        var b = s.spawn(fn(; value) => f"{value}!");
+        print(a.join(), b.join());
+    });
+}
+
+class Counter<T impl Send> {
+    kept: Lock<Vec<T>>;
+    seen: Atomic<usize>;
+
+    pub fn Counter() -> Counter<T> => Counter { kept: Lock(Vec[]), seen: Atomic(0 as usize) };
+    pub fn add(&self, value: T) {
+        self.seen.add(1);
+        self.kept.edit().push(value);
+    }
+    pub fn count(&self) -> usize => self.seen.get();
+    pub fn len(&self) -> usize => self.kept.look().len();
+}
+
+fn main!() {
+    print(make<i32>(), make<f64>());
+    print(pair<i32, u8>(), pair<i64, i32>(size: 4));
+    print(on_thread!(5), on_thread!("text"), on_thread!(Vec[1, 2]), on_thread!(Spot { x: 1, y: 2 }));
+    print(on_thread!(Shape.Dot(Spot { x: 3, y: 4 })));
+    print(on_thread!(Wallet(Vec[7])).coins);
+    shown_by_two(&12);
+    var counter = Counter<str>();
+    thread.scope(fn(s) {
+        for i in 0..3 {
+            s.spawn(fn(; &counter, i) => counter.add(f"{i}"));
+        }
+    });
+    print(counter.count(), counter.len());
+    var flag = Atomic(false);
+    print(flag.swap(true), flag.get(), flag.update(fn(on) => !on), flag.get());
+    var small = Atomic(250 as u8);
+    print(small.add(3), small.max(9), small.min(9), small.sub(1), small.get());
+    var (send, receive) = channel<(i32, str)>(size: 1);
+    var job: Job<i32> = thread.spawn(fn(; send) {
+        for i in 0..3 {
+            send.send((i, f"n{i}"));
+        }
+        9
+    });
+    for (i, name) in receive {
+        print(i, &name);
+    }
+    print(job.join());
+    var typed: Lock<i32> = Lock(4);
+    *typed.edit() += 1;
+    print(*typed.look());
+}

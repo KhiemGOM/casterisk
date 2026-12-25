@@ -1,0 +1,413 @@
+// Mistakes of the kind "types". Every marked line is an error, and no other line is.
+import std.ds.*;
+
+// case: dc_iter_missing_next
+class X impl Iterator<i32> {    //~ missing-method
+    n: i32;
+}
+
+fn case_dc_iter_missing_next() { }
+
+// case: dc_no_from
+class It impl Iterator<&i32> {
+    items: &[i32];
+    at: usize;
+
+    fn next(&mut self) -> Option<&i32> {    //~ needs-from
+        None
+    }
+}
+
+fn case_dc_no_from() { }
+
+// case: dc_from_no_field
+class It2 {
+    items: &[i32];
+
+    fn next(&mut self) -> Option<&i32> from .nope {    //~ no-field
+        None
+    }
+}
+
+fn case_dc_from_no_field() { }
+
+// case: dc_for_no_iter
+class Bag {
+    n: i32;
+}
+
+fn case_dc_for_no_iter() {
+    var b = Bag(1);
+    for x in &b { print(x); }    //~ not-supported
+}
+
+// case: dc_iter_not_iterator
+class X2 {
+    n: i32;
+
+    fn next(&mut self) -> Option<i32> => None;
+}
+
+fn case_dc_iter_not_iterator() {
+    for n in X2(1) { print(n); }    //~ not-supported
+}
+
+// case: dc_catalog_private
+class Bag2 {
+    n: i32;
+
+    cat fn count {
+        fn all(&self) -> i32 => .n;
+    }
+}
+
+fn case_dc_catalog_private() {
+    var b = Bag2(1);
+    print(b.count.all());    //~ not-visible
+}
+
+// case: dc_iter_wrong_item
+class X3 impl Iterator<i32> {
+    n: i32;
+
+    fn next(&mut self) -> Option<str> => None;    //~ type-mismatch
+}
+
+fn case_dc_iter_wrong_item() { }
+
+// case: dc_iter_wrong_shape
+class X4 impl Iterator<i32> {
+    n: i32;
+
+    fn next(&self) -> Option<i32> => None;    //~ type-mismatch
+}
+
+fn case_dc_iter_wrong_shape() { }
+
+// case: dc_targs_mismatch
+struct Pair<A, B> {
+    left: A;
+    right: B;
+}
+
+fn case_dc_targs_mismatch() {
+    var p = Pair<i32, str>(f"x", 1);    //~ type-mismatch
+}
+
+// case: dc_targs_unknown
+class Stack<T> {
+    items: Vec<T>;
+
+    fn Stack() => default;
+}
+
+fn case_dc_targs_unknown() {
+    var s = Stack<Nope>();    //~ unknown-name
+}
+
+// case: dc_targs_count
+class Stack2<T> {
+    items: Vec<T>;
+
+    fn Stack2() => default;
+}
+
+fn case_dc_targs_count() {
+    var s = Stack2<i32, i32>();    //~ wrong-argument-count
+}
+
+// case: dc_from_not_borrow
+class It3 {
+    items: &[i32];
+    at: usize;
+
+    fn next(&mut self) -> Option<&i32> from .at {    //~ wrong-kind
+        None
+    }
+}
+
+fn case_dc_from_not_borrow() { }
+
+
+// case: ds_wrong_type
+
+fn case_ds_wrong_type() {
+    mut uf = UnionFind("5");    //~ type-mismatch
+    print(uf.count);
+}
+
+// case: from_arg_missing
+class Index {
+    words: Vec<&str>;
+
+    fn add(&mut self, word: &str) { .words.push(word); }    //~ needs-from
+}
+
+fn case_from_arg_missing() { }
+
+// case: from_other_missing
+fn put(out: &mut Vec<&str>, word: &str) {
+    out.push(word);    //~ needs-from
+}
+
+fn case_from_other_missing() { }
+
+// case: from_arg_no_field
+class Index2 {
+    words: Vec<&str>;
+
+    fn add(&mut self, word: &str from .nothing) { .words.push(word); }    //~ no-field
+}
+
+fn case_from_arg_no_field() { }
+
+// case: from_other_no_argument
+fn put2(out: &mut Vec<&str>, word: &str from nothing) {    //~ no-field
+    out.push(word);
+}
+
+fn case_from_other_no_argument() { }
+
+// case: from_arg_not_a_borrow_param
+class Index3 {
+    words: Vec<&str>;
+
+    fn add(&mut self, n: i32 from .words) { .words.clear(); }    //~ wrong-kind
+}
+
+fn case_from_arg_not_a_borrow_param() { }
+
+// case: from_arg_not_borrow
+class Index4 {
+    words: Vec<&str>;
+    total: usize;
+
+    fn add(&mut self, word: &str from .total) { .words.push(word); }    //~ wrong-kind
+}
+
+fn case_from_arg_not_borrow() { }
+
+// case: from_other_holds_none
+fn put3(out: &mut Vec<i32>, word: &str from out) {    //~ wrong-kind
+    out.push(1);
+}
+
+fn case_from_other_holds_none() { }
+
+
+// case: gb_bound_not_met
+trait Named {
+    fn name(&self) -> str;
+}
+
+class Kennel<T impl Named> {
+    pets: Vec<T>;
+    fn Kennel() => default;
+    fn add(&mut self, pet: T) {
+        .pets.push(pet);
+    }
+}
+
+fn case_gb_bound_not_met() {
+    mut k = Kennel();
+    k.add(5);    //~ missing-trait
+}
+
+// case: gb_print_vec_t
+class Stack6<T> {
+    items: Vec<T>;
+    fn show(&self) {
+        print(&.items);    //~ no-method
+    }
+}
+
+fn case_gb_print_vec_t() { }
+
+// case: gb_mixed_types
+class Stack22<T> {
+    items: Vec<T>;
+    fn Stack22() => default;
+    fn push(&mut self, x: T) {
+        .items.push(x);
+    }
+}
+
+fn case_gb_mixed_types() {
+    mut s = Stack22();
+    s.push(1);
+    s.push(f"a");    //~ type-mismatch
+}
+
+// case: gb_union_case_type
+union Maybe<T> {
+    Yes(T),
+    No,
+}
+
+fn case_gb_union_case_type() {
+    var m: Maybe<i32> = Maybe.Yes(f"t");    //~ type-mismatch
+}
+
+// case: gb_no_type
+class Stack3<T> {
+    items: Vec<T>;
+    fn Stack3() => default;
+    fn push(&mut self, x: T) {
+        .items.push(x);
+    }
+}
+
+fn case_gb_no_type() {
+    var s = Stack3();    //~ type-unknown
+}
+
+// case: gb_missing_type_args
+class Stack4<T> {
+    items: Vec<T>;
+    fn Stack4() => default;
+    fn push(&mut self, x: T) {
+        .items.push(x);
+    }
+}
+
+fn count(s: &Stack4) -> i32 => 0;    //~ wrong-argument-count
+
+fn case_gb_missing_type_args() { }
+
+// case: gb_wrong_type_count
+class Stack5<T> {
+    items: Vec<T>;
+    fn Stack5() => default;
+    fn push(&mut self, x: T) {
+        .items.push(x);
+    }
+}
+
+fn case_gb_wrong_type_count() {
+    var s: Stack5<i32, i32> = Stack5();    //~ wrong-argument-count
+}
+
+
+// case: gbl_iterator_items
+// GB2 (library traits with type arguments take any type)
+// The bound asks for items of `(i32, str)`, and the list gives `(i32, i32)`.
+fn pairs<P impl Iterator<(i32, str)>>(items: P) -> i32 {
+    mut s = 0;
+    for (n, t) in items { s += n; }
+    return s;
+}
+fn case_gbl_iterator_items() {
+    print(pairs(Vec[(1, 2), (3, 4)].iter()));    //~ type-mismatch
+}
+
+// case: gbl_next_shape
+// GB2 (library traits with type arguments take any type)
+// `next` gives the items the header says: `Vec<i32>` here, not `Vec<str>`.
+class Rows impl Iterator<Vec<i32>> {
+    fn Rows() => default;
+    fn next(&mut self) -> Option<Vec<str>> => None;    //~ type-mismatch
+}
+fn case_gbl_next_shape() {
+    print(1);
+}
+
+// case: gbn_any_drop
+// GB5 S4 (Drop is a declaration)
+// Rust supplies `Drop`, and has no `any` of it.
+fn f(x: &any Drop) -> i32 => 1;    //~ wrong-kind
+fn case_gbn_any_drop() { print(1); }
+
+// case: gbn_any_iterator
+// GB5 S3 (Iterator is a declaration)
+// Rust supplies `Iterator`, and has no `any` of it here: the type `Iterator<i32>` keeps a lazy list.
+fn show(x: &any Iterator<i32>) {    //~ wrong-kind
+    print(1);
+}
+
+fn case_gbn_any_iterator() {
+    print(2);
+}
+
+// case: gbn_any_library_arg_trait
+// GB5 S2 (Unwrap, As and Cast are declarations)
+// Rust supplies `Unwrap`, and has no `any` of it.
+fn show2(x: &any Unwrap<i32>) {    //~ wrong-kind
+    print(1);
+}
+
+fn case_gbn_any_library_arg_trait() {
+    show2(&Some(1));
+}
+
+// case: gbn_any_library_trait
+// GB5 S1 (library traits are declarations)
+// `<` takes another value of the same type, so there is no `any Comparable`.
+fn f2(x: &any Comparable) -> i32 => 1;    //~ wrong-kind
+fn case_gbn_any_library_trait() {
+    print(1);
+}
+
+// case: gc_borrowed_not_yet
+fn total(numbers: &impl Iterator<i32>) -> i32 => 0;    //~ not-supported
+
+fn case_gc_borrowed_not_yet() { }
+
+// case: gc_not_iterable
+fn total2(numbers: impl Iterator<i32>) -> i32 => numbers.sum();
+
+fn case_gc_not_iterable() {
+    print(total2(5));    //~ type-mismatch
+}
+
+// case: gc_wrong_item
+fn total3(numbers: impl Iterator<i32>) -> i32 => numbers.sum();
+
+fn case_gc_wrong_item() {
+    var names = Vec[f"a"];
+    print(total3(&names));    //~ type-mismatch
+}
+
+
+// case: gtb_any_wrong_argument
+// GB1 (a trait with type arguments as a bound)
+// `any Holder<i32>` holds only a class with `Holder<i32>`.
+trait Holder<T> { fn take(&self) -> T; }
+class Name impl Holder<str> { fn Name() => default; fn take(&self) -> str => f"n"; }
+fn seen(h: &any Holder<i32>) -> i32 => h.take();
+fn case_gtb_any_wrong_argument() {
+    print(seen(&Name()));    //~ type-mismatch
+}
+
+// case: gtb_result_type
+// GB1 (a trait with type arguments as a bound)
+// A method called through the bound has the types of the bound: `take` gives an `i32` here.
+trait Holder2<T> { fn take(&self) -> T; }
+fn read<H impl Holder2<i32>>(h: &H) -> str => h.take();    //~ type-mismatch
+fn case_gtb_result_type() {
+    print(1);
+}
+
+// case: hand_up_wrong_error
+fn check(n: i32) -> Result<i32, str> {
+    if n < 0 { Err("negative") } else { Ok(n) }
+}
+
+fn twice(n: i32) -> Result<i32, i32> {
+    var c = check(n)^;    //~ type-mismatch
+    Ok(c * 2)    //~ type-mismatch
+}
+
+fn case_hand_up_wrong_error() {
+    print(twice(4));
+}
+
+// case: ib_over_wrong_type
+open class A {
+    open fn attack(&self) -> i32 => 1;
+}
+
+class B inher A {
+    over fn attack(&self) -> str => f"2";    //~ type-mismatch
+}
+
+fn main() { }

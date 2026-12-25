@@ -1,0 +1,26 @@
+// `trust;` is `trust { ... }` until the end of the block it stands in.
+fn first(xs: &[i32]) -> i32 {
+    trust;
+    xs[0]
+}
+
+fn second_and_third(xs: &[i32]) -> i32 {
+    var base = 10;
+    trust;
+    var a = xs[1];
+    var b = xs[2];
+    base + a + b
+}
+
+fn main() {
+    var xs = Vec[4, 5, 6];
+    print(first(&xs));
+    print(second_and_third(&xs));
+    if xs.len() > 1 {
+        trust;
+        print(xs[1]);
+    }
+    mut total = 0;
+    for i in 0..xs.len() { total += xs[i]; }
+    print(total);
+}

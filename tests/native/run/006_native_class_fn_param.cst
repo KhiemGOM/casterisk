@@ -1,0 +1,18 @@
+// A `native class` function may take a function: the tree orders by it (the own order of `SortedSet.by`, native plan N2d).
+native class BTree<K, V> {
+    pub fn BTree.with_rule(before: $kept fn(&K, &K) -> bool) -> BTree<K, V>;
+    pub fn len(&self) -> usize;
+    pub fn insert(&mut self, key: K, value: V) -> Option<V>;
+    pub fn first(&self) -> Option<(&K, &V)>;
+    pub fn last(&self) -> Option<(&K, &V)>;
+}
+
+fn main() {
+    // Biggest first.
+    mut t = BTree<i32, str>.with_rule(fn(a, b) => *a > *b);
+    t.insert(2, "two");
+    t.insert(9, "nine");
+    t.insert(5, "five");
+    print(t.len(), t.first(), t.last());
+    print(t.insert(5, "cinq"));
+}

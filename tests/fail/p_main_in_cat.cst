@@ -1,0 +1,5 @@
+cat app {
+    pub fn main() {    //~ no-main
+        print(1);
+    }
+}

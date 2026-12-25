@@ -1,0 +1,425 @@
+// Numbers algebra. Each case prints its own lines, in the order of `main`.
+
+// case: algebra_traits
+// A class with `Zero` and `+`, used in a generic function that asks for both (spec section 5, "Algebra").
+class Money impl Zero, Copy {
+    pub cents: i64;
+
+    fn Money(cents: i64) => default;
+    fn zero() => Money(0);
+    fn +(&self, other: &Self) -> Self => Money(.cents + other.cents);
+}
+
+fn total<T impl Add impl Zero>(items: &[T]) -> T {
+    mut sum = T.zero();
+    for x in items { sum = sum + x; }
+    sum
+}
+
+fn algebra_traits_case() {
+    var wallet = Vec[Money(150), Money(275), Money(5)];
+    print(total(&wallet).cents);
+    var none: Vec<Money> = Vec[];
+    print(total(&none).cents);
+}
+
+// case: algebra_numbers
+// Numbers fit `Add` and `Zero` by themselves, so the same function works for them.
+fn total2<T impl Add impl Zero>(items: &[T]) -> T {
+    mut sum = T.zero();
+    for x in items { sum = sum + x; }
+    sum
+}
+
+fn product<T impl Mul impl One>(items: &[T]) -> T {
+    mut result = T.one();
+    for x in items { result = result * x; }
+    result
+}
+
+fn algebra_numbers_case() {
+    var small = Vec[1, 2, 3];
+    print(total2(&small));
+    var big: Vec<i64> = Vec[10000000000, 5];
+    print(total2(&big));
+    var parts = Vec[1.5, 2.5];
+    print(total2(&parts));
+    print(product(&small));
+    var bytes: Vec<u8> = Vec[];
+    print(total2(&bytes));
+}
+
+// case: self_type
+// `Self` is the class itself: as an argument, as a result, and for a function without `self`.
+class Point impl Copy {
+    pub x: i32;
+    pub y: i32;
+
+    fn Point(x: i32, y: i32) => default;
+    fn origin() -> Self => Point(0, 0);
+    fn plus(&self, other: &Self) -> Self => Point(.x + other.x, .y + other.y);
+}
+
+fn self_type_case() {
+    var a = Point(1, 2);
+    var b = Point.origin().plus(&a).plus(&a);
+    print(b.x, b.y);
+}
+
+// case: structures
+// The structures of spec section 5 ("Algebra") are names for lists of traits. A class fits one by writing the
+// operators and the functions that it asks for.
+class Money2 impl Zero, Copy {
+    pub cents: i64;
+
+    fn Money2(cents: i64) => default;
+    fn zero() => Money2(0);
+    fn +(&self, other: &Self) -> Self => Money2(.cents + other.cents);
+    fn -(&self, other: &Self) -> Self => Money2(.cents - other.cents);
+}
+
+fn total3<T impl AddMonoid>(items: &[T]) -> T {
+    mut sum = T.zero();
+    for x in items { sum = sum + x; }
+    sum
+}
+
+fn change<T impl Group>(paid: &T, price: &T) -> T => paid - price;
+
+fn twice<T impl Group>(x: &T) -> T => x + x;
+
+fn structures_case() {
+    var bills = Vec[Money2(500), Money2(250)];
+    print(total3(&bills).cents);
+    var paid = Money2(1000);
+    var price = Money2(750);
+    print(change(&paid, &price).cents);
+    print(twice(&price).cents);
+    var nums = Vec[1, 2, 3];
+    print(total3(&nums));
+    var ten = 10;
+    var four = 4;
+    print(change(&ten, &four));
+}
+
+// case: structure_own
+// A structure that the program writes itself, and one that is built from another (spec section 5, "Algebra").
+impl Add, Mul syn Arith;
+impl Arith, Zero syn Arith0;
+
+fn mix<T impl Arith>(a: &T, b: &T) -> T => a * b + a;
+
+fn power_sum<T impl Arith0>(items: &[T]) -> T {
+    mut sum = T.zero();
+    for x in items { sum = sum + x * x; }
+    sum
+}
+
+fn structure_own_case() {
+    var a = 3;
+    var b = 4;
+    print(mix(&a, &b));
+    print(power_sum(&Vec[1, 2, 3]));
+    var half = 0.5;
+    var two = 2.0;
+    print(mix(&half, &two));
+}
+
+// case: sum_product_class
+// sum() needs Add and Zero, product() needs Mul and One (spec section 5, "Algebra").
+class Mod7 impl Zero, One, Add, Mul, Copy {
+    pub v: i64;
+    pub fn Mod7(v: i64) => Mod7 { v: (v % 7 + 7) % 7 };
+    fn zero() => Mod7(0);
+    fn one() => Mod7(1);
+    fn +(&self, o: &Self) -> Self => Mod7(.v + o.v);
+    fn *(&self, o: &Self) -> Self => Mod7(.v * o.v);
+}
+
+fn total4<T impl AddMonoid impl Copy>(items: &[T]) -> T => items.sum();
+
+fn sum_product_class_case() {
+    var xs = Vec[Mod7(5), Mod7(4), Mod7(6)];
+    print(xs.sum().v);
+    print(xs.product().v);
+    var none: Vec<Mod7> = Vec[];
+    print(none.sum().v);
+    print(none.product().v);
+    print(Vec[1, 2, 3, 4].product());
+    print(Vec[1, 2, 3].sum());
+    print(total4(&Vec[3, 4]));
+    var all = total4(&xs);
+    print(all.v);
+}
+
+// case: inverse_div
+// `/` and `div` come from `*` and `inverse()`. `invertible?()` tells whether there is an inverse.
+class Mod6 impl One, Mul, Inverse, Copy {
+    pub v: i64;
+    pub fn Mod6(v: i64) => Mod6 { v: (v % 6 + 6) % 6 };
+    fn one() => Mod6(1);
+    fn *(&self, o: &Self) -> Self => Mod6(.v * o.v);
+    fn inverse(&self) -> Option<Self> {
+        mut i = 1;
+        while i < 6 {
+            if (.v * i) % 6 == 1 { return Some(Mod6(i)); }
+            i += 1;
+        }
+        None
+    }
+}
+
+// a class that knows a faster answer
+class Mod72 impl One, Mul, Inverse, Copy {
+    pub v: i64;
+    pub fn Mod72(v: i64) => Mod72 { v: (v % 7 + 7) % 7 };
+    fn one() => Mod72(1);
+    fn *(&self, o: &Self) -> Self => Mod72(.v * o.v);
+    fn inverse(&self) -> Option<Self> {
+        mut i = 1;
+        while i < 7 {
+            if (.v * i) % 7 == 1 { return Some(Mod72(i)); }
+            i += 1;
+        }
+        None
+    }
+    trust fn invertible?(&self) -> bool => .v != 0;
+}
+
+fn ratio<T impl MulGroup>(a: &T, b: &T) -> Option<T> => a.div(b);
+
+fn checked<T impl MulGroup>(a: &T, b: &T) -> Option<T> {
+    if b.invertible?() { Some(a / b) } else { None }
+}
+
+fn inverse_div_case() {
+    var a = Mod6(5);
+    print(a.div(Mod6(5)).unwrap.or(Mod6(0)).v);
+    print(a.div(Mod6(2)).none?());
+    print(Mod6(5).invertible?());
+    print(Mod6(4).invertible?());
+    var b = Mod6(5);
+    if b.invertible?() { print((a / b).v); }
+    print(Mod72(0).invertible?());
+    print(Mod72(3).invertible?());
+    print(ratio(&Mod72(3), &Mod72(5)).unwrap.or(Mod72(0)).v);
+    print(checked(&Mod72(3), &Mod72(0)).none?());
+    print(checked(&Mod6(1), &Mod6(5)).unwrap.or(Mod6(0)).v);
+    print(checked(&1.0, &4.0).unwrap.or(0.0));
+}
+
+// case: gcd_lcm
+// gcd and lcm of whole numbers (spec section 5, "Algebra": `Euclidean`). The answer is never negative.
+fn gcd_lcm_case() {
+    print(gcd(12, 18));
+    print(gcd(-4, 6));
+    print(gcd(0, 5));
+    print(gcd(5, 0));
+    print(gcd(0, 0));
+    print(gcd(7u64, 13u64));
+    print(gcd(200u8, 150u8));
+    print(gcd(1000000007i64 * 6, 1000000007i64 * 4));
+    print(lcm(4, 6));
+    print(lcm(-4, 6));
+    print(lcm(0, 5));
+    print(lcm(7u64, 13u64));
+    var a: i64 = 21;
+    var b: i64 = 6;
+    print(gcd(a, b) + lcm(a, b));
+}
+
+// case: power_library
+// power(n) comes with MulMonoid (spec section 5, "Algebra"). The program writes no power of its own.
+class Mod73 impl One, Mul, Copy {
+    pub v: i64;
+    pub fn Mod73(v: i64) => Mod73 { v: (v % 7 + 7) % 7 };
+    fn one() => Mod73(1);
+    fn *(&self, o: &Self) -> Self => Mod73(.v * o.v);
+}
+
+fn power_library_case() {
+    print(Mod73(3).power(4).v);
+    print(power(Mod73(2), 10).v);
+    print(Mod73(5).power(0).v);
+    print(Mod73(0).power(0).v);
+    print(2.power(10));
+    print(3.power(0));
+}
+
+// case: nonzero_inverse
+// `NonzeroInverse`: every value except zero has an inverse. It implies `NoZeroDivisors`, so a type that says the first
+// is accepted where the second is asked.
+fn keep<T impl NoZeroDivisors impl Copy>(x: T) -> T => x;
+fn keep_inverse<T impl NonzeroInverse impl Copy>(x: T) -> T => x;
+
+class Mod74 impl Zero, Mul, Inverse, NonzeroInverse, Copy {
+    pub v: i64;
+    pub fn Mod74(v: i64) => Mod74 { v: (v % 7 + 7) % 7 };
+    fn zero() => Mod74(0);
+    fn *(&self, o: &Self) -> Self => Mod74(.v * o.v);
+    fn inverse(&self) -> Option<Self> {
+        if .v == 0 { return None; }
+        mut r = 1;
+        for i in 1..7 { if .v * i % 7 == 1 { r = i; } }
+        Some(Mod74(r))
+    }
+}
+
+fn nonzero_inverse_case() {
+    print(keep(Mod74(3)).v);
+    print(keep_inverse(Mod74(5)).v);
+    print(keep_inverse(2.5));
+    print(keep(4));
+}
+
+// case: named_ops
+// Every operator has a function (section 5): `a.add(b)`, `a.equals(b)`, `a.cmp(b)` and the others.
+class V {
+    x: f64;
+
+    fn +(&self, o: &V) -> V => V(.x + o.x);
+    fn -(&self, o: &V) -> V => V(.x - o.x);
+    fn *(&self, o: &V) -> V => V(.x * o.x);
+    fn -(&self) -> V => V(-.x);
+    fn ==(&self, o: &V) -> bool => .x == o.x;
+    fn <(&self, o: &V) -> bool => .x < o.x;
+}
+
+fn named_ops_case() {
+    var a = V(1.25);
+    var b = V(2.5);
+    print(a.add(&b).x, a.sub(&b).x, a.mul(&b).x, a.neg().x);
+    print(a.equals(&b), a.equals(&a), a.cmp(&b), b.cmp(&a), a.cmp(&a));
+    print(5.add(3), 7.div(0), 5.sub(9), 2.mul(4), 7.rem(2), 5.neg());
+    print(1.5.add(2.0), 3.equals(3), 3.cmp(2), 1.5.cmp(2.0));
+    var n = 3;
+    var f = 2.5;
+    print(n.cmp(7), f.cmp(1.0));
+}
+
+// case: power_on_borrowed_self
+// power(@base: T) called on &self of a Copy class gives the class back, not a borrow (N6, G1)
+fn power<T impl MulMonoid>(@base: T, exponent: u64) -> T {
+    mut result = T.one();
+    mut square = base;
+    mut left = exponent;
+    while left > 0 {
+        if left % 2 == 1 { result = result * square; }
+        square = square * square;
+        left = left / 2;
+    }
+    result
+}
+
+class M impl One, Copy {
+    value: i64;
+    fn one() => M(1);
+    fn *(&self, other: &Self) -> Self => M(.value * other.value % 1000);
+    fn cube(&self) -> Option<Self> { Some(.power(3)) }
+    fn cube2(&self) -> Self => power(self, 3);
+}
+
+fn power_on_borrowed_self_case!() {
+    print(M(7).power(2).value);
+    print(M(7).cube().unwrap!().value);
+    print(M(7).cube2().value);
+    print(M(3).power(0).value);
+}
+
+// case: sum_product_class
+// sum() and product() on a class need no trait written: fn + with zero(), fn * with one() are enough (N6, G4)
+class Score impl Zero, One, Copy {
+    n: i64;
+    fn zero() => Score(0);
+    fn one() => Score(1);
+    fn +(&self, other: &Self) -> Self => Score(.n + other.n);
+    fn *(&self, other: &Self) -> Self => Score(.n * other.n);
+}
+
+fn sum_product_class_case_2() {
+    var scores = Vec[Score(2), Score(3), Score(4)];
+    print(scores.sum().n);
+    print(scores.product().n);
+    var none: Vec<Score> = Vec[];
+    print(none.sum().n);
+    print(none.product().n);
+}
+
+// case: invertible_is_not_zero
+// With `NonzeroInverse` and `==`, `b.invertible?()` is `b != zero()`: `inverse()` does not run for it.
+class Mod75 impl Zero, One, Inverse, MulComm, NonzeroInverse, Copy {
+    pub v: i64;
+    pub fn Mod75(v: i64) => Mod75 { v: (v % 7 + 7) % 7 };
+    fn zero() => Mod75(0);
+    fn one() => Mod75(1);
+    fn ==(&self, o: &Self) -> bool => .v == o.v;
+    fn +(&self, o: &Self) -> Self => Mod75(.v + o.v);
+    fn -(&self, o: &Self) -> Self => Mod75(.v - o.v);
+    fn *(&self, o: &Self) -> Self => Mod75(.v * o.v);
+    fn inverse(&self) -> Option<Self> {
+        print("inverse");
+        if .v == 0 { return None; }
+        Some(.power(5))
+    }
+}
+
+// without `==` there is nothing to compare with, so `inverse()` is asked
+class Mod76 impl Zero, Mul, Inverse, NonzeroInverse, Copy {
+    pub v: i64;
+    pub fn Mod76(v: i64) => Mod76 { v: (v % 7 + 7) % 7 };
+    fn zero() => Mod76(0);
+    fn *(&self, o: &Self) -> Self => Mod76(.v * o.v);
+    fn inverse(&self) -> Option<Self> {
+        print("asked");
+        if .v == 0 { None } else { Some(Mod76(1)) }
+    }
+}
+
+// the answer of the class wins
+class Mod77 impl Zero, Mul, Inverse, NonzeroInverse, Copy {
+    pub v: i64;
+    pub fn Mod77(v: i64) => Mod77 { v: (v % 7 + 7) % 7 };
+    fn zero() => Mod77(0);
+    fn ==(&self, o: &Self) -> bool => .v == o.v;
+    fn *(&self, o: &Self) -> Self => Mod77(.v * o.v);
+    fn inverse(&self) -> Option<Self> => if .v == 0 { None } else { Some(Mod77(1)) };
+    trust fn invertible?(&self) -> bool { print("own"); .v != 0 }
+}
+
+// the check still takes the `!` away from `/`
+fn ratio75(a: Mod75, b: Mod75) -> Option<Mod75> {
+    if b.invertible?() { return Some(a / b); }
+    None
+}
+fn ratio_below(a: &Mod75, b: &Mod75) -> i64 => if b.invertible?() { (a / b).v } else { -1 };
+fn field_ratio<F impl Field impl Equatable impl Copy>(a: F, b: F) -> F {
+    if b.invertible?() { a / b } else { F.zero() }
+}
+
+fn invertible_is_not_zero_case() {
+    print(Mod75(3).invertible?(), Mod75(7).invertible?());
+    print(Mod76(3).invertible?(), Mod76(0).invertible?());
+    print(Mod77(3).invertible?(), Mod77(0).invertible?());
+    print(ratio75(Mod75(6), Mod75(3)).unwrap.or(Mod75(0)).v);
+    print(ratio75(Mod75(6), Mod75(0)).none?());
+    print(ratio_below(&Mod75(6), &Mod75(2)), ratio_below(&Mod75(6), &Mod75(0)));
+    print(field_ratio(Mod75(6), Mod75(3)).v, field_ratio(Mod75(6), Mod75(0)).v);
+    print(field_ratio(1.0, 4.0), field_ratio(1.0, 0.0));
+}
+
+fn main!() {
+    algebra_traits_case();
+    algebra_numbers_case();
+    self_type_case();
+    structures_case();
+    structure_own_case();
+    sum_product_class_case();
+    inverse_div_case();
+    gcd_lcm_case();
+    power_library_case();
+    nonzero_inverse_case();
+    named_ops_case();
+    power_on_borrowed_self_case!();
+    sum_product_class_case_2();
+    invertible_is_not_zero_case();
+}
