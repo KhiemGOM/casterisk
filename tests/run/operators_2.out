@@ -28,3 +28,4 @@ Some(A(n: 4)) 3
 true
 None
 Some(6)
+-3 -4 -5 -6

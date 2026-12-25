@@ -422,4 +422,22 @@ union Download6<T> {
 
 fn case_uh_unknown_case() {}
 
+// case: one_error_in_the_last_line
+// Only the first mistake is told: not also that the `else` must leave, or that a result is missing.
+fn else_part6(x: Option<i32>) -> i32 {
+    var Some(y) = x else { return bad6(); };    //~ unknown-name
+    return y;
+}
+fn last_line6() -> i32 {
+    return bad6();    //~ unknown-name
+}
+fn in_if6(x: Option<i32>) -> i32 {
+    var Some(y) = x else { if true { return bad6(); } else { return 1; } };    //~ unknown-name
+    return y;
+}
+
+// case: borrow_to_change_behind_a_borrow
+fn up6(n: &mut i32) { *n += 1; }
+class Num6 { p: &mut i32; fn go(&self) { up6(.p); } }    //~ not-mutable
+
 fn main() { }

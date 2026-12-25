@@ -104,9 +104,45 @@ fn mut_arguments_case!() {
     print(g[1, 0], g[0, 0]);
 }
 
+// case: borrow_to_change_in_a_field
+// A class with a `&mut` field works through it: directly, with a type argument, and from another class.
+cat borrow_to_change_in_a_field {
+    class Num { p: &mut i32; fn put(&mut self, x: i32) { *.p = x; *.p += 1; } fn see(&self) -> i32 => *.p; }
+    class Keep<T> { p: &mut T; fn put(&mut self, x: T) { *.p = x; } fn get(&self) -> &T => &*.p; }
+    class Word { p: &mut str; fn add(&mut self) { .p.push("a"); .p.push("b"); } fn len(&self) -> usize => .p.len(); fn all(&mut self, x: str) { *.p = x; } }
+    class List { p: &mut Vec<i32>; fn sum(&self) -> i32 => .p.sum(); fn add(&mut self) { .p.push(4); more(.p); } }
+    class Outer { inner: Num; fn go(&mut self) { .inner.put(20); } }
+    fn more(v: &mut Vec<i32>) { v.push(5); }
+    pub fn run() {
+        mut n = 1;
+        { mut k = Num(&mut n); k.put(4); print(k.see()); }
+        { mut k = Keep(&mut n); k.put(7); print(k.get()); }
+        { mut o = Outer(Num(&mut n)); o.go(); }
+        mut w = f"x";
+        { mut k = Word(&mut w); k.add(); print(k.len()); }
+        { mut k = Keep(&mut w); k.put(f"new"); }
+        print(n, &w);
+        mut v = Vec[1];
+        { mut l = List(&mut v); l.add(); print(l.sum()); }
+        print(&v);
+    }
+}
+
+// case: map_of_functions
+cat map_of_functions {
+    fn twice(n: i32) -> i32 => n * 2;
+    pub fn run() {
+        var m: Map<str, fn(i32) -> i32> = Map["a": fn(n) => n + 1, "b": twice];
+        if var Some(f) = m.get("a") { print(f(3)); }
+        if var Some(f) = m.get("b") { print(f(3)); }
+    }
+}
+
 fn main!() {
     impl_argument_then_comma_case();
     method_after_typed_call_case();
     lambdas_everyday_case();
     mut_arguments_case!();
+    borrow_to_change_in_a_field.run();
+    map_of_functions.run();
 }

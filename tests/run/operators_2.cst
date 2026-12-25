@@ -105,6 +105,14 @@ cat operator_of_a_program_trait {
     pub fn run() { g(&A(2)); g(&3); }
 }
 
+// case: neg_is_a_real_method
+// `-` and `zero()` give the `-` for one side, and with it the trait `Neg`, for a header and for a bound.
+cat neg_is_a_real_method {
+    class V { x: i32; fn -(&self, b: &V) -> V => V(.x - b.x); fn zero() -> V => V(0); }
+    fn flip<T impl Neg>(x: T) -> T => -x;
+    pub fn run() { print((-V(3)).x, flip(V(4)).x, V(5).neg().x, flip(6)); }
+}
+
 fn main!() {
     own_function_of_an_operator.run();
     div_and_rem_on_a_bound.run();
@@ -120,4 +128,5 @@ fn main!() {
     trait_with_type_argument.run();
     trait_with_its_own_add.run();
     operator_of_a_program_trait.run();
+    neg_is_a_real_method.run();
 }

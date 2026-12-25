@@ -88,8 +88,7 @@ impl Checker {
                 }
                 if !allowed.contains(&wanted) {
                     let all: Vec<&str> = needed.iter().map(String::as_str).chain(allowed.iter().copied()).collect();
-                    let has = if all.is_empty() { "no arguments".to_string() } else { all.join(", ") };
-                    let message = format!("`{full}` has no argument called `{wanted}`; it has {has}");
+                    let message = format!("`{full}` has no argument called `{wanted}`; it has {}", super::said_names(&all));
                     return Err(Error::new(arg.value.line, "unknown-name", message));
                 }
                 if names.iter().filter(|other| other.as_str() == wanted).count() > 1 {

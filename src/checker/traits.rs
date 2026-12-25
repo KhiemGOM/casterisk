@@ -4,9 +4,6 @@
 
 use super::*;
 
-/// The traits of the spec that are not built yet. A program that names one gets a `not-supported` error, which is true.
-/// A trait that exists is not in this list: it is a declaration in std text.
-
 /// What a type that takes traits needs: its full name, its short name, its line, and the `cat` of its methods.
 struct Owner {
     full: String,
@@ -35,6 +32,14 @@ struct Asked {
     marked: bool,
     args: Vec<TypeName>,
     direct: bool,
+}
+
+/// The method that a function of a type is, as a trait names it: `eat.fast` for `zoo.Cat.eat.fast`, and `eat` for `zoo.Cat.eat.eat`.
+fn method_of(name: &str, owner: &str) -> String {
+    match name.strip_prefix(owner).and_then(|rest| rest.strip_prefix('.')) {
+        Some(rest) => crate::parser::method_name(rest),
+        None => name.rsplit('.').next().unwrap_or(name).to_string(),
+    }
 }
 
 impl Checker {
@@ -110,6 +115,7 @@ impl Checker {
             true
         });
         let mut added = self.operator_defaults();
+        self.free_minus(program);
         for decl in &program.traits {
             if let Err(error) = self.trait_bodies(decl) {
                 self.errors.push(error);
@@ -157,19 +163,63 @@ impl Checker {
                 }
             }
         }
+        // The same type may have a block of one trait too: `Point impl Eats { .. }`, which `impl_block` looks at.
+        for block in &program.impls {
+            let Some(methods) = allowed.get_mut(&self.type_full(&block.scope, &block.ty)) else { continue };
+            methods.extend(block.functions.iter().map(|name| method_of(name, &self.type_full(&block.scope, &block.ty))));
+        }
         for function in &program.functions {
-            let Some(methods) = function.name.rsplit_once('.').and_then(|(owner, _)| allowed.get(owner)) else { continue };
+            let at = function.name.match_indices('.').map(|(at, _)| at).find(|at| allowed.contains_key(&function.name[..*at]));
+            let Some((owner, methods)) = at.and_then(|at| allowed.get_key_value(&function.name[..at])) else { continue };
             // A block of std text for a built-in type holds what it likes.
             if crate::mode::std_line(function.line) && !self.struct_ids.contains_key(&function.scope.join(".")) && !self.union_ids.contains_key(&function.scope.join(".")) {
                 continue;
             }
-            let short = function.name.rsplit('.').next().unwrap_or(&function.name);
-            if !methods.contains(short) {
+            let short = method_of(&function.name, owner);
+            if !methods.contains(&short) {
                 let message = format!("`{short}` is not a method of a trait of this block; a block for a type that is not a class holds only the methods of its traits");
                 self.errors.push(Error::new(function.line, "wrong-kind", message));
             }
         }
         program.functions.extend(added);
+    }
+
+    /// A class with a `-` for two sides and a `zero()` has a `-` for one side: `fn -(&self) -> Self => zero() - self` (spec section
+    /// 5, "Some come for free"). It is a method like the written ones, so it counts for a header, for a bound and for `neg()`.
+    fn free_minus(&self, program: &mut Program) {
+        let mut made = Vec::new();
+        for decl in program.structs.iter().filter(|decl| decl.class) {
+            let named = |name: &str| {
+                let full = format!("{}.{name}", decl.name);
+                program.functions.iter().filter(move |function| function.name == full).collect::<Vec<_>>()
+            };
+            if !named("op_neg").is_empty() || !named("zero").iter().any(|zero| zero.params.is_empty() && !zero.panics) {
+                continue;
+            }
+            let short = decl.name.rsplit('.').next().unwrap_or(&decl.name);
+            let line = decl.line;
+            let args: Vec<TypeName> = decl.generics.iter().map(|generic| TypeName { name: generic.name.clone(), borrowed: false, mutable: false, args: Vec::new(), size: None, line }).collect();
+            let own = |borrowed: bool, line: usize| TypeName { name: short.to_string(), borrowed, mutable: false, args: args.clone(), size: None, line };
+            let is_own = |ty: &TypeName| matches!(ty.name.as_str(), "Self") || crate::own::plain(&ty.name) == crate::own::plain(short);
+            // `=> default` has no arguments yet, and takes a borrow. `=> delete` has the same shape and gives nothing.
+            let deleted = |function: &Function| matches!(&function.body.tail, Some(tail) if matches!(&tail.kind, ExprKind::Name(marker) if marker == "#delete"));
+            let minus = named("op_sub").into_iter().find(|minus| if minus.default_body { !deleted(minus) } else { minus.params.len() == 2 && minus.params[0].name == "self" && is_own(&minus.params[1].ty) });
+            let Some(minus) = minus else { continue };
+            let line = minus.line;
+            let name = |word: &str| Expr::new(ExprKind::Name(word.to_string()), line);
+            let zero = Expr::new(ExprKind::Call { name: format!("glob.{}.zero", decl.name), marked: false, args: Vec::new(), opens: false, fills: Vec::new() }, line);
+            let start = Stmt::Let { mutable: false, constant: false, name: "$zero".to_string(), ty: Some(own(false, line)), init: zero, line, var_ty: Ty::Never };
+            let value = Expr::new(ExprKind::Binary(BinOp::Sub, Box::new(name("$zero")), Box::new(name("self"))), line);
+            let mut function = minus.clone();
+            function.name = format!("{}.op_neg", decl.name);
+            function.default_body = false;
+            let borrowed = minus.params.get(1).is_none_or(|other| other.ty.borrowed);
+            function.params = vec![Param { name: "self".to_string(), ty: own(borrowed, line), line, default: None, dot: true, resolved: Ty::Prim(Prim::Void) }];
+            function.ret = Some(minus.ret.clone().unwrap_or_else(|| own(false, line)));
+            function.body = Block { stmts: vec![start], tail: Some(Box::new(value)), line };
+            made.push(function);
+        }
+        program.functions.extend(made);
     }
 
     /// The function of an operator, as a body of the trait that has the operator. A trait with `fn +` that never panics has
@@ -528,8 +578,8 @@ impl Checker {
                     return false;
                 }
                 // `cat zoo { Vec<T> impl Named { .. } }`: the methods have the name of the type in front (`blocks_in_cats`).
-                let in_cat = || function.scope.last() == Some(&owner.full) && function.name.strip_prefix(&deep).is_some_and(|rest| !rest.contains('.'));
-                scope == owner.full || in_cat() || scope.starts_with(&deep) && !self.struct_ids.contains_key(&scope) && self.trait_wants_variants(&traits)
+                let in_cat = || function.scope.last() == Some(&owner.full) && function.name.strip_prefix(&deep).is_some();
+                scope == owner.full || in_cat() || scope.starts_with(&deep) && !self.struct_ids.contains_key(&scope)
             })
             .collect();
         match cond {
@@ -557,7 +607,7 @@ impl Checker {
             above.push(Above { traits: has, given, methods, plain: decl.generics.is_empty() });
             at = self.parent_of(parent);
         }
-        self.fill_from_traits(owner, &own, &asked_for, &owner.full.split('.').map(str::to_string).collect::<Vec<_>>(), &above)
+        self.fill_from_traits(program, owner, &own, &asked_for, &owner.full.split('.').map(str::to_string).collect::<Vec<_>>(), &above)
     }
 
     /// The traits of a header or a block, each name once.
@@ -657,8 +707,8 @@ impl Checker {
         let methods: HashSet<String> = family.iter().flat_map(|name| self.trait_decls[name].functions.iter().map(|function| function.name.clone())).collect();
         let own: Vec<&Function> = program.functions.iter().filter(|function| block.functions.contains(&function.name) && crate::mode::std_line(function.line) == crate::mode::std_line(block.line)).collect();
         for function in &own {
-            let short = function.name.rsplit('.').next().unwrap_or(&function.name);
-            if !methods.contains(short) {
+            let short = method_of(&function.name, &ty_full);
+            if !methods.contains(&short) {
                 let message = format!("`{short}` is not a method of `{}`; an `impl` of a type that exists holds only the methods of its trait", block.trait_name);
                 return Err(Error::new(function.line, "wrong-kind", message));
             }
@@ -701,24 +751,19 @@ impl Checker {
                 }
             }
         }
-        self.fill_from_traits(&owner, &own, &asked_for, &ty_full.split('.').map(str::to_string).collect::<Vec<_>>(), &[])
-    }
-
-    /// Does one of these traits ask for a variant of a catalog (`cat fn sort { .. }` in the trait)?
-    fn trait_wants_variants(&self, traits: &[(String, bool)]) -> bool {
-        traits.iter().any(|(name, _)| self.trait_decls.get(name).is_some_and(|decl| decl.functions.iter().any(|function| function.name.contains('.'))))
+        self.fill_from_traits(program, &owner, &own, &asked_for, &ty_full.split('.').map(str::to_string).collect::<Vec<_>>(), &[])
     }
 
     /// The common part: the methods a type must write, the checks of what it wrote, and the copies of the bodies
     /// that come with its traits.
-    fn fill_from_traits(&mut self, owner: &Owner, own: &[&Function], traits: &[Asked], scope: &[String], above: &[Above]) -> Result<Vec<Function>> {
-        // A variant, `sort.by_key`, is the function of that name in the class's `cat fn sort`. A plain method is never one of those.
+    fn fill_from_traits(&mut self, program: &Program, owner: &Owner, own: &[&Function], traits: &[Asked], scope: &[String], above: &[Above]) -> Result<Vec<Function>> {
+        // A variant, `sort.by_key`, is the function of that name in the class's `cat fn sort`, and `sort` may be its default, `sort.sort`.
         let deep = format!("{}.", owner.full);
         let written = |name: &str| -> Vec<&Function> {
             own.iter()
                 .filter(|function| {
                     let variant = function.name.strip_prefix(&deep).is_some_and(|rest| rest.contains('.'));
-                    if name.contains('.') { variant && function.name[deep.len()..] == *name } else { !variant && function.name.rsplit('.').next() == Some(name) }
+                    if variant { crate::parser::method_name(&function.name[deep.len()..]) == name } else { function.name.rsplit('.').next() == Some(name) }
                 })
                 .copied()
                 .collect()
@@ -848,8 +893,13 @@ impl Checker {
             }
             let mut copy = function.clone();
             copy.name = format!("{}.{name}", owner.full);
-            copy.key = copy.name.clone();
             copy.scope = scope.to_vec();
+            // `eat` next to a `cat fn eat` of the type is the default of that catalog.
+            if program.cats.iter().any(|cat| cat.path == copy.name) {
+                copy.scope.push(name.clone());
+                copy.name = format!("{}.{name}", copy.name);
+            }
+            copy.key = copy.name.clone();
             copy.public = true;
             copy.chooses = None;
             if let Some(param) = copy.params.first_mut().filter(|param| param.name == "self") {

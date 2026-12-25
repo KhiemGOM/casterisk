@@ -21,6 +21,14 @@ const LATER_ITEMS: &[&str] = &["open", "override", "inher", "prot"];
 /// Joins the parts of a dotted function name until `resolve_dotted` has turned it into a catalog.
 const DOT: char = '\u{1}';
 
+/// A method of a trait by its short name: `sort.sort`, the default of `cat fn sort`, is `sort`, and `sort.by_key` stays.
+pub fn method_name(path: &str) -> String {
+    match path.rsplit_once('.') {
+        Some((front, last)) if front.rsplit('.').next() == Some(last) => front.to_string(),
+        _ => path.to_string(),
+    }
+}
+
 /// The same type, when a `&` in front is left out.
 fn same_type(a: &TypeName, b: &TypeName) -> bool {
     fn inner(a: &TypeName, b: &TypeName) -> bool {
@@ -186,6 +194,8 @@ impl Parser {
         let mut at = 0;
         // The catalogs this made out of plain functions: all their members are public, as the short form has no place for `pub`.
         let mut converted: Vec<String> = Vec::new();
+        // The old and the new name of each function, for the blocks that list them.
+        let mut moved: Vec<(String, String)> = Vec::new();
         while at < program.functions.len() {
             if !program.functions[at].name.contains(DOT) {
                 at += 1;
@@ -193,8 +203,13 @@ impl Parser {
             }
             // `fn map.err(...)` in a block for `Option` or `Result` of std is one method with a dot in its name.
             let in_block = matches!(program.functions[at].scope.as_slice(), [only] if crate::native::built_in_block(only).is_some() || crate::native::TEXT_TYPES.contains(&only.as_str())) && crate::mode::native_allowed(program.functions[at].line);
+            // The same in a block for a built-in type: there is no class or `cat` with that name.
+            let place = program.functions[at].scope.join(".");
+            let listed = |name: &String| program.impls.iter().any(|block| block.functions.contains(name)) || program.cond_impls.iter().any(|block| block.functions.contains(name));
+            let in_block = in_block || listed(&program.functions[at].name) && !program.structs.iter().any(|decl| decl.name == place) && !program.unions.iter().any(|decl| decl.name == place);
             if in_block || program.functions[at].native && program.functions[at].scope.last().is_some_and(|last| crate::native::block_owner(last)) {
-                program.functions[at].name = program.functions[at].name.replace(DOT, ".");
+                let name = program.functions[at].name.replace(DOT, ".");
+                moved.push((std::mem::replace(&mut program.functions[at].name, name.clone()), name));
                 at += 1;
                 continue;
             }
@@ -219,7 +234,10 @@ impl Parser {
                     continue;
                 }
                 let plain: Vec<usize> = (0..program.functions.len()).filter(|&index| program.functions[index].name == full && program.functions[index].scope == current).collect();
-                if plain.is_empty() {
+                // `fn eat.fast` in a type where `eat` is the body that its trait brings (`fill_from_traits` puts that one here).
+                let has_trait = || program.structs.iter().any(|decl| decl.name == current.join(".") && !decl.traits.is_empty()) || program.impls.iter().any(|block| current.last().is_some_and(|last| block.ty.rsplit('.').next() == Some(last)));
+                let from_trait = || program.traits.iter().any(|decl| decl.functions.iter().any(|function| function.name == *part && !function.no_body));
+                if plain.is_empty() && !(from_trait() && has_trait()) {
                     failed = Some(full);
                     break;
                 }
@@ -228,6 +246,7 @@ impl Parser {
                     program.functions[index].name = format!("{full}.{part}");
                     program.functions[index].public = true;
                 }
+                moved.push((full.clone(), format!("{full}.{part}")));
                 converted.push(full.clone());
                 program.cats.push(Cat { path: full, public: true, line });
                 current = next;
@@ -241,10 +260,17 @@ impl Parser {
                 continue;
             }
             let function = &mut program.functions[at];
-            function.name = format!("{}.{last}", current.join("."));
+            let name = format!("{}.{last}", current.join("."));
+            moved.push((std::mem::replace(&mut function.name, name.clone()), name));
             function.public |= converted.contains(&current.join("."));
             function.scope = current;
             at += 1;
+        }
+        let listed = program.impls.iter_mut().flat_map(|block| block.functions.iter_mut());
+        for name in listed.chain(program.cond_impls.iter_mut().flat_map(|block| block.functions.iter_mut())) {
+            if let Some((_, new)) = moved.iter().find(|(old, _)| old == name) {
+                *name = new.clone();
+            }
         }
     }
 
@@ -1101,6 +1127,8 @@ impl Parser {
                 }
                 let mut function = self.function()?;
                 function.public = true;
+                // `fn eat.fast(..)`: the long form of a `cat fn eat { }`.
+                function.name = method_name(&function.name.replace(DOT, "."));
                 functions.push(function);
             }
             Ok(())
@@ -1133,7 +1161,7 @@ impl Parser {
             }
             let mut function = self.function()?;
             function.public = true;
-            function.name = format!("{prefix}{}", function.name);
+            function.name = method_name(&format!("{prefix}{}", function.name.replace(DOT, ".")));
             functions.push(function);
         }
         Ok(())
@@ -1162,7 +1190,8 @@ impl Parser {
                     return Err(Error::new(self.line(), "wrong-kind", "an `impl` of a type that exists holds only the methods of its trait"));
                 }
                 let mut function = self.function()?;
-                function.name = self.full_name(&function.name);
+                // `fn eat.fast(..)` is one method with a dot in its name, as in the trait.
+                function.name = self.full_name(&function.name.replace(DOT, "."));
                 function.scope = self.scope.clone();
                 function.public = true;
                 names.push(function.name.clone());

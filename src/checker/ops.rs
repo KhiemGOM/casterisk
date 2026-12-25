@@ -299,12 +299,6 @@ impl Checker {
         };
         let ops = self.types.tree.ops[id].clone();
         let known = if name == "cmp" { ops.ord_written.is_some() } else { self.op_method(&class, &op).is_some() };
-        // A `-` with one side that comes for free (`operator_call`) has its function too.
-        if name == "neg" && !known && self.has_user_fn(&class, "zero") && self.op_method(&class, "op_sub").is_some() {
-            let ExprKind::Method { target, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
-            expr.kind = ExprKind::Unary(UnOp::Neg, target);
-            return Ok(());
-        }
         if !known {
             return Ok(());
         }
@@ -450,7 +444,7 @@ impl Checker {
     /// borrowed as the first argument (spec issue 116). A method that lists already have is never replaced.
     fn vec_block_call(&mut self, expr: &mut Expr) -> Result<()> {
         let ExprKind::Method { target, path, marked, args, opens } = &mut expr.kind else { return Ok(()) };
-        if path.len() != 1 || *opens {
+        if *opens {
             return Ok(());
         }
         // A block for `Option` or `Result` works the same way (docs/core_sig_plan.md, C3b): the owner is read off the receiver.
@@ -462,10 +456,11 @@ impl Checker {
         // Any other value, `Vec[1].draw()`, `Some(1).draw()` or `xs.sorted().draw()`: its type is found by a check that is undone
         // again. This runs only when such a block has a function with this name.
         let looked = seen.is_none();
-        let name = path[0].clone();
+        // `list.eat.fast()` is the method `eat.fast` of the block.
+        let name = path.join(".");
         let in_block = |key: &String| {
-            let mut parts = key.trim_end_matches('!').rsplit('.');
-            parts.next() == Some(name.as_str()) && parts.next().is_some_and(|owner| self.native_types.contains_key(owner))
+            let front = key.trim_end_matches('!').strip_suffix(&name).and_then(|front| front.strip_suffix('.'));
+            front.and_then(|front| front.rsplit('.').next()).is_some_and(|owner| self.native_types.contains_key(owner))
         };
         let mut head = None;
         let mut borrowed = false;
@@ -488,7 +483,7 @@ impl Checker {
         // An array and a borrowed list have what a `Vec` has.
         let owner = head.and_then(|head| self.native_types.iter().find(|(_, (have, _))| *have == head)).map_or("Vec", |(name, _)| name.as_str()).to_string();
         // The block may sit in a catalog of std (`std.random.Vec.shuffle`): the key ends with `Vec.name`.
-        let plain = format!("{owner}.{}", path[0]);
+        let plain = format!("{owner}.{name}");
         // A `native fn` of such a block is typed as a method, and its Rust goes at the call (`union_sig_method`).
         if crate::native::has(&plain) {
             return Ok(());
@@ -497,7 +492,7 @@ impl Checker {
         // so the receiver can be anything. The writer makes the call of the function.
         // A list whose block has the method too is not one of these: the name may be in a block for each type.
         let on_list = owner == "Vec" && self.fns.contains_key(&plain);
-        if path.len() == 1 && !on_list && (self.fns.contains_key(&format!("Option.{}", path[0])) || self.fns.contains_key(&format!("Result.{}", path[0]))) {
+        if !on_list && (self.fns.contains_key(&format!("Option.{name}")) || self.fns.contains_key(&format!("Result.{name}"))) {
             return Ok(());
         }
         // A `cat Vec` of the program, `geo.Vec.second`, is no block for lists.
@@ -945,11 +940,6 @@ impl Checker {
         Ok(())
     }
 
-    /// Does the class write this function itself?
-    fn has_user_fn(&self, class: &str, name: &str) -> bool {
-        self.versions.contains_key(&format!("{class}.{name}"))
-    }
-
     /// The method of a class for an operator, its own or a parent's: the full name and how many steps up.
     fn op_method(&self, class: &str, name: &str) -> Option<(String, usize)> {
         let own = format!("{class}.{name}");
@@ -1078,15 +1068,6 @@ impl Checker {
                 let Some(&id) = self.struct_ids.get(&class) else { return Ok(()) };
                 if !self.types.structs[id].class {
                     return Ok(());
-                }
-                // `-x` from a `-` with two sides and `zero()`: it is `zero() - x` (spec section 5, "Algebra").
-                if self.op_method(&class, "op_neg").is_none() && self.has_user_fn(&class, "zero") {
-                    if let Some((sub, _)) = self.op_method(&class, "op_sub") {
-                        let ExprKind::Unary(_, inner) = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
-                        let zero = Expr::new(ExprKind::Call { name: format!("glob.{class}.zero"), marked: false, args: Vec::new(), opens: false, fills: Vec::new() }, line);
-                        expr.kind = self.op_expr(zero, &sub, "op_sub", Some(*inner), line).kind;
-                        return Ok(());
-                    }
                 }
                 let Some((full, _)) = self.op_method(&class, "op_neg") else {
                     let short = class.rsplit('.').next().unwrap_or(&class);

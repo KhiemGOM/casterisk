@@ -413,6 +413,16 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         false
     });
     checker.const_defs_keys(program);
+    // `C.sort.sort`, the default of a catalog, is also the `sort` that a trait asks for.
+    let asked: HashSet<String> = checker.trait_decls.values().flat_map(|decl| decl.functions.iter().map(|method| method.name.clone())).collect();
+    for (name, keys) in checker.versions.clone() {
+        let short = crate::parser::method_name(&name);
+        if short != name && short.rsplit('.').next().is_some_and(|last| asked.contains(last)) {
+            let public = checker.item_pub.get(&name).copied().unwrap_or(false);
+            checker.item_pub.entry(short.clone()).or_insert(public);
+            checker.versions.entry(short).or_insert(keys);
+        }
+    }
     checker.versions_of_parents(program);
     checker.trait_impls();
     checker.over_partners();
@@ -425,7 +435,10 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     for cat in &program.cats {
         // A class is a `cat` of its own functions, so its own name is no clash.
         let other_struct = checker.struct_ids.get(&cat.path).is_some_and(|id| !checker.types.structs[*id].class);
-        if checker.versions.contains_key(&cat.path) || checker.const_index.contains_key(&cat.path) || other_struct {
+        // The default of the catalog itself is known by the short name too.
+        let inside = format!("{}.", cat.path);
+        let taken = checker.versions.get(&cat.path).is_some_and(|keys| keys.iter().any(|key| !key.starts_with(&inside)));
+        if taken || checker.const_index.contains_key(&cat.path) || other_struct {
             let message = format!("there is already a function or a constant called `{}`", cat.path);
             checker.errors.push(Error::new(cat.line, "name-taken", message));
         }
@@ -729,6 +742,11 @@ const CHAR: Ty = Ty::Prim(Prim::Char);
 const ACHAR: Ty = Ty::Prim(Prim::Achar);
 const REF_ASCII: Ty = Ty::Prim(Prim::RefAscii);
 const ASCII: Ty = Ty::Prim(Prim::Ascii);
+
+/// The names that a message lists, or that there are none.
+fn said_names<S: AsRef<str>>(names: &[S]) -> String {
+    if names.is_empty() { "no arguments".to_string() } else { names.iter().map(AsRef::as_ref).collect::<Vec<_>>().join(", ") }
+}
 
 impl Checker {
     // -- Types and unifying ----------------------------------------------------------------------
@@ -1798,7 +1816,10 @@ impl Checker {
                     "this version of `{}` takes the same arguments as the one on line {}; versions must differ in the number or the types of their arguments",
                     function.name, other.line
                 );
-                return Err(Error::new(function.line, "overlap", message));
+                // A block holds the methods of a trait, so here two traits have the same method.
+                let block = function.scope.last().filter(|last| Prim::from_name(last).is_some() || crate::native::block_self(last).is_some() || crate::native::TEXT_TYPES.contains(&last.as_str()));
+                let more = block.map_or(String::new(), |ty| format!(". Two traits cannot both give `{ty}` this method, so put one of them on a small class that holds the `{ty}` (section 6)"));
+                return Err(Error::new(function.line, "overlap", message + &more));
             }
         }
         let count = earlier.len() + hidden;
@@ -4099,7 +4120,8 @@ impl Checker {
     fn block_inside(&mut self, block: &mut Block, expect: Option<Ty>) -> Result<Ty> {
         let mut diverges = false;
         let mut pushed = Vec::new();
-        for stmt in &mut block.stmts {
+        let count = block.stmts.len();
+        for (at, stmt) in block.stmts.iter_mut().enumerate() {
             // A change to a checked variable ends its check. `b = x % b` still divides by the checked `b`.
             let mut after = Vec::new();
             for (id, name) in self.nonzero.clone() {
@@ -4120,6 +4142,12 @@ impl Checker {
                 }
                 Ok(()) => {}
                 Err(error) => {
+                    // A last line with a mistake may be the one that leaves (`return bad();`), so nothing is said about that.
+                    // The body of a lambda says what it gives too (`tests/fail/types_4.cst`).
+                    let of_lambda = self.lambdas.last().is_some_and(|lambda| self.scopes.len() == lambda.scope_base + 2);
+                    if at + 1 == count && matches!(stmt, Stmt::Expr { .. }) && !of_lambda {
+                        diverges = true;
+                    }
                     // Step 3b: note the error, unless it may only follow from an earlier one, and go on.
                     if error.code != "poisoned" && !self.uses_poison(stmt) {
                         self.errors.push(error);
@@ -4702,6 +4730,7 @@ impl Checker {
         // `p.age`, `p.age = 5` and `p.age += 1` on a property are calls (step Pa).
         self.property_calls(expr)?;
         if let Some(ty) = self.struct_dot(expr, place_ok)? {
+            self.lent_on(expr, ty, place_ok, expect)?;
             return Ok(ty);
         }
         if let Some(ty) = self.const_param_expr(expr) {
@@ -5001,7 +5030,7 @@ impl Checker {
                     (Some((Head::Box, parts)), None) => Ok(parts[0]),
                     (_, Some(_)) => {
                         let value = if let Some((Head::Box, parts)) = self.types.parts(peeled) { parts[0] } else { peeled };
-                        if !self.types.copyable(value) && !from_index {
+                        if !self.types.copyable(value) && !from_index && !place_ok {
                             let message = format!("`*` would move {} out of a borrow, which does not own it; borrow it, or write `.clone()`", self.types.describe(value));
                             return Err(Error::new(line, "not-owned", message));
                         }
@@ -5574,7 +5603,7 @@ impl Checker {
                 *fills = std::mem::take(&mut self.last_fills);
                 self.mark_fill(&key, &sig);
                 // `Boss.hit(&mut b, 5)`: a function that takes `self` is called with a caller, `b.hit(5)`.
-                if sig.names.first().is_some_and(|first| first == "self") && !key.rsplit('.').nth(1).is_some_and(|owner| self.native_types.contains_key(owner)) && args.first().is_none_or(|arg| arg.name.as_deref() != Some("self")) {
+                if sig.names.first().is_some_and(|first| first == "self") && !key.rsplit('.').skip(1).any(|owner| self.native_types.contains_key(owner)) && args.first().is_none_or(|arg| arg.name.as_deref() != Some("self")) {
                     let short = name.rsplit('.').next().unwrap_or(name);
                     let message = format!("`{name}` takes `self`, so it needs a caller: write `x.{short}(...)`");
                     return Err(Error::new(line, "needs-caller", message));
@@ -6162,6 +6191,7 @@ impl Checker {
                 if self.inside_other(inner) {
                     self.moved_out(field, place_ok, line)?;
                 }
+                self.lent_on(expr, field, place_ok, expect)?;
                 Ok(field)
             }
             ExprKind::Some(inner) => {
@@ -6741,7 +6771,7 @@ impl Checker {
                 Ok(Place { ty, data_mutable, own_mutable: data_mutable, name: base.name, shared: base.shared || how == Some(false), pointer: false })
             }
             // `*v.first.&mut!() = 10`: what a method gives is no variable, but its `&mut` can still be changed through.
-            ExprKind::Unary(UnOp::Deref, inner) if !matches!(inner.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Index(..) | ExprKind::Index2(..)) => {
+            ExprKind::Unary(UnOp::Deref, inner) if !matches!(inner.kind, ExprKind::Name(_) | ExprKind::Dot(..) | ExprKind::Field(..) | ExprKind::Index(..) | ExprKind::Index2(..)) => {
                 let ty = self.expr(inner, None)?;
                 let Some((Head::RefMut, parts)) = self.types.parts(ty) else {
                     let message = format!("`*` changes what an `&mut` points to, but this is {}", self.types.describe(ty));
@@ -7174,7 +7204,8 @@ impl Checker {
 
     /// An item of a list, or a part of something borrowed, that cannot be copied may only be used in place.
     fn moved_out(&self, ty: Ty, place_ok: bool, line: usize) -> Result<()> {
-        if place_ok || self.types.copyable(ty) || matches!(self.kind(ty), K::Any) {
+        // An `&mut` in a field is lent on where a borrow is wanted, as in Rust. `rustc` finds the one that would leave its place.
+        if place_ok || self.types.copyable(ty) || matches!(self.kind(ty), K::Any) || matches!(self.types.parts(ty), Some((Head::RefMut, _))) {
             return Ok(());
         }
         let message = format!(
@@ -7182,6 +7213,23 @@ impl Checker {
             self.types.describe(ty)
         );
         Err(Error::new(line, "needs-borrow", message))
+    }
+
+    /// An `&mut` in a field that is reached through a `&` can only be read, as in Rust: it is lent on as a `&`.
+    fn lent_on(&self, part: &Expr, ty: Ty, place_ok: bool, expect: Option<Ty>) -> Result<()> {
+        let reads = place_ok || expect.is_some_and(|want| matches!(self.types.parts(want), Some((Head::Ref, _))) || matches!(self.kind(want), K::RefStr | K::RefAscii));
+        if reads || !matches!(self.types.parts(ty), Some((Head::RefMut, _))) {
+            return Ok(());
+        }
+        let mut at = part;
+        while let ExprKind::Field(inner, _) | ExprKind::Index(inner, _) = &at.kind {
+            if matches!(self.types.parts(inner.ty), Some((Head::Ref, _))) {
+                let message = format!("this is {}, but it is reached through a `&`, so it can only be read; write `&` in front, or take `&mut`", self.types.describe(ty));
+                return Err(Error::new(part.line, "not-mutable", message));
+            }
+            at = inner;
+        }
+        Ok(())
     }
 
     /// Is this a list item, or a part of one, or reached through a borrow?
@@ -7318,7 +7366,7 @@ impl Checker {
                 Some(wanted) => match names.iter().position(|param| param == wanted) {
                     Some(at) => at,
                     None => {
-                        let message = format!("`{name}` has no argument called `{wanted}`; it has {}", names.join(", "));
+                        let message = format!("`{name}` has no argument called `{wanted}`; it has {}", said_names(names));
                         return Err(Error::new(arg.value.line, "unknown-name", message));
                     }
                 },

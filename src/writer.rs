@@ -2824,10 +2824,11 @@ impl Writer<'_> {
                 if *opens { format!("{call}.copen()") } else { call }
             }
             // A kept function is boxed (B1); the types of the arguments are written, as Rust cannot find them.
-            ExprKind::FnName(name) if self.owned_fn(expr.ty) => format!("{}({})", self.owned_wrap(expr.ty), fn_name(name)),
+            ExprKind::FnName(name) if self.owned_fn(expr.ty) => format!("({}({}) as {})", self.owned_wrap(expr.ty), fn_name(name), self.types.rust_type(expr.ty)),
             ExprKind::FnName(name) => format!("&{}", fn_name(name)),
             ExprKind::Broken => unreachable!("a program with an error is never written"),
-            ExprKind::Lambda { .. } if self.owned_fn(expr.ty) => format!("{}({})", self.owned_wrap(expr.ty), self.typed_callable(expr)),
+            // With its type, because Rust reads the type of a `Map` from its first values, and there it would be the one closure.
+            ExprKind::Lambda { .. } if self.owned_fn(expr.ty) => format!("({}({}) as {})", self.owned_wrap(expr.ty), self.typed_callable(expr), self.types.rust_type(expr.ty)),
             ExprKind::Lambda { .. } => format!("&{}", self.closure(expr)),
             // `timer.on_end(3)` (B1).
             ExprKind::CallField { field, args, .. } => {

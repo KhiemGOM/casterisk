@@ -106,8 +106,43 @@ fn class_name_everywhere_case() {
     print(Holder(point).at.class_name());
 }
 
+// case: variants_in_a_trait
+// `fn eat.fast` in a trait is the method `eat.fast`, for a class, a struct, a union, a built-in type and `any` (section 6).
+cat variants_in_a_trait {
+    trait Eats { fn eat(&self) -> i32; fn eat.fast(&self) -> i32 => .eat() * 2; }
+    trait Both { cat fn chew { fn chew(&self) -> i32; fn slow(&self) -> i32; } }
+    trait Plain { fn eat(&self) -> i32; }
+    trait Given { fn eat(&self) -> i32 => 7; fn eat.fast(&self) -> i32; }
+    class Cat impl Eats { fn eat(&self) -> i32 => 1; fn eat.fast(&self) -> i32 => 5; fn eat.slow(&self) -> i32 => 3; }
+    class Dog impl Eats, Both { fn eat(&self) -> i32 => 4; cat fn chew { pub fn chew(&self) -> i32 => 8; pub fn slow(&self) -> i32 => 9; } }
+    // More variants than the trait asks for, and the body of the trait next to a variant of the class.
+    class More impl Plain { fn eat(&self) -> i32 => 6; fn eat.fast(&self) -> i32 => 0; }
+    class Half impl Given { fn eat.fast(&self) -> i32 => 2; }
+    open class Old impl Eats { open fn eat(&self) -> i32 => 1; open fn eat.fast(&self) -> i32 => 2; }
+    class New inher Old { over fn eat(&self) -> i32 => 3; over fn eat.fast(&self) -> i32 => 4; }
+    struct Point { x: i32; }
+    Point impl Eats { fn eat(&self) -> i32 => .x; fn eat.fast(&self) -> i32 => 11; }
+    union Shape { Dot, Line }
+    Shape impl Eats { fn eat(&self) -> i32 => 12; }
+    i32 impl Eats { fn eat(&self) -> i32 => 13; fn eat.fast(&self) -> i32 => 14; }
+    Vec<_> impl Eats { fn eat(&self) -> i32 => 15; fn eat.fast(&self) -> i32 => 16; }
+    i32 impl Both { fn chew(&self) -> i32 => 17; fn chew.slow(&self) -> i32 => 18; }
+    fn both<T impl Eats>(x: &T) => print(x.eat(), x.eat.fast());
+    fn plain<T impl Plain>(x: &T) => print(x.eat());
+    fn chews(x: &impl Both) => print(x.chew(), x.chew.slow());
+    pub fn run() {
+        both(&Cat()); both(&Dog()); both(&Old()); both(&New());
+        both(&Point(10)); both(&Shape.Dot); both(&1); both(&Vec[1]);
+        plain(&More()); chews(&Dog()); chews(&1);
+        print(Half().eat(), Half().eat.fast(), Cat().eat.slow(), 1.eat.fast(), Vec[1].eat());
+        var kept: Vec<Box<any Eats>> = Vec[Box(Cat()), Box(Dog())];
+        for one in &kept { print(one.eat(), one.eat.fast()); }
+    }
+}
+
 fn main() {
     trait_arguments_on_list_case();
     methods_that_keep_case();
     class_name_everywhere_case();
+    variants_in_a_trait.run();
 }

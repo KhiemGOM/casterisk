@@ -2135,19 +2135,14 @@ impl Checker {
             }
             _ => return Ok(None),
         };
-        // `s.sort.by_key(f)` is the variant `sort.by_key` of a catalog the trait asks for, and `s.sort()` is its variant
-        // `sort.sort`, the one with the name of the catalog (step GB4).
+        // `s.sort.by_key(f)` is the variant `sort.by_key` of a catalog the trait asks for (step GB4).
         let written = path.join(".");
         // `T impl Integer` and `T impl Float` have the lines of the blocks for these numbers, unless another bound has the name.
         if (info.int || info.float) && self.is_number_method(&written) && !self.bound_has(&info, &written, line)? {
             return Ok(None);
         }
-        let first = format!("{written}.{}", path[path.len() - 1]);
         let mut name = path[0].clone();
-        let mut ways = self.bound_ways(&info, param_ty, &written, line)?;
-        if ways.is_empty() {
-            ways = self.bound_ways(&info, param_ty, &first, line)?;
-        }
+        let ways = self.bound_ways(&info, param_ty, &written, line)?;
         // More than one trait gives it, so the Rust call says which one.
         let many = ways.len() > 1 || ways.iter().any(|way| way.hides);
         let found = match ways.len() {

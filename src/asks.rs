@@ -281,6 +281,7 @@ impl Walk<'_> {
             Head::Ref if self.ask == Copy => Rule::Yes,
             Head::Ref if self.ask == Key => Rule::No(Lack::Plain),
             Head::Ref => Rule::Parts,
+            Head::RefMut if self.ask == Clone => Rule::No(Lack::Plain),
             Head::RefMut | Head::FixedMap(_) => if same || matches!(self.ask, Copy | Key) { Rule::No(Lack::Plain) } else { Rule::Parts },
             Head::Range | Head::RangeFrom | Head::RangeTo | Head::RangeFull => if same || self.ask == Key { Rule::No(Lack::Plain) } else { Rule::Parts },
             // Known when the line is called, and asked again there (`own_types`).

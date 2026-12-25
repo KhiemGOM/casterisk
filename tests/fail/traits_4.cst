@@ -99,4 +99,20 @@ trait Labelled impl Named { fn label(&self) -> str => self.name(); }
 i32 impl Labelled { }    //~ missing-method
 bool impl Named { fn name(&self) -> str => "b"; }
 
+// case: variant_of_a_trait_missing
+trait Eats6 { fn eat(&self) -> i32; fn eat.fast(&self) -> i32; }
+class Cat6 impl Eats6 { fn eat(&self) -> i32 => 1; }    //~ missing-method
+trait Eats7 { fn eat(&self) -> i32; }
+i32 impl Eats7 {
+    fn eat(&self) -> i32 => 1;
+    fn eat.fast(&self) -> i32 => 1;    //~ wrong-kind
+}
+
+// case: two_traits_one_method
+// One type has one body for a name and its arguments (section 6).
+trait First8 { fn go(&self) -> i32; }
+trait Second8 { fn go(&self) -> i32; }
+u8 impl First8 { fn go(&self) -> i32 => 1; }
+u8 impl Second8 { fn go(&self) -> i32 => 2; }    //~ overlap
+
 fn main() { }
