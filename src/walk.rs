@@ -112,6 +112,7 @@ impl Expr {
                     otherwise.walk_mut(visit);
                 }
             }
+            ExprKind::PatCond { value, .. } => value.walk_mut(visit),
             ExprKind::IfVar { value, then, otherwise, .. } => {
                 value.walk_mut(visit);
                 block(then, visit);

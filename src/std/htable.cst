@@ -332,6 +332,7 @@ class Map<K impl Key, V> impl Has<K>, Default {
         pub const fn get(&self, k: &K) -> Option<&V> {
             return self.table.get(k);
         }
+        pub const fn &mut(&mut self, k: &K) -> Option<&mut V> => self.table.get_mut(k);
         cat fn both {
             pub const fn &mut(&mut self, a: &K, b: &K) -> Option<(&mut V, &mut V)> => self.table.get_two_mut(a, b);
         }
@@ -341,7 +342,7 @@ class Map<K impl Key, V> impl Has<K>, Default {
         trust { return self.table.get(k).unwrap!(); }
     }
     pub const fn []!(&mut self, k: &K) -> &mut V {
-        trust { return self.table.get_mut(k).unwrap!(); }
+        trust { return self.table.get_mut(k).unwrap!("the key is not in the map; `insert` adds a new one"); }
     }
     cat fn insert {
         // Puts the value in. An old value for the same key is dropped.

@@ -201,6 +201,9 @@ pub struct StructDecl {
     pub public: bool,
     /// A `class`: its fields are private unless marked, and nothing comes by itself (section 5).
     pub class: bool,
+    /// A `struct` with functions or traits: a class whose parts everybody sees, and that gets `==`, `<`, `clone`, `as<str>` and
+    /// copying by itself where its fields allow it.
+    pub data: bool,
     /// The traits in the header, as written, each with its `!`: `class File impl Loader!` (section 6).
     pub traits: Vec<(String, bool)>,
     /// `class Stack<T>` (step Gb).
@@ -317,6 +320,8 @@ pub struct Function {
     pub public: bool,
     /// `fn Boss(name: str) => default;`: a constructor whose body the checker writes (section 5).
     pub default_body: bool,
+    /// `fn Circle => default;`: the free constructor. It takes every field (`classes::free_constructors`).
+    pub all_fields: bool,
     /// `fn draw(&self);` in a trait: a method each class must write (section 6).
     pub no_body: bool,
     /// `const fn`: it may run while compiling (section 6).
@@ -448,6 +453,15 @@ pub struct Expr {
 }
 
 impl Expr {
+    /// Is there a pattern in this row of `&&`?
+    pub fn has_pattern(&self) -> bool {
+        match &self.kind {
+            ExprKind::PatCond { .. } => true,
+            ExprKind::Binary(BinOp::And, left, right) => left.has_pattern() || right.has_pattern(),
+            _ => false,
+        }
+    }
+
     pub fn new(kind: ExprKind, line: usize) -> Expr {
         Expr::typed(kind, line, Ty::Prim(Prim::Void))
     }
@@ -462,6 +476,24 @@ pub struct Pattern {
     pub kind: PatKind,
     pub line: usize,
     pub ty: Ty,
+}
+
+impl Pattern {
+    /// The names that the pattern makes.
+    pub fn names(&self, names: &mut Vec<String>) {
+        match &self.kind {
+            PatKind::Bind { name, .. } | PatKind::Down { name, .. } => names.push(name.clone()),
+            PatKind::Some(inner) | PatKind::Ok(inner) | PatKind::Err(inner) => inner.names(names),
+            PatKind::Tuple(items) | PatKind::Or(items) | PatKind::List { items, .. } | PatKind::Case { items, .. } => {
+                for item in items {
+                    item.names(names);
+                }
+            }
+            PatKind::Rest(Some(name)) => names.push(name.clone()),
+            PatKind::FStr { parts, .. } => names.extend(parts.iter().map(|part| part.name.clone())),
+            _ => {}
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -520,6 +552,8 @@ pub enum SpreadHow {
     Borrowed { copy: bool, text: bool },
     /// A range or a lazy list.
     Lazy,
+    /// The borrowed items of a class with a `cat fn iter`, that can be copied: `&set...`.
+    Copied,
     /// A text, as its letters (spec issue 39): `char`s, or `achar`s for `ascii`.
     Letters { ascii: bool },
     /// An array or a tuple of this size, inside a plain `[...]`.
@@ -540,6 +574,18 @@ pub enum ListPat {
     Vec,
     Array,
     Slice,
+}
+
+impl ExprKind {
+    /// The values that a block, an `if` or a `match` can give: what stands at the end of each way. Nothing for the other kinds.
+    pub fn ends(&self) -> Vec<&Expr> {
+        match self {
+            ExprKind::Block(block) | ExprKind::Trust(block) => block.tail.as_deref().into_iter().collect(),
+            ExprKind::If { then, otherwise, .. } | ExprKind::IfVar { then, otherwise, .. } => then.tail.as_deref().into_iter().chain(otherwise.as_deref()).collect(),
+            ExprKind::Match { arms, .. } => arms.iter().map(|arm| &arm.body).collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -566,6 +612,9 @@ pub enum UnOp {
     /// `*a`, only on the left of `=`.
     Deref,
 }
+
+/// The start of the name that an argument has when it is a pattern: `fn((a, b)) => a` is `fn($arg1) { var (a, b) = $arg1; a }`.
+pub const PATTERN_ARG: &str = "$arg";
 
 /// An argument of a lambda. Its type may be left out, and then comes from where the lambda is used.
 #[derive(Debug, Clone)]
@@ -750,6 +799,8 @@ pub enum ExprKind {
     /// `for pat in items { ... }`
     ForEach { id: usize, pat: Pattern, iter: Box<Expr>, body: Block },
     Match { scrutinee: Box<Expr>, arms: Vec<Arm> },
+    /// `var Some(x) = value` in a row of `&&`, in the condition of an `if`, a `while` or a match line (section 7).
+    PatCond { pat: Pattern, value: Box<Expr> },
     /// `if var Some(x) = value { ... } else { ... }`
     IfVar { pat: Pattern, value: Box<Expr>, then: Block, otherwise: Option<Box<Expr>> },
     WhileVar { id: usize, pat: Pattern, value: Box<Expr>, body: Block },
@@ -873,6 +924,7 @@ impl Expr {
                     otherwise.walk(visit);
                 }
             }
+            ExprKind::PatCond { value, .. } => value.walk(visit),
             ExprKind::IfVar { value, then, otherwise, .. } => {
                 value.walk(visit);
                 block(then, visit);

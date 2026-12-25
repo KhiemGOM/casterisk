@@ -1,0 +1,108 @@
+// What every collection can do in the same way (section 9): `in`, a list of items in brackets, `==`, copies from `get`, `get.&mut`.
+
+// case: in_a_collection
+fn in_a_collection() {
+    mut pool: Pool<i32> = Pool();
+    pool.insert(4);
+    print(1 in SortedSet[1, 2], "a" in SortedMap["a": 1], 1 in Deque[1], 1 in SortedBag[2], 1 in Grid[1; 2; 2], 1 in List[4], 2 in Heap[1, 2], 4 in pool);
+    var d = Deque["a", "b"];
+    print("b" in d, d.has?(&"c"), (1, 2) in Vec[(1, 2)]);
+    // What is only read once: a lazy list of values, and one of borrows.
+    print(4 in Vec[1, 2].map(fn(x) => x * 2), "a" in "a b".split(" "), "a" in Set["a"].iter.&(), (1, 2) in Set[(1, 2)].iter.&());
+}
+
+// case: in_a_kept_range
+fn in_a_kept_range() {
+    var r = 1..4;
+    var up = 2..;
+    var low = ..=3;
+    print(2 in r, 4 in r, 4 in 1..=4, r.has?(1), 1 in up, 2 in up, 3 in low, 4 in low);
+}
+
+// case: items_in_brackets
+fn items_in_brackets() {
+    print(&Deque[1, 2], &SortedBag[2, 1, 1], &List[1, 2]);
+    mut h = Heap[2, 1];
+    print(h.pop());
+    var words = Vec["a", "b"];
+    print(&Deque[words..., "c"]);
+}
+
+// case: equal_collections
+fn equal_collections() {
+    mut a = Deque[1, 2];
+    var b = a.clone();
+    print(a == b, a != Deque[2, 1]);
+    a.pop.first();
+    print(a == b, Grid[0; 1; 2] == Grid[0; 1; 2], Grid[0; 1; 2] == Grid[0; 2; 1], List[1] == List[1], SortedBag[1] == SortedBag[1, 1]);
+}
+
+// case: signed_length
+fn signed_length() {
+    print(Deque[1].len.signed() - 2, Grid[0; 1; 1].len.signed(), List[1].len.signed(), Heap[1].len.signed(), SortedBag[1].len.signed());
+}
+
+// case: copies_of_items
+fn copies_of_items() {
+    mut pool: Pool<i32> = Pool();
+    var spot = pool.insert(2);
+    var g = Grid[true; 1; 1];
+    print(Deque[1].get(0) == Some(1), Deque[1].first() == Some(1), Deque[1, 3].last(), g.get(0, 0) == Some(true));
+    print(List[1].first() == Some(1), Heap[1].first() == Some(1), Vec[1].iter.&().first() == Some(1), pool.get(spot) == Some(2), SortedBag[4].first() == Some(4));
+    print(Deque["a"].first(), Vec["a"].iter.&().last());
+}
+
+// case: change_an_item
+fn change_an_item() {
+    mut m = Map["a": 1];
+    if var Some(x) = m.get.&mut("a") { *x += 1; }
+    print(&m, m.get.&mut("z").none?());
+    mut s = SortedMap["a": 1];
+    if var Some(x) = s.get.&mut("a") { *x += 1; }
+    print(&s);
+    mut l = List[1];
+    var at = l.push(5);
+    if var Some(x) = l.get.&mut(at) { *x += 1; }
+    if var Some(x) = l.first.&mut() { *x = 0; }
+    if var Some(x) = l.last.&mut() { *x *= 2; }
+    print(&l);
+    mut d = Deque[1, 2];
+    if var Some(x) = d.last.&mut() { *x = 9; }
+    if var Some(x) = d.get.&mut(0) { *x = 8; }
+    if var Some(x) = d.first.&mut() { *x += 1; }
+    print(&d);
+}
+
+// case: fixed_map_in_a_map
+const PRICES = ["tea": 1, "milk": 2];
+fn fixed_map_in_a_map() {
+    var m = Map[&PRICES..., "milk": 5];
+    print(m.len(), m.get("milk"), m.get("tea"));
+}
+
+// case: letter_of_an_ascii
+fn paint(t: &mut ascii) { trust { t[1] = 'q'; } }
+fn letter_of_an_ascii!() {
+    mut s = a"abc";
+    s[0] = 'z';
+    var i = 2;
+    s[i] = s[0];
+    print(&s, s == "zbz");
+    paint(&mut s);
+    print(&s);
+    mut rows = Vec[a"..", a".."];
+    rows[1][0] = '#';
+    print(&rows);
+}
+
+fn main!() {
+    in_a_collection();
+    in_a_kept_range();
+    items_in_brackets();
+    equal_collections();
+    signed_length();
+    copies_of_items();
+    change_an_item();
+    fixed_map_in_a_map();
+    letter_of_an_ascii!();
+}

@@ -219,6 +219,8 @@ pub struct CaseInfo {
 /// What the type table knows of a `struct`: its name for messages, its Rust name, and its fields in order.
 #[derive(Debug, Clone)]
 pub struct StructInfo {
+    /// A `struct` that has functions or traits (`StructDecl::data`). `class` is true for it too.
+    pub data: bool,
     pub name: String,
     pub rust: String,
     pub fields: Vec<(String, Ty)>,
@@ -611,7 +613,9 @@ impl Types {
             }
             // A text has no `&T`: its borrow is `&str`.
             Some((Head::Ref, parts)) => borrowed && !matches!(self.kind(inner), K::Str | K::Ascii) && self.same_shape(parts[0], inner, &mut known),
-            _ => !borrowed && self.same_shape(block, inner, &mut known),
+            // `&T` where `T` is a `str`: a borrowed text (the items of a `Set<str>`).
+            _ if borrowed => self.kind(block) == K::RefStr && self.kind(inner) == K::Str,
+            _ => self.same_shape(block, inner, &mut known),
         };
         fits.then_some(known)
     }

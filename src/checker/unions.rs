@@ -15,6 +15,7 @@ impl Checker {
             Some((Head::FixedMap(_), _)) => vec!["$FixedMap"],
             Some((Head::Range, _)) => vec!["$Range"],
             Some((Head::RangeTo, _)) => vec!["$RangeTo"],
+            Some((Head::RangeFrom, _)) => vec!["$RangeFrom"],
             None => match self.types.resolved(inner) {
                 Ty::Prim(Prim::Ordering) => vec!["$Ordering"],
                 Ty::Prim(Prim::StrPos) => vec!["$StrPos"],
@@ -181,7 +182,14 @@ impl Checker {
         // The items of a loop are looked at: a function of `filter` gets the item itself when it can be copied.
         let loops = matches!(self.types.parts(pattern), Some((Head::Iter, _)));
         if look {
-            sig.params = params.iter().map(|param| self.looking_subst(*param, &known, loops)).collect();
+            let mut filled = Vec::new();
+            for param in &params {
+                // `item: &T` of the line itself is a borrow that the caller writes.
+                let borrow = loops && matches!(self.types.parts(*param), Some((Head::Ref, _)));
+                let ty = if borrow { self.types.subst(*param, &known) } else { self.looking_subst(*param, &known, loops) };
+                filled.push(if borrow { self.text_look(ty) } else { ty });
+            }
+            sig.params = filled;
             sig.ret = self.looking_subst(sig.ret, &known, loops);
         } else {
             sig.params = params.iter().map(|param| self.types.subst(*param, &known)).collect();
@@ -310,8 +318,14 @@ impl Checker {
     }
 
     /// Does the value have the shape that the block asks for? The type arguments of the block get their types in `known`.
+    fn borrowed_text(&self, ty: Ty) -> bool {
+        matches!(self.types.parts(ty), Some((Head::Ref, parts)) if self.kind(parts[0]) == K::Str)
+    }
+
     pub(super) fn fits_shape(&self, pattern: Ty, actual: Ty, generics: &[usize], known: &mut HashMap<usize, Ty>) -> bool {
         match self.types.parts(pattern) {
+            // `&T` where `T` is a `str`: a borrowed text (the items of a `Set<str>`).
+            None if self.kind(pattern) == K::RefStr && self.borrowed_text(actual) => true,
             Some((Head::Param(id), _)) if generics.contains(&id) => match known.get(&id) {
                 Some(earlier) => *earlier == actual,
                 None => {

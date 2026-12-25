@@ -29,7 +29,7 @@ impl Checker {
             let Some(&id) = self.struct_ids.get(&decl.name) else { continue };
             self.scope = decl.scope.clone();
             match self.struct_named(parent) {
-                Some(found) if !self.types.structs[found].class => {
+                Some(found) if !self.types.structs[found].class || self.types.structs[found].data => {
                     let message = format!("`{parent}` is a `struct`, which has no children; only a class can be a parent");
                     self.errors.push(Error::new(*line, "wrong-kind", message));
                 }
@@ -733,7 +733,7 @@ impl Checker {
     /// What `any X` holds: an `open` class and its children, a closed class itself, or any class with a trait.
     pub(super) fn resolve_any(&mut self, name: &TypeName) -> Result<Ty> {
         if let Some(id) = self.struct_named(&name.name) {
-            if !self.types.structs[id].class {
+            if !self.types.structs[id].class || self.types.structs[id].data {
                 let message = format!("`{}` is a `struct`, which has no children; `any` is for a class or a trait", name.name);
                 return Err(Error::new(name.line, "wrong-kind", message));
             }
@@ -946,7 +946,7 @@ impl Checker {
         };
         let (any, name) = if inner.name == "any" { (true, &inner.args[0]) } else { (false, inner) };
         let class = match self.struct_named(&name.name) {
-            Some(id) if self.types.structs[id].class => id,
+            Some(id) if self.types.structs[id].class && !self.types.structs[id].data => id,
             _ => {
                 let message = format!("`{}` is not a class, so there is nothing to go down to", name.name);
                 return Err(Error::new(line, "type-mismatch", message));
@@ -1108,6 +1108,25 @@ impl Checker {
             return Err(Error::new(line, "needs-from", message));
         }
         Ok(())
+    }
+}
+
+/// `fn Circle => default;` takes every field in order, the inherited ones first, as the free constructor does (section 5). A field
+/// with a written value may be left out.
+pub(super) fn free_constructors(program: &mut Program) {
+    let Program { functions, structs, .. } = program;
+    for function in functions.iter_mut().filter(|function| function.all_fields) {
+        let mut at = structs.iter().find(|class| class.name == function.scope.join("."));
+        let mut chain = Vec::new();
+        while let Some(class) = at.filter(|_| chain.len() < structs.len()) {
+            chain.push(class);
+            at = class.parent.as_ref().and_then(|(parent, _)| (0..=class.scope.len()).rev().find_map(|depth| {
+                let full = class.scope[..depth].iter().map(String::as_str).chain([parent.as_str()]).collect::<Vec<_>>().join(".");
+                structs.iter().find(|other| other.name == full)
+            }));
+        }
+        let fields = chain.iter().rev().flat_map(|class| &class.fields);
+        function.params = fields.map(|field| Param { name: field.name.trim_start_matches('#').to_string(), ty: field.ty.clone(), line: function.line, default: field.default.clone(), dot: false, resolved: Ty::Never }).collect();
     }
 }
 

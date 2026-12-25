@@ -107,6 +107,200 @@ fn case_grid_neighbors_other_grid() {
     print(f22(&g, &g));
 }
 
+// case: grid_loop_other_grid
+fn grid_loop_other_grid_f(g: &Grid<i32>, h: &Grid<i32>) -> i32 {
+    mut total = 0;
+    for r in 0..g.rows() { for c in 0..g.cols() {
+        total += h[r, c];    //~ can-panic
+    } }
+    total
+}
+
+fn case_grid_loop_other_grid() {
+    mut g = Grid[1; 2; 2];
+    print(grid_loop_other_grid_f(&g, &g));
+}
+
+// case: grid_loop_swapped
+fn grid_loop_swapped_f(g: &Grid<i32>) -> i32 {
+    mut total = 0;
+    for r in 0..g.rows() { for c in 0..g.cols() {
+        total += g[c, r];    //~ can-panic
+    } }
+    total
+}
+
+fn case_grid_loop_swapped() {
+    mut g = Grid[1; 2; 2];
+    print(grid_loop_swapped_f(&g));
+}
+
+// case: grid_loop_inclusive
+fn grid_loop_inclusive_f(g: &Grid<i32>) -> i32 {
+    mut total = 0;
+    for r in 0..=g.rows() { for c in 0..g.cols() {
+        total += g[r, c];    //~ can-panic
+    } }
+    total
+}
+
+fn case_grid_loop_inclusive() {
+    mut g = Grid[1; 2; 2];
+    print(grid_loop_inclusive_f(&g));
+}
+
+// case: grid_loop_col_of_other
+fn grid_loop_col_of_other_f(g: &Grid<i32>, h: &Grid<i32>) -> i32 {
+    mut total = 0;
+    for r in 0..g.rows() { for c in 0..h.cols() {
+        total += g[r, c];    //~ can-panic
+    } }
+    total
+}
+
+fn case_grid_loop_col_of_other() {
+    mut g = Grid[1; 2; 2];
+    print(grid_loop_col_of_other_f(&g, &g));
+}
+
+// case: grid_loop_next
+fn grid_loop_next_f(g: &Grid<i32>) -> i32 {
+    mut total = 0;
+    for r in 0..g.rows() { for c in 0..g.cols() {
+        total += g[r + 1, c];    //~ can-panic
+    } }
+    total
+}
+
+fn case_grid_loop_next() {
+    mut g = Grid[1; 2; 2];
+    print(grid_loop_next_f(&g));
+}
+
+// case: grid_loop_mut
+fn grid_loop_mut_f(g: &Grid<i32>) -> i32 {
+    mut total = 0;
+    for mut r in 0..g.rows() { for c in 0..g.cols() {
+        r += 1;
+        total += g[r, c];    //~ can-panic
+    } }
+    total
+}
+
+fn case_grid_loop_mut() {
+    mut g = Grid[1; 2; 2];
+    print(grid_loop_mut_f(&g));
+}
+
+// case: grid_loop_replaced
+fn grid_loop_replaced_f(g: &mut Grid<i32>) -> i32 {
+    mut total = 0;
+    for r in 0..g.rows() { for c in 0..g.cols() {
+        *g = Grid[0; 1; 1];
+        total += g[r, c];    //~ can-panic
+    } }
+    total
+}
+
+fn case_grid_loop_replaced() {
+    mut g = Grid[1; 2; 2];
+    print(grid_loop_replaced_f(&mut g));
+}
+
+// case: grid_loop_passed_on
+fn grid_loop_passed_on_f(g: &mut Grid<i32>) -> i32 {
+    mut total = 0;
+    for r in 0..g.rows() { for c in 0..g.cols() {
+        cut_grid(g);
+        total += g[r, c];    //~ can-panic
+    } }
+    total
+}
+
+fn case_grid_loop_passed_on() {
+    mut g = Grid[1; 2; 2];
+    print(grid_loop_passed_on_f(&mut g));
+}
+
+fn cut_grid(g: &mut Grid<i32>) { *g = Grid[0; 1; 1]; }
+
+// case: grid_loop_lent
+fn grid_loop_lent_f(g: &mut Grid<i32>) -> i32 {
+    mut total = 0;
+    for r in 0..g.rows() { for c in 0..g.cols() {
+        var lent: &mut Grid<i32> = g;
+        *lent = Grid[0; 1; 1];
+        total += g[r, c];    //~ can-panic
+    } }
+    total
+}
+
+fn case_grid_loop_lent() {
+    mut g = Grid[1; 2; 2];
+    print(grid_loop_lent_f(&mut g));
+}
+
+// case: grid_loop_own_method
+Grid<T> {
+    fn cut_to(&mut self, other: Grid<T>) { *self = other; }
+}
+
+fn grid_loop_own_method_f(g: &mut Grid<i32>) -> i32 {
+    mut total = 0;
+    for r in 0..g.rows() { for c in 0..g.cols() {
+        g.cut_to(Grid[0; 1; 1]);
+        total += g[r, c];    //~ can-panic
+    } }
+    total
+}
+
+fn case_grid_loop_own_method() {
+    mut g = Grid[1; 2; 2];
+    print(grid_loop_own_method_f(&mut g));
+}
+
+// case: grid_neighbors_replaced
+fn grid_neighbors_replaced_f(g: &mut Grid<i32>) -> i32 {
+    mut total = 0;
+    for (r, c) in g.neighbors(1, 1) {
+        *g = Grid[0; 1; 1];
+        total += g[r, c];    //~ can-panic
+    }
+    total
+}
+
+fn case_grid_neighbors_replaced() {
+    mut g = Grid[1; 3; 3];
+    print(grid_neighbors_replaced_f(&mut g));
+}
+
+// case: grid_neighbors_passed_on
+fn grid_neighbors_passed_on_f(g: &mut Grid<i32>) -> i32 {
+    mut total = 0;
+    for (r, c) in g.neighbors(1, 1) {
+        cut_grid_too(g);
+        total += g[r, c];    //~ can-panic
+    }
+    total
+}
+
+fn cut_grid_too(g: &mut Grid<i32>) { *g = Grid[0; 1; 1]; }
+
+fn case_grid_neighbors_passed_on() {
+    mut g = Grid[1; 3; 3];
+    print(grid_neighbors_passed_on_f(&mut g));
+}
+
+// case: grid_map_at_mark
+fn case_grid_map_at_mark() {
+    print(&Grid[4; 1; 2].map.at(fn!(cell, r, c) => 8 / *cell));    //~ can-panic
+}
+
+// case: grid_map_at_one_argument
+fn case_grid_map_at_one_argument() {
+    print(&Grid[4; 1; 2].map.at(fn(cell) => *cell));    //~ type-mismatch
+}
+
 // case: grid_get_mut_not_mutable
 fn case_grid_get_mut_not_mutable() {
     var g = Grid[0; 2; 2];

@@ -46,6 +46,13 @@ impl Checker {
             }
         }
         program.functions = keep;
+        // A `struct` has all of these by itself, each when its fields can (section 5). A written one comes before it.
+        for (id, _) in self.struct_decls.iter().enumerate().filter(|(_, decl)| decl.data) {
+            let ops = &mut self.types.tree.ops[id];
+            let has = |name: &str| !ops.deleted.iter().any(|deleted| deleted == name);
+            (ops.eq_default, ops.ord_default, ops.show_default) = (has("op_eq"), has("op_lt"), has("op_as_str"));
+            (ops.clone_default, ops.copy) = (has("clone"), has("clone"));
+        }
     }
 
     /// `fn + => default` on a class with one field: `Meters(.value + other.value)`.
@@ -298,34 +305,38 @@ impl Checker {
             other => format!("op_{other}"),
         };
         let ops = self.types.tree.ops[id].clone();
-        let known = if name == "cmp" { ops.ord_written.is_some() } else { self.op_method(&class, &op).is_some() };
+        let known = if name == "cmp" { ops.ord_written.is_some() || ops.ord_default } else if name == "equals" && ops.eq_default { true } else { self.op_method(&class, &op).is_some() };
         if !known {
             return Ok(());
         }
         let ExprKind::Method { target, mut args, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
         let value = args.pop().map(|arg| arg.value);
         if name == "cmp" {
-            // `if a < b { Less } else if b < a { Greater } else { Equal }`: both sides must be plain names, so they can be read twice.
-            let strip = |value: Expr| match value.kind {
-                ExprKind::Unary(UnOp::Borrow, inner) => *inner,
-                _ => value,
-            };
-            let left = *target;
-            let right = strip(value.expect("one argument"));
-            let plain = |value: &Expr| matches!(&value.kind, ExprKind::Name(_)) || matches!(&value.kind, ExprKind::Dot(inner, _) if matches!(&inner.kind, ExprKind::Name(_)));
-            if !plain(&left) || !plain(&right) {
-                return Err(Error::not_supported(line, "`cmp` on a class, with something that is not a plain name on a side, is"));
-            }
+            // `{ var l = &a; var r = &b; if l < r { Less } else if r < l { Greater } else { Equal } }`: each side is worked out once.
+            let right = value.expect("one argument");
+            let right = if self.is_borrow_value(&right) { right } else { Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(right)), line) };
+            let first = if self.is_borrow_value(&target) { *target } else { Expr::new(ExprKind::Unary(UnOp::Borrow, target), line) };
+            let keep = |name: &str, init: Expr| Stmt::Let { mutable: false, constant: false, name: name.to_string(), ty: None, init, line, var_ty: Ty::Prim(Prim::Void) };
+            let stmts = vec![keep("$left", first), keep("$right", right)];
             let name_of = |word: &str| Expr::new(ExprKind::Name(word.to_string()), line);
+            let side = |word: &str| Box::new(Expr::new(ExprKind::Unary(UnOp::Deref, Box::new(name_of(word))), line));
+            let (left, right) = (side("$left"), side("$right"));
             let block = |value: Expr| Block { stmts: Vec::new(), tail: Some(Box::new(value)), line };
-            let less = Expr::new(ExprKind::Binary(BinOp::Lt, Box::new(left.clone()), Box::new(right.clone())), line);
-            let greater = Expr::new(ExprKind::Binary(BinOp::Lt, Box::new(right), Box::new(left)), line);
+            let less = Expr::new(ExprKind::Binary(BinOp::Lt, left.clone(), right.clone()), line);
+            let greater = Expr::new(ExprKind::Binary(BinOp::Lt, right, left), line);
             let tail = Expr::new(ExprKind::Block(block(name_of("Equal"))), line);
             let second = Expr::new(ExprKind::If { cond: Box::new(greater), then: block(name_of("Greater")), otherwise: Some(Box::new(tail)) }, line);
-            expr.kind = ExprKind::If { cond: Box::new(less), then: block(name_of("Less")), otherwise: Some(Box::new(second)) };
+            let choice = Expr::new(ExprKind::If { cond: Box::new(less), then: block(name_of("Less")), otherwise: Some(Box::new(second)) }, line);
+            expr.kind = ExprKind::Block(Block { stmts, tail: Some(Box::new(choice)), line });
             return Ok(());
         }
-        let (full, _) = self.op_method(&class, &op).expect("checked");
+        let Some((full, _)) = self.op_method(&class, &op) else {
+            // `fn == => default;`: the operator itself.
+            let right = value.expect("one argument");
+            let first = if self.is_borrow_value(&right) && !self.is_borrow_value(&target) { Expr::new(ExprKind::Unary(UnOp::Borrow, target), line) } else { *target };
+            expr.kind = ExprKind::Binary(BinOp::Eq, Box::new(first), Box::new(right));
+            return Ok(());
+        };
         expr.kind = self.op_expr(*target, &full, &op, value, line).kind;
         Ok(())
     }
@@ -647,6 +658,9 @@ impl Checker {
             return Ok(());
         }
         path[0] = "has?".to_string();
+        if matches!(target.kind, ExprKind::Method { .. } | ExprKind::Call { .. } | ExprKind::ClassLit { .. }) {
+            self.settle_value(target, true)?;
+        }
         // A type argument with `impl Has<T>`, or `any Has<T>`: its `has?` takes `&T`, so the left side is borrowed by itself.
         if self.peek_type(target).is_some_and(|ty| matches!(self.types.parts(self.peel(ty).0), Some((Head::Param(_) | Head::AnyTrait(_), _)))) {
             let borrowed = self.peek_type(&args[0].value).is_some_and(|ty| matches!(self.types.parts(ty), Some((Head::Ref | Head::RefMut, _))));
@@ -659,7 +673,10 @@ impl Checker {
         if let Some(class) = self.method_class(target).filter(|class| !crate::native::TEXT_TYPES.contains(&class.as_str())) {
             if let Some(&id) = self.struct_ids.get(&class) {
                 // The class has a trait that asks for `has?`: `Has<T>` of the library, or a trait that builds on it.
-                let asked = self.owner_traits.get(&class).is_some_and(|traits| traits.iter().any(|(have, _)| self.trait_decls.get(have).is_some_and(|decl| decl.functions.iter().any(|function| function.name == "has?"))));
+                let own = self.owner_traits.get(&class).into_iter().flatten().map(|(have, _)| have.clone()).collect::<Vec<_>>();
+                // A block with bounds may bring the trait too: `Deque<T impl Equatable> impl Has<T>`.
+                let brought = self.peek_type(target).map(|ty| self.traits_of(self.peel(ty).0)).unwrap_or_default().into_iter().map(|(have, _)| have);
+                let asked = own.into_iter().chain(brought).any(|have| self.trait_decls.get(&have).is_some_and(|decl| decl.functions.iter().any(|function| function.name == "has?")));
                 if self.types.structs[id].class && !asked {
                     let short = class.rsplit('.').next().unwrap_or(&class);
                     let message = format!("`x in {short}` needs `impl Has<T>` in the header of `{short}`, because `has?` is a name and not a symbol (section 5)");
@@ -674,8 +691,19 @@ impl Checker {
             }
             return Ok(());
         }
+        // A loop over borrows: `has?` takes `&T` there, so the left side is borrowed too.
+        let takes_borrow = self.peek_type(target).is_some_and(|ty| {
+            matches!(self.types.parts(self.peel(ty).0), Some((Head::Iter | Head::DynIter, items)) if matches!(self.types.parts(items[0]), Some((Head::Ref, _))))
+        });
+        if takes_borrow {
+            if !self.is_borrow_value(&args[0].value) {
+                let item = std::mem::replace(&mut args[0].value, Expr::new(ExprKind::Unit, line));
+                args[0].value = Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(item)), line);
+            }
+            return Ok(());
+        }
         // A text takes `&str`, so a `str` variable on the left is borrowed by itself.
-        let text = self.peek_type(target).is_some_and(|ty| matches!(self.kind(self.peel(ty).0), K::Str | K::RefStr));
+        let text = matches!(target.kind, ExprKind::Str(_)) || self.peek_type(target).is_some_and(|ty| matches!(self.kind(self.peel(ty).0), K::Str | K::RefStr));
         // `'a' in word`: a letter is looked for as a text of one letter.
         let letter = matches!(args[0].value.kind, ExprKind::Char(_)) || self.peek_type(&args[0].value).is_some_and(|ty| self.kind(ty) == K::Char);
         if text && letter {
@@ -1132,7 +1160,7 @@ impl Checker {
     }
 
     /// The type of a value before its dot. A call such as `Mod(3)` is checked for it, and nothing of that check stays.
-    fn type_before_dot(&mut self, value: &Expr) -> Option<Ty> {
+    pub(super) fn type_before_dot(&mut self, value: &Expr) -> Option<Ty> {
         if let Some(ty) = self.peek_type(value) {
             return Some(ty);
         }

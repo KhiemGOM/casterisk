@@ -7,6 +7,20 @@ class Grid<T> {
 
     pub const fn rows(&self) -> usize => self.nrows;
     pub const fn cols(&self) -> usize => self.ncols;
+    cat fn len {
+        pub const fn len(&self) -> usize { return self.cells.len(); }
+        pub const fn signed(&self) -> isize { return as<isize>(.len()); }
+    }
+    pub const fn empty?(&self) -> bool => self.cells.empty?();
+    // A loop gives the cells, row by row.
+    cat fn iter {
+        pub const fn &(&self) -> impl $Iter<&T> => self.cells.iter.&();
+        pub const fn &mut(&mut self) -> impl $Iter<&mut T> => self.cells.iter.&mut();
+        pub const fn iter(self) -> impl $Iter<T> {
+            mut me = self;
+            return me.cells.iter();
+        }
+    }
     // Where the position is in `cells`, or `None` outside the grid.
     const fn slot(&self, r: usize, c: usize) -> Option<usize> {
         if r >= self.nrows || c >= self.ncols { return None; }
@@ -72,6 +86,18 @@ class Grid<T> {
         pub const fn neighbors(&self, r: usize, c: usize) -> Vec<(usize, usize)> => .around(r, c, false);
         pub const fn diagonal(&self, r: usize, c: usize) -> Vec<(usize, usize)> => .around(r, c, true);
     }
+    // `g.map.at(fn(cell, r, c) => ..)`: a new grid of the same size, row by row. Each cell comes with its position.
+    cat fn map {
+        pub const fn at<U>(&self, f: mut fn!(&T, usize, usize) -> U) -> Grid<U> {
+            mut out: Vec<U> = Vec[];
+            for r in 0..self.nrows {
+                for c in 0..self.ncols {
+                    trust { out.push(f!(&self.cells[r * self.ncols + c], r, c)); }
+                }
+            }
+            return Grid { nrows: self.nrows, ncols: self.ncols, cells: out };
+        }
+    }
     // The rows as lists of borrows, for show.
     const fn row_lists(&self) -> Vec<Vec<&T>> {
         mut out: Vec<Vec<&T>> = Vec[];
@@ -99,4 +125,15 @@ Grid<T impl Clone> {
     pub const fn [;](value: T, rows: usize, cols: usize) -> Grid<T> {
         trust { return Grid { nrows: rows, ncols: cols, cells: Vec[value; rows * cols] }; }
     }
+}
+
+Grid<T impl Equatable> impl Has<T> {
+    pub const fn has?(&self, x: &T) -> bool {
+        for y in &self.cells { if y == x { return true; } }
+        return false;
+    }
+    pub const fn ==(&self, o: &Grid<T>) -> bool => self.nrows == o.nrows && self.ncols == o.ncols && self.cells == o.cells;
+}
+Grid<T impl Copy> {
+    pub const fn $get_copy(&self, r: usize, c: usize) -> Option<T> => .get(r, c).copy();
 }

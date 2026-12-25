@@ -117,6 +117,9 @@ impl Checker {
     /// under a name of its own, `$get_copy`, and this calls it where its bounds hold. `get!(k)` opens the answer after that.
     pub(super) fn desugar_copy(&mut self, expr: &mut Expr) {
         let ExprKind::Method { target, path, marked, args, opens } = &mut expr.kind else { return };
+        if self.copy_version {
+            return;
+        }
         let member = format!("${}_copy", path.join("_"));
         let Some(ty) = self.peek_type(target) else { return };
         let Some(parts) = self.class_wrote(ty, &member) else { return };

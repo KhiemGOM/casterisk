@@ -132,12 +132,6 @@ fn case_array_too_big() {
     var a = [0; 99999999999999999999];    //~ not-supported
 }
 
-// case: ascii_letter_assign
-fn case_ascii_letter_assign!() {
-    mut s = a"abc";
-    s[0] = 'x';    //~ not-supported
-}
-
 // case: at_field_kept
 class Cache {
     order: List<i32>;

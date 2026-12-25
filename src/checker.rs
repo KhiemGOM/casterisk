@@ -162,7 +162,7 @@ struct SafeLoop {
     kind: SafeKind,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum SafeKind {
     /// `0..items.len()`: safe for the variable with this id, while nothing changes its length.
     Len(usize),
@@ -170,6 +170,9 @@ enum SafeKind {
     Upto(i128),
     /// `0..size` where `size` is a `const` argument: safe for every array of that size (id of the argument).
     Size(usize),
+    /// `0..g.rows()` and `0..g.cols()`: a row or a column of the grid with this id, while nothing puts another grid there.
+    Rows(usize),
+    Cols(usize),
 }
 
 /// What a place (the left side of `=`, or the receiver of `push`) is.
@@ -245,6 +248,7 @@ enum Check {
 /// The types, and every error. Checking goes on after an error (step 3b).
 pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     classes::auto_traits(program);
+    classes::free_constructors(program);
     let mut checker = Checker {
         types: Types::default(),
         fns: HashMap::new(),
@@ -297,6 +301,8 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         over_free: Vec::new(),
         over_keys: HashSet::new(),
         chain_failed: HashSet::new(),
+        copy_version: false,
+        letter_ok: false,
         by_type: HashSet::new(),
         chain_later: Vec::new(),
         scope: Vec::new(),
@@ -585,6 +591,10 @@ struct Checker {
     /// Every function written with `over fn`, also in a class, and those that cannot stand beside an earlier version.
     over_keys: HashSet<String>,
     chain_failed: HashSet<String>,
+    /// The function is a copy version of std (`$first_copy`): a `first()` in it is the plain one.
+    copy_version: bool,
+    /// The place is the target of a plain `=`: one letter of an `ascii` can be such a target, and nothing else that needs a place.
+    letter_ok: bool,
     /// The types, with a trait, that take it with two sets of type arguments that can become the same (Plan D8).
     by_type: HashSet<(String, String)>,
     /// The versions of free functions, to be compared with the ones before them: the name, the key, its `over`, the earlier keys.
@@ -1672,13 +1682,18 @@ impl Checker {
         let header = (|| -> Result<(Vec<Ty>, Ty)> {
             let mut params = Vec::new();
             let mut seen = HashSet::new();
+            // The free constructor takes the fields with the types that they have, also those of a parent somewhere else.
+            let fields = class_id.filter(|_| function.all_fields).map(|id| self.flat_fields(id)).unwrap_or_default();
             for param in &function.params {
                 if !seen.insert(param.name.as_str()) {
                     let message = format!("there is already an argument called `{}`", param.name);
                     return Err(Error::new(param.line, "name-taken", message));
                 }
                 // A kept argument owns its function; one that is only called borrows it (B1).
-                let ty = self.resolve_type(&param.ty)?;
+                let ty = match fields.iter().find(|field| field.name.trim_start_matches('#') == param.name) {
+                    Some(field) => field.ty,
+                    None => self.resolve_type(&param.ty)?,
+                };
                 // A native function is Rust code that may keep the function (a tree that orders by it): it is owned too.
                 let top = kept::native_keeps(&param.ty.name) || self.kept.contains(&(function.name.clone(), params.len()));
                 params.push(self.owned_fn(ty, top));
@@ -1731,7 +1746,10 @@ impl Checker {
         let borrowed_self = function.params.first().is_some_and(|param| param.name == "self")
             && params.first().is_some_and(|ty| matches!(self.types.parts(*ty), Some((Head::Ref | Head::RefMut, _))) || self.owned_text(*ty).is_some());
         if self.has_borrow(ret) && function.from.is_empty() && !self_with_lifetimes && !native_self && !borrowed_self && params.iter().map(|param| self.borrow_count(*param)).sum::<usize>() != 1 {
-            let message = "it is not clear which argument this result borrows from: write it, as in `-> &str from a | b`";
+            let mut message = "it is not clear which argument this result borrows from: write it, as in `-> &str from a | b`".to_string();
+            if function.params.iter().any(|param| param.name.starts_with(PATTERN_ARG)) {
+                message.push_str("; an argument needs a name for that, so open it in the body");
+            }
             return Err(Error::new(function.line, "needs-from", message));
         }
         let names = function.params.iter().map(|param| param.name.clone()).collect();
@@ -2027,7 +2045,7 @@ impl Checker {
             1 => Ok((fit.remove(0), checked)),
             _ => {
                 let texts: Vec<String> = fit.iter().map(|key| self.version_text(name, key)).collect();
-                let message = format!("these arguments fit more than one version of `{name}`: {}; say the types, such as `5 as i64`", texts.join(", "));
+                let message = format!("these arguments fit more than one version of `{name}`: {}; {}", texts.join(", "), args.iter().find_map(|arg| type_hint(&arg.value)).unwrap_or("say the types, such as `var x: i64 = ...` before the call"));
                 Err(Error::new(line, "ambiguous", message))
             }
         }
@@ -2133,7 +2151,7 @@ impl Checker {
                     self.types.params[*param].unsized_ok = true;
                 }
             }
-            self.types.structs.push(StructInfo { name: decl.name.clone(), rust, fields: Vec::new(), class: decl.class, params, native: decl.native });
+            self.types.structs.push(StructInfo { name: decl.name.clone(), rust, fields: Vec::new(), class: decl.class, data: decl.data, params, native: decl.native });
             self.struct_ids.insert(decl.name.clone(), id);
             self.item_pub.insert(decl.name.clone(), decl.public);
         }
@@ -2167,7 +2185,7 @@ impl Checker {
                 // A field keeps its function (B1).
                 let ty = match self.resolve_type(&field.ty).map(|ty| self.owned_fn(ty, true)) {
                     // A class may hold a borrow; a `struct` and a stored function may not (step Db).
-                    Ok(ty) if self.holds_borrow(ty) && (!self.types.structs[id].class || self.has_fn(ty)) => {
+                    Ok(ty) if self.holds_borrow(ty) && (!self.types.structs[id].class || self.types.structs[id].data || self.has_fn(ty)) => {
                         self.errors.push(Error::not_supported(field.line, "a `struct` that holds a borrow or a function is"));
                         self.types.con(Head::Broken, Vec::new())
                     }
@@ -2464,14 +2482,15 @@ impl Checker {
         }
         let flat = self.flat_fields(id);
         for param in &function.params {
-            if !flat.iter().any(|field| field.name == param.name) {
+            if !flat.iter().any(|field| field.name.trim_start_matches('#') == param.name) {
                 let message = format!("the argument `{}` fills no field of `{class}`", param.name);
                 return Err(Error::new(function.line, "no-field", message));
             }
         }
         let mut fields = Vec::new();
         for flat_field in &flat {
-            let (field, ty) = (&flat_field.name, &flat_field.ty);
+            // A property is a field with a hidden name (`#age`), and the literal takes it by its own name.
+            let (field, ty) = (&flat_field.name.trim_start_matches('#').to_string(), &flat_field.ty);
             let line = function.line;
             if function.params.iter().any(|param| param.name == *field) {
                 fields.push(FieldInit { name: field.clone(), value: Expr::new(ExprKind::Name(field.clone()), line), line });
@@ -2609,6 +2628,10 @@ impl Checker {
     }
 
     /// Does the statement use a variable, function or constant that is poisoned?
+    fn has_poison(&self, expr: &Expr) -> bool {
+        self.uses_poison(&Stmt::Expr { expr: expr.clone(), must_be_void: false })
+    }
+
     fn uses_poison(&self, stmt: &Stmt) -> bool {
         let mut found = false;
         let mut look = |expr: &Expr| {
@@ -2642,7 +2665,7 @@ impl Checker {
         let mut names = Vec::new();
         match stmt {
             Stmt::Let { name, .. } => names.push(name.clone()),
-            Stmt::LetPat { pat, .. } => pat_names(pat, &mut names),
+            Stmt::LetPat { pat, .. } => pat.names(&mut names),
             Stmt::Expr { .. } => {}
         }
         for name in names {
@@ -3656,6 +3679,7 @@ impl Checker {
         let parts = self.types.parts(param);
         match &value.kind {
             ExprKind::Unary(UnOp::Neg, inner) => self.literal_default(inner, place, lent),
+            ExprKind::Binary(BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem, left, right) => self.literal_default(left, place, lent) && self.literal_default(right, place, lent),
             ExprKind::Unary(UnOp::Borrow, inner) => match parts {
                 Some((Head::Ref, parts)) => self.literal_default(inner, parts[0], lent),
                 _ => true,
@@ -3672,6 +3696,8 @@ impl Checker {
                 Some((Head::Tuple, parts)) if parts.len() == items.len() => items.iter().zip(parts).all(|(item, part)| self.literal_default(item, part, lent)),
                 _ => true,
             },
+            // What a block, an `if` or a `match` gives is what stands at the end of its ways.
+            ExprKind::Block(_) | ExprKind::Trust(_) | ExprKind::If { .. } | ExprKind::IfVar { .. } | ExprKind::Match { .. } => value.kind.ends().into_iter().all(|end| self.literal_default(end, place, lent)),
             ExprKind::Int(_) => param == Ty::Prim(Prim::I32),
             ExprKind::Float(_) => param == Ty::Prim(Prim::F64),
             // `f("hi")` calls the `str` version (section 2), and with no such version the `&str` one before the `&ascii` one.
@@ -3784,14 +3810,15 @@ impl Checker {
             // `total(&nums)` for `impl Iterator<i32>`: the argument is taken as a `for` takes it (step Gc).
             if let Some((Head::Iter, items)) = self.types.parts(param) {
                 let line = arg.value.line;
-                let value = std::mem::replace(&mut arg.value, Expr::new(ExprKind::Unit, line));
-                arg.value = Expr::new(ExprKind::Spread { value: Box::new(value), how: SpreadHow::Unknown }, line);
+                let mut value = std::mem::replace(&mut arg.value, Expr::new(ExprKind::Unit, line));
+                let how = self.class_spread(&mut value);
+                arg.value = Expr::new(ExprKind::Spread { value: Box::new(value), how }, line);
                 let (item, _) = self.spread_item(&mut arg.value, false, Some(items[0]))?;
                 let wanted = self.types.resolved(items[0]);
                 // A copy and its borrow stand in for each other (section 3, rule 6): `&points` gives `&Point`.
                 if let (Some((Head::Ref, inner)), true) = (self.types.parts(wanted), self.types.copyable(item)) {
-                    if let ExprKind::Spread { how: how @ SpreadHow::Borrowed { copy: true, .. }, .. } = &mut arg.value.kind {
-                        *how = SpreadHow::Borrowed { copy: false, text: false };
+                    if let ExprKind::Spread { how: how @ (SpreadHow::Borrowed { copy: true, .. } | SpreadHow::Copied), .. } = &mut arg.value.kind {
+                        *how = if matches!(how, SpreadHow::Copied) { SpreadHow::Lazy } else { SpreadHow::Borrowed { copy: false, text: false } };
                         self.unify(inner[0], item, line, "the items of this argument")?;
                         arg.value.ty = param;
                         continue;
@@ -3952,6 +3979,7 @@ impl Checker {
         self.unknowns.clear();
         self.picked.clear();
         self.trusting = 0;
+        self.copy_version = function.name.rsplit('.').next().is_some_and(|name| name.starts_with('$') && name.ends_with("_copy"));
         // A default sees only the arguments before it (section 3), so each argument is added after its default.
         for (index, ty) in sig.params.iter().enumerate() {
             let (before, rest) = function.params.split_at_mut(index);
@@ -4176,7 +4204,12 @@ impl Checker {
             }
         }
         let result = match &mut block.tail {
-            Some(tail) => self.expr(tail, expect),
+            Some(tail) => self.expr(tail, expect).map_err(|error| {
+                // An `if` or a loop at the end is like a statement: an error on something that is wrong already says nothing new.
+                let statement = matches!(tail.kind, ExprKind::If { .. } | ExprKind::IfVar { .. } | ExprKind::WhileVar { .. } | ExprKind::While { .. } | ExprKind::For { .. } | ExprKind::ForEach { .. } | ExprKind::Loop { .. } | ExprKind::Match { .. });
+                let (line, follows) = (error.line, statement && self.has_poison(tail));
+                if follows { Error::poisoned(line) } else { error }
+            }),
             None if diverges => Ok(Ty::Never),
             None => Ok(VOID),
         };
@@ -4212,7 +4245,31 @@ impl Checker {
                     // A lazy list can be kept in a variable (LB4a, library.md section 1). A range cannot yet:
                     // the spec does not say what a kept `0..3` is.
                     self.iter_ok = !matches!(init.kind, ExprKind::Range { .. } | ExprKind::OpenRange { .. });
+                    // `Map["b": twice]` without a type: what holds functions owns them, as with the type written.
+                    let mut keeps_fn = false;
+                    if declared.is_none() && !matches!(init.kind, ExprKind::Lambda { .. } | ExprKind::Name(_)) {
+                        init.walk(&mut |expr| {
+                            keeps_fn |= match &expr.kind {
+                                ExprKind::Lambda { .. } => true,
+                                ExprKind::Name(name) => self.lookup(name).is_none() && self.versions.contains_key(&self.full_of(name)),
+                                _ => false,
+                            };
+                            !keeps_fn
+                        });
+                    }
+                    let before = keeps_fn.then(|| (self.snapshot(), init.clone(), self.errors.len(), self.iter_ok));
                     let mut found = self.expr(init, declared)?;
+                    if let Some((mut before, again, errors, iter_ok)) = before.filter(|_| !self.is_fn(found) && self.has_borrowed_fn(found)) {
+                        let shape = self.types.resolved(found);
+                        let owned = self.owned_fn(shape, false);
+                        // What was found out about the types stays; the rest of the first check goes.
+                        before.types = self.types.snapshot();
+                        self.restore(before);
+                        self.errors.truncate(errors);
+                        *init = again;
+                        self.iter_ok = iter_ok;
+                        found = self.expr(init, Some(owned))?;
+                    }
                     if let Some(declared) = declared {
                         if self.copy_borrow(init, declared) {
                             found = init.ty;
@@ -4278,6 +4335,10 @@ impl Checker {
                     self.pattern(pat, found, &mut binds)?;
                     let can_fail = !matching::irrefutable(pat, &self.types);
                     match otherwise {
+                        None if can_fail && matches!(&init.kind, ExprKind::Name(name) if name.starts_with(PATTERN_ARG)) => {
+                            let message = "this pattern can fail to match, and an argument has no `else`; give the argument a name, and open it in the body with `var ... else { ... }`";
+                            return Err(Error::new(*line, "needs-else", message));
+                        }
                         None if can_fail => {
                             let message = "this pattern can fail to match; add `else { ... }` that leaves the block";
                             return Err(Error::new(*line, "needs-else", message));
@@ -4326,30 +4387,69 @@ impl Checker {
         if !self.fns.contains_key(&format!("{class}.$index_inside")) {
             return None;
         }
-        let ExprKind::Name(grid) = &args.first()?.value.kind else { return None };
+        let grid = Self::lent_name(&args.first()?.value)?;
         let [(_, r), (_, c)] = binds else { return None };
         if r.mutable || c.mutable {
             return None;
         }
-        let mut changed = false;
-        body.walk(&mut |expr| {
-            changed |= Self::changes_here(expr, grid);
-            true
-        });
-        if changed {
+        if self.replaces_grid(body, grid, class) {
             return None;
         }
         Some((self.lookup(grid)?.id, r.id, c.id))
     }
 
-    /// `g[r, c]` inside a `for (r, c) in g.neighbors(...)` loop.
+    /// The variable before the dot of a method that reads it: `g`, or `&g` where the function owns it.
+    fn lent_name(target: &Expr) -> Option<&str> {
+        match &target.kind {
+            ExprKind::Name(name) => Some(name),
+            ExprKind::Unary(UnOp::Borrow, inner) => Self::lent_name(inner),
+            _ => None,
+        }
+    }
+
+    /// Can anything in this block put another grid, of another size, where the one called `name` is? A grid never changes its size
+    /// itself. Any use of the bare name that is not a plain read counts, as in `changes_length`: `*g = other`, `cut(g)` with a
+    /// `&mut Grid`, or a method of the program with `&mut self`.
+    fn replaces_grid(&self, body: &Block, name: &str, class: &str) -> bool {
+        let is_name = |expr: &Expr| matches!(&expr.kind, ExprKind::Name(other) if other == name);
+        let Some(local) = self.lookup(name) else { return true };
+        let (_, how) = self.peel(local.ty);
+        if !local.mutable && how != Some(true) {
+            return false;
+        }
+        let method_replaces = |path: &[String]| {
+            self.versions.get(&format!("{class}.{}", path.join("."))).is_none_or(|keys| keys.iter().any(|key| {
+                let sig = &self.fns[key];
+                let changes = sig.params.first().is_some_and(|first| matches!(self.types.parts(*first), Some((Head::RefMut, _))));
+                changes && !crate::mode::std_line(sig.line)
+            }))
+        };
+        let (mut uses, mut reads, mut found) = (0, 0, false);
+        body.walk(&mut |expr| {
+            match &expr.kind {
+                ExprKind::Name(other) if other == name => uses += 1,
+                ExprKind::Method { target, path, .. } if is_name(target) => {
+                    found |= method_replaces(path);
+                    reads += 1;
+                }
+                ExprKind::Index2(base, ..) | ExprKind::Field(base, _) | ExprKind::Unary(UnOp::Borrow, base) if is_name(base) => reads += 1,
+                ExprKind::Binary(_, left, right) => reads += is_name(left) as usize + is_name(right) as usize,
+                _ => {}
+            }
+            true
+        });
+        found || uses > reads
+    }
+
+    /// `g[r, c]` inside a `for (r, c) in g.neighbors(...)` loop, or in loops over `0..g.rows()` and `0..g.cols()`.
     fn grid_safe(&self, grid: &Expr, row: &Expr, col: &Expr) -> bool {
         let id = |expr: &Expr| match &expr.kind {
             ExprKind::Name(name) => self.lookup(name).map(|local| local.id),
             _ => None,
         };
         let (Some(g), Some(r), Some(c)) = (id(grid), id(row), id(col)) else { return false };
-        self.safe_grids.contains(&(g, r, c))
+        let in_loop = |var: usize, kind: SafeKind| self.safe_loops.iter().any(|safe| safe.var_id == var && safe.kind == kind);
+        self.safe_grids.contains(&(g, r, c)) || in_loop(r, SafeKind::Rows(g)) && in_loop(c, SafeKind::Cols(g))
     }
 
     // -- Checked divisions (section 8) -------------------------------------------------------------
@@ -4806,7 +4906,7 @@ impl Checker {
         // `b.f()` where `b` is a `Box`: the method of what it holds (step A).
         if let ExprKind::Method { target, path, args, .. } = &mut expr.kind {
             // `m["a"].f()` was made into a call just now, so its type is not known yet.
-            if matches!(target.kind, ExprKind::Method { .. }) {
+            if matches!(target.kind, ExprKind::Method { .. } | ExprKind::ClassLit { .. }) {
                 self.settle_value(target, true)?;
             }
             self.unbox_target(target);
@@ -4845,26 +4945,26 @@ impl Checker {
         // `b.hit(5)`: a function of the object's class that takes `self` (section 5).
         let mut found_class = None;
         if let ExprKind::Method { target, path, .. } = &mut expr.kind {
-            if (1..=3).contains(&path.len()) {
+            if !path.is_empty() {
                 found_class = self.method_class(target);
             }
         }
         if let ExprKind::Method { path, .. } = &expr.kind {
             // `h.iter.&()`: a method in a catalog of the class has a path of two parts (step Dc3).
-            if (1..=3).contains(&path.len()) {
-                if let Some(class) = found_class {
+            if !path.is_empty() {
+                if let Some(class) = &found_class {
                     let name = path.join(".");
                     let mut full = format!("{class}.{name}");
                     let mut levels = 0;
                     // A method of a parent, given the parent part of the object (step I).
                     if !self.versions.contains_key(&full) {
-                        if let Some((found, up)) = self.inherited_method(&class, &name) {
+                        if let Some((found, up)) = self.inherited_method(class, &name) {
                             (full, levels) = (found, up);
                         }
                     }
                     // `c.total(3)` where `total` is a catalog of the class: its default member, `c.total.total(3)`.
-                    if path.len() == 1 && !self.versions.contains_key(&full) {
-                        let default = format!("{full}.{name}");
+                    if !self.versions.contains_key(&full) {
+                        let default = format!("{full}.{}", path.last().expect("a name"));
                         if self.versions.contains_key(&default) {
                             full = default;
                         }
@@ -4877,7 +4977,7 @@ impl Checker {
                             return Err(Error::new(line, "not-visible", message));
                         }
                         self.dot_call(expr, expect, full, levels)?;
-                    } else if self.view_class(&class) {
+                    } else if name != "clone" && self.view_class(class) {
                         // A std class with a `$view` (a list of borrows) has the list methods of a `Deque`: `d.map(f)` is
                         // `d.$view().map(f)` (Plan D, D2b). The class does not write them, so no user class gets new methods.
                         let ExprKind::Method { target, .. } = &mut expr.kind else { unreachable!("matched above") };
@@ -4917,6 +5017,21 @@ impl Checker {
                 if self.versions.contains_key(&full) && !never && self.may_stand_before(&full, &expr.kind) {
                     self.dot_call(expr, expect, full, 0)?;
                 }
+            }
+        }
+        // A class with an `iter.&` can be looped over, so it has the lines of `$Iter`: `set.map(f)` is `set.iter.&().map(f)` (section 9).
+        // What the class or the program wrote is a call by now, so it wins. The lines that use up a kept list are not for it.
+        if let ExprKind::Method { target, path, .. } = &mut expr.kind {
+            let full = path.join(".");
+            // A class, or a type of std with a line `iter` that is no list by itself (a fixed map).
+            let way = match (&found_class, self.peek_type(target)) {
+                (Some(class), _) if self.versions.contains_key(&format!("{class}.iter.&")) => (!self.versions.contains_key(&format!("{class}.{full}"))).then_some(&["iter", "&"][..]),
+                (_, Some(ty)) if self.has_built_in(ty, "iter") && self.receiver(ty, "iter", line).is_err() => (!self.has_built_in(ty, &full)).then_some(&["iter"][..]),
+                _ => None,
+            };
+            if way.is_some() && self.loop_sig(&full).is_some() && !crate::native::needs(&format!("$Iter.{full}"), "v_kept") && !crate::native::needs(&format!("$Iter.{full}"), "v_peek") {
+                let inner = std::mem::replace(&mut **target, Expr::new(ExprKind::Unit, line));
+                **target = Expr::new(ExprKind::Method { target: Box::new(inner), path: way.into_iter().flatten().map(|part| part.to_string()).collect(), marked: false, args: Vec::new(), opens: false }, line);
             }
         }
         let is_array = matches!(expr.kind, ExprKind::ArrayLit(_));
@@ -5309,6 +5424,7 @@ impl Checker {
                 Ok(ret)
             }
             ExprKind::Assign { op, target, value } => {
+                self.letter_ok = op.is_none() && matches!(target.kind, ExprKind::Index(..));
                 let var = self.place(target, line)?;
                 // `a += 1` on an `&mut` changes what it points to; `a = b` points it somewhere else.
                 let (peeled, how) = self.peel(var.ty);
@@ -6016,7 +6132,11 @@ impl Checker {
                         (Some(declared), None) => declared,
                         (None, Some(wanted)) => wanted,
                         (None, None) => {
-                            let message = format!("the type of `{0}` is not known here; write it, as in `fn({0}: i32) => ...`", param.name);
+                            let message = if param.name.starts_with(PATTERN_ARG) {
+                                format!("the type of `{}` is not known here; write it, as in `fn((a, b): (i32, i32)) => ...`", param.name)
+                            } else {
+                                format!("the type of `{0}` is not known here; write it, as in `fn({0}: i32) => ...`", param.name)
+                            };
                             return Err(Error::new(param.line, "type-unknown", message));
                         }
                     };
@@ -6428,7 +6548,8 @@ impl Checker {
                         return Err(Error::not_supported(line, "taking a `Box` down, other than from a variable and with `else`, is"));
                     }
                 }
-                if matching::irrefutable(pat, &self.types) {
+                let of_loop = matches!(&value.kind, ExprKind::Name(name) if name == crate::parser::EACH_ITEM);
+                if !of_loop && matching::irrefutable(pat, &self.types) {
                     let message = "this pattern always matches, so use `var` and not `if var`";
                     return Err(Error::new(line, "always-matches", message));
                 }
@@ -6455,6 +6576,15 @@ impl Checker {
                 result?;
                 Ok(VOID)
             }
+            ExprKind::If { cond, then, otherwise } if cond.has_pattern() => {
+                let then_ty = self.in_row(cond, |this| this.block(then, expect))?;
+                self.else_part(then_ty, otherwise, expect, line)
+            }
+            ExprKind::While { cond, body, .. } if cond.has_pattern() => {
+                self.in_row(cond, |this| this.loop_body(body))?;
+                Ok(VOID)
+            }
+            ExprKind::PatCond { .. } => Err(Error::new(line, "wrong-place", "a pattern is no value: it stands in the condition of an `if`, a `while` or a match line")),
             ExprKind::If { cond, then, otherwise } => {
                 let cond_ty = self.expr(cond, None)?;
                 self.unify(BOOL, cond_ty, cond.line, "the condition of `if`")?;
@@ -6687,6 +6817,7 @@ impl Checker {
 
     /// The thing on the left of `=`, or the receiver of `push`: a variable, a part of a tuple, or a list item.
     fn place(&mut self, target: &mut Expr, line: usize) -> Result<Place> {
+        let letter = std::mem::take(&mut self.letter_ok);
         // `HOME.x = 5`: a part of a constant.
         let mut root = &*target;
         while let ExprKind::Dot(inner, _) | ExprKind::Field(inner, _) | ExprKind::Index(inner, _) | ExprKind::Index2(inner, ..) = &root.kind {
@@ -6808,8 +6939,8 @@ impl Checker {
             }
             ExprKind::Index(base, index) => {
                 let base = self.place(base, line)?;
-                if matches!(self.kind(self.peel(base.ty).0), K::Ascii | K::RefAscii) {
-                    return Err(Error::not_supported(line, "changing one letter of an `ascii` text is"));
+                if matches!(self.kind(self.peel(base.ty).0), K::Ascii | K::RefAscii) && !letter {
+                    return Err(Error::not_supported(line, "a letter of an `ascii` text is changed with `text[i] = letter;`; anything else with its place, such as `&mut text[i]`, is"));
                 }
                 let index_ty = self.expr(index, None)?;
                 let ty = self.index_elem(base.ty, index_ty, line)?;
@@ -7518,6 +7649,7 @@ impl Checker {
                         return true;
                     }
                 }
+                SafeKind::Rows(_) | SafeKind::Cols(_) => {}
                 SafeKind::Upto(end) => {
                     if let Some(size) = array_size {
                         if end <= size as i128 {
@@ -7552,6 +7684,9 @@ impl Checker {
                 return Some(SafeKind::Size(id));
             }
         }
+        if let Some(kind) = self.grid_side(to, body) {
+            return Some(kind);
+        }
         let ExprKind::Method { target, path, args, .. } = &to.kind else { return None };
         if path.len() != 1 || path[0] != "len" || !args.is_empty() {
             return None;
@@ -7567,6 +7702,19 @@ impl Checker {
             return None;
         }
         Some(SafeKind::Len(local.id))
+    }
+
+    /// `g.rows()` or `g.cols()` where `g` is a plain name, as a call with the grid as `self`, and `body` puts no other grid there.
+    /// A class that wrote `$index_inside` (the `Grid` of std does) says with it what its `rows` and `cols` are.
+    fn grid_side(&self, to: &Expr, body: &Block) -> Option<SafeKind> {
+        let ExprKind::Call { name, args, .. } = &to.kind else { return None };
+        let (class, side) = name.strip_prefix("glob.")?.rsplit_once('.')?;
+        let [grid] = args.as_slice() else { return None };
+        let grid = Self::lent_name(&grid.value)?;
+        let id = self.lookup(grid)?.id;
+        let kind = match side { "rows" => SafeKind::Rows(id), "cols" => SafeKind::Cols(id), _ => return None };
+        let safe = self.fns.contains_key(&format!("{class}.$index_inside")) && !self.replaces_grid(body, grid, class);
+        safe.then_some(kind)
     }
 
     /// Can this method change the length of a list? Its signature says it: `&mut self` in a block for its type (`kind`: `Vec` or `ascii`). A line of
@@ -7698,6 +7846,13 @@ impl Checker {
     }
 
     /// `nums...` in a list or a map: the type of each item, and for a plain `[...]` how many there are.
+    /// `&set` where a list is read: the items of its `cat fn iter` (section 9). `Copied` when they come from there.
+    fn class_spread(&mut self, value: &mut Expr) -> SpreadHow {
+        let before = matches!(value.kind, ExprKind::Method { .. });
+        self.for_class_iter(value);
+        if !before && matches!(value.kind, ExprKind::Method { .. }) { SpreadHow::Copied } else { SpreadHow::Unknown }
+    }
+
     fn spread_item(&mut self, item: &mut Expr, into_array: bool, wanted: Option<Ty>) -> Result<(Ty, usize)> {
         let line = item.line;
         let ExprKind::Spread { value, how } = &mut item.kind else { unreachable!("a spread") };
@@ -7706,12 +7861,26 @@ impl Checker {
             ExprKind::Unary(UnOp::Borrow, inner) => inner,
             _ => value,
         };
-        // A class that wrote `to_spread()` spreads as the list that it gives (`Map`, `Set` and `Deque` of std do).
-        if self.peek_type(source).is_some_and(|ty| matches!(self.types.parts(self.peel(ty).0), Some((Head::Struct(id), _)) if self.fns.contains_key(&format!("{}.to_spread", self.types.structs[id].name)))) {
+        // A class that wrote `to_spread()` spreads as the list that it gives (`Map`, `Set` and `Deque` of std do), and so does a fixed map.
+        let known = if matches!(&source.kind, ExprKind::Name(name) if self.lookup(name).is_none()) { self.place_ok = true; Some(self.expr(source, None)?) } else { self.peek_type(source) };
+        let listed = known.is_some_and(|ty| match self.types.parts(self.peel(ty).0) {
+            Some((Head::Struct(id), _)) => self.fns.contains_key(&format!("{}.to_spread", self.types.structs[id].name)),
+            Some((Head::FixedMap(_), _)) => self.has_built_in(ty, "to_spread"),
+            _ => false,
+        });
+        if listed {
             let taken = std::mem::replace(&mut **source, Expr::new(ExprKind::Unit, line));
             **source = Expr::new(ExprKind::Method { target: Box::new(taken), path: vec!["to_spread".to_string()], marked: false, args: Vec::new(), opens: false }, line);
             borrowed = false;
+        } else if !into_array && matches!(how, SpreadHow::Unknown) {
+            *how = self.class_spread(value);
+            borrowed &= matches!(how, SpreadHow::Unknown);
         }
+        let copies = matches!(how, SpreadHow::Copied);
+        let source = match &mut value.kind {
+            ExprKind::Unary(UnOp::Borrow, inner) => inner,
+            _ => value,
+        };
         self.iter_ok = true;
         self.place_ok = true;
         // `["x": [1]]` for a `Map<str, Vec<i32>>`: a list that is written here sees the type that its items must have.
@@ -7773,6 +7942,11 @@ impl Checker {
         }
         match self.types.parts(inner) {
             Some((Head::Iter, parts)) => {
+                // `&set...`: what can be copied is copied, as from a list.
+                if let Some((Head::Ref, item)) = self.types.parts(parts[0]).filter(|(_, item)| copies && item.first().is_some_and(|item| self.types.copyable(*item))) {
+                    *how = SpreadHow::Copied;
+                    return Ok((item[0], 0));
+                }
                 *how = SpreadHow::Lazy;
                 Ok((parts[0], 0))
             }
@@ -7855,7 +8029,69 @@ impl Checker {
         Ok(result)
     }
 
+    /// A row of `&&` with patterns in it, and the code that sees the names of the patterns (section 7).
+    fn in_row<T>(&mut self, cond: &mut Expr, body: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let depth = self.scopes.len();
+        let mut changed = HashSet::new();
+        let facts: Vec<String> = Self::nonzero_facts(cond, true).into_iter().map(str::to_string).collect();
+        cond.walk(&mut |expr| {
+            changed.extend(facts.iter().filter(|name| Self::changes_here(expr, name)).cloned());
+            true
+        });
+        let mut checked = Vec::new();
+        let result = self.row_part(cond, &changed, &mut checked).and_then(|()| body(self));
+        self.scopes.truncate(depth);
+        for id in checked {
+            self.end_check(id);
+        }
+        result
+    }
+
+    /// One part after the other: what a pattern finds, and what a comparison with 0 says, holds for everything to the right.
+    fn row_part(&mut self, cond: &mut Expr, changed: &HashSet<String>, checked: &mut Vec<usize>) -> Result<()> {
+        let line = cond.line;
+        match &mut cond.kind {
+            ExprKind::Binary(BinOp::And, left, right) => {
+                self.row_part(left, changed, checked)?;
+                self.row_part(right, changed, checked)?;
+            }
+            ExprKind::PatCond { pat, value } => {
+                let value_ty = self.scrutinee(value)?;
+                if matches!(self.kind(value_ty), K::Void | K::Never) {
+                    return Err(Error::new(value.line, "type-mismatch", "this has no value to take apart"));
+                }
+                let mut binds = Vec::new();
+                self.down_top = true;
+                self.pattern(pat, value_ty, &mut binds)?;
+                if matches!(pat.kind, PatKind::Down { how: DownHow::Box | DownHow::BoxAny, .. }) {
+                    return Err(Error::not_supported(line, "taking a `Box` down in a row of `&&` is"));
+                }
+                if matching::irrefutable(pat, &self.types) {
+                    let message = "this pattern always matches, so it is no condition; use `var` before the `if`, or inside of it";
+                    return Err(Error::new(line, "always-matches", message));
+                }
+                self.scopes.push(binds.into_iter().collect());
+            }
+            _ => {
+                let ty = self.expr(cond, None)?;
+                self.unify(BOOL, ty, line, "a part of the condition")?;
+                for name in Self::nonzero_facts(cond, true).into_iter().filter(|name| !changed.contains(*name)) {
+                    if let Some(id) = self.checked_id(name) {
+                        self.nonzero.push((id, name.to_string()));
+                        checked.push(id);
+                    }
+                }
+            }
+        }
+        cond.ty = BOOL;
+        Ok(())
+    }
+
     fn arm_body(&mut self, arm: &mut Arm, expect: Option<Ty>) -> Result<Ty> {
+        if let Some(guard) = arm.guard.as_mut().filter(|guard| guard.has_pattern()) {
+            let body = &mut arm.body;
+            return self.in_row(guard, |this| this.expr(body, expect));
+        }
         if let Some(guard) = &mut arm.guard {
             let ty = self.expr(guard, None)?;
             self.unify(BOOL, ty, guard.line, "the condition of a match arm")?;
@@ -8395,22 +8631,6 @@ fn compared(op: BinOp, order: std::cmp::Ordering) -> Option<Value> {
     }))
 }
 
-/// The names a pattern makes.
-fn pat_names(pat: &Pattern, names: &mut Vec<String>) {
-    match &pat.kind {
-        PatKind::Bind { name, .. } => names.push(name.clone()),
-        PatKind::Some(inner) | PatKind::Ok(inner) | PatKind::Err(inner) => pat_names(inner, names),
-        PatKind::Tuple(items) | PatKind::Or(items) | PatKind::List { items, .. } | PatKind::Case { items, .. } => {
-            for item in items {
-                pat_names(item, names);
-            }
-        }
-        PatKind::Rest(Some(name)) => names.push(name.clone()),
-        PatKind::FStr { parts, .. } => names.extend(parts.iter().map(|part| part.name.clone())),
-        _ => {}
-    }
-}
-
 /// The name of a function without the mark of its version.
 fn sig_name(key: &str) -> &str {
     key.split('#').next().unwrap_or(key)
@@ -8427,4 +8647,16 @@ fn full_range(value: &Expr) -> bool {
     }
     let ExprKind::Range { from, to, inclusive } = &value.kind else { return false };
     matches!((written(from), written(to)), (Some(low), Some(high)) if if *inclusive { low <= high } else { low < high })
+}
+
+/// How the type of this literal is said, for a call that fits more than one version.
+fn type_hint(value: &Expr) -> Option<&'static str> {
+    match &value.kind {
+        ExprKind::Int(_) | ExprKind::Float(_) => Some("say the types, such as `5 as i64`"),
+        ExprKind::Str(_) => Some("say the types, such as `a\"text\"` for an `ascii`"),
+        ExprKind::Char(_) => Some("say the types, such as `a'x'` for an `achar`"),
+        ExprKind::Unary(_, inner) => type_hint(inner),
+        ExprKind::ArrayLit(items) | ExprKind::VecLit(items) | ExprKind::Tuple(items) => items.iter().find_map(type_hint),
+        kind => kind.ends().into_iter().find_map(type_hint),
+    }
 }

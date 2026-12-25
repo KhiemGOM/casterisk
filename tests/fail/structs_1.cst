@@ -1,0 +1,47 @@
+// Mistakes with a `struct`, with what the compiler writes by itself, and with places of single letters.
+
+// case: nothing_is_hidden
+struct S1 { pub x: i32; fn f(&self) -> i32 => 1; }    //~ wrong-kind
+struct S2 { prot x: i32; }    //~ wrong-kind
+struct S3 { x: i32; open fn f(&self) -> i32 => 1; }    //~ wrong-kind
+struct S4 { x: i32; cat y: i32 { fn get => default; } fn f(&self) -> i32 => 1; }    //~ wrong-kind
+
+// case: no_drop_and_no_children
+struct S5 impl Drop { x: i32; fn drop(&mut self) { } }    //~ wrong-kind
+struct S6 impl Copy { x: i32; }    //~ wrong-kind
+struct S7 { x: i32; fn f(&self) -> i32 => 1; }
+class S8 inher S7 { }    //~ wrong-kind
+fn any_struct(x: &any S7) { }    //~ wrong-kind
+
+// case: deleted_operator
+struct S9 { x: i32; fn == => delete; }
+fn deleted_operator() { print(S9(1) == S9(1)); }    //~ deleted
+
+// case: free_constructor_needs_its_fields
+class C1 { x: i32; fn C1 => default; }
+fn free_constructor_needs_its_fields() { var c = C1(); }    //~ missing-argument
+
+// case: names_of_a_broken_pattern
+// Only the first mistake is told.
+fn names_of_a_broken_pattern() {
+    var (a, b) = 1 2;    //~ syntax
+    print(a + b);
+}
+
+// case: letters_that_cannot_change
+fn letters_that_cannot_change!() {
+    var fixed = a"abc";
+    fixed[0] = 'z';    //~ not-mutable
+    mut s = a"abc";
+    s[0] = 'é';    //~ not-ascii
+    var p = &mut s[0];    //~ not-supported
+    mut t = "abc";
+    t[0] = 'x';    //~ no-index
+}
+fn unmarked_letter() { mut s = a"abc"; s[0] = 'z'; }    //~ can-panic
+
+// case: panic_needs_the_mark
+fn panic_needs_the_mark() { panic!("no"); }    //~ can-panic
+fn panic_without_mark!() { panic("no"); }    //~ missing-mark
+
+fn main() { }

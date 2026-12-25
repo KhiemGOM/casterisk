@@ -7,7 +7,7 @@ class BagCopies<T> {
     const fn clone => default;
 }
 
-class SortedBag<T impl Comparable> {
+class SortedBag<T impl Comparable> impl Has<T> {
     tree: BTree<T, BagCopies<T>>;
     total: usize;
 
@@ -25,7 +25,10 @@ class SortedBag<T impl Comparable> {
         return match self.tree.get(x) { var Some(extra) => extra.more.len() + 1, None => 0 };
     }
     pub const fn has?(&self, x: &T) -> bool => .count(x) > 0;
-    pub const fn len(&self) -> usize => .total;
+    cat fn len {
+        pub const fn len(&self) -> usize { return .total; }
+        pub const fn signed(&self) -> isize { return as<isize>(.len()); }
+    }
     pub const fn empty?(&self) -> bool => .total == 0;
     pub const fn clear(&mut self) {
         .tree.clear();
@@ -138,5 +141,26 @@ SortedBag<T impl Key impl Comparable> impl Default {
     pub const fn default() -> Self { return SortedBag(); }
     pub const fn SortedBag() -> SortedBag<T> {
         return SortedBag { tree: btree_new(), total: 0 };
+    }
+    pub const fn [,](items: impl $Iter<T>) -> SortedBag<T> {
+        mut out: SortedBag<T> = SortedBag();
+        for x in items { out.insert(x); }
+        return out;
+    }
+}
+
+// Items that can be copied come back as copies, as from a `SortedSet`.
+SortedBag<T impl Copy impl Comparable> {
+    pub const fn $first_copy(&self) -> Option<T> => .first().copy();
+    pub const fn $last_copy(&self) -> Option<T> => .last().copy();
+    pub const fn $first_from_copy(&self, x: &T) -> Option<T> => .first.from(x).copy();
+    pub const fn $first_after_copy(&self, x: &T) -> Option<T> => .first.after(x).copy();
+    pub const fn $last_before_copy(&self, x: &T) -> Option<T> => .last.before(x).copy();
+}
+SortedBag<T impl Equatable impl Comparable> {
+    pub const fn ==(&self, o: &SortedBag<T>) -> bool {
+        if .len() != o.len() { return false; }
+        for (x, y) in .refs().iter().zip(o.refs().iter()) { if x != y { return false; } }
+        return true;
     }
 }

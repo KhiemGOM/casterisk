@@ -154,14 +154,6 @@ fn case_s_not_mutable() {
     p.x = 3;    //~ not-mutable
 }
 
-// case: s_method_not_yet
-struct Point8 {
-    x: i32;
-    fn twice(&self) -> i32 => .x * 2;    //~ not-supported
-}
-
-fn case_s_method_not_yet() { }
-
 // case: s_wrong_type
 struct Point9 { x: i32; y: i32; }
 

@@ -45,3 +45,33 @@ fn main() { }
 //==== unclosed_brace
 fn main() {    //~ syntax
     print("hello");
+
+//==== pattern_beside_or
+// Afterwards nobody knows if the name is there (section 7).
+fn main() {
+    var a = Some(1);
+    if var Some(x) = a || true { print(1); }    //~ pattern-with-or
+}
+
+//==== or_beside_pattern
+fn main() {
+    var a = Some(1);
+    if true || false && var Some(x) = a { print(1); }    //~ pattern-with-or
+}
+
+//==== pattern_as_a_value
+fn main() {
+    var a = Some(1);
+    var ok = true && var Some(x) = a;    //~ wrong-place
+}
+
+//==== pattern_in_brackets
+fn main() {
+    var a = Some(1);
+    if (var Some(x) = a) && x > 1 { print(1); }    //~ wrong-place
+}
+
+//==== pattern_argument_without_body
+// There is nothing to open the argument for.
+trait Meets { fn meet(&self, (a, b): (i32, i32)) -> i32; }    //~ syntax
+fn main() { print(1); }

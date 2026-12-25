@@ -82,7 +82,10 @@ class Pool<T> impl Default {
         .free.push(at);
         trust { return self.slots[at].item.take(); }
     }
-    pub const fn len(&self) -> usize { return self.count; }
+    cat fn len {
+        pub const fn len(&self) -> usize { return self.count; }
+        pub const fn signed(&self) -> isize { return as<isize>(.len()); }
+    }
     pub const fn empty?(&self) -> bool { return self.count == 0; }
     pub const fn spots(&self) -> Vec<Spot<T>> {
         mut out: Vec<Spot<T>> = Vec[];
@@ -217,16 +220,35 @@ class List<T> impl Default {
             var Some(at) = .find(spot) else { return None; };
             trust { return self.nodes[at].item.get.&(); }
         }
+        pub const fn &mut(&mut self, spot: Spot<T>) -> Option<&mut T> {
+            var Some(at) = .find(spot) else { return None; };
+            trust { return self.nodes[at].item.get.&mut(); }
+        }
     }
-    pub const fn first(&self) -> Option<&T> {
-        var Some(at) = .head else { return None; };
-        trust { return self.nodes[at].item.get.&(); }
+    cat fn first {
+        pub const fn first(&self) -> Option<&T> {
+            var Some(at) = .head else { return None; };
+            trust { return self.nodes[at].item.get.&(); }
+        }
+        pub const fn &mut(&mut self) -> Option<&mut T> {
+            var Some(at) = .head else { return None; };
+            trust { return self.nodes[at].item.get.&mut(); }
+        }
     }
-    pub const fn last(&self) -> Option<&T> {
-        var Some(at) = .tail else { return None; };
-        trust { return self.nodes[at].item.get.&(); }
+    cat fn last {
+        pub const fn last(&self) -> Option<&T> {
+            var Some(at) = .tail else { return None; };
+            trust { return self.nodes[at].item.get.&(); }
+        }
+        pub const fn &mut(&mut self) -> Option<&mut T> {
+            var Some(at) = .tail else { return None; };
+            trust { return self.nodes[at].item.get.&mut(); }
+        }
     }
-    pub const fn len(&self) -> usize { return self.count; }
+    cat fn len {
+        pub const fn len(&self) -> usize { return self.count; }
+        pub const fn signed(&self) -> isize { return as<isize>(self.count); }
+    }
     pub const fn empty?(&self) -> bool { return self.count == 0; }
     // The nodes in the order of the chain.
     const fn order(&self) -> Vec<usize> {
@@ -317,4 +339,38 @@ Pool<T impl As<str>> {
 
 List<T impl As<str>> {
     const fn as<str>(&self) -> str => f"{.refs()}";
+}
+
+// What needs something of the items. `x in list`, and copies of the items that can be copied, as a `Vec` gives them.
+List<T impl Equatable> impl Has<T> {
+    pub const fn has?(&self, x: &T) -> bool {
+        for y in .refs() { if y == x { return true; } }
+        return false;
+    }
+    pub const fn ==(&self, o: &List<T>) -> bool {
+        if .len() != o.len() { return false; }
+        for (x, y) in .refs().iter().zip(o.refs().iter()) { if x != y { return false; } }
+        return true;
+    }
+}
+Pool<T impl Equatable> impl Has<T> {
+    pub const fn has?(&self, x: &T) -> bool {
+        for y in .refs() { if y == x { return true; } }
+        return false;
+    }
+}
+List<T impl Copy> {
+    pub const fn $get_copy(&self, spot: Spot<T>) -> Option<T> => .get(spot).copy();
+    pub const fn $first_copy(&self) -> Option<T> => .first().copy();
+    pub const fn $last_copy(&self) -> Option<T> => .last().copy();
+}
+Pool<T impl Copy> {
+    pub const fn $get_copy(&self, spot: Spot<T>) -> Option<T> => .get(spot).copy();
+}
+List<T> {
+    pub const fn [,](items: impl $Iter<T>) -> List<T> {
+        mut out: List<T> = List();
+        for x in items { out.push(x); }
+        return out;
+    }
 }

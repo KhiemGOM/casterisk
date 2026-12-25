@@ -311,6 +311,34 @@ fn case_fstring_var_after_var() {
     var f"{var a}!" = "x!" else { return; };    //~ already-var
 }
 
+// case: argument_pattern_can_fail
+fn pat_arg_some(Some(x): Option<i32>) -> i32 => x;    //~ needs-else
+fn case_argument_pattern_can_fail() { print(pat_arg_some(Some(1))); }
+
+// case: argument_pattern_can_fail_in_lambda
+fn case_argument_pattern_can_fail_in_lambda() {
+    print(&Vec[Some(1), None].map(fn(Some(x)) => x).collect());    //~ needs-else
+}
+
+// case: argument_pattern_wrong_count
+fn pat_arg_three((a, b, c): (i32, i32)) -> i32 => a;    //~ type-mismatch
+fn case_argument_pattern_wrong_count() { print(pat_arg_three((1, 2))); }
+
+// case: argument_pattern_same_name
+fn pat_arg_same((a, b): (i32, i32), a: i32) -> i32 => a;    //~ name-taken
+fn case_argument_pattern_same_name() { print(pat_arg_same((1, 2), 3)); }
+
+// case: argument_pattern_missing
+fn pat_arg_pair((a, b): (i32, i32)) -> i32 => a + b;
+fn case_argument_pattern_missing() {
+    print(pat_arg_pair());    //~ missing-argument
+}
+
+// case: argument_pattern_overlap
+fn pat_arg_two((a, b): (i32, i32)) -> i32 => a + b;
+fn pat_arg_two(p: (i32, i32)) -> i32 => p.0;    //~ overlap
+fn case_argument_pattern_overlap() { print(1); }
+
 // case: fstring_pattern_touching
 fn case_fstring_pattern_touching() {
     match "ab" {

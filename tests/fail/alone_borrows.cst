@@ -133,3 +133,11 @@ fn main() {
 fn main() {
     var t = afr"hé";    //~ not-ascii
 }
+
+//==== moved_struct
+struct Held { v: Vec<i32>; fn all(self) -> Vec<i32> => .v; }
+fn main() {
+    var p = Held(Vec[1]);
+    print(p.all());
+    print(&p.v);    //~ moved
+}

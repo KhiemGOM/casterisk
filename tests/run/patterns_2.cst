@@ -1,0 +1,118 @@
+// A pattern as one more condition, and patterns that can fail in `for` (section 7).
+
+// case: patterns_in_a_row
+cat patterns_in_a_row {
+    open class Pet { }
+    class Dog inher Pet { pub age: i32; }
+    class Cat inher Pet { }
+    fn less(a: Option<i32>, b: Option<i32>) -> str {
+        if var Some(x) = a && var Some(y) = b && x < y { return f"{x}<{y}"; }
+        return f"no";
+    }
+    fn arms(n: i32, m: Option<i32>) -> i32 {
+        return match n {
+            1 if var Some(x) = m && x > 3 => x,
+            1 => 0,
+            else if var Some(k) = m => k * 100,
+            else => -1,
+        };
+    }
+    // `b` is checked, so `/` cannot panic, also when a pattern stands between.
+    fn divide(a: i32, b: i32, c: Option<i32>) -> i32 {
+        if b != 0 && var Some(d) = c && d != 0 { return a / b + a % d; }
+        return -1;
+    }
+    fn text(s: &str, on: bool, m: Option<i32>) {
+        if on && var f"{k}={v: i32}" = s && v > 3 { print(k, v); } else { print("no"); }
+        match s {
+            f"{var k}={var v: i32}" if var Some(n) = m && n > v => print(k, v, n),
+            "end" if var Some(n) = m => print(n),
+            else => print("else"),
+        }
+    }
+    fn dog(p: &any Pet, on: bool) { if on && var d: &Dog = p && d.age > 3 { print(d.age); } else { print("no dog"); } }
+    fn either(a: Option<i32>, b: Option<i32>) -> i32 => if var Some(x) = a && x > 1 { x } else if var Some(y) = b && y > 1 { y * 10 } else { 0 };
+    pub fn run() {
+        // The `&&` ends the value: this is `(var false = a) && b`.
+        var a = true; var b = false;
+        if var false = a && b { print("wrong"); } else { print("right"); }
+        print(less(Some(1), Some(2)), less(Some(2), Some(1)), less(None, Some(1)), less(Some(1), None));
+        var f = Some(4);
+        if a && var Some(k) = f { print(k); }
+        if b && var Some(k) = f { print(k); } else { print("else"); }
+        // What already ran stays done: the 2 is gone.
+        mut q = Vec[1, 2, 3, 4];
+        while var Some(t) = q.pop() && t != 2 { print(t); }
+        print(&q);
+        print(arms(1, Some(4)), arms(1, Some(2)), arms(1, None), arms(2, Some(2)), arms(2, None));
+        var x = 10;
+        if x > 5 && var Some(x) = Some(x + 1) && x > 10 { print(x); }
+        print(x, divide(10, 3, Some(4)), divide(1, 0, Some(1)), divide(1, 1, Some(0)));
+        text("a=5", true, Some(6)); text("a=1", true, None); text("end", false, Some(2));
+        dog(&Dog(5), true); dog(&Dog(2), true); dog(&Cat(), true);
+        if var Some(y) = f && (y > 9 || a) { print(y); }
+        if var true = (b || a) && a { print("brackets"); }
+        if var &[first, rest...] = &q && first == 1 { print(first, rest.len()); }
+        print(either(Some(2), None), either(Some(1), Some(2)), either(None, None));
+        if var Some(y) = f && Vec[1, 4].any?(fn(n) => n == y && true) { print("any"); }
+    }
+}
+
+// case: for_skips
+// Items that do not fit are skipped. This works for every pattern that can fail.
+cat for_skips {
+    union Shape { Circle(f64), Square(side: f64), Empty }
+    union Only { One(i32) }
+    open class Pet { }
+    class Dog inher Pet { pub age: i32; }
+    class Cat inher Pet { }
+    pub fn run() {
+        mut v = Vec[Some(1), None, Some(3)];
+        for Some(x) in &mut v { *x += 1; }
+        for Some(x) in &v { print(x); }
+        for Some(x) in v { print(x * 10); }
+        var shapes = Vec[Shape.Circle(1.0), Shape.Empty, Shape.Square(2.0)];
+        for Circle(r) | Square(r) in &shapes { print(r); }
+        for (1, x) in &Vec[(1, 2), (2, 3), (1, 4)] { print(x); }
+        for (a, Some(b)) in Vec[(1, Some(2)), (2, None)] { print(a, b); }
+        for Ok(x) in "1 2 z 4 5".split(" ").map(fn(t) => cast<i32>(t)) {
+            if x == 2 { continue; }
+            print(x);
+            if x == 4 { break; }
+        }
+        for f"{k}={n: i32}" in "a=1 b c=3".split.words() { print(k, n); }
+        for &[a, b] in &Vec[Vec[1, 2], Vec[1]] { print(a, b); }
+        for One(x) in Vec[Only.One(4)] { print(x); }
+        var pets: Vec<Box<any Pet>> = Vec[Box(Dog(3)), Box(Cat())];
+        for d: &Dog in &pets { print(d.age); }
+    }
+}
+
+// case: functions_in_a_literal
+// Without a written type the literal owns its functions too.
+cat functions_in_a_literal {
+    fn twice(n: i32) -> i32 => n * 2;
+    pub fn run() {
+        var m = Map["a": fn(n: i32) => n + 1, "b": twice];
+        for name in ["a", "b"] { if var Some(f) = m.get(&name) { print(f(5)); } }
+        var v = Vec[twice, fn(n: i32) => n - 1];
+        for f in &v { print(f(5)); }
+        var o = Some(twice);
+        if var Some(f) = o { print(f(6)); }
+    }
+}
+
+// case: ft_leaf_refutable
+fn case_ft_leaf_refutable() {
+    var rows: Vec<(str, Option<i32>)> = Vec[("a", Some(1)), ("b", None)];
+    for (name, Some(x)) in &rows {
+        print(name, x);
+    }
+}
+
+fn main() {
+    patterns_in_a_row.run();
+    for_skips.run();
+    functions_in_a_literal.run();
+    case_ft_leaf_refutable();
+}

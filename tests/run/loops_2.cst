@@ -1,0 +1,83 @@
+// Everything that can be looped over has the same methods (section 9): the collections, a fixed map, and a class with a `cat fn iter`.
+
+// case: collections_loop
+cat collections_loop {
+    fn sets() {
+        var s = Set[3, 1, 2];
+        print(s.map(fn(x) => x * 2).sum(), s.count(), s.max(), s.any?(fn(x) => x == 2), s.all?(fn(x) => x > 1));
+        print(s.sorted(), s.sorted.by_key(fn(x) => -*x), s.fold(0, fn(a, x) => a + x), s.filter(fn(x) => x > 1).count());
+        var words = Set["b", "a"];
+        print(words.sorted().join(","), words.map(fn(w) => w.len()).sum());
+        var order = SortedSet[3, 1, 2];
+        print(order.map(fn(x) => x + 1).collect(), order.take(2).collect(), order.enumerate().last(), order.first());
+        // A value that no name holds, and one in a `Box` or a field.
+        print(Set[4].map(fn(x) => x + 1).sum(), Box(Set[3]).sum());
+    }
+    fn maps() {
+        var m = Map["a": 1, "b": 2];
+        print(m.map(fn(p) => *p.1).sum(), m.filter(fn(p) => *p.1 > 1).count(), m.any?(fn(p) => p.0 == "b"));
+        var s = SortedMap["b": 2, "a": 1];
+        print(s.map(fn(p) => f"{p.0}{p.1}").collect(), s.count());
+        var f = ["a": 1, "b": 2];
+        print(f.map(fn(p) => p.1).sum(), f.count());
+    }
+    fn others() {
+        mut bag: SortedBag<i32> = SortedBag(); bag.insert(2); bag.insert(1); bag.insert(2);
+        print(bag.map(fn(x) => x + 1).collect(), bag.sum());
+        // A heap gives its items in the order they would come out, and keeps them.
+        mut h: Heap<i32> = Heap(); h.push(5); h.push(2); h.push(9);
+        print(h.sum(), h.map(fn(x) => x + 1).collect(), h.len());
+        for x in &h { print(x); }
+        for x in h { print(x); }
+        mut list: List<i32> = List(); list.push(2); list.push(5);
+        print(list.sum(), list.enumerate().collect());
+        mut pool: Pool<i32> = Pool(); pool.insert(2); pool.insert(5);
+        print(pool.sum(), pool.map(fn(x) => x + 1).collect());
+        mut queue: Deque<i32> = Deque(); queue.push(2); queue.push(5);
+        print(queue.map(fn(x) => x + 1).collect());
+    }
+    fn grids() {
+        mut g = Grid[1; 2; 2];
+        for x in &mut g { *x += 1; }
+        // `map` is the one of every loop, `map.at` the one of the grid.
+        print(g.map(fn(x) => x * 2).sum(), g.map.at(fn(x, r, c) => r + c), g.len(), g.empty?(), g.max());
+        for x in &g { print(x); }
+        for (i, x) in g.enumerate() { print(i, x); }
+    }
+    fn total(items: impl Iterator<i32>) -> i32 => items.sum();
+    fn lent(items: impl Iterator<&i32>) -> i32 => items.sum();
+    // The other list of `zip`, a spread and an `impl Iterator<T>` take a collection as well.
+    fn given() {
+        var s = Set[3];
+        print(Vec[1].zip(&s).collect(), Vec[1].chain(&s).sum(), s.zip(&s).count());
+        print(total(&s), lent(&s), Vec[&s..., 9], Vec[s..., 1]);
+    }
+    pub fn run() { sets(); maps(); others(); grids(); given(); }
+}
+
+// case: class_with_iter
+// Your own class: one `cat fn iter` gives it all, and what the class wrote itself wins.
+cat class_with_iter {
+    class Bag {
+        items: Vec<i32>;
+        pub fn Bag() { return Bag { items: Vec[1, 2, 3] }; }
+        cat fn iter {
+            pub fn &(&self) -> impl Iterator<&i32> => .items.iter.&();
+            pub fn iter(self) -> impl Iterator<i32> => .items.iter();
+        }
+        cat fn map { pub fn at(&self, i: usize) -> i32 => i as i32 * 10; }
+        pub fn count(&self) -> str => "my own";
+    }
+    fn total(items: impl Iterator<i32>) -> i32 => items.sum();
+    pub fn run() {
+        var b = Bag();
+        print(b.map(fn(x) => x * 2).collect(), b.map.at(3), b.sum(), b.count());
+        print(total(&b), Vec[&b..., 9], Vec[7].zip(&b).count());
+        print(Vec[b...]);
+    }
+}
+
+fn main() {
+    collections_loop.run();
+    class_with_iter.run();
+}

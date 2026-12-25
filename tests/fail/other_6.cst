@@ -440,4 +440,26 @@ fn in_if6(x: Option<i32>) -> i32 {
 fn up6(n: &mut i32) { *n += 1; }
 class Num6 { p: &mut i32; fn go(&self) { up6(.p); } }    //~ not-mutable
 
+// case: pattern_in_a_condition
+fn pattern7(a: Option<i32>, f: bool) {
+    if var Some(x) = a && x > 3 { } else { print(x); }    //~ unknown-name
+    if f && var x = 3 && x > 1 { print(1); }    //~ always-matches
+    if var Some(x) = a && x { print(1); }    //~ type-decided
+}
+
+// case: functions_without_a_type
+// Only the first mistake is told: `m` is wrong already.
+fn untyped7() {
+    var m = Map["a": fn(n) => n + 1];    //~ type-unknown
+    if var Some(f) = m.get("a") { print(f(3)); }
+}
+
+// case: loop_methods
+fn loops7() {
+    mut s = Set[3];
+    print(s.foo());    //~ no-method
+    print(s.next());    //~ no-method
+    print(s.find.binary(3));    //~ no-method
+}
+
 fn main() { }

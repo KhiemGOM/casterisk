@@ -172,7 +172,7 @@ impl Checker {
             }
             // Your own iterator has the lazy methods (section 9). A method that its class wrote wins.
             if let Some((Head::Struct(id), _)) = self.types.parts(ty) {
-                let own = format!("{}.{}", self.types.structs[id].name, path[0]);
+                let own = format!("{}.{}", self.types.structs[id].name, full);
                 if !self.versions.contains_key(&own) {
                     if let Some(item) = self.class_items(ty) {
                         ty = self.types.con(Head::Iter, vec![item]);
@@ -383,6 +383,8 @@ impl Checker {
             Want::Zip(other) => {
                 self.place_ok = true;
                 self.iter_ok = true;
+                // `nums.zip(&set)`: a class with a `cat fn iter` gives its items here too (section 9).
+                self.for_class_iter(arg);
                 let found = self.expr(arg, None)?;
                 let found = self.lazy_view(arg, found);
                 let item = match self.receiver(found, name, arg.line) {

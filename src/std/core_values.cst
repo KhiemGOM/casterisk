@@ -26,6 +26,8 @@ pub const fn take<T impl Default>(place: &mut T) -> T => replace(place, T.defaul
 pub const fn drop<T>(value: T) { }
 
 pub const native fn todo!(why: &str = "") -> $never;
+// Stops the program with this message.
+pub const native fn panic!(why: &str) -> $never;
 
 // How many bytes a value of this type takes.
 pub const native fn size_of<T>() -> usize;

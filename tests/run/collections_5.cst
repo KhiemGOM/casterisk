@@ -338,6 +338,85 @@ cat entry_default {
     }
 }
 
+// case: grid_loops
+// `g[r, c]` needs no `!` in loops over the rows and the columns of the same grid, and `map.at` makes a new grid (section 8).
+class Cell { n: i32; }
+
+fn sum_cells(g: &Grid<i32>) -> i32 {
+    mut total = 0;
+    for r in 0..g.rows() {
+        for c in 0..g.cols() { total += g[r, c]; }
+    }
+    total
+}
+
+// The columns first, and a lambda in the loop.
+fn by_column(g: &Grid<i32>) -> Vec<i32> {
+    mut out: Vec<i32> = Vec[];
+    for c in 0..g.cols() {
+        for r in 0..g.rows() {
+            var twice = fn() => g[r, c] * 2;
+            out.push(twice());
+        }
+    }
+    out
+}
+
+fn number_cells(g: &mut Grid<i32>) {
+    mut n = 0;
+    for r in 0..g.rows() {
+        for c in 0..g.cols() {
+            g[r, c] = n;
+            g[r, c] += 1;
+            if var Some(cell) = g.get.&mut(r, c) { *cell += 1; }
+            n += 1;
+        }
+    }
+}
+
+fn alive_around(g: &Grid<bool>, r: usize, c: usize) -> i32 {
+    mut n = 0;
+    for (a, b) in g.neighbors.diagonal(r, c) { if g[a, b] { n += 1; } }
+    n
+}
+
+fn life(g: &Grid<bool>) -> Grid<bool> => g.map.at(fn(alive, r, c) {
+    var n = alive_around(g, r, c);
+    n == 3 || *alive && n == 2
+});
+
+fn grid_loops_case() {
+    mut g = Grid[0; 2; 3];
+    number_cells(&mut g);
+    print(&g, sum_cells(&g), &by_column(&g));
+    // `Grid` of its own, not a borrow.
+    mut own = Grid[1; 2; 2];
+    for r in 0..own.rows() { for c in 0..own.cols() { own[r, c] += r as i32; } }
+    for (r, c) in own.neighbors(0, 0) { own[r, c] += 5; }
+    print(&own);
+    // `map.at`: another type, row by row, and the old grid stays.
+    var texts = g.map.at(fn(cell, r, c) => f"{r}{c}:{cell}");
+    print(&texts, texts.rows(), texts.cols());
+    print(&g);
+    mut order: Vec<usize> = Vec[];
+    var sums = g.map.at(mut fn(cell, r, c) { order.push(r * 10 + c); *cell });
+    print(&order, &sums);
+    var cells = g.map.at(fn(cell, r, c) => Cell { n: *cell });
+    if var Some(last) = cells.get(1, 2) { print(last.n); }
+    var none = Grid[0; 0; 3].map.at(fn(cell, r, c) => *cell);
+    print(none.rows(), none.cols());
+    // The blinker of the Game of Life turns, and turns back.
+    mut start = Grid[false; 3; 3];
+    for r in 0..start.rows() { for c in 0..start.cols() { start[r, c] = r == 1; } }
+    var once = life(&start);
+    print(&once);
+    print(&life(&once));
+}
+
+fn map_at_panics!() {
+    print(&Grid[4; 1; 2].map.at(fn!(cell, r, c) => *cell / (c + 1) as i32));
+}
+
 fn main!() {
     sorted_set_basics_case();
     sorted_by_order_case();
@@ -352,4 +431,6 @@ fn main!() {
     grid_neighbors_case();
     grid_get_mut_case();
     entry_default.run!();
+    grid_loops_case();
+    map_at_panics!();
 }

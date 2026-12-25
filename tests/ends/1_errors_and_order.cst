@@ -69,3 +69,9 @@ fn main!() {
     var worker = thread.spawn(fn!() => "x".repeat(2).cast<i32>().unwrap!("not a number"));
     print(if var Err(_) = worker.join() { "went wrong" } else { "fine" });
 }
+//==== panic_with_a_message
+fn main!() { print(1); panic!(f"no {1 + 1}"); }
+//==== set_a_missing_key
+fn main!() { mut m = Map["a": 1]; m["b"] = 2; }
+//==== a_letter_that_is_not_there
+fn main!() { mut s = a"abc"; s[9] = 'a'; }

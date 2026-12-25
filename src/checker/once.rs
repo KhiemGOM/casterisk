@@ -26,7 +26,7 @@ impl Checker {
     }
 
     pub(super) fn settle_value(&mut self, value: &mut Expr, iter_ok: bool) -> Result<()> {
-        if value.kept || !takes_no_hint(&value.kind) {
+        if value.kept || !takes_no_hint(&value.kind) && !matches!(value.kind, ExprKind::ClassLit { .. }) {
             return self.settle_inside(value);
         }
         self.place_ok = true;

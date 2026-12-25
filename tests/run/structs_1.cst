@@ -1,0 +1,142 @@
+// A `struct` with functions and traits, constructors that the compiler writes, and catalogs of any depth (section 5).
+
+// case: functions_in_a_struct
+struct Spot2 {
+    x: i32;
+    y: i32 = 2;
+    fn sum(&self) -> i32 => .x + .y;
+    fn +(&self, o: &Spot2) -> Spot2 => Spot2(.x + o.x, .y + o.y);
+    fn zero() -> Spot2 => Spot2(0, 0);
+    cat fn far { fn far(&self) -> i32 => .x * 10; fn twice(&self) -> i32 => .x * 20; }
+}
+struct Holder<T> { item: T; fn look(&self) -> &T => &.item; }
+fn functions_in_a_struct() {
+    var a = Spot2(1, 5);
+    var b = a;
+    print(a.sum(), a + b, a == b, a < Spot2(2, 0), Spot2.zero(), Spot2(4).y, a.far(), a.far.twice());
+    mut seen: Set<Spot2> = Set();
+    seen.insert(a);
+    print(a in seen, f"{a}");
+    var h = Holder(Vec[1]);
+    print(h.look(), &h, h == Holder(Vec[1]));
+}
+
+// case: struct_with_its_own_operators
+struct Score { name: str; points: f64; fn ==(&self, o: &Score) -> bool => .points == o.points; fn as<str>(&self) -> str => f"{.name}!"; }
+fn struct_with_its_own_operators() {
+    var a = Score("a", 1.5);
+    mut b = a.clone();
+    b.name = "b";
+    print(a == b, &a, &b);
+}
+
+// case: struct_with_traits
+trait Shown { fn shown(&self) -> str; fn twice(&self) -> str => f"{.shown()}{.shown()}"; }
+trait Weighed { fn weight(&self) -> i32; }
+struct Coin impl Shown { value: i32; fn shown(&self) -> str => f"<{.value}>"; }
+Coin impl Weighed { fn weight(&self) -> i32 => .value * 3; }
+fn show_twice<T impl Shown>(t: &T) -> str => t.twice();
+fn struct_with_traits() {
+    var coin = Coin(3);
+    print(show_twice(&coin), coin.weight());
+    var all: Vec<&any Shown> = Vec[&coin];
+    for x in &all { print(x.shown()); }
+}
+
+// case: free_constructor
+cat shapes {
+    pub class Vec2 { x: f64; y: f64; pub fn Vec2 => default; pub fn sum(&self) -> f64 => .x + .y; }
+    pub class Bag<T> { x: T; more: Vec<T>; pub fn Bag => default; pub fn count(&self) -> usize => .more.len() + 1; }
+}
+open class Base { pub a: i32; }
+class Child inher Base { pub b: i32 = 4; fn Child => default; }
+class Tick { x: i32; pub const fn Tick => default; pub const fn get(&self) -> i32 => .x; }
+const TICK = Tick(4);
+fn free_constructor() {
+    print(shapes.Vec2(1.0, 2.0).sum(), shapes.Vec2(y: 1.0, x: 2.0).sum(), shapes.Bag(1, Vec[2, 3]).count());
+    var c = Child(1, 2);
+    print(c.a, c.b, Child(5).b, TICK.get());
+}
+
+// case: property_in_a_constructor
+class Person { pub cat age: i32 { fn get => default; fn set => default; } pub n: i32; pub fn Person(age: i32) => default; }
+class Pair5 { pub cat age: i32 { fn get => default; fn set => default; } pub n: i32; pub fn Pair5 => default; }
+fn property_in_a_constructor() {
+    print(Person(7).age, Pair5(1, 2).age, Pair5(1, 2).n);
+}
+
+// case: named_operators
+class Ranked { x: i32; name: str; fn Ranked => default; fn < => default; fn == => default; }
+fn make(x: i32) -> Ranked { print(x); Ranked(x, "n") }
+fn order(a: &Ranked, b: &Ranked) -> Ordering => a.cmp(b);
+fn named_operators() {
+    // Each side is worked out once.
+    print(make(3).cmp(&make(2)), make(1).cmp(make(1)));
+    var a = Ranked(1, "a");
+    var b = Ranked(1, "b");
+    print(order(&a, &b), a.equals(&b), a.equals(b));
+}
+
+// case: deep_catalogs
+class Tree {
+    x: i32;
+    pub fn Tree() => Tree { x: 1 };
+    pub cat fn a { pub cat fn b { pub cat fn c { pub fn c(&self) -> i32 => 2; pub fn d(&self) -> i32 => .x; } } }
+    pub fn inside(&self) -> i32 => .a.b.c.d() + .a.b.c();
+}
+class Holds { pub tree: Tree; pub fn Holds() => Holds { tree: Tree() }; pub fn inside(&self) -> i32 => .tree.a.b.c.d(); }
+class World {
+    units: Pool<i32>;
+    fn World() => default;
+    fn join(&mut self) -> Option<i32> {
+        var a = .units.insert(1);
+        var b = .units.insert(2);
+        var (x, y) = .units.get.both.&mut(a, b)^;
+        *x += *y;
+        .units.get(a)
+    }
+}
+class Outer { pub world: World; fn Outer() => Outer { world: World() }; }
+fn deep_catalogs!() {
+    print(Tree().a.b.c(), Tree().inside(), Holds().inside(), Holds().tree.a.b.c.d());
+    mut o = Outer();
+    print(o.world.join());
+    mut all = Vec[Outer()];
+    var a = all[0].world.units.insert(7);
+    var b = all[0].world.units.insert(8);
+    if var Some((x, y)) = all[0].world.units.get.both.&mut(a, b) { print(*x + *y); }
+}
+
+// case: literal_at_the_end
+// The default type of a literal wins, also when the literal is what an `if`, a `match` or a block gives (section 2).
+fn kind(x: i32) -> str => "i32";
+fn kind(x: i64) -> str => "i64";
+fn literal_at_the_end() {
+    mut s = "";
+    s.push(if s.empty?() { "#" } else { "." });
+    s.push(if s.empty?() { '#' } else { '.' });
+    s.push(match s.len() { 1 => "a", _ => "b" });
+    s.push({ "x" });
+    print(&s);
+    var y = 5 as i64;
+    print(kind(if true { 5 } else { 6 }), kind({ 5 }), kind(1 + 2), kind(if true { y } else { 2 }), kind(if false { 1 } else { y + 1 }));
+}
+
+// case: panic_with_a_message
+fn small(n: i32) -> i32 {
+    trust { if n > 5 { panic!(f"too big: {n}"); } }
+    n
+}
+fn panic_with_a_message() { print(small(3)); }
+
+fn main!() {
+    functions_in_a_struct();
+    struct_with_its_own_operators();
+    struct_with_traits();
+    free_constructor();
+    property_in_a_constructor();
+    named_operators();
+    deep_catalogs!();
+    literal_at_the_end();
+    panic_with_a_message();
+}

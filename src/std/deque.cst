@@ -13,8 +13,9 @@ class Deque<T> impl Default {
     pub const fn Deque() -> Deque<T> {
         return Deque { front: Vec[], back: Vec[] };
     }
-    pub const fn len(&self) -> usize {
-        return self.front.len() + self.back.len();
+    cat fn len {
+        pub const fn len(&self) -> usize { return self.front.len() + self.back.len(); }
+        pub const fn signed(&self) -> isize { return as<isize>(.len()); }
     }
     pub const fn empty?(&self) -> bool {
         return self.front.empty?() && self.back.empty?();
@@ -59,19 +60,30 @@ class Deque<T> impl Default {
             return self.front.pop();
         }
     }
-    pub const fn first(&self) -> Option<&T> {
-        return .get(0);
+    cat fn first {
+        pub const fn first(&self) -> Option<&T> => .get(0);
+        pub const fn &mut(&mut self) -> Option<&mut T> => .place(0);
     }
-    pub const fn last(&self) -> Option<&T> {
-        if self.empty?() { return None; }
-        return .get(.len() - 1);
-    }
-    pub const fn get(&self, i: usize) -> Option<&T> {
-        var f = self.front.len();
-        if i < f {
-            trust { return self.front.get(f - 1 - i); }
+    cat fn last {
+        pub const fn last(&self) -> Option<&T> {
+            if self.empty?() { return None; }
+            return .get(.len() - 1);
         }
-        return self.back.get(i - f);
+        pub const fn &mut(&mut self) -> Option<&mut T> {
+            if self.empty?() { return None; }
+            var end = .len() - 1;
+            return .place(end);
+        }
+    }
+    cat fn get {
+        pub const fn get(&self, i: usize) -> Option<&T> {
+            var f = self.front.len();
+            if i < f {
+                trust { return self.front.get(f - 1 - i); }
+            }
+            return self.back.get(i - f);
+        }
+        pub const fn &mut(&mut self, i: usize) -> Option<&mut T> => .place(i);
     }
     pub const fn clear(&mut self) {
         self.front.clear();
@@ -194,14 +206,29 @@ Deque<T impl Comparable> {
     }
 }
 
-Deque<T impl Equatable> {
+Deque<T impl Equatable> impl Has<T> {
+    pub const fn has?(&self, x: &T) -> bool {
+        for y in .refs() { if y == x { return true; } }
+        return false;
+    }
+    pub const fn ==(&self, o: &Deque<T>) -> bool {
+        if .len() != o.len() { return false; }
+        for (x, y) in .refs().iter().zip(o.refs().iter()) { if x != y { return false; } }
+        return true;
+    }
     pub const fn dedup(&mut self) {
         mut v = .take_all();
         v.dedup();
         .put_all(v);
     }
 }
-// No `==` on a `Deque` (the first built-in one had none either).
+Deque<T> {
+    pub const fn [,](items: impl $Iter<T>) -> Deque<T> {
+        mut out: Deque<T> = Deque();
+        for x in items { out.push(x); }
+        return out;
+    }
+}
 
 Deque<T impl Clone> {
     const fn clone => default;
@@ -220,6 +247,9 @@ Deque<T impl As<str>> {
 
 // `$view` for items that are copied: the list methods then see the numbers, not borrows of them.
 Deque<T impl Copy> {
+    pub const fn $get_copy(&self, i: usize) -> Option<T> => .get(i).copy();
+    pub const fn $first_copy(&self) -> Option<T> => .first().copy();
+    pub const fn $last_copy(&self) -> Option<T> => .last().copy();
     pub const fn $copies(&self) -> Vec<T> {
         mut out: Vec<T> = Vec[];
         for x in .refs() { out.push(x.clone()); }

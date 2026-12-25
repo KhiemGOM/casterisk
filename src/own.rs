@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
+use crate::ast::PATTERN_ARG;
 use crate::lexer::{FToken, Token, TokenKind};
 
 /// In front of a type of the program. No C* text can hold this letter: the lexer does not take it.
@@ -57,6 +58,12 @@ pub fn shown(text: &str) -> String {
     while let Some(at) = ["$get$", "$set$"].iter().filter_map(|mark| text.find(mark)).min() {
         let name = text[at + 5..].split('`').next().unwrap_or_default().replace('$', ".");
         text.replace_range(at..at + 5 + name.len(), &name);
+    }
+    // An argument that is a pattern has no name of its own.
+    while let Some(at) = text.find(&format!("`{PATTERN_ARG}")) {
+        let number: String = text[at + 1 + PATTERN_ARG.len()..].chars().take_while(char::is_ascii_digit).collect();
+        let from = if text[..at].ends_with("the argument ") { at - 4 - "argument ".len() } else { at };
+        text.replace_range(from..at + 2 + PATTERN_ARG.len() + number.len(), &format!("argument {number}"));
     }
     text
 }

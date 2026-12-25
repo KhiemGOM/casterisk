@@ -698,6 +698,14 @@ impl CAscii {
     fn is_empty(&self) -> bool { self.0.is_empty() }
     #[track_caller]
     fn at(&self, i: i128) -> char { self.r().at(i) }
+    #[track_caller]
+    fn put(&mut self, i: i128, letter: char) {
+        let len = self.0.len();
+        match usize::try_from(i).ok().and_then(|i| self.0.get_mut(i)) {
+            Some(byte) => *byte = letter as u8,
+            None => panic!("index out of bounds: the len is {len} but the index is {i}"),
+        }
+    }
     fn letters(&self) -> impl DoubleEndedIterator<Item = char> + ExactSizeIterator + '_ { self.r().letters() }
     fn s(&self) -> &str { self.r().s() }
 }
@@ -2442,7 +2450,7 @@ impl Writer<'_> {
     fn unwrapped(&self, expr: &Expr) -> String {
         match &expr.kind {
             ExprKind::If { cond, then, otherwise } => {
-                let mut text = format!("if {} {}", self.expr(cond), self.block(then));
+                let mut text = format!("if {} {}", self.condition(cond), self.block(then));
                 if let Some(otherwise) = otherwise {
                     text.push_str(" else ");
                     text.push_str(&match &otherwise.kind {
@@ -2566,8 +2574,12 @@ impl Writer<'_> {
                 for arm in arms {
                     let mut conds = Vec::new();
                     let pattern = self.pattern(&arm.pat, &mut conds);
-                    let lets = self.take_lets();
-                    if let Some(guard) = &arm.guard {
+                    let parts = self.lets.borrow_mut().drain(..).collect::<Vec<_>>();
+                    let lets = parts.join(" ");
+                    if let Some(guard) = arm.guard.as_ref().filter(|guard| guard.has_pattern()) {
+                        conds.extend(Self::lets_in_row(&parts));
+                        conds.push(self.condition(guard));
+                    } else if let Some(guard) = &arm.guard {
                         // The user's guard may use the parts, so they come first.
                         if lets.is_empty() {
                             conds.push(self.expr(guard));
@@ -2583,7 +2595,7 @@ impl Writer<'_> {
                 text
             }
             ExprKind::While { id, cond, body } => {
-                format!("'l{id}: while {} {}", self.expr(cond), self.block(body))
+                format!("'l{id}: while {} {}", self.condition(cond), self.block(body))
             }
             ExprKind::Loop { id, body } => format!("'l{id}: loop {}", self.block(body)),
             ExprKind::For { id, name, mutable, from, to, inclusive, body, .. } => {
@@ -2735,6 +2747,10 @@ impl Writer<'_> {
                 let places: Vec<String> = items.iter().map(|item| self.place_text(item)).collect();
                 let comma = if places.len() == 1 { "," } else { "" };
                 format!("(({}{comma}) = {})", places.join(", "), self.expr(value))
+            }
+            ExprKind::Assign { op: None, target, value } if matches!(&target.kind, ExprKind::Index(base, _) if self.kind(self.peel(base.ty).0) == K::Ascii) => {
+                let ExprKind::Index(base, index) = &target.kind else { unreachable!("a letter") };
+                format!("{}.put(({}) as i128, {})", self.place_text(base), self.expr(index), self.passed(value, target.ty))
             }
             ExprKind::Assign { op, target, value } => {
                 let mut name = self.place_text(target);
@@ -3167,7 +3183,7 @@ impl Writer<'_> {
             ExprKind::Continue { target } => format!("continue 'l{target}"),
             ExprKind::Return(None) => "return".to_string(),
             ExprKind::Return(Some(value)) => format!("return {}", self.expr(value)),
-            ExprKind::Dot(..) | ExprKind::If { .. } | ExprKind::Block(_) | ExprKind::While { .. }
+            ExprKind::Dot(..) | ExprKind::PatCond { .. } | ExprKind::If { .. } | ExprKind::Block(_) | ExprKind::While { .. }
             | ExprKind::Loop { .. } | ExprKind::For { .. } | ExprKind::IfVar { .. } | ExprKind::WhileVar { .. }
             | ExprKind::Match { .. } | ExprKind::ForEach { .. } | ExprKind::Trust(_) => unreachable!("handled by `expr`"),
         }
@@ -4787,6 +4803,33 @@ impl Writer<'_> {
     }
 
     /// The value to match: a list pattern needs a slice, or the array itself.
+    /// The condition of an `if`, a `while` or a match line. A row with patterns is a row of `let` in Rust.
+    fn condition(&self, cond: &Expr) -> String {
+        match &cond.kind {
+            ExprKind::Binary(BinOp::And, left, right) if cond.has_pattern() => format!("{} && {}", self.condition(left), self.condition(right)),
+            ExprKind::PatCond { pat: Pattern { kind: PatKind::Down { name, mutable, class, root, how, .. }, .. }, value } => {
+                let binding = format!("{}{}", if *mutable { "mut " } else { "" }, var_name(name));
+                let changes = matches!(how, DownHow::RefMut | DownHow::RefMutAny);
+                format!("let Some({binding}) = {}", self.down_call(*root, *class, *how, &self.down_view(value, changes)))
+            }
+            ExprKind::PatCond { pat, value } => {
+                let mut conds = Vec::new();
+                let pattern = self.pattern(pat, &mut conds);
+                let lets = self.lets.borrow_mut().drain(..).collect::<Vec<_>>();
+                let mut parts = vec![format!("let {pattern} = ({})", self.match_value(value, &[pat]))];
+                parts.extend(conds);
+                parts.extend(Self::lets_in_row(&lets));
+                parts.join(" && ")
+            }
+            _ => self.expr(cond),
+        }
+    }
+
+    /// `let a = b;` as a part of a row of `&&`.
+    fn lets_in_row(lets: &[String]) -> Vec<String> {
+        lets.iter().map(|line| line.trim_end_matches(';').trim_end_matches(" else { unreachable!() }").to_string()).collect()
+    }
+
     fn match_value(&self, value: &Expr, pats: &[&Pattern]) -> String {
         let list = pats.iter().find_map(|pat| match &pat.kind {
             PatKind::List { kind, .. } => Some(*kind),
@@ -4830,6 +4873,7 @@ impl Writer<'_> {
         };
         match how {
             SpreadHow::Lazy => self.iter_text(source),
+            SpreadHow::Copied => format!("{}.copied()", self.iter_text(source)),
             SpreadHow::Letters { ascii: false } => format!("({}).chars()", self.expr(source)),
             SpreadHow::Letters { ascii: true } => format!("({}).letters()", self.expr(source)),
             SpreadHow::Owned => format!("({})", self.expr(source)),

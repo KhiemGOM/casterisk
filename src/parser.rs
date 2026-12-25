@@ -21,6 +21,9 @@ const LATER_ITEMS: &[&str] = &["open", "override", "inher", "prot"];
 /// Joins the parts of a dotted function name until `resolve_dotted` has turned it into a catalog.
 const DOT: char = '\u{1}';
 
+/// The item of a `for` whose pattern can fail.
+pub const EACH_ITEM: &str = "$item";
+
 /// A method of a trait by its short name: `sort.sort`, the default of `cat fn sort`, is `sort`, and `sort.by_key` stays.
 pub fn method_name(path: &str) -> String {
     match path.rsplit_once('.') {
@@ -58,12 +61,14 @@ pub fn parse(tokens: Vec<Token>) -> (Program, Vec<Error>) {
         file_cat: false,
         errors: Vec::new(),
         no_struct_lit: false,
+        condition_at: None,
         classes,
         class_name: None,
         self_path: None,
         in_trait: false,
         native_next: false,
         native_class: false,
+        in_struct: false,
         in_native_class: false,
         property: None,
         property_stored: None,
@@ -142,6 +147,8 @@ struct Parser {
     errors: Vec<Error>,
     /// In the head of `if`, `while`, `for` and `match`, `Name {` starts the block, not a `struct` (as in Rust).
     no_struct_lit: bool,
+    /// How deep the condition is that is read now. Only there a pattern can follow a `&&`.
+    condition_at: Option<usize>,
     /// The short name of the class whose body is being read: its functions may take `self` (section 5).
     class_name: Option<String>,
     /// The full path of the class around the code, for `Self.f()` (spec issue 105). None in an `impl` block.
@@ -152,6 +159,8 @@ struct Parser {
     native_next: bool,
     /// Set by `native class` for the `class_item` that follows, and while its body is read.
     native_class: bool,
+    /// In a `struct`, where nothing is hidden: no `pub`, `prot`, `open`, `over` and no property.
+    in_struct: bool,
     in_native_class: bool,
     /// While the bodies of a property are read: the hidden field that `field` means (step Pa).
     property: Option<String>,
@@ -423,6 +432,10 @@ impl Parser {
     /// Stops with a clear message at C* that this version cannot handle.
     fn reject_keyword(&self) -> Result<()> {
         match &self.current().kind {
+            TokenKind::Name(name) if name == "var" && self.condition_at.is_some() => {
+                let message = "a pattern is no value: it stands in the condition of an `if`, a `while` or a match line, without brackets around it";
+                Err(Error::new(self.line(), "wrong-place", message))
+            }
             TokenKind::Name(name) if KEYWORDS.contains(&name.as_str()) => {
                 Err(Error::not_supported(self.line(), &format!("`{name}` is")))
             }
@@ -762,17 +775,18 @@ impl Parser {
         let line = self.advance().line;
         let name = self.type_item_name("a `struct`")?;
         let generics = self.type_arguments().and_then(|found| self.new_arguments(found))?;
-        if self.at_word("impl") {
-            return Err(Error::not_supported(line, "a `struct` with traits is"));
-        }
+        let traits = self.trait_list()?;
         self.expect("{")?;
+        if !traits.is_empty() || self.function_in_body() {
+            return self.struct_with_functions(program, name, generics, traits, public, line);
+        }
         let mut fields = Vec::new();
         while !self.accept("}") {
             if self.current().kind == TokenKind::End {
                 return Err(Error::syntax(line, "this `struct` is never closed with `}`"));
             }
-            if self.at_word("fn") || self.at_word("pub") || self.at_word("test") {
-                return Err(Error::not_supported(self.line(), "a function inside a `struct` is"));
+            if self.at_word("pub") || self.at_word("prot") {
+                return Err(Error::new(self.line(), "wrong-kind", "everybody sees all of a `struct`, so nothing in it is marked; hidden parts need a `class`"));
             }
             let (field, field_line) = self.plain_name("a field")?;
             self.expect(":")?;
@@ -781,7 +795,7 @@ impl Parser {
             self.expect_semicolon()?;
             fields.push(FieldDecl { name: field, ty, default, line: field_line, public: true, prot: false });
         }
-        program.structs.push(StructDecl { name: self.full_name(&name), fields, line, scope: self.scope.clone(), public, class: false, traits: Vec::new(), generics, open: false, parent: None, parent_args: Vec::new(), native: false });
+        program.structs.push(StructDecl { name: self.full_name(&name), fields, line, scope: self.scope.clone(), public, class: false, data: false, traits: Vec::new(), generics, open: false, parent: None, parent_args: Vec::new(), native: false });
         Ok(())
     }
 
@@ -909,7 +923,56 @@ impl Parser {
         self.class_name = outer_class;
         self.self_path = outer_path;
         result?;
-        program.structs.push(StructDecl { name: full, fields, line, scope: self.scope.clone(), public, class: true, traits, generics, open, parent, parent_args, native });
+        program.structs.push(StructDecl { name: full, fields, line, scope: self.scope.clone(), public, class: true, data: false, traits, generics, open, parent, parent_args, native });
+        Ok(())
+    }
+
+    /// Does the body that starts here hold something else than fields?
+    fn function_in_body(&self) -> bool {
+        let (mut at, mut depth) = (self.position, 0i32);
+        let mut starts = true;
+        loop {
+            match &self.tokens[at].kind {
+                TokenKind::End => return false,
+                TokenKind::Symbol("}") if depth == 0 => return false,
+                TokenKind::Symbol("{" | "(" | "[") => depth += 1,
+                TokenKind::Symbol("}" | ")" | "]") => depth -= 1,
+                TokenKind::Name(word) if starts && depth == 0 && matches!(word.as_str(), "fn" | "cat" | "const" | "trust" | "test" | "open" | "over") => return !matches!(&self.tokens[at + 1].kind, TokenKind::Symbol(":")),
+                _ => {}
+            }
+            starts = matches!(&self.tokens[at].kind, TokenKind::Symbol(";" | "}"));
+            at += 1;
+        }
+    }
+
+    /// `struct Point impl Shown { x: i32; fn sum(&self) -> i32 => .x; }`: the body is read as the one of a class, with nothing hidden.
+    fn struct_with_functions(&mut self, program: &mut Program, name: String, generics: Vec<Generic>, traits: Vec<(String, bool)>, public: bool, line: usize) -> Result<()> {
+        if let Some((found, _)) = traits.iter().find(|(name, _)| name == "Drop" || name == "Copy") {
+            let message = if found == "Drop" { "a `struct` has no `drop`; what must be cleaned up is a `class`" } else { "a `struct` is copied by itself when all its fields can be, so it does not say `impl Copy`" };
+            return Err(Error::new(line, "wrong-kind", message));
+        }
+        let full = self.full_name(&name);
+        program.cats.push(Cat { path: full.clone(), public: true, line });
+        let outer_class = self.class_name.replace(name.clone());
+        let outer_path = self.self_path.replace(full.clone());
+        let outer_struct = std::mem::replace(&mut self.in_struct, true);
+        self.enter(&name);
+        let mut fields = Vec::new();
+        let mut rest_public = true;
+        let trusted = self.trust_rest;
+        let (functions, cats, consts) = (program.functions.len(), program.cats.len(), program.consts.len());
+        let result = self.class_body(program, &mut fields, &mut rest_public, false);
+        // Also in a catalog inside it.
+        program.functions[functions..].iter_mut().for_each(|function| function.public = true);
+        program.cats[cats..].iter_mut().for_each(|cat| cat.public = true);
+        program.consts[consts..].iter_mut().for_each(|item| item.public = true);
+        self.trust_rest = trusted;
+        self.scope.pop();
+        self.in_struct = outer_struct;
+        self.class_name = outer_class;
+        self.self_path = outer_path;
+        result?;
+        program.structs.push(StructDecl { name: full, fields, line, scope: self.scope.clone(), public, class: true, data: true, traits, generics, open: false, parent: None, parent_args: Vec::new(), native: false });
         Ok(())
     }
 
@@ -1217,6 +1280,10 @@ impl Parser {
                 return Err(Error::syntax(self.line(), "this class is never closed with `}`"));
             }
             let mut public = *rest_public || group;
+            let marked = ["pub", "prot", "open", "over"].into_iter().any(|word| self.at_word(word)) && !matches!(self.peek_kind(1), TokenKind::Symbol(":"));
+            if self.in_struct && (marked || self.property_ahead(true)) {
+                return Err(Error::new(self.line(), "wrong-kind", "everybody sees all of a `struct` and it has no children, so nothing in it is marked and it has no properties; that needs a `class`"));
+            }
             if self.at_word("trust") && matches!(self.peek_kind(1), TokenKind::Symbol(";")) {
                 self.advance();
                 self.advance();
@@ -2095,7 +2162,7 @@ impl Parser {
                 let short = if by_ref { format!("$get${suffix}$&") } else { format!("${which}${suffix}") };
                 let mut function = Function {
                     name: short.clone(), panics, params, ret, body, line: fn_line, ret_ty: Ty::Prim(Prim::Void), test: false, key: short.clone(),
-                    scope: Vec::new(), public: false, default_body: false, no_body: false, constant: false, native: false, chooses: None, generics: Vec::new(), generic_ids: Vec::new(), fills: Vec::new(),
+                    scope: Vec::new(), public: false, default_body: false, all_fields: false, no_body: false, constant: false, native: false, chooses: None, generics: Vec::new(), generic_ids: Vec::new(), fills: Vec::new(),
                     prot: false, open: false, over: false, passes_on: false, from: Vec::new(), arg_from: Vec::new(), cond: Vec::new(),
                 };
                 function.name = self.full_name(&short);
@@ -2256,7 +2323,8 @@ impl Parser {
             self.expect("(")?;
         }
         let mut arg_from: Vec<(String, String)> = Vec::new();
-        let mut params = Vec::new();
+        let mut params: Vec<Param> = Vec::new();
+        let mut opened: Vec<Stmt> = Vec::new();
         self.size_decls = Some(Vec::new());
         while !bare && !self.accept(")") {
             // `self`, `&self` and `&mut self` first: a method of the class (section 5). It works like `@`.
@@ -2299,7 +2367,11 @@ impl Parser {
                 continue;
             }
             let dot = self.accept("@");
-            let (param, param_line) = self.plain_name("an argument")?;
+            let pat_line = self.line();
+            let (param, param_line) = match self.pattern_argument(params.len() + 1, &mut opened)? {
+                Some(name) => (name, pat_line),
+                None => self.plain_name("an argument")?,
+            };
             self.expect(":")?;
             // `shape: &impl Drawable` is a type argument with that bound (section 6).
             let type_at = self.position;
@@ -2439,6 +2511,14 @@ impl Parser {
             }
             self.block()?
         };
+        Self::argument_names(&opened, params.iter().map(|param| param.name.clone()))?;
+        let mut body = body;
+        if let Some(Stmt::LetPat { line, .. }) = opened.first() {
+            if no_body || native || default_body || chooses.is_some() {
+                return Err(Error::syntax(*line, "this function has no body here, so an argument cannot be taken apart; give it a name"));
+            }
+            body.stmts.splice(0..0, opened);
+        }
         // `fn -(&self)` is the minus with one side (section 5).
         let name = if name == "op_sub" && params.len() == 1 && params[0].name == "self" { "op_neg".to_string() } else { name };
         let name = if name == "op_index" && params.first().is_some_and(|param| param.name == "self" && param.ty.mutable) { "op_index_mut".to_string() } else { name };
@@ -2450,7 +2530,7 @@ impl Parser {
         } else {
             body
         };
-        Ok(Function { name, panics, params, ret, body, line, ret_ty: Ty::Prim(Prim::Void), test: false, key, scope: Vec::new(), public: false, default_body, no_body, constant: false, native, chooses, generics, generic_ids: Vec::new(), fills: Vec::new(), prot: false, open: false, over: false, passes_on: false, from, arg_from, cond: Vec::new() })
+        Ok(Function { name, panics, params, ret, body, line, ret_ty: Ty::Prim(Prim::Void), test: false, key, scope: Vec::new(), public: false, default_body, all_fields: default_body && constructor && bare, no_body, constant: false, native, chooses, generics, generic_ids: Vec::new(), fills: Vec::new(), prot: false, open: false, over: false, passes_on: false, from, arg_from, cond: Vec::new() })
     }
 
     // -- Statements ------------------------------------------------------------------------------
@@ -2521,9 +2601,21 @@ impl Parser {
                         if matches!(&self.tokens[name_at].kind, TokenKind::Name(word) if word == "mut") {
                             name_at += 1;
                         }
-                        if let TokenKind::Name(name) = &self.tokens[name_at].kind {
+                        let mut names = Vec::new();
+                        match &self.tokens[name_at].kind {
+                            TokenKind::Name(name) if !matches!(&self.tokens[name_at + 1].kind, TokenKind::Symbol("(" | "." | "{")) => names.push(name.clone()),
+                            // `var (x, y) = ...`: the names of the pattern, when the pattern itself can be read.
+                            _ => {
+                                self.position = at + 1;
+                                if let Ok(pat) = self.pattern(Names::Bind { mutable: true }) {
+                                    pat.names(&mut names);
+                                }
+                                self.position = at;
+                            }
+                        }
+                        for name in names {
                             let init = Expr::new(ExprKind::Broken, line);
-                            stmts.push(Stmt::Let { mutable: true, constant: false, name: name.clone(), ty: None, init, line, var_ty: Ty::Prim(Prim::Void) });
+                            stmts.push(Stmt::Let { mutable: true, constant: false, name, ty: None, init, line, var_ty: Ty::Prim(Prim::Void) });
                         }
                     }
                     // The block keeps a mark of the hole, so its result is not checked against what is missing.
@@ -2747,6 +2839,14 @@ impl Parser {
             let Some((op, level)) = self.binary_operator() else { return Ok(left) };
             if level < min_level {
                 return Ok(left);
+            }
+            // `a && var Some(x) = b`: a pattern is the next part of a condition (`condition_row`).
+            if op == BinOp::And && matches!(self.tokens.get(self.position + 1).map(|token| &token.kind), Some(TokenKind::Name(word)) if word == "var") {
+                if self.condition_at == Some(self.deep) {
+                    return Ok(left);
+                }
+                let message = "a pattern is no value: it stands in the condition of an `if`, a `while` or a match line, without brackets around it";
+                return Err(Error::new(self.line(), "wrong-place", message));
             }
             let line = self.advance().line;
             let right = self.binary(level + 1)?;
@@ -3084,9 +3184,6 @@ impl Parser {
                     path.insert(0, name);
                     root = *next;
                 }
-                if path.len() > 3 {
-                    return Err(Error::not_supported(line, "a catalog this deep is"));
-                }
                 let last = path.last_mut().expect("a name");
                 let marked = last.ends_with('!');
                 if marked {
@@ -3404,7 +3501,8 @@ impl Parser {
             return self.short_lambda(mutable, panics, line);
         }
         self.expect("(")?;
-        let mut params = Vec::new();
+        let mut params: Vec<LambdaParam> = Vec::new();
+        let mut opened = Vec::new();
         let mut captures = None;
         while !self.accept(")") {
             if self.accept(";") {
@@ -3414,7 +3512,11 @@ impl Parser {
             if self.at_word("mut") {
                 return Err(Error::not_supported(self.line(), "`mut` arguments are"));
             }
-            let (name, param_line) = self.plain_name("an argument")?;
+            let pat_line = self.line();
+            let (name, param_line) = match self.pattern_argument(params.len() + 1, &mut opened)? {
+                Some(name) => (name, pat_line),
+                None => self.plain_name("an argument")?,
+            };
             let ty = if self.accept(":") { Some(self.type_name()?) } else { None };
             params.push(LambdaParam { name, ty, line: param_line });
             if !self.accept(",") && !self.at(")") && !self.at(";") {
@@ -3432,7 +3534,10 @@ impl Parser {
             Err(self.unexpected("`=>` or `{`"))
         };
         self.loops = outside;
-        Ok(Expr::new(ExprKind::Lambda { params, captures, panics, mutable, body: body? }, line))
+        let mut body = body?;
+        Self::argument_names(&opened, params.iter().map(|param| param.name.clone()))?;
+        body.stmts.splice(0..0, opened);
+        Ok(Expr::new(ExprKind::Lambda { params, captures, panics, mutable, body }, line))
     }
 
     /// `fn => it * 2` or `fn { ... }`: a lambda with one argument called `it` (section 3, "The short form").
@@ -3658,19 +3763,51 @@ impl Parser {
         Ok(result)
     }
 
+    /// The condition of an `if`, a `while` or a match line: `var Some(x) = a && var Some(y) = b && x < y` (section 7).
+    /// A row without a pattern is a normal value.
+    fn condition(&mut self) -> Result<Expr> {
+        let outer = self.condition_at.replace(self.deep + 1);
+        let found = self.condition_row();
+        self.condition_at = outer;
+        found
+    }
+
+    fn condition_row(&mut self) -> Result<Expr> {
+        let mut row: Option<Expr> = None;
+        let mut patterns = false;
+        loop {
+            let line = self.line();
+            let next = if self.accept_word("var") {
+                patterns = true;
+                let pat = self.pattern_top(Names::Bind { mutable: false })?;
+                self.expect("=")?;
+                // The `&&` ends the value.
+                let value = self.nested(|parser| parser.binary(3))?;
+                Expr::new(ExprKind::PatCond { pat, value: Box::new(value) }, line)
+            } else if patterns {
+                self.nested(|parser| parser.binary(3))?
+            } else {
+                self.expr()?
+            };
+            let either = matches!(next.kind, ExprKind::Binary(BinOp::Or, ..)) && self.at("&&");
+            if patterns && self.at("||") || either {
+                let message = "`||` next to a pattern: afterwards nobody knows if the name is there; put brackets around the part with `||`";
+                return Err(Error::new(self.line(), "pattern-with-or", message));
+            }
+            row = Some(match row {
+                Some(before) => Expr::new(ExprKind::Binary(BinOp::And, Box::new(before), Box::new(next)), line),
+                None => next,
+            });
+            if !self.accept("&&") {
+                return Ok(row.expect("one part"));
+            }
+        }
+    }
+
     fn if_expr(&mut self) -> Result<Expr> {
         let line = self.advance().line;
         let saved = std::mem::replace(&mut self.no_struct_lit, true);
-        let head = if self.accept_word("var") {
-            let pat = self.pattern_top(Names::Bind { mutable: false });
-            let pat = pat.and_then(|pat| {
-                self.expect("=")?;
-                Ok((pat, self.expr()?))
-            });
-            pat.map(Err)
-        } else {
-            self.expr().map(Ok)
-        };
+        let head = self.condition();
         self.no_struct_lit = saved;
         let head = head?;
         let then = self.block()?;
@@ -3686,9 +3823,9 @@ impl Parser {
             None
         };
         Ok(Expr::new(
-            match head {
-                Ok(cond) => ExprKind::If { cond: Box::new(cond), then, otherwise },
-                Err((pat, value)) => ExprKind::IfVar { pat, value: Box::new(value), then, otherwise },
+            match head.kind {
+                ExprKind::PatCond { pat, value } => ExprKind::IfVar { pat, value, then, otherwise },
+                _ => ExprKind::If { cond: Box::new(head), then, otherwise },
             },
             line,
         ))
@@ -3705,21 +3842,14 @@ impl Parser {
 
     fn while_expr(&mut self) -> Result<Expr> {
         let line = self.advance().line;
-        if self.accept_word("var") {
-            let pat = self.pattern_top(Names::Bind { mutable: false })?;
-            self.expect("=")?;
-            let saved = std::mem::replace(&mut self.no_struct_lit, true);
-            let value = self.expr();
-            self.no_struct_lit = saved;
-            let value = value?;
-            let (id, body) = self.loop_body()?;
-            return Ok(Expr::new(ExprKind::WhileVar { id, pat, value: Box::new(value), body }, line));
-        }
         let saved = std::mem::replace(&mut self.no_struct_lit, true);
-        let cond = self.expr();
+        let cond = self.condition();
         self.no_struct_lit = saved;
         let cond = cond?;
         let (id, body) = self.loop_body()?;
+        if let ExprKind::PatCond { pat, value } = cond.kind {
+            return Ok(Expr::new(ExprKind::WhileVar { id, pat, value, body }, line));
+        }
         Ok(Expr::new(ExprKind::While { id, cond: Box::new(cond), body }, line))
     }
 
@@ -3729,9 +3859,10 @@ impl Parser {
             let message = "`for` is already the `var` of the loop, write `for x in ...`";
             return Err(Error::new(self.line(), "for-is-var", message));
         }
-        let tuple_pattern = self.at("(");
         let (mutable, pat_line) = (self.accept_word("mut"), self.line());
-        let pat = if tuple_pattern {
+        // `for Some(x) in items`: any pattern. A name alone is followed by the `in`.
+        let named = matches!(&self.current().kind, TokenKind::Name(word) if !matches!(word.as_str(), "None" | "true" | "false")) && matches!(self.tokens.get(self.position + 1).map(|token| &token.kind), Some(TokenKind::Name(word)) if word == "in");
+        let pat = if !named && !mutable {
             self.pattern_top(Names::Bind { mutable })?
         } else {
             let (name, _) = self.plain_name("a loop variable")?;
@@ -3750,6 +3881,21 @@ impl Parser {
             false
         } else {
             let (id, body) = self.loop_body()?;
+            // A pattern that can fail skips the items that do not fit: `for $item in items { if var Some(x) = $item { .. } }`.
+            fn takes_all(pat: &Pattern) -> bool {
+                match &pat.kind {
+                    PatKind::Bind { .. } => true,
+                    PatKind::Tuple(items) => items.iter().all(takes_all),
+                    _ => false,
+                }
+            }
+            if !takes_all(&pat) {
+                let item = Expr::new(ExprKind::Name(EACH_ITEM.to_string()), pat_line);
+                let test = Expr::new(ExprKind::IfVar { pat, value: Box::new(item), then: body, otherwise: None }, pat_line);
+                let body = Block { stmts: vec![Stmt::Expr { expr: test, must_be_void: false }], tail: None, line };
+                let pat = Pattern { kind: PatKind::Bind { name: EACH_ITEM.to_string(), mutable: false }, line: pat_line, ty: Ty::Prim(Prim::Void) };
+                return Ok(Expr::new(ExprKind::ForEach { id, pat, iter: Box::new(from), body }, line));
+            }
             return Ok(Expr::new(ExprKind::ForEach { id, pat, iter: Box::new(from), body }, line));
         };
         let PatKind::Bind { name, mutable } = pat.kind else {
@@ -3780,7 +3926,7 @@ impl Parser {
             }
             let arm_line = self.line();
             let pat = self.pattern_top(Names::Same)?;
-            let guard = if self.accept_word("if") { Some(self.expr()?) } else { None };
+            let guard = if self.accept_word("if") { Some(self.condition()?) } else { None };
             self.expect("=>")?;
             let is_block = self.at("{");
             let body = if is_block {
@@ -4014,6 +4160,44 @@ impl Parser {
             }
         }
         Ok(Pattern { kind: PatKind::Case { path: path.join("."), items, union: 0, case: 0 }, line, ty: Ty::Prim(Prim::Void) })
+    }
+
+    /// An argument that is a pattern, `(a, b)` or `[a, b, c]`: it gets a hidden name, and `opened` the line
+    /// `var (a, b) = name;` that goes first in the body. So an argument takes what `var` takes. `None` for a plain name.
+    fn pattern_argument(&mut self, at: usize, opened: &mut Vec<Stmt>) -> Result<Option<String>> {
+        let next = |symbols: &[&str]| matches!(self.peek_kind(1), TokenKind::Symbol(symbol) if symbols.contains(symbol));
+        let starts = match &self.current().kind {
+            TokenKind::Symbol("(" | "[") => true,
+            TokenKind::Symbol("&") => next(&["["]),
+            TokenKind::Name(_) => next(&["(", "[", "."]),
+            TokenKind::FText(_) | TokenKind::AFText(_) => true,
+            _ => false,
+        };
+        if !starts {
+            return Ok(None);
+        }
+        let line = self.line();
+        let pat = self.pattern_top(Names::Bind { mutable: false })?;
+        let name = format!("{PATTERN_ARG}{at}");
+        opened.push(Stmt::LetPat { pat, init: Expr::new(ExprKind::Name(name.clone()), line), otherwise: None, line });
+        Ok(Some(name))
+    }
+
+    /// Two arguments cannot have one name, also when one is inside a pattern: the second would hide the first.
+    fn argument_names(opened: &[Stmt], plain: impl Iterator<Item = String>) -> Result<()> {
+        let mut taken: std::collections::HashSet<String> = plain.collect();
+        for stmt in opened {
+            let Stmt::LetPat { pat, line, .. } = stmt else { continue };
+            let mut names = Vec::new();
+            pat.names(&mut names);
+            // A name twice in one pattern is found where every pattern is checked.
+            names.sort();
+            names.dedup();
+            if let Some(name) = names.into_iter().find(|name| !taken.insert(name.clone())) {
+                return Err(Error::new(*line, "name-taken", format!("two arguments have the name `{name}`")));
+            }
+        }
+        Ok(())
     }
 
     /// `f"move {var count: i32} from {var spot}"` as a pattern (section 7, "Patterns for text").

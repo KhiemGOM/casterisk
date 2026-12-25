@@ -91,14 +91,6 @@ fn case_er_no_start() {
     print(&(..3).take(2).collect()); //~ not-supported
 }
 
-// case: ft_leaf_refutable
-fn case_ft_leaf_refutable() {
-    var rows: Vec<(str, Option<i32>)> = Vec[("a", Some(1))];
-    for (name, Some(x)) in &rows { //~ not-supported
-        print(name, x);
-    }
-}
-
 // case: generic_sort_no_bound
 fn sort_it<T>(v: &mut Vec<T>) {
     v.sort();    //~ missing-trait

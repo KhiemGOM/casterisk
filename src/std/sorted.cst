@@ -10,7 +10,7 @@ const fn sorted_shown<T impl As<str>>(x: &T) -> str {
     return body;
 }
 
-class SortedSet<T> {
+class SortedSet<T> impl Has<T> {
     tree: BTree<T, bool>;
 
     pub const fn SortedSet.by(before: fn(&T, &T) -> bool) -> SortedSet<T> {
@@ -204,7 +204,7 @@ SortedSet<T impl As<str>> {
     }
 }
 
-class SortedMap<K, V> {
+class SortedMap<K, V> impl Has<K> {
     tree: BTree<K, V>;
 
     pub const fn SortedMap.by(before: fn(&K, &K) -> bool) -> SortedMap<K, V> {
@@ -221,6 +221,7 @@ class SortedMap<K, V> {
     // `get(k)` gives a borrow. Where the values can be copied, the compiler calls `$get_copy` (below) in its place.
     cat fn get {
         pub const fn get(&self, k: &K) -> Option<&V> { return self.tree.get(k); }
+        pub const fn &mut(&mut self, k: &K) -> Option<&mut V> { return self.tree.get_mut(k); }
         cat fn both {
             pub const fn &mut(&mut self, a: &K, b: &K) -> Option<(&mut V, &mut V)> { return self.tree.get_two_mut(a, b); }
         }
@@ -230,7 +231,7 @@ class SortedMap<K, V> {
         trust { return self.tree.get(k).unwrap!(); }
     }
     pub const fn []!(&mut self, k: &K) -> &mut V {
-        trust { return self.tree.get_mut(k).unwrap!(); }
+        trust { return self.tree.get_mut(k).unwrap!("the key is not in the map; `insert` adds a new one"); }
     }
     cat fn insert {
         // Puts the value in. An old value for the same key is dropped.

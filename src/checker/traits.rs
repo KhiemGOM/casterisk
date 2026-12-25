@@ -677,7 +677,7 @@ impl Checker {
             None => return Err(self.not_a_trait(&block.trait_name, &block.scope, block.line)),
         };
         if let Some(found) = ours(self) {
-            if self.struct_ids.get(&found).is_some_and(|id| self.types.structs[*id].class) {
+            if self.struct_ids.get(&found).is_some_and(|id| self.types.structs[*id].class && !self.types.structs[*id].data) {
                 let message = format!("`{}` is a class of yours, so the trait goes in its header: `class {} impl {} {{ ... }}`", block.ty, block.ty, block.trait_name);
                 return Err(Error::new(block.line, "wrong-kind", message));
             }

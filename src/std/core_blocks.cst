@@ -100,6 +100,8 @@ Result<Option<T>, E> {
 }
 // A fixed map has exactly the keys that are written.
 $FixedMap<K, V> {
+    // `Map[&DEFAULTS..., k: v]`: the pairs, copied (the compiler writes the call).
+    pub const native fn to_spread(&self) -> Vec<($Own<K>, V)>;
     pub const native fn len(&self) -> usize;
     pub const native fn empty?(&self) -> bool;
     pub const native fn has?(&self, key: K) -> bool;
@@ -110,8 +112,15 @@ $FixedMap<K, V> {
     pub const native fn iter(&self) -> impl $Iter<(K, &V)>;
 }
 // Ranges that are kept. `r.start` and `r.end` are its parts.
-$Range<T> { pub native fn inclusive?(&self) -> bool; }
-$RangeTo<T> { pub native fn inclusive?(&self) -> bool; }
+$Range<T> {
+    pub native fn inclusive?(&self) -> bool;
+    pub native fn has?(&self, item: T) -> bool;
+}
+$RangeTo<T> {
+    pub native fn inclusive?(&self) -> bool;
+    pub native fn has?(&self, item: T) -> bool;
+}
+$RangeFrom<T> { pub native fn has?(&self, item: T) -> bool; }
 // What `cmp` gives, a place in a text, and the error of `cast<str>(bytes)`.
 $Ordering {
     pub const native fn reverse(self) -> Ordering;
@@ -280,8 +289,6 @@ $Iter<T> {
     pub const native fn chain(self, other: impl $Iter<T>) -> impl $Iter<T>;
     pub const native fn rev(self) -> impl $Iter<T>;
     pub const native fn cycle(self) -> impl $Iter<T>;
-    pub const native fn first(self) -> Option<T>;
-    pub const native fn last(self) -> Option<T>;
     pub const native fn find(&mut self, f: mut fn(&T) -> bool) -> Option<T>;
     pub const native fn find.last(self, f: mut fn(&T) -> bool) -> Option<T>;
     pub const native fn find.last_index(self, f: mut fn(T) -> bool) -> Option<usize>;
@@ -322,8 +329,19 @@ $Iter<&bool> {
 }
 $Iter<&T impl Copy> {
     pub const native fn copied(self) -> impl $Iter<T>;
+    // What can be copied is copied, as on a list.
+    pub const native fn first(self) -> Option<T>;
+    pub const native fn last(self) -> Option<T>;
+}
+$Iter<&T impl Equatable> {
+    pub const native fn has?(&mut self, item: &T) -> bool;
+}
+$Iter<T impl Equatable> {
+    pub const native fn has?(&mut self, item: T) -> bool;
 }
 $Iter<T> {
+    pub const native fn first(self) -> Option<T>;
+    pub const native fn last(self) -> Option<T>;
     pub const native fn collect(self) -> Vec<T>;
     pub const native fn copied(self) -> impl $Iter<T>;
     pub const native fn cloned(self) -> impl $Iter<$Own<T>>;
