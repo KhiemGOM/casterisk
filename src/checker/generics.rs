@@ -934,7 +934,23 @@ impl Checker {
     }
 
     /// `Num(5)` where `Mod<7> syn Num;`: a call of the class with the type that the alias gives.
+    /// `Num.zero()` and `Num.MAX` are a function and a constant of that class in the same way.
     pub(super) fn alias_call(&mut self, expr: &mut Expr) {
+        if let ExprKind::Method { target: root, .. } | ExprKind::Dot(root, _) = &mut expr.kind {
+            let Some(name) = Self::front_name(root) else { return };
+            if name.starts_with("glob.") || self.lookup(name).is_some() || self.const_at(name).is_some() || self.struct_named(name).is_some() {
+                return;
+            }
+            let Some((target, _)) = self.type_alias(name) else { return };
+            if target.borrowed || target.args.is_empty() || self.struct_named(&target.name).is_none() {
+                return;
+            }
+            name.clone_from(&target.name);
+            let line = expr.line;
+            let inner = std::mem::replace(expr, Expr::new(ExprKind::Unit, line));
+            expr.kind = ExprKind::Typed(Box::new(inner), target, Vec::new());
+            return;
+        }
         let ExprKind::Call { name, .. } = &expr.kind else { return };
         let nearest = self.full_of(name);
         if self.fns.contains_key(&nearest) || self.versions.contains_key(&nearest) {
@@ -948,6 +964,15 @@ impl Checker {
         let ExprKind::Call { marked, args, opens, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
         let call = Expr::new(ExprKind::Call { name: target.name.clone(), marked, args, opens, fills: Vec::new() }, line);
         expr.kind = ExprKind::Typed(Box::new(call), target, Vec::new());
+    }
+
+    /// The `a` of `a.b.c`, when there is nothing but names.
+    fn front_name(expr: &mut Expr) -> Option<&mut String> {
+        match &mut expr.kind {
+            ExprKind::Dot(inner, _) => Self::front_name(inner),
+            ExprKind::Name(name) => Some(name),
+            _ => None,
+        }
     }
 
     /// The `n` of `class Mod<const n: i64>` as a value inside the class.
@@ -1033,6 +1058,7 @@ impl Checker {
             Some(found) => sig.asks.iter().copied().zip(found).filter_map(|(id, ty)| Some((id, ty?))).collect(),
             None => HashMap::new(),
         };
+        given.extend(std::mem::take(&mut self.given_owner));
         self.last_fills.clear();
         if sig.generics.is_empty() {
             return sig;
@@ -1438,6 +1464,11 @@ impl Checker {
                             ok = false;
                         }
                     }
+                }
+                // The signature of a trait is known before any body is checked.
+                if function.ret.as_ref().is_some_and(|ret| ret.name == "#infer") {
+                    self.errors.push(Error::not_supported(function.line, "a method of a trait with `=>` and no written result type (write `-> T`, or `{ ... }` for one that gives nothing) is"));
+                    continue;
                 }
                 let ret = match &function.ret {
                     Some(ty) => self.resolve_type(ty).unwrap_or_else(|error| {

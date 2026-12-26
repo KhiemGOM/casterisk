@@ -359,7 +359,7 @@ impl Checker {
             return Err(Error::new(line, "no-method", format!("{} has no method `{name}`, it is for {other}", self.types.describe(ty))));
         }
         // Text, `Option` and the like have methods in the spec that are not built yet.
-        if !matches!(self.kind(ty), K::Int | K::Float | K::Bool | K::Char | K::Achar | K::Void | K::Never) {
+        if !matches!(self.kind(self.value_of(ty)), K::Int | K::Float | K::Bool | K::Char | K::Achar | K::Void | K::Never) {
             let message = format!("the method `{name}` on {} is", self.types.describe(ty));
             return Err(Error::not_supported(line, &message));
         }

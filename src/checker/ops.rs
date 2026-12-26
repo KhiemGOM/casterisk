@@ -42,6 +42,12 @@ impl Checker {
                     Ok(()) => keep.push(function),
                     Err(error) => self.errors.push(error),
                 },
+                // `fn []! => default`: nothing says what it takes or gives. The conversions and `[;]` have rules of their own.
+                name if name.starts_with("op_index") || matches!(name, "op_list" | "op_pairs") => {
+                    let message = format!("`{}` has no obvious body, so write it (section 5, \"Default and delete\")", op_symbol(name));
+                    self.errors.push(Error::new(function.line, "no-default", message));
+                    self.poisoned_items.insert(function.name.clone());
+                }
                 _ => keep.push(function),
             }
         }
@@ -172,20 +178,33 @@ impl Checker {
         let short = class.rsplit('.').next().unwrap_or(&class).to_string();
         let name = if write { "op_index_mut" } else { "op_index" };
         let found = self.op_method(&class, name);
-        // A `get` that gives an `Option` gives `[]` for free: it opens the `Option` or panics (section 5).
-        if found.is_none() && !write && !borrow && args.len() == 1 {
-            if let Some((full, _)) = self.op_method(&class, "get") {
-                let gives_option = self.versions[&full].iter().any(|key| matches!(self.types.parts(self.fns[key].ret), Some((Head::Optional, _))));
-                if gives_option {
-                    let (base, index) = (base.clone(), args[0].clone());
-                    let get = self.op_expr(base, &full, "get", Some(index), line);
-                    *slot = Expr::new(ExprKind::Method { target: Box::new(get), path: vec!["unwrap".to_string()], marked: true, args: Vec::new(), opens: false }, line);
-                    return Ok(());
-                }
+        // A `get` that gives an `Option` gives `[]` for free: it opens the `Option` or panics (section 5). `get.&mut` gives the one
+        // that writes.
+        // In a `cat fn get`, the plain one is the member `get.get`.
+        let get = if write { "get.&mut" } else { "get" };
+        let written = |this: &Self| this.op_method(&class, get).or_else(|| this.op_method(&class, "get.get").filter(|_| !write));
+        if let Some((full, _)) = found.is_none().then(|| written(self)).flatten() {
+            let fits: Vec<&Sig> = self.versions[&full].iter().map(|key| &self.fns[key]).filter(|sig| sig.params.len() == args.len() + 1).collect();
+            let items: Vec<Ty> = fits.iter().filter_map(|sig| self.types.parts(sig.ret)).filter(|(head, _)| *head == Head::Optional).map(|(_, parts)| parts[0]).collect();
+            if let Some(item) = items.first().copied() {
+                let wants: Vec<bool> = (1..=args.len()).map(|at| fits.iter().any(|sig| matches!(self.types.parts(sig.params[at]), Some((Head::Ref, _))))).collect();
+                let lent = matches!(self.types.parts(item), Some((Head::Ref | Head::RefMut, _)));
+                let base = base.clone();
+                let args = args.into_iter().zip(wants).map(|(arg, wants)| self.index_arg(arg, wants, line)).collect();
+                let path = get.split('.').map(str::to_string).collect();
+                let call = Expr::new(ExprKind::Method { target: Box::new(base), path, marked: false, args, opens: false }, line);
+                let call = Expr::new(ExprKind::Method { target: Box::new(call), path: vec!["unwrap".to_string()], marked: true, args: Vec::new(), opens: false }, line);
+                *slot = if lent && !borrow { Expr::new(ExprKind::Unary(UnOp::Deref, Box::new(call)), line) } else { call };
+                return Ok(());
             }
         }
         if found.is_none() {
-            let message = if self.op_method(&class, "op_index").is_some() {
+            if self.poisoned_items.contains(&format!("{class}.{name}")) {
+                return Err(Error::poisoned(line));
+            }
+            let message = if write && (self.op_method(&class, "get").is_some() || self.op_method(&class, "get.get").is_some()) {
+                format!("`{short}` has only the read version of `[]`, from its `get`; changing an item needs `fn get.&mut(&mut self, ...) -> Option<&mut T>`")
+            } else if self.op_method(&class, "op_index").is_some() {
                 format!("`{short}` has only the read version of `[]`; changing an item needs `fn []!(&mut self, ...) -> &mut T`")
             } else {
                 format!("`{short}` has no `[]`; a class has only what is written (section 5)")
@@ -355,12 +374,27 @@ impl Checker {
     }
 
     /// Gives each conversion that is written its name: `fn as<a.Port>` is `op_as_a_Port`.
-    pub(super) fn conversion_names(&self, program: &mut crate::ast::Program) {
+    ///
+    /// One that stands outside a class, `fn as<Color>(@code: i32)`, belongs to the type it makes, as if it stood inside. An `enum`
+    /// has no other place for it.
+    pub(super) fn conversion_names(&mut self, program: &mut crate::ast::Program) {
         let mut renamed: HashMap<String, String> = HashMap::new();
         for function in &mut program.functions {
-            let Some((owner, last)) = function.name.rsplit_once('.') else { continue };
+            let (owner, last) = function.name.rsplit_once('.').unwrap_or(("", &function.name));
             let Some((op, target)) = ["op_as_", "op_cast_"].iter().find_map(|op| last.strip_prefix(op).map(|target| (op, target))) else { continue };
-            let new = format!("{owner}.{op}{}", self.conversion_to(&function.scope, target));
+            let to = self.conversion_to(&function.scope, target);
+            let inside = self.struct_ids.contains_key(owner) || self.union_ids.contains_key(owner) || !function.cond.is_empty() || crate::mode::std_line(function.line);
+            let owner = if inside {
+                owner.to_string()
+            } else {
+                let Some(made) = self.struct_ids.keys().chain(self.union_ids.keys()).filter(|full| mangle_type(full) == to).min().cloned() else {
+                    self.errors.push(Error::not_supported(function.line, "a conversion outside a class to a type that is not a class, a union or an `enum` of the program is"));
+                    continue;
+                };
+                function.public = true;
+                made
+            };
+            let new = format!("{owner}.{op}{to}");
             if new != function.name {
                 renamed.insert(std::mem::replace(&mut function.name, new.clone()), new);
             }
@@ -406,7 +440,7 @@ impl Checker {
                 if self.has_user_method(target, &path[0]) {
                     return Ok(());
                 }
-                let class = self.struct_ids.keys().filter(|full| mangle_type(full) == to).min().cloned();
+                let class = self.struct_ids.keys().chain(self.union_ids.keys()).filter(|full| mangle_type(full) == to).min().cloned();
                 let Some(class) = class else { return Ok(()) };
                 let Some((full, _)) = self.op_method(&class, &path[0]) else { return Ok(()) };
                 let ExprKind::Method { target, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
@@ -416,7 +450,22 @@ impl Checker {
             _ => return Ok(()),
         };
         let ty = self.resolve_type(&TypeName { name: written.clone(), borrowed: false, mutable: false, args: Vec::new(), size: None, line });
-        let Some((Head::Struct(id), _)) = ty.ok().and_then(|ty| self.types.parts(ty)) else {
+        let made = ty.ok().and_then(|ty| self.types.parts(ty));
+        // `code as Facing` on a union or an `enum` that has such a function.
+        if let Some((Head::Union(id), _)) = made {
+            let union = self.types.unions[id].name.clone();
+            let full = format!("{union}.{op}{}", mangle_type(&union));
+            if self.versions.contains_key(&full) {
+                let call = Self::conversion_call(&full, *value);
+                expr.kind = if marked {
+                    ExprKind::Method { target: Box::new(Expr::new(call, line)), path: vec!["unwrap".to_string()], marked: true, args: Vec::new(), opens: false }
+                } else {
+                    call
+                };
+                return Ok(());
+            }
+        }
+        let Some((Head::Struct(id), _)) = made else {
             // `c as f64` or `as<f64>(c)` on a class that wrote `fn as<f64>(&self)`: a call of that function.
             if op == "op_as_" {
                 let name = format!("op_as_{}", self.conversion_to(&self.scope, &written));
@@ -566,6 +615,7 @@ impl Checker {
         let text = match (self.types.resolved(target), self.types.parts(target)) {
             (Ty::Prim(prim), _) => prim.name().to_string(),
             (_, Some((Head::Struct(id), parts))) if parts.is_empty() => mangle_type(&self.types.structs[id].name),
+            (_, Some((Head::Union(id), parts))) if parts.is_empty() => mangle_type(&self.types.unions[id].name),
             _ => return Vec::new(),
         };
         let own = |this: &Self, ty: Ty, id: usize| matches!(this.types.parts(ty), Some((Head::Ref, inner)) if matches!(this.types.parts(inner[0]), Some((Head::Struct(have), _)) if have == id));
@@ -578,8 +628,12 @@ impl Checker {
                 found.push(ConvRust { from: self.types.con(Head::Struct(id), Vec::new()), to: target, key, kind: 0 });
             }
         }
-        if let Some((Head::Struct(id), _)) = self.types.parts(target) {
-            let class = self.types.structs[id].name.clone();
+        let made = match self.types.parts(target) {
+            Some((Head::Struct(id), _)) => Some((id, self.types.structs[id].name.clone())),
+            Some((Head::Union(id), _)) => Some((usize::MAX, self.types.unions[id].name.clone())),
+            _ => None,
+        };
+        if let Some((id, class)) = made {
             for (op, cast) in [("op_as_", false), ("op_cast_", true)] {
                 for key in self.versions.get(&format!("{class}.{op}{text}")).cloned().unwrap_or_default() {
                     let Some((first, ret)) = self.fns.get(&key).and_then(|sig| sig.params.first().map(|first| (*first, sig.ret))) else { continue };

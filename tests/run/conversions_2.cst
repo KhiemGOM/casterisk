@@ -193,6 +193,28 @@ fn as_str_and_slices_case!() {
     print(&code[1..], code.get(..2));
 }
 
+// case: conversions_outside_a_class
+// `fn as<T>(@x: ..)` may stand outside a class, and an `enum` has no other place for it. `cast<i32>` of a text is a `Cast<i32>`.
+cat conversions_outside_a_class {
+    class K {
+        pub v: i32;
+        pub fn K(v: i32) => default;
+    }
+    fn as<K>(@n: i32) -> K => K(n);
+    enum E { A, B }
+    fn as<E>(@n: bool) -> E => if n { E.A } else { E.B };
+    fn cast<E>(@n: i32) -> Option<E> => match n { 0 => Some(E.A), 1 => Some(E.B), _ => None };
+    fn name(e: E) -> str => match e { E.A => "A", E.B => "B" };
+    fn read<S impl Cast<i32>>(x: S) -> i32 => cast<i32>(x).unwrap.or(-1);
+    fn size<S impl As<str>>(x: &S) -> usize => (x as str).len();
+    pub fn run() {
+        print((5 as K).v, name(true as E), name(false as E));
+        print(cast<E>(1).map(name), cast<E>(7).none?());
+        print(read("5"), read(f"6"), read(7), read("x"));
+        print(size(&f"5"), size("555"), size(&12));
+    }
+}
+
 fn main!() {
     from_arguments_case!();
     shown_in_text_case();
@@ -204,4 +226,5 @@ fn main!() {
     cast_case!();
     borrows_as_values_case();
     as_str_and_slices_case!();
+    conversions_outside_a_class.run();
 }

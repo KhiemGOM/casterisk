@@ -187,7 +187,19 @@ impl Checker {
         };
         let mut items = std::mem::take(items);
         let args: Vec<Expr> = match (values.take(), counts.take()) {
-            (_, Some(counts)) => items.into_iter().chain(counts).collect(),
+            // `fn [;](value: T, sizes: [usize; const n])` gets all the sizes in one array.
+            (_, Some(counts)) => {
+                let keys = self.versions.get(&format!("{full}.{op}")).cloned().unwrap_or_default();
+                let takes = |this: &Self, count: usize, array: bool| {
+                    keys.iter().map(|key| &this.fns[key].params).any(|params| params.len() == count + 1 && matches!(this.types.parts(params[1]), Some((Head::Array(_), _))) == array)
+                };
+                if !takes(self, counts.len(), false) && takes(self, 1, true) {
+                    items.push(Expr::new(ExprKind::ArrayLit(counts), line));
+                    items
+                } else {
+                    items.into_iter().chain(counts).collect()
+                }
+            }
             // A spread (`&defaults...`) has no value: it stands in the list of pairs as it is.
             (Some(values), _) => {
                 let pairs = items

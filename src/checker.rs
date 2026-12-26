@@ -288,6 +288,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         kept: kept::kept_params(program),
         next_lambda_once: false,
         given_types: None,
+        given_owner: Vec::new(),
         given_all: Vec::new(),
         last_fills: Vec::new(),
         last_lambda_used: Vec::new(),
@@ -384,6 +385,8 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     checker.type_import_names(&program.aliases);
     checker.class_parents();
     checker.free_constructors(program);
+    // Those constructors have their arguments now, and each argument is stored in its field.
+    checker.kept.extend(kept::kept_params(program));
     checker.const_defs = Checker::const_defs_from(program);
     checker.conversion_names(program);
     checker.const_import_names(&program.aliases);
@@ -604,6 +607,8 @@ struct Checker {
     next_lambda_once: bool,
     /// The types written on the call that is checked next: `make<i32>()`.
     given_types: Option<Vec<Ty>>,
+    /// The types written on the class in front of the call that is checked next, `Dice<6>.most()`: its type arguments and what they are.
+    given_owner: Vec<(usize, Ty)>,
     /// The same for the writer, when the call is checked: one place for each type argument of the function.
     given_all: Vec<Option<Ty>>,
     /// What the last `instantiate` made for the type arguments of the function, in their order.
@@ -1818,7 +1823,9 @@ impl Checker {
         // With `&self` or `&mut self` the result comes from `self`, also when other arguments hold borrows (spec 13).
         let borrowed_self = function.params.first().is_some_and(|param| param.name == "self")
             && params.first().is_some_and(|ty| matches!(self.types.parts(*ty), Some((Head::Ref | Head::RefMut, _))) || self.owned_text(*ty).is_some());
-        if self.has_borrow(ret) && function.from.is_empty() && !self_with_lifetimes && !native_self && !borrowed_self && params.iter().map(|param| self.borrow_count(*param)).sum::<usize>() != 1 {
+        // `fn Names() => default` fills the class with empty values, so there is nothing that it could borrow from.
+        let starts_empty = function.default_body && params.iter().all(|param| self.borrow_count(*param) == 0);
+        if self.has_borrow(ret) && function.from.is_empty() && !starts_empty && !self_with_lifetimes && !native_self && !borrowed_self && params.iter().map(|param| self.borrow_count(*param)).sum::<usize>() != 1 {
             let mut message = "it is not clear which argument this result borrows from: write it, as in `-> &str from a | b`".to_string();
             if function.params.iter().any(|param| param.name.starts_with(PATTERN_ARG)) {
                 message.push_str("; an argument needs a name for that, so open it in the body");
@@ -4067,6 +4074,16 @@ impl Checker {
                 arg.value = Expr::typed(ExprKind::Unary(UnOp::Borrow, Box::new(value)), line, param);
                 found = param;
             }
+            // `len("abc")` for a `&T`: the literal is a `&str` already, so `T` is a `str` and nothing is written in front.
+            if let (Some((Head::Ref, inner)), ExprKind::Str(_) | ExprKind::AsciiStr(_)) = (self.types.parts(param), &arg.value.kind) {
+                if self.types.is_unbound_any(inner[0]) && matches!(self.kind(found), K::Str | K::Ascii) {
+                    self.unify(inner[0], found, arg.value.line, "this argument")?;
+                    let line = arg.value.line;
+                    let value = std::mem::replace(&mut arg.value, Expr::new(ExprKind::None, line));
+                    arg.value = Expr::typed(ExprKind::Unary(UnOp::Borrow, Box::new(value)), line, param);
+                    found = param;
+                }
+            }
             // `&T` of a generic function filled with text: `T` is a `str` (or an `ascii`), and the argument is a borrow of one.
             if let (Some((Head::Ref, inner)), Some((owned_kind, owned_ty))) = (self.types.parts(param), self.owned_text(found)) {
                 if self.types.is_unbound_any(inner[0]) {
@@ -5038,6 +5055,7 @@ impl Checker {
         let line = expr.line;
         // `make<i32>()`: the written types are for this call, not for a call inside it.
         let given_types = self.given_types.take();
+        let given_owner = std::mem::take(&mut self.given_owner);
         let place_ok = std::mem::take(&mut self.place_ok);
         // A function that says `-> impl Iterator<T>` may hand out a lazy list (the `iter.&mut` of your own class).
         let iter_ok = std::mem::take(&mut self.iter_ok) || expect.is_some_and(|ty| match self.types.parts(ty) {
@@ -5586,6 +5604,7 @@ impl Checker {
                         }
                     }
                     let (left_ty, right_ty) = (self.value_of(left_ty), self.value_of(right_ty));
+                    let (left_ty, right_ty) = self.compared_values(left, left_ty, right, right_ty);
                     return self.binary(op, left_ty, right_ty, right, line);
                 }
                 let (left_ty, right_ty) = if matches!(left.kind, ExprKind::Char(_)) {
@@ -5963,6 +5982,15 @@ impl Checker {
                     self.given_kinds(&sig, &found, line)?;
                     given_all = sig.generics.iter().map(|id| sig.asks.iter().position(|ask| ask == id).and_then(|at| found[at])).collect();
                     self.given_types = Some(types);
+                }
+                if !given_owner.is_empty() {
+                    if given_all.is_empty() {
+                        given_all = vec![None; sig.generics.len()];
+                    }
+                    for (slot, id) in given_all.iter_mut().zip(&sig.generics) {
+                        *slot = slot.or_else(|| given_owner.iter().find(|(param, _)| param == id).map(|(_, ty)| *ty));
+                    }
+                    self.given_owner = given_owner;
                 }
                 let sig = self.instantiate(sig, line);
                 *fills = std::mem::take(&mut self.last_fills);
@@ -6548,6 +6576,30 @@ impl Checker {
                     return Ok(found);
                 }
                 let ty = self.resolve_type(written)?;
+                // `Dice<6>.most()` and `Dice<6>.NAME`: the types are those of the class, and the result has a type of its own.
+                let owner = match self.types.parts(ty) {
+                    Some((Head::Struct(id), args)) => Some((self.types.structs[id].name.clone(), self.types.structs[id].params.iter().copied().zip(args).collect::<Vec<_>>())),
+                    Some((Head::Union(id), args)) => Some((self.types.unions[id].name.clone(), self.types.unions[id].params.iter().copied().zip(args).collect::<Vec<_>>())),
+                    _ => None,
+                };
+                if let Some((owner, args)) = owner {
+                    let of_owner = match &inner.kind {
+                        ExprKind::Call { name, .. } | ExprKind::Name(name) => {
+                            let short = owner.rsplit('.').next().unwrap_or(&owner);
+                            name.strip_prefix("glob.").and_then(|name| name.strip_prefix(owner.as_str())).and_then(|rest| rest.strip_prefix('.')).is_some_and(|rest| rest != short)
+                        }
+                        ExprKind::Method { .. } | ExprKind::Dot(..) => true,
+                        _ => false,
+                    };
+                    if of_owner {
+                        self.given_owner = args;
+                        let outer = std::mem::take(&mut self.given_all);
+                        let found = self.expr(inner, expect);
+                        self.given_owner.clear();
+                        *given = std::mem::replace(&mut self.given_all, outer);
+                        return found;
+                    }
+                }
                 let found = self.expr(inner, Some(ty))?;
                 self.unify(ty, found, line, "the call")?;
                 Ok(ty)
@@ -7519,6 +7571,50 @@ impl Checker {
             Some((Head::Ref | Head::RefMut, parts)) if matches!(self.types.parts(parts[0]), Some((Head::Param(_), _))) && self.types.copyable(parts[0]) => parts[0],
             _ => ty,
         }
+    }
+
+    /// `&P == P` compares the two values, on either side: a borrow is opened where the other side has fewer of them, and an `&mut`
+    /// always. The types that are left are compared as before.
+    fn compared_values(&mut self, left: &mut Expr, mut left_ty: Ty, right: &mut Expr, mut right_ty: Ty) -> (Ty, Ty) {
+        // `boxed == Box(Point(1, 2))`: a `Box` that was open already on one side is opened on the other side too.
+        let boxed = |this: &Self, ty: Ty| match this.types.parts(this.peel(ty).0) {
+            Some((Head::Box, parts)) => Some(parts[0]),
+            _ => None,
+        };
+        let (first, second) = (left_ty, right_ty);
+        let sides = [(&mut *left, &mut left_ty, second), (&mut *right, &mut right_ty, first)];
+        for (side, ty, other) in sides {
+            if let (Some(inside), None) = (boxed(self, *ty), boxed(self, other)) {
+                if !self.types.is_unbound_any(other) {
+                    let line = side.line;
+                    let inner = std::mem::replace(side, Expr::new(ExprKind::None, line));
+                    *side = Expr::typed(ExprKind::Unbox(Box::new(inner)), line, inside);
+                    *ty = inside;
+                }
+            }
+        }
+        let depth = |this: &Self, mut ty: Ty| {
+            let (mut depth, mut changes) = (0, false);
+            while let Some((head @ (Head::Ref | Head::RefMut), parts)) = this.types.parts(ty) {
+                (depth, changes, ty) = (depth + 1, changes || head == Head::RefMut, parts[0]);
+            }
+            (depth, changes, this.types.is_unbound_any(ty))
+        };
+        let ((a, a_changes, a_open), (b, b_changes, b_open)) = (depth(self, left_ty), depth(self, right_ty));
+        // A type that is not known yet takes the type of the other side.
+        if a_open && a == 0 || b_open && b == 0 || a == b && !a_changes && !b_changes {
+            return (left_ty, right_ty);
+        }
+        let opened = |this: &mut Self, side: &mut Expr, mut ty: Ty| {
+            while let Some((Head::Ref | Head::RefMut, parts)) = this.types.parts(ty) {
+                ty = parts[0];
+                let line = side.line;
+                let inner = std::mem::replace(side, Expr::new(ExprKind::None, line));
+                *side = Expr::typed(ExprKind::Unary(UnOp::Deref, Box::new(inner)), line, ty);
+            }
+            ty
+        };
+        (opened(self, left, left_ty), opened(self, right, right_ty))
     }
 
     /// A key to look something up with. An `&str` works for a `str` key.

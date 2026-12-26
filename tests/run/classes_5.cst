@@ -654,6 +654,77 @@ cat family_that_holds_a_borrow {
     }
 }
 
+// case: types_on_a_class_name
+// `Dice<6>.NAME` and `Dice<6>.most()`: the type arguments, then a constant or a function of the class.
+cat types_on_a_class_name {
+    class Dice<const n: usize> {
+        pub const NAME: str = "die";
+        pub fn Dice() => default;
+        pub fn most() -> usize => n;
+        pub fn sides(&self) -> usize => n;
+    }
+    class Crate<T impl Default> {
+        x: T;
+        pub const SIZE: i32 = 4;
+        pub fn empty() -> T => T.default();
+        pub fn pair<U>(u: U) -> (T, U) => (T.default(), u);
+        pub fn of(x: T) -> Crate<T> => Crate(x);
+    }
+    Dice<6> syn D6;
+    pub fn run() {
+        print(Dice<6>.NAME, Dice<6>.most(), Dice<20>.most(), Dice<8>().sides());
+        print(Crate<i32>.SIZE + 1, Crate<i32>.empty(), Crate<Vec<i32>>.empty().len());
+        print(D6.NAME, D6.most(), D6().sides());
+        print(Crate<i32>.pair("a").1, Crate<f64>.of(2.5).x);
+        var (a, b, c) = (1, 2, 3);
+        print(a < b && c > b);
+    }
+}
+
+// case: default_constructors_and_borrows
+// `=> default` with a lambda in a field keeps it, with the argument written or not. A constructor without arguments starts an empty list of borrows.
+cat default_constructors_and_borrows {
+    class Timer {
+        on_end: fn(i32);
+        left: i32 = 3;
+        pub fn Timer => default;
+        pub fn go(&self) { (self.on_end)(.left); }
+    }
+    fn make(action: fn(i32)) -> Timer => Timer(action);
+    class Names {
+        w: Vec<&str>;
+        n: i32 = 2;
+        pub fn Names() => default;
+        pub fn add(&mut self, w: &str from .w) { .w.push(w); }
+    }
+    pub fn run!() {
+        var more = 10;
+        Timer(fn(x; more) => print(x + more)).go();
+        make(fn(x) => print(x)).go();
+        var a = "x";
+        mut n = Names();
+        n.add(&a);
+        n.add("yy");
+        print(n.w.len(), n.w[1], n.n);
+    }
+}
+
+// case: filled_with_several_sizes
+// `fn [;]` that takes `sizes: [usize; const n]` gets every size of `Cube[7; 2; 3; 4]` in one array.
+cat filled_with_several_sizes {
+    class Cube {
+        cells: Vec<i32>;
+        sizes: usize;
+        pub fn [;](value: i32, sizes: [usize; const n]) -> Cube => Cube { cells: Vec[value; sizes.product()], sizes: n };
+    }
+    pub fn run!() {
+        var c = Cube[7; 2; 3; 4];
+        print(c.cells.len(), c.sizes, c.cells[23]);
+        var d = Cube[1; 5];
+        print(d.cells.len(), d.sizes);
+    }
+}
+
 fn main!() {
     used_in_place!();
     class_without_fields();
@@ -686,4 +757,7 @@ fn main!() {
     any_of_type_arguments.calls.run();
     a_parent_by_every_name_case();
     family_that_holds_a_borrow.run();
+    types_on_a_class_name.run();
+    default_constructors_and_borrows.run!();
+    filled_with_several_sizes.run!();
 }

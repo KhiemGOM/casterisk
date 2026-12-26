@@ -1906,7 +1906,7 @@ impl Writer<'_> {
                 }
             }
         }
-        const SIMPLE: [Prim; 14] = [Prim::I8, Prim::I16, Prim::I32, Prim::I64, Prim::Isize, Prim::U8, Prim::U16, Prim::U32, Prim::U64, Prim::Usize, Prim::F32, Prim::F64, Prim::Bool, Prim::Char];
+        const SIMPLE: [Prim; 18] = [Prim::Str, Prim::RefStr, Prim::Ascii, Prim::RefAscii, Prim::I8, Prim::I16, Prim::I32, Prim::I64, Prim::Isize, Prim::U8, Prim::U16, Prim::U32, Prim::U64, Prim::Usize, Prim::F32, Prim::F64, Prim::Bool, Prim::Char];
         for target in &self.types.conv_targets {
             let Ty::Prim(to) = self.types.resolved(*target) else { continue };
             for from in SIMPLE {
@@ -1917,11 +1917,14 @@ impl Writer<'_> {
                 if crate::types::number_cast(from, to) {
                     let body = match (from, from.is_int() && to.is_int()) {
                         (_, true) => format!("<{b}>::try_from(*self).ok()"),
+                        (Prim::Str | Prim::RefStr, _) => format!("cparse::<{b}>(self).ok()"),
+                        (Prim::Ascii, _) => format!("cparse::<{b}>(self.r().s()).ok()"),
+                        (Prim::RefAscii, _) => format!("cparse::<{b}>(self.s()).ok()"),
                         (Prim::Char, _) => format!("<{b}>::try_from(*self as u32).ok()"),
                         _ if from == to => "Some(*self)".to_string(),
                         _ => format!("Some(*self as {b})"),
                     };
-                    put(&mut text, "CCast", a, b, body);
+                    put(&mut text, "CCast", if from == Prim::RefAscii { "CARef<'_>" } else { a }, b, body);
                 }
             }
         }
@@ -2153,6 +2156,14 @@ impl Writer<'_> {
             generics = match generics.strip_prefix('<') {
                 Some(rest) => format!("<'r, {rest}"),
                 None => "<'r>".to_string(),
+            };
+        }
+        // `fn Names() => default` of a class that holds borrows: they come from nowhere yet, so the caller chooses how long they live.
+        if function.from.is_empty() && ret.contains("'_") && !params.iter().any(|param| param.contains('&') || param.contains("'_")) {
+            ret = ret.replace("'_", "'n");
+            generics = match generics.strip_prefix('<') {
+                Some(rest) => format!("<'n, {rest}"),
+                None => "<'n>".to_string(),
             };
         }
         // A written `fn clone` gives a value that holds the same borrows as `self`, not one that borrows from `self`: Rust's

@@ -80,10 +80,11 @@ pub fn number_as(from: Prim, to: Prim) -> bool {
     number(from) && number(to) || matches!(from, Prim::Bool | Prim::Char) && to.is_int()
 }
 
-/// Does `cast<T>(x)` work from this simple type to that one, for the `Cast<T>` bound? As `number_as`, but a decimal to a whole
-/// number is left out (it is not built as a bound yet).
+/// Does `cast<T>(x)` work from this simple type to that one, for the `Cast<T>` bound? As `number_as`, and a text to a
+/// number, but a decimal to a whole number is left out (it is not built as a bound yet).
 pub fn number_cast(from: Prim, to: Prim) -> bool {
-    number_as(from, to) && !(from.is_float() && to.is_int())
+    let text = matches!(from, Prim::Str | Prim::RefStr | Prim::Ascii | Prim::RefAscii);
+    number_as(from, to) && !(from.is_float() && to.is_int()) || text && (to.is_int() || to.is_float())
 }
 
 /// A conversion that a class wrote, for the Rust `impl` of `CAs` or `CCast`. `kind`: 0 is `fn as<T>(&self)`, 1 is

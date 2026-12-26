@@ -462,4 +462,23 @@ fn loops7() {
     print(s.find.binary(3));    //~ no-method
 }
 
+// case: no_such_method_on_a_borrowed_number
+fn foo8(r: &i32) {
+    r.foo();    //~ no-method
+    4.foo();    //~ no-method
+}
+
+// case: index_without_a_way_to_write
+class Tens8 { pub fn Tens8() => default; pub fn get(&self, i: i32) -> Option<i32> => i.mul(10); }
+fn tens8!() {
+    mut t = Tens8();
+    t[1] = 4;    //~ no-method
+}
+
+// case: trait_method_without_a_type
+trait Told8 { fn n(&self) -> i32; fn told(&self) => print(.n()); }    //~ not-supported
+
+// case: no_obvious_index
+class Row8 { v: Vec<i32>; pub fn []! => default; }    //~ no-default
+
 fn main() { }

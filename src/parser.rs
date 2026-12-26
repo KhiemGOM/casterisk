@@ -3055,24 +3055,25 @@ impl Parser {
                         }
                     }
                     let closed = ok && self.accept(">");
-                    let method_call = closed
-                        && matches!(expr.kind, ExprKind::Name(_))
-                        && self.at(".")
-                        && matches!(self.peek_kind(1), TokenKind::Name(_))
-                        && matches!(self.peek_kind(2), TokenKind::Symbol(symbol) if *symbol == "(");
+                    // A type before the dot: its last name starts with a capital.
+                    let on_type = closed && capital(name.rsplit('.').next().unwrap_or_default()) && self.at(".") && matches!(self.peek_kind(1), TokenKind::Name(_));
                     if closed && (self.at("(") || self.at("#")) {
                         typed = Some(TypeName { name, borrowed: false, mutable: false, args, size: None, line });
-                    } else if method_call {
-                        // `Queue<Step>.by(f)`: the type arguments, then a function of the class called with a dot.
-                        // The written type is the type the call must have, as for `Stack<str>(3)`.
-                        self.advance();
-                        let method_line = self.current().line;
-                        let TokenKind::Name(method) = self.advance().kind.clone() else { unreachable!("checked above") };
-                        let callee = Expr::new(ExprKind::Dot(Box::new(Expr::new(ExprKind::Name(name.clone()), line)), method), method_line);
-                        let call = self.call(callee)?;
-                        let call_line = call.line;
+                    } else if on_type {
+                        // `Queue<Step>.by(f)` and `Dice<6>.NAME`: the type arguments, then a function or a constant of the class.
+                        let mut found = expr.clone();
+                        while self.at(".") && matches!(self.peek_kind(1), TokenKind::Name(_)) {
+                            self.advance();
+                            let part_line = self.current().line;
+                            let TokenKind::Name(part) = self.advance().kind.clone() else { unreachable!("checked above") };
+                            found = Expr::new(ExprKind::Dot(Box::new(found), part), part_line);
+                        }
+                        if self.at("(") {
+                            found = self.call(found)?;
+                        }
+                        let found_line = found.line;
                         let written = TypeName { name, borrowed: false, mutable: false, args, size: None, line };
-                        expr = Expr::new(ExprKind::Typed(Box::new(call), written, Vec::new()), call_line);
+                        expr = Expr::new(ExprKind::Typed(Box::new(found), written, Vec::new()), found_line);
                         continue;
                     } else {
                         self.position = saved;
