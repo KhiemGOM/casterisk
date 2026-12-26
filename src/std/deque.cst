@@ -89,11 +89,14 @@ class Deque<T> impl Default {
         self.front.clear();
         self.back.clear();
     }
+    const fn outside!(&self, i: usize) { panic!(f"index out of bounds: the len is {.len()} but the index is {i}"); }
     // `d[i]`: the position must be there, or it panics.
     pub const fn []!(&self, i: usize) -> &T {
+        if i >= .len() { .outside!(i); }
         return .get(i).unwrap!();
     }
     pub const fn []!(&mut self, i: usize) -> &mut T {
+        if i >= .len() { .outside!(i); }
         return .place(i).unwrap!();
     }
     // The item at a position, to change.

@@ -85,6 +85,7 @@ const BODIES: &[(&str, &str)] = &[
     ("BTree.first", "{ v_self.first() }"),
     ("BTree.get_mut", "{ v_self.get_mut(v_key) }"),
     ("BTree.spot", "{ v_self.spot(v_key) }"),
+    ("BTree.in_spot", "{ v_self.in_spot(v_spot) }"),
     ("BTree.at_spot", "{ v_self.at_spot(v_spot) }"),
     ("BTree.add", "{ v_self.add(v_key, v_value) }"),
     ("BTree.remove", "{ v_self.remove(v_key).map(|pair| pair.1) }"),

@@ -102,7 +102,7 @@ f64 impl Neg { fn -(&self) -> f64 => -self; }
 // `/` of whole numbers can panic, so they have `Div!`. Decimals have `Div` without the mark.
 // Each of the two comes from the other, so a type writes one. A `/!` alone gives no `div`: that one never panics.
 trait Div {
-    fn /!(&self, other: &Self) -> Self => .div(other).unwrap!();
+    fn /!(&self, other: &Self) -> Self => .div(other).unwrap!("this division has no answer: it is by zero, or the answer does not fit");
     fn div(&self, other: &Self) -> Option<Self> => Some(self / other);
 }
 i8 impl Div! { fn /!(&self, other: &i8) -> i8 => self / other; fn div(&self, other: &i8) -> Option<i8> => self.div(other); }
@@ -120,7 +120,7 @@ f64 impl Div { fn /(&self, other: &f64) -> f64 => self / other; }
 
 // `%` of whole numbers can panic, so they have `Rem!`. Decimals have `Rem` without the mark.
 trait Rem {
-    fn %!(&self, other: &Self) -> Self => .rem(other).unwrap!();
+    fn %!(&self, other: &Self) -> Self => .rem(other).unwrap!("this division has no answer: it is by zero, or the answer does not fit");
     fn rem(&self, other: &Self) -> Option<Self> => Some(self % other);
 }
 i8 impl Rem! { fn %!(&self, other: &i8) -> i8 => self % other; fn rem(&self, other: &i8) -> Option<i8> => self.rem(other); }

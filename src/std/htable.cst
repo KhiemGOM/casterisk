@@ -51,6 +51,9 @@ class HTable<K impl Key, V> {
         return None;
     }
     // The value in slot `i`, which is full.
+    pub const fn in_slot(&self, i: usize) -> &V {
+        trust { return &self.items[i].get.&().unwrap!().1; }
+    }
     pub const fn at_slot(&mut self, i: usize) -> &mut V {
         trust { return &mut self.items[i].get.&mut().unwrap!().1; }
     }
@@ -101,12 +104,16 @@ class HTable<K impl Key, V> {
     }
     // Gives the key and the value back when the key was there.
     pub const fn remove_pair(&mut self, k: &K) -> Option<(K, V)> {
-        var cap = self.items.len();
-        mut i = .slot_of(k);
+        var i = .slot_of(k);
         if !.full(i) { return None; }
-        mut out: Option<(K, V)> = None;
+        return Some(.take_slot(i));
+    }
+    // Takes out the pair in slot `slot`, which is full.
+    pub const fn take_slot(&mut self, slot: usize) -> (K, V) {
+        var cap = self.items.len();
+        mut i = slot;
         trust {
-            if var Some(old) = self.items[i].take() { out = Some(old); }
+            var out = self.items[i].take().unwrap!();
             self.live -= 1;
             mut j = i;
             while true {
@@ -121,8 +128,8 @@ class HTable<K impl Key, V> {
                     i = j;
                 }
             }
+            return out;
         }
-        return out;
     }
     pub const fn clear(&mut self) {
         self.items = Vec[None; 8];
@@ -328,7 +335,7 @@ class Map<K impl Key, V> impl Has<K>, Default {
     }
     // `map[key]`: the key must be there, or it panics.
     pub const fn []!(&self, k: &K) -> &V {
-        return self.table.get(k).unwrap!();
+        return self.table.get(k).unwrap!("the key is not in the map; `get` gives an `Option`");
     }
     pub const fn []!(&mut self, k: &K) -> &mut V {
         return self.table.get_mut(k).unwrap!("the key is not in the map; `insert` adds a new one");
@@ -361,7 +368,7 @@ class Map<K impl Key, V> impl Has<K>, Default {
     // The value of the key, or the place where it goes.
     pub const fn entry(&mut self, k: K) -> Entry<K, V> {
         var i = self.table.slot_of(&k);
-        if self.table.full(i) { return Found(self.table.at_slot(i)); }
+        if self.table.full(i) { return Found(MapItem { table: &mut self.table, key: k, slot: i }); }
         return Missing(MapPlace { table: &mut self.table, key: k, slot: i });
     }
     cat fn remove {
@@ -474,6 +481,25 @@ $Iter<T> {
     pub const native fn group.by_key<K>(self, f: mut fn(&T) -> K) -> Map<$Own<K>, Vec<$Own<T>>>;
 }
 
+// The place of a key that is there. The key was looked up once; `key` is the one that `entry` got.
+pub class MapItem<K impl Key, V> {
+    table: &mut HTable<K, V>;
+    pub key: K;
+    slot: usize;
+    cat fn get {
+        pub const fn get(&self) -> &V { return self.table.in_slot(self.slot); }
+        pub const fn &mut(&mut self) -> &mut V => self.table.at_slot(self.slot);
+    }
+    // The `&mut` that lives as long as the map is lent, also after this place is gone. For `or_insert` and its family.
+    pub const fn $lent(self) -> &mut V => self.table.at_slot(self.slot);
+    // Puts `v` in and gives the old value back.
+    pub const fn insert(&mut self, v: V) -> V => replace(self.table.at_slot(self.slot), v);
+    cat fn remove {
+        pub const fn remove(self) -> V => self.table.take_slot(self.slot).1;
+        // Gives the key that was in the map back too.
+        pub const fn entry(self) -> (K, V) => self.table.take_slot(self.slot);
+    }
+}
 // The place of a key that is missing. It holds the slot that was found.
 pub class MapPlace<K impl Key, V> {
     table: &mut HTable<K, V>;
@@ -481,20 +507,20 @@ pub class MapPlace<K impl Key, V> {
     slot: usize;
     pub const fn insert(self, v: V) -> &mut V => self.table.fill(self.slot, self.key, v);
 }
-// What `map.entry(key)` gives: the value that is there, or the place where it goes. The key was looked up once.
-pub union Entry<K impl Key, V> { Found(&mut V), Missing(MapPlace<K, V>) }
+// What `map.entry(key)` gives: the place of the item that is there, or the place where it goes. The key was looked up once.
+pub union Entry<K impl Key, V> { Found(MapItem<K, V>), Missing(MapPlace<K, V>) }
 
 Entry<K impl Key, V> {
-    pub const fn or_insert(self, v: V) -> &mut V from self => match self { var Found(x) => x, var Missing(place) => place.insert(v) };
-    pub const fn or_insert_with(self, f: fn() -> V) -> &mut V from self => match self { var Found(x) => x, var Missing(place) => place.insert(f()) };
+    pub const fn or_insert(self, v: V) -> &mut V from self => match self { var Found(place) => place.$lent(), var Missing(place) => place.insert(v) };
+    pub const fn or_insert_with(self, f: fn() -> V) -> &mut V from self => match self { var Found(place) => place.$lent(), var Missing(place) => place.insert(f()) };
     // Changes the value when the key is there.
     pub const fn and_modify(self, f: fn(&mut V)) -> Self from self {
         match self {
-            var Found(x) => { f(x); return Found(x); },
+            mut Found(place) => { f(place.get.&mut()); return Found(place); },
             var Missing(place) => { return Missing(place); },
         }
     }
 }
 Entry<K impl Key, V impl Default> {
-    pub const fn or_default(self) -> &mut V from self => match self { var Found(x) => x, var Missing(place) => place.insert(V.default()) };
+    pub const fn or_default(self) -> &mut V from self => match self { var Found(place) => place.$lent(), var Missing(place) => place.insert(V.default()) };
 }

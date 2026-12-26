@@ -25,7 +25,7 @@ exit 101
 second
 exit 101
 //==== panic_in_std_text_is_at_the_call
-1_errors_and_order.cst:31: panic: there is no value, it is None
+1_errors_and_order.cst:31: panic: the key is not in the map; `get` gives an `Option`
 exit 101
 //==== unused_result
 1_errors_and_order.cst:39: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
@@ -60,4 +60,16 @@ exit 101
 exit 101
 //==== a_letter_that_is_not_there
 1_errors_and_order.cst:77: panic: index out of bounds: the len is 3 but the index is 9
+exit 101
+//==== read_a_missing_key_in_order
+1_errors_and_order.cst:79: panic: the key is not in the map; `get` gives an `Option`
+exit 101
+//==== read_outside_a_deque
+1_errors_and_order.cst:81: panic: index out of bounds: the len is 2 but the index is 5
+exit 101
+//==== write_outside_a_deque
+1_errors_and_order.cst:83: panic: index out of bounds: the len is 2 but the index is 2
+exit 101
+//==== divide_by_a_zero_fraction
+1_errors_and_order.cst:85: panic: this division has no answer: it is by zero, or the answer does not fit
 exit 101

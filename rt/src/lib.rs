@@ -317,6 +317,10 @@ impl<K, V> Tree<K, V> {
         self.find(k)
     }
     /// The value at a spot that `spot` gave.
+    pub fn in_spot(&self, spot: (u32, usize)) -> &V {
+        self.at(spot).1
+    }
+    /// The value at a spot that `spot` gave, to change.
     pub fn at_spot(&mut self, (n, i): (u32, usize)) -> &mut V {
         &mut self.nodes[n as usize].vals[i]
     }

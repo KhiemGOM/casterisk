@@ -418,12 +418,12 @@ fn map_at_panics!() {
 }
 
 // case: entry_union
-// `entry(key)` alone is `Found(value)` or `Missing(place)`, for a `Map` and a `SortedMap` (section 9). A place that is not used
+// `entry(key)` alone is `Found(place)` or `Missing(place)`, for a `Map` and a `SortedMap` (section 9). A place that is not used
 // adds nothing, and the map can be used again after the `match`.
 pub cat entry_union {
     fn count(m: &mut Map<str, i32>, word: str) {
         match m.entry(word) {
-            var Found(n) => *n += 1,
+            mut Found(place) => *place.get.&mut() += 1,
             var Missing(place) => { place.insert(1); },
         }
     }
@@ -448,7 +448,7 @@ pub cat entry_union {
 pub cat entry_union_sorted {
     fn count(m: &mut SortedMap<str, i32>, word: str) {
         match m.entry(word) {
-            var Found(n) => *n += 1,
+            mut Found(place) => *place.get.&mut() += 1,
             var Missing(place) => { place.insert(1); },
         }
     }
@@ -477,11 +477,73 @@ fn entry_union_grows!() {
     mut s: SortedMap<i32, i32> = SortedMap();
     for i in 0..500 {
         var k = i * 7 % 251;
-        match m.entry(k) { var Found(x) => *x += 1, var Missing(p) => { *p.insert(0) += 1; } }
-        match s.entry(k) { var Found(x) => *x += 1, var Missing(p) => { *p.insert(0) += 1; } }
+        match m.entry(k) { mut Found(x) => *x.get.&mut() += 1, var Missing(p) => { *p.insert(0) += 1; } }
+        match s.entry(k) { mut Found(x) => *x.get.&mut() += 1, var Missing(p) => { *p.insert(0) += 1; } }
     }
     for k in 0..251 { assert!(m[k] == s[k]); }
     print(m.len(), s.len(), m.values().sum(), s.values().sum());
+}
+
+// case: entry_found_place
+// The place of a key that is there: read, change, replace and remove, as in Rust. The key is still at hand.
+pub cat entry_found_place {
+    // Counts down, and drops the word at zero.
+    fn down(m: &mut Map<str, i32>, word: str) -> bool {
+        match m.entry(word) {
+            mut Found(place) => {
+                *place.get.&mut() -= 1;
+                if *place.get() == 0 { print("last", &place.key); place.remove(); }
+                true
+            },
+            Missing(_) => false,
+        }
+    }
+    pub fn run!() {
+        mut m: Map<str, i32> = Map["a": 2, "b": 1];
+        print(down(&mut m, "a"), down(&mut m, "b"), down(&mut m, "b"));
+        print(m["a"], m.has?("b"), m.len());
+        m.entry("a").or_insert(0) += 10; m.entry("c").or_insert(0) += 3;
+        print(m["a"], m["c"]);
+        if var Found(mut place) = m.entry("a") { print(place.insert(50), *place.get()); }
+        if var Found(place) = m.entry("c") { print(place.remove.entry()); }
+        print(m["a"], m.len());
+    }
+}
+pub cat entry_found_place_sorted {
+    // Counts down, and drops the word at zero.
+    fn down(m: &mut SortedMap<str, i32>, word: str) -> bool {
+        match m.entry(word) {
+            mut Found(place) => {
+                *place.get.&mut() -= 1;
+                if *place.get() == 0 { print("last", &place.key); place.remove(); }
+                true
+            },
+            Missing(_) => false,
+        }
+    }
+    pub fn run!() {
+        mut m: SortedMap<str, i32> = SortedMap["a": 2, "b": 1];
+        print(down(&mut m, "a"), down(&mut m, "b"), down(&mut m, "b"));
+        print(m["a"], m.has?("b"), m.len());
+        m.entry("a").or_insert(0) += 10; m.entry("c").or_insert(0) += 3;
+        print(m["a"], m["c"]);
+        if var Found(mut place) = m.entry("a") { print(place.insert(50), *place.get()); }
+        if var Found(place) = m.entry("c") { print(place.remove.entry()); }
+        print(m["a"], m.len());
+    }
+}
+
+// Every second key goes out through its place. The others must still be found.
+fn entry_removes_many!() {
+    mut m: Map<i32, i32> = Map();
+    mut s: SortedMap<i32, i32> = SortedMap();
+    for i in 0..500 { m.insert(i, i * 2); s.insert(i, i * 2); }
+    for i in 0..250 {
+        if var Found(p) = m.entry(i * 2) { assert!(p.remove() == i * 4); }
+        if var Found(p) = s.entry(i * 2) { assert!(p.remove() == i * 4); }
+    }
+    for i in 0..500 { assert!(m.has?(&i) == (i % 2 == 1) && s.has?(&i) == (i % 2 == 1)); }
+    print(m.len(), s.len());
 }
 
 fn main!() {
@@ -503,4 +565,7 @@ fn main!() {
     entry_union.run!();
     entry_union_sorted.run!();
     entry_union_grows!();
+    entry_found_place.run!();
+    entry_found_place_sorted.run!();
+    entry_removes_many!();
 }

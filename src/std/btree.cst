@@ -29,6 +29,7 @@ native class BTree<K, V> {
     pub const fn drop_keys_where(&mut self, f: fn(&K) -> bool);
     // Where a key sits, the value there, and a new pair for a key that is missing.
     pub const fn spot(&self, key: &K) -> Option<(u32, usize)>;
+    pub const fn in_spot(&self, spot: (u32, usize)) -> &V;
     pub const fn at_spot(&mut self, spot: (u32, usize)) -> &mut V;
     pub const fn add(&mut self, key: K, value: V) -> &mut V;
     pub const fn less(&self, a: &K, b: &K) -> bool;

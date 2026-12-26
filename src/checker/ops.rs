@@ -1268,7 +1268,8 @@ impl Checker {
     fn divide_by_inverse(&self, class: Option<String>, left: Expr, right: Expr, line: usize) -> ExprKind {
         let guarded = matches!(&right.kind, ExprKind::Name(name) if self.lookup(name).is_some_and(|local| self.nonzero.iter().any(|(id, _)| *id == local.id)));
         let inverse = Expr::new(ExprKind::Method { target: Box::new(right), path: vec!["inverse".to_string()], marked: false, args: Vec::new(), opens: false }, line);
-        let mut unwrap = Expr::new(ExprKind::Method { target: Box::new(inverse), path: vec!["unwrap".to_string()], marked: true, args: Vec::new(), opens: false }, line);
+        let why = Expr::new(ExprKind::Str("this division has no answer: it is by zero, or the answer does not fit".to_string()), line);
+        let mut unwrap = Expr::new(ExprKind::Method { target: Box::new(inverse), path: vec!["unwrap".to_string()], marked: true, args: vec![Arg { name: None, value: why }], opens: false }, line);
         if guarded {
             unwrap = Expr::new(ExprKind::Trust(Block { stmts: Vec::new(), tail: Some(Box::new(unwrap)), line }), line);
         }
