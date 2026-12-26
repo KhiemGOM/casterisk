@@ -424,6 +424,9 @@ const BODIES: &[(&str, &str)] = &[
     ("Option.or_insert_with", "v_place.get_or_insert_with(v_f)"),
     ("Option.get.&mut", "v_place.as_mut()"),
     ("Result.get.&mut", "v_place.as_mut()"),
+    ("Hasher.Hasher", "{ CHasher::Own(std::collections::hash_map::DefaultHasher::new()) }"),
+    ("Hasher.add", "{ std::hash::Hash::hash(v_value, v_self) }"),
+    ("Hasher.finish", "{ std::hash::Hasher::finish(v_self) }"),
     ("Shared.Shared", "{ CShared(std::rc::Rc::new(std::cell::RefCell::new(v_value))) }"),
     ("Shared.share", "{ CShared(v_self.0.clone()) }"),
     ("Shared.weak", "{ CWeak(std::rc::Rc::downgrade(&v_self.0)) }"),
@@ -774,6 +777,14 @@ pub fn guard(name: &str) -> Option<(&'static str, &'static str)> {
 const TRAITS: &[(&str, &str)] =
     &[("Copy", "copy"), ("Clone", "clone"), ("Equatable", "eq"), ("Comparable", "ord"), ("Key", "key"), ("Integer", "int"), ("Float", "float"), ("Span", "#Span"), ("Unwrap", "#Unwrap"), ("As", "#As"), ("Cast", "#Cast"), ("Iterator", "iter"), ("$Iter", "iter"), ("Drop", "drop"), ("Send", "send"), ("Sync", "sync"), ("$Atom", "atom"), ("$Read", "read"), ("$Made", "made"), ("$Number", "number")];
 
+/// `(native trait, its method, a method of the first argument that does the same)`: every type with the trait has the method, also when its
+/// `==` and the rest come for free. `x.hash(&mut h)` is `h.add(&x)`.
+const FREE_CALLS: &[(&str, &str, &str)] = &[("Key", "hash", "add")];
+
+pub fn free_call(method: &str) -> Option<(&'static str, &'static str)> {
+    FREE_CALLS.iter().find(|(_, name, _)| *name == method).map(|(of, _, call)| (*of, *call))
+}
+
 /// A trait that only a class header can say: it is no bound of a type argument.
 pub fn header_only(gives: &str) -> bool {
     gives == "drop"
@@ -801,7 +812,7 @@ pub fn trait_gives(name: &str) -> Option<&'static str> {
 
 /// `(C* name of a `native class`, its Rust type in the runtime crate)`.
 const CLASSES: &[(&str, &str)] = &[("BTree", "cstar_rt::Tree"), ("FileOut", "cstar_rt::FileOut"), ("LineReader", "cstar_rt::LineReader"), ("$Child", "std::process::Child"),
-    ("Shared", "CShared"), ("Weak", "CWeak"), ("Reader", "CIn"),
+    ("Shared", "CShared"), ("Weak", "CWeak"), ("Reader", "CIn"), ("Hasher", "CHasher"),
     ("std.thread.Job", "std::thread::JoinHandle"), ("std.thread.ScopedJob", "std::thread::ScopedJoinHandle<'_, t_T>"), ("std.thread.Scope", "&std::thread::Scope<'_, '_>"),
     ("std.thread.Sender", "CSend"), ("std.thread.Receiver", "CReceive"), ("std.thread.Lock", "std::sync::RwLock"), ("std.thread.Atomic", "CAtomic"),
 ];

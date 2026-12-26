@@ -41,3 +41,50 @@ exit 1
 7_labels.cst:74: warning[label-without-effect]: `must_use` is for one function, so it does nothing with a `;`
 7_labels.cst:75: warning[label-without-effect]: `slow` is for a `test fn`, so it does nothing here
 exit 0
+//==== must_use_on_a_function_without_a_result
+7_labels.cst:78: warning[label-without-effect]: `must_use` is for a function with a result, so it does nothing here
+7_labels.cst:80: warning[label-without-effect]: `must_use` is for a function with a result, so it does nothing here
+7_labels.cst:84: warning[unused-result]: nobody looks at the result: yes; use it, or write `name#(...)` to throw it away
+shown
+exit 0
+//==== must_use_through_a_block
+7_labels.cst:89: warning[unused-result]: nobody looks at the result: look; use it, or write `name#(...)` to throw it away
+7_labels.cst:90: warning[unused-result]: nobody looks at the result: look; use it, or write `name#(...)` to throw it away
+7_labels.cst:92: warning[unused-result]: nobody looks at the result: look; use it, or write `name#(...)` to throw it away
+7_labels.cst:93: warning[unused-result]: nobody looks at the result: look; use it, or write `name#(...)` to throw it away
+7_labels.cst:95: warning[unused-result]: nobody looks at the result: look; use it, or write `name#(...)` to throw it away
+1
+exit 0
+//==== deprecated_where_the_type_is_only_named
+7_labels.cst:103: warning[deprecated]: `A` is deprecated: use B
+7_labels.cst:104: warning[deprecated]: `A` is deprecated: use B
+7_labels.cst:105: warning[deprecated]: `A` is deprecated: use B
+7_labels.cst:106: warning[deprecated]: `A` is deprecated: use B
+7_labels.cst:107: warning[deprecated]: `A` is deprecated: use B
+7_labels.cst:109: warning[deprecated]: `A` is deprecated: use B
+7_labels.cst:112: warning[deprecated]: `A` is deprecated: use B
+0
+exit 0
+//==== a_type_with_the_same_name_is_not_deprecated
+7_labels.cst:120: warning[deprecated]: `old.A` is deprecated: use A
+exit 0
+//==== a_label_that_is_not_there
+7_labels.cst:125: error[unknown-name]: there is no label called `slwo`, did you mean `slow`?
+7_labels.cst:127: error[unknown-name]: there is no label called `levl`, did you mean `level`?
+7_labels.cst:129: error[unknown-name]: the `cat` `game` has no `secrt`
+7_labels.cst:131: error[unknown-name]: there is no label called `zebra`; a program declares one with `label name(..);`
+exit 1
+//==== an_empty_text
+7_labels.cst:139: warning[unused-result]: nobody looks at the result; use it, or write `name#(...)` to throw it away
+7_labels.cst:139: warning[deprecated]: `g` is deprecated
+1
+exit 0
+//==== a_last_comma
+7_labels.cst:148: warning[unused-result]: nobody looks at the result: look; use it, or write `name#(...)` to throw it away
+exit 0
+//==== an_else_alone
+7_labels.cst:153: error[syntax]: this `else` has no `if`: it stands right after the `}` of one, with nothing between them
+exit 1
+//==== must_use_through_a_block_with_a_mark
+7_labels.cst:158: warning[unused-result]: nobody looks at the result: look; use it, or write `name!#(...)` to throw it away
+exit 0

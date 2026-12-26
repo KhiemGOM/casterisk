@@ -179,6 +179,33 @@ impl<T: CShow + ?Sized> CShow for Box<T> {
 /// `Shared` and `Weak`: several names for one object, checked while running.
 struct CShared<T: ?Sized>(std::rc::Rc<std::cell::RefCell<T>>);
 struct CWeak<T: ?Sized>(std::rc::Weak<std::cell::RefCell<T>>);
+/// `Hasher`. A written `hash` runs inside the hasher of Rust too, which may be any type. Then the bytes are kept, and handed on.
+#[derive(Clone)]
+enum CHasher { Own(std::collections::hash_map::DefaultHasher), Kept(Vec<u8>) }
+impl std::hash::Hasher for CHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        match self {
+            CHasher::Own(own) => own.write(bytes),
+            CHasher::Kept(kept) => kept.extend_from_slice(bytes),
+        }
+    }
+    fn finish(&self) -> u64 {
+        match self {
+            CHasher::Own(own) => own.finish(),
+            CHasher::Kept(kept) => {
+                let mut own = std::collections::hash_map::DefaultHasher::new();
+                own.write(kept);
+                own.finish()
+            }
+        }
+    }
+}
+/// The `Hash` of Rust for a class with a written `hash`.
+fn chash<H: std::hash::Hasher>(state: &mut H, hash: impl FnOnce(&mut CHasher)) {
+    let mut into = CHasher::Kept(Vec::new());
+    hash(&mut into);
+    if let CHasher::Kept(bytes) = into { state.write(&bytes); }
+}
 impl<T: CShow> CShow for Option<T> {
     fn show(&self, out: &mut String, _top: bool) {
         match self {
@@ -1704,12 +1731,14 @@ struct Compares {
     eq: bool,
     ord: bool,
     key: bool,
+    /// The free hash. A class with a written one is a key without it.
+    hash: bool,
     total: bool,
 }
 
 impl Compares {
     fn derives(&self) -> impl Iterator<Item = &'static str> {
-        [(self.eq, "PartialEq"), (self.ord, "PartialOrd"), (self.key, "Eq"), (self.key, "Hash"), (self.total, "Ord")].into_iter().filter(|(on, _)| *on).map(|(_, name)| name)
+        [(self.eq, "PartialEq"), (self.ord, "PartialOrd"), (self.key, "Eq"), (self.hash, "Hash"), (self.total, "Ord")].into_iter().filter(|(on, _)| *on).map(|(_, name)| name)
     }
 }
 
@@ -3698,6 +3727,8 @@ impl Writer<'_> {
                     format!("fn(&{whole}) -> String")
                 } else if is(ops.clone_written.as_ref(), key) {
                     format!("fn(&{whole}) -> {whole}")
+                } else if is(ops.hash_written.as_ref(), key) {
+                    format!("fn(&{whole}, &mut CHasher)")
                 } else if is(ops.drop_key.as_ref(), key) {
                     format!("fn(&mut {whole})")
                 } else if is(ops.iter_key.as_ref(), key) {
@@ -3716,7 +3747,7 @@ impl Writer<'_> {
         let all = |ask: Ask| fields.clone().all(|ty| self.types.derives(ty, ask));
         let (ord, key) = (all(Ask::Ord), all(Ask::Key));
         // A class with only a `<` has a Rust `==` too.
-        Compares { eq: ord || all(Ask::Eq), ord: ord || key, key, total: key }
+        Compares { eq: ord || all(Ask::Eq), ord, key, hash: key, total: key && ord }
     }
 
     /// The impls of a class with unused type parameters: no bound on those, the bound of the trait on the others.
@@ -3753,6 +3784,8 @@ impl Writer<'_> {
         }
         if compares.key {
             text.push_str(&format!("{} Eq for {rust}{args} {{}}\n", head("Eq")));
+        }
+        if compares.hash {
             let hashes = each(&|i| format!("self.{i}.hash(state);"), " ");
             text.push_str(&format!("{} std::hash::Hash for {rust}{args} {{ fn hash<H: std::hash::Hasher>(&self, state: &mut H) {{ {hashes} }} }}\n", head("std::hash::Hash")));
         }
@@ -3792,12 +3825,12 @@ impl Writer<'_> {
         // A class gets only what it asks for (section 5): `=> default` is the Rust `derive` (step Oa).
         let mut compares = self.compares(info.fields.iter().map(|(_, ty)| *ty));
         if info.class {
-            let (some, order) = (ops.eq_default || ops.ord_default, ops.ord_default || ops.eq_default && compares.key);
-            compares = Compares { eq: compares.eq && some, ord: compares.ord && order, key: compares.key && some, total: compares.total && some };
+            let (some, order) = (ops.eq_default || ops.ord_default, ops.ord_default);
+            compares = Compares { eq: compares.eq && some, ord: compares.ord && order, key: compares.key && some, hash: compares.key && some && ops.hash_written.is_none(), total: compares.total && order };
         }
         // A written `==` or ordering gives the Rust traits by hand, below.
         if ops.eq_written.is_some() {
-            (compares.eq, compares.key) = (false, false);
+            (compares.eq, compares.key, compares.hash) = (false, false, false);
         }
         if ops.ord_written.is_some() {
             (compares.ord, compares.total) = (false, false);
@@ -3938,6 +3971,10 @@ impl Writer<'_> {
         if let Some(key) = &ops.eq_written {
             let head = &head_eq;
             text.push_str(&format!("impl{head} PartialEq for {rust}{back} {{ fn eq(&self, other: &Self) -> bool {{ {}(self, other) }} }}\nimpl{head} Eq for {rust}{back} {{}}\n", self.rust_calls(id, key)));
+        }
+        if let Some(key) = &ops.hash_written {
+            let head = self.bounded_head(id, lifetimes, &ops.hash_generics);
+            text.push_str(&format!("impl{head} std::hash::Hash for {rust}{back} {{ fn hash<CH: std::hash::Hasher>(&self, state: &mut CH) {{ chash(state, |into| {}(self, into)) }} }}\n", self.rust_calls(id, key)));
         }
         if let Some((name, key)) = &ops.ord_written {
             let head = &head_ord;

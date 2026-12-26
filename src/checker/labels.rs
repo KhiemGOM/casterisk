@@ -25,10 +25,25 @@ pub(super) struct Meaning {
     pub(super) must_use: HashMap<String, String>,
     /// The functions and the types that are old: by key or name, with the text.
     old: HashMap<String, String>,
+    /// The lines of each old type itself, where its own name is no use of it.
+    old_lines: HashMap<String, (usize, usize)>,
+    /// The functions with a `must_use`: its line, and the keys of the function that it stands on.
+    must_use_on: Vec<(usize, Vec<String>)>,
+    /// Is there a `deprecated` in the program? Then the places that name a type are kept: the line and the full name.
+    watch: bool,
+    named: std::collections::BTreeSet<(usize, String)>,
     /// The warning that is hidden, on which lines, and was there one?
     allowed: Vec<(String, usize, usize, usize, bool)>,
     /// An `allow` of a name that is no warning, and the line.
     unknown: Vec<(String, usize)>,
+}
+
+impl Meaning {
+    pub(super) fn new(program: &Program) -> Meaning {
+        // By its name only: no label is checked yet.
+        let watch = program.labels.iter().any(|label| matches!(&label.call.kind, ExprKind::Call { name, .. } if name == "deprecated"));
+        Meaning { watch, ..Meaning::default() }
+    }
 }
 
 /// Two declarations of one name: the second one goes, so a use means the first.
@@ -47,7 +62,61 @@ pub(super) fn unique(program: &mut Program, errors: &mut Vec<Error>) {
     });
 }
 
+/// How to throw the result of this call away: with a `!` when it has one.
+pub(super) fn throw_away(call: &Expr) -> &'static str {
+    let marked = matches!(call.kind, ExprKind::Call { marked: true, .. } | ExprKind::Method { marked: true, .. });
+    if marked { "name!#(...)" } else { "name#(...)" }
+}
+
+/// `: the reason`, or nothing for an empty text.
+fn after(text: &str) -> String {
+    if text.is_empty() { String::new() } else { format!(": {text}") }
+}
+
 impl Checker {
+    /// The calls of a `must_use` function whose result is lost when nobody looks at this value: the line, the reason as it is
+    /// shown, and how to throw it away. A block, an `if` and a `match` give what stands at the end of each way.
+    pub(super) fn must_use_lost(&self, expr: &Expr) -> Vec<(usize, String, &'static str)> {
+        if self.meaning.must_use.is_empty() {
+            return Vec::new();
+        }
+        if let Some(reason) = called(expr).and_then(|key| self.meaning.must_use.get(&key)) {
+            return vec![(expr.line, after(reason), throw_away(expr))];
+        }
+        expr.kind.ends().into_iter().flat_map(|end| self.must_use_lost(end)).collect()
+    }
+
+    /// A type stands here in the text (`fn f(a: &A)`), for `deprecated`.
+    pub(super) fn type_is_named(&mut self, head: &Head, line: usize) {
+        if !self.meaning.watch || crate::mode::std_line(line) {
+            return;
+        }
+        let name = match head {
+            Head::Struct(id) => &self.types.structs[*id].name,
+            Head::Union(id) => &self.types.unions[*id].name,
+            _ => return,
+        };
+        // The functions of the type itself are no use of it.
+        if !format!("{}.", self.scope.join(".")).starts_with(&format!("{name}.")) {
+            self.meaning.named.insert((line, name.clone()));
+        }
+    }
+
+    /// `#[slwo]`: no label and no function has this name.
+    fn no_such_label(&self, program: &Program, label: &Label) -> Option<Error> {
+        let ExprKind::Call { name, .. } = &label.call.kind else { return None };
+        let full = self.full_of(name);
+        let std = |function: &&Function| crate::mode::std_line(function.line) && last_name(&function.name) == name;
+        if self.versions.contains_key(&full) || self.fns.contains_key(&full) || self.cats.contains_key(&full) || self.poisoned_fn(name.trim_end_matches(['!', '?'])) || program.functions.iter().filter(|function| function.label).any(|function| std(&function)) {
+            return None;
+        }
+        // A label in a `cat` needs its path, so only one at the top of the file is a guess.
+        let near = program.functions.iter().filter(|function| function.label && (crate::mode::std_line(function.line) || !function.name.contains('.')));
+        let near = near.map(|function| last_name(&function.name)).find(|other| name.len() > 2 && cases::close_names(other, name));
+        let rest = near.map_or("; a program declares one with `label name(..);`".to_string(), |near| format!(", did you mean `{near}`?"));
+        Some(Error::new(label.line, "unknown-name", format!("there is no label called `{name}`{rest}")))
+    }
+
     /// Checks every label, before the bodies.
     pub(super) fn labels(&mut self, program: &Program) {
         let mut found = Vec::new();
@@ -81,7 +150,10 @@ impl Checker {
         self.unknowns.clear();
         self.trusting = 0;
         let outer = std::mem::replace(&mut self.scope, label.scope.clone());
-        let checked = self.expr(&mut call, None).and_then(|_| self.finish_checks());
+        let checked = match self.no_such_label(program, label) {
+            Some(error) => Err(error),
+            None => self.expr(&mut call, None).and_then(|_| self.finish_checks()),
+        };
         let result = checked.and_then(|_| self.label_values(program, label, &call));
         self.scope = outer;
         self.first_panic = None;
@@ -133,10 +205,12 @@ impl Checker {
             "must_use" => {
                 let keys: Vec<String> = functions().filter(|function| !function.test).map(|function| function.key.clone()).collect();
                 let fits = !keys.is_empty();
+                self.meaning.must_use_on.push((label.line, keys.clone()));
                 self.meaning.must_use.extend(keys.into_iter().map(|key| (key, text(0))));
                 if fits { Ok(()) } else { Err("a function") }
             }
             "deprecated" => {
+                self.meaning.old_lines.extend(label.on.clone().map(|name| (name, (label.line, label.last))));
                 let names: Vec<String> = functions().map(|function| function.key.clone()).chain(label.on.clone()).collect();
                 let fits = !names.is_empty();
                 self.meaning.old.extend(names.into_iter().map(|name| (name, text(0))));
@@ -191,7 +265,7 @@ impl Checker {
                         let inside = function.key == path || function.name.starts_with(&format!("{path}."));
                         if !inside {
                             let shown = path.split('#').next().unwrap_or(path);
-                            old.push(Error::new(expr.line, "deprecated", format!("`{shown}` is deprecated: {instead}")));
+                            old.push(Error::new(expr.line, "deprecated", format!("`{shown}` is deprecated{}", after(instead))));
                         }
                         break;
                     }
@@ -200,6 +274,20 @@ impl Checker {
                 }
                 true
             });
+        }
+        for (line, name) in std::mem::take(&mut self.meaning.named) {
+            let (Some(instead), Some((first, last))) = (self.meaning.old.get(&name), self.meaning.old_lines.get(&name)) else { continue };
+            let message = format!("`{name}` is deprecated{}", after(instead));
+            if !(*first..=*last).contains(&line) && !old.iter().any(|warning: &Error| warning.line == line && warning.message == message) {
+                old.push(Error::new(line, "deprecated", message));
+            }
+        }
+        // The result type of a function with `=>` is known only now.
+        for (line, keys) in std::mem::take(&mut self.meaning.must_use_on) {
+            let nothing = |key: &String| self.fns.get(key).is_some_and(|sig| matches!(self.kind(sig.ret), K::Void | K::Never));
+            if !keys.is_empty() && keys.iter().all(nothing) {
+                self.types.warnings.push(Error::new(line, "label-without-effect", "`must_use` is for a function with a result, so it does nothing here"));
+            }
         }
         for (name, line) in std::mem::take(&mut self.meaning.unknown) {
             let rest = if self.errors.iter().any(|error| error.code == name) {

@@ -74,3 +74,85 @@ class A { }
 #[must_use("no")];
 #[slow]
 fn main() { }
+//==== must_use_on_a_function_without_a_result
+#[must_use("no")]
+fn nothing() { }
+#[must_use("no")]
+fn shown() => print("shown");
+#[must_use("yes")]
+fn one() => 1;
+fn main() { nothing(); shown(); one(); }
+//==== must_use_through_a_block
+#[must_use("look")]
+fn f() -> i32 => 1;
+fn main() {
+    { f() };
+    if true { f() } else { 2 };
+    match 1 {
+        1 => f(),
+        _ => { print(0); f() }
+    };
+    (f());
+    { f#(); };
+    print(if true { f() } else { 2 });
+    var kept = { f() };
+}
+//==== deprecated_where_the_type_is_only_named
+#[deprecated("use B")]
+class A { x: i32; next: Option<Box<A>>; pub fn same(&self, other: &A) -> bool => .x == other.x; }
+fn f(a: &A) { }
+fn g(v: Vec<A>) -> i32 => v.len() as i32;
+fn h() -> Option<A> => None;
+class K { a: Option<A>; }
+union U { One(A), Two }
+fn main() {
+    var v: Vec<A> = Vec[];
+    #[allow("deprecated")]
+    var w: Vec<A> = Vec[];
+    var one: A = A(1, None);
+    print(g(v));
+}
+//==== a_type_with_the_same_name_is_not_deprecated
+cat old { #[deprecated("use A")] pub class A { } }
+class A { }
+fn f(a: &A) { }
+fn g<T>(a: T) { }
+fn h(a: &old.A) { }
+fn main() { f(&A()); }
+//==== a_label_that_is_not_there
+label level(n: i32);
+cat game { pub label secret(); }
+#[slwo]
+test fn a() { }
+#[levl(1)]
+fn b() { }
+#[game.secrt]
+fn c() { }
+#[zebra]
+fn d() { }
+fn main() { }
+//==== an_empty_text
+#[must_use("")]
+fn f() -> i32 => 1;
+#[deprecated("")]
+fn g() -> i32 => 1;
+fn main() { f(); print(g()); }
+//==== a_last_comma
+#[
+    slow,
+    group("graphs"),
+]
+test fn a() { }
+#[must_use("look"),]
+fn f() -> i32 => 1;
+fn main() { f(); }
+//==== an_else_alone
+fn main() {
+    if true { print(1); }
+    #[because("no")]
+    else { print(2); }
+}
+//==== must_use_through_a_block_with_a_mark
+#[must_use("look")]
+fn first!(v: &Vec<i32>) -> i32 => v[0];
+fn main!() { if true { first!(&Vec[1]) } else { 2 }; }

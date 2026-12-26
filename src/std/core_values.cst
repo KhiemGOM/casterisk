@@ -19,6 +19,13 @@ pub native class Weak<T> {
     pub const fn open(&self) -> Option<Shared<T>>;
 }
 
+// Makes one number out of what is put in. Equal values give equal numbers, in one run of the program.
+pub native class Hasher {
+    pub fn Hasher() -> Hasher;
+    pub fn add<K impl Key>(&mut self, value: &K);
+    pub fn finish(&self) -> u64;
+}
+
 pub const native fn replace<T>(place: &mut T, value: T) -> T;
 
 pub const fn take<T impl Default>(place: &mut T) -> T => replace(place, T.default());

@@ -93,7 +93,7 @@ impl Checker {
     fn called_by_rust(&self, id: usize) -> Vec<String> {
         let Some(ops) = self.types.tree.ops.get(id) else { return Vec::new() };
         let ord = ops.ord_written.as_ref().map(|(_, key)| key);
-        [ops.show_written.as_ref(), ops.clone_written.as_ref(), ops.eq_written.as_ref(), ord, ops.drop_key.as_ref(), ops.iter_key.as_ref()].into_iter().flatten().cloned().collect()
+        [ops.show_written.as_ref(), ops.clone_written.as_ref(), ops.eq_written.as_ref(), ops.hash_written.as_ref(), ord, ops.drop_key.as_ref(), ops.iter_key.as_ref()].into_iter().flatten().cloned().collect()
     }
 
     /// Rust has one `impl` for all the types of a class, so it cannot name the copy for one of them. The object of such a

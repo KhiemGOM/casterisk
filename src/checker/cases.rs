@@ -418,7 +418,7 @@ impl Checker {
 }
 
 /// Two names that differ by one swap, one letter more or less, or one letter changed.
-fn close_names(a: &str, b: &str) -> bool {
+pub(super) fn close_names(a: &str, b: &str) -> bool {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     if a.len() == b.len() {
         let diffs: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect();

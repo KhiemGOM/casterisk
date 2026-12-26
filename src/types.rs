@@ -381,6 +381,9 @@ pub struct ClassOps {
     /// The type arguments of the block that a written `==` or ordering stands in (`Pair<T impl Equatable> { ... }`), in the
     /// order of the class: the Rust impl must have the same bounds.
     pub eq_generics: Vec<usize>,
+    /// The written `hash` of a class with `impl Key`, and the type arguments of the block it stands in.
+    pub hash_written: Option<String>,
+    pub hash_generics: Vec<usize>,
     pub ord_generics: Vec<usize>,
     /// `fn < => default`, or the written ordering: its name (`op_lt`, `op_gt`, `op_le`, `op_ge`) and key.
     pub ord_default: bool,

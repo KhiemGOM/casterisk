@@ -1,0 +1,241 @@
+// Keys of a `Map` and items of a `Set` with a `==` and a `hash` of their own (spec section 9, "Keys").
+
+// Two tags are the same when their text is. The note does not count.
+class Tag impl Key, Clone {
+    pub text: str;
+    pub note: str;
+    pub fn Tag => default;
+    fn clone => default;
+    fn ==(&self, o: &Tag) -> bool => .text == o.text;
+    fn hash(&self, into: &mut Hasher) { into.add(&.text); }
+}
+
+fn hash_of<T impl Key>(x: &T) -> u64 {
+    mut h = Hasher();
+    x.hash(&mut h);
+    return h.finish();
+}
+
+fn count_kinds<T impl Key impl Clone>(items: &[T]) -> usize {
+    mut seen: Set<T> = Set();
+    for item in items { seen.insert(item.clone()); }
+    return seen.len();
+}
+
+// case: own_hash_in_set_and_map
+fn own_hash_in_set_and_map() {
+    mut s: Set<Tag> = Set();
+    print(s.insert(Tag("cat", "cute")), s.insert(Tag("cat", "loud")), s.insert(Tag("dog", "loud")));
+    print(s.len(), s.has?(&Tag("dog", "")), s.has?(&Tag("cow", "")));
+    mut m: Map<Tag, i32> = Map();
+    m.insert#(Tag("cat", "a"), 1);
+    m.insert#(Tag("cat", "b"), 2);
+    m.insert#(Tag("dog", "c"), 3);
+    print(m.len(), m.get(&Tag("cat", "z")), m.get(&Tag("cow", "")));
+    m.remove#(&Tag("cat", ""));
+    print(m.len(), m.get(&Tag("cat", "a")));
+}
+
+// case: own_hash_inside_other_keys
+struct Holder { tag: Tag; n: i32; }
+union Shape { Titled(Tag), Plain }
+fn own_hash_inside_other_keys() {
+    mut pairs: Set<(Tag, i32)> = Set();
+    pairs.insert#((Tag("a", "1"), 1));
+    pairs.insert#((Tag("a", "2"), 1));
+    pairs.insert#((Tag("a", "2"), 2));
+    mut lists: Set<Vec<Tag>> = Set();
+    lists.insert#(Vec[Tag("a", "1"), Tag("b", "1")]);
+    lists.insert#(Vec[Tag("a", "2"), Tag("b", "2")]);
+    lists.insert#(Vec[Tag("a", "2")]);
+    mut maybe: Set<Option<Tag>> = Set();
+    maybe.insert#(Some(Tag("a", "1")));
+    maybe.insert#(Some(Tag("a", "2")));
+    maybe.insert#(None);
+    // The free hash of a `struct` and a `union` uses the written one.
+    mut held: Set<Holder> = Set();
+    held.insert#(Holder { tag: Tag("a", "1"), n: 1 });
+    held.insert#(Holder { tag: Tag("a", "2"), n: 1 });
+    held.insert#(Holder { tag: Tag("a", "2"), n: 2 });
+    mut shapes: Set<Shape> = Set();
+    shapes.insert#(Titled(Tag("a", "1")));
+    shapes.insert#(Titled(Tag("a", "2")));
+    shapes.insert#(Plain);
+    print(pairs.len(), lists.len(), maybe.len(), held.len(), shapes.len());
+}
+
+// case: hash_in_generic_code
+fn hash_in_generic_code() {
+    print(hash_of(&Tag("a", "1")) == hash_of(&Tag("a", "2")), hash_of(&Tag("a", "1")) == hash_of(&Tag("b", "1")));
+    print(hash_of(&5) == hash_of(&5), hash_of(&5) == hash_of(&6), hash_of(&(1, 'a')) == hash_of(&(1, 'a')));
+    print(count_kinds(&[Tag("a", "1"), Tag("a", "2"), Tag("b", "1")]), count_kinds(&[1, 1, 2, 3]));
+    // The order counts, and so does where one text ends.
+    mut one = Hasher();
+    one.add(&"ab");
+    one.add(&"c");
+    mut two = Hasher();
+    two.add(&"a");
+    two.add(&"bc");
+    mut three = Hasher();
+    three.add(&"c");
+    three.add(&"ab");
+    print(one.finish() == two.finish(), one.finish() == three.finish());
+}
+
+// case: equatable_with_a_free_equal
+class Level impl Equatable { pub n: i32; pub fn Level => default; fn == => default; }
+fn equatable_with_a_free_equal() { print(Level(1) == Level(1), Level(1) == Level(2)); }
+
+// case: generic_class_as_a_key
+class Named<T impl Key> impl Key {
+    pub key: T;
+    pub note: str;
+    pub fn Named => default;
+    fn ==(&self, o: &Named<T>) -> bool => .key == o.key;
+    fn hash(&self, into: &mut Hasher) { into.add(&.key); }
+}
+fn generic_class_as_a_key() {
+    mut s: Set<Named<i32>> = Set();
+    s.insert#(Named(1, "a"));
+    s.insert#(Named(1, "b"));
+    s.insert#(Named(2, "b"));
+    mut t: Set<Named<Tag>> = Set();
+    t.insert#(Named(Tag("a", "1"), "a"));
+    t.insert#(Named(Tag("a", "2"), "b"));
+    print(s.len(), t.len());
+}
+
+// case: a_decimal_with_both_written
+class Price impl Key {
+    pub euros: f64;
+    pub fn Price => default;
+    fn ==(&self, o: &Price) -> bool => (self.euros * 100.0).round() == (o.euros * 100.0).round();
+    fn hash(&self, into: &mut Hasher) { into.add(&f"{self.euros:.2}"); }
+}
+fn a_decimal_with_both_written() {
+    mut s: Set<Price> = Set();
+    s.insert#(Price(0.3));
+    s.insert#(Price(0.1 + 0.2));
+    print(s.len());
+}
+
+// case: free_hash_as_before
+struct Spot2 { x: i32; y: i32; }
+class Point impl Key { pub x: i32; pub fn Point => default; fn == => default; }
+fn free_hash_as_before() {
+    mut s: Set<Spot2> = Set();
+    s.insert#(Spot2 { x: 1, y: 2 });
+    s.insert#(Spot2 { x: 1, y: 2 });
+    // `impl Key` in the header is allowed with the free `==` too.
+    mut p: Set<Point> = Set();
+    p.insert#(Point(1));
+    p.insert#(Point(1));
+    // Text is found by a borrow.
+    mut words: Map<str, i32> = Map();
+    words.insert#("red", 1);
+    var line = "a red one";
+    print(s.len(), p.len(), words.get("red"));
+    if var Some(word) = line.split(" ").nth(1) { print(words.get(word)); }
+}
+
+// case: struct_with_its_own
+struct Loose impl Key {
+    n: i32;
+    note: str;
+    fn ==(&self, o: &Loose) -> bool => .n == o.n;
+    fn hash(&self, into: &mut Hasher) { into.add(&.n); }
+}
+fn struct_with_its_own() {
+    mut s: Set<Loose> = Set();
+    s.insert#(Loose { n: 1, note: "a" });
+    s.insert#(Loose { n: 1, note: "b" });
+    print(s.len());
+}
+
+// case: child_of_a_key
+open class Animal impl Key {
+    pub name: str;
+    pub note: str;
+    pub fn Animal => default;
+    fn ==(&self, o: &Animal) -> bool => .name == o.name;
+    fn hash(&self, into: &mut Hasher) { into.add(&.name); }
+}
+class Dog inher Animal { pub age: i32; pub fn Dog => default; fn == => default; }
+fn child_of_a_key() {
+    mut s: Set<Dog> = Set();
+    s.insert#(Dog("rex", "a", 1));
+    s.insert#(Dog("rex", "b", 1));
+    s.insert#(Dog("rex", "b", 2));
+    print(s.len());
+}
+
+// case: child_with_its_own
+open class Beast impl Key {
+    pub name: str;
+    pub fn Beast => default;
+    fn ==(&self, o: &Beast) -> bool => .name == o.name;
+    fn <(&self, o: &Beast) -> bool => .name < o.name;
+    open fn hash(&self, into: &mut Hasher) { into.add(&.name); }
+}
+class Cat inher Beast {
+    pub age: i32;
+    pub fn Cat => default;
+    fn ==(&self, o: &Cat) -> bool => .age == o.age;
+    fn <(&self, o: &Cat) -> bool => .age < o.age;
+    over fn hash(&self, into: &mut Hasher) { into.add(&.age); }
+}
+fn child_with_its_own() {
+    mut s: Set<Cat> = Set();
+    s.insert#(Cat("a", 1));
+    s.insert#(Cat("b", 1));
+    s.insert#(Cat("b", 2));
+    print(s.len(), Cat("b", 1) < Cat("a", 2), Beast("a") < Beast("b"));
+}
+
+// case: the_same_number_every_way
+fn the_same_number_every_way() {
+    var held = Holder { tag: Tag("a", "1"), n: 1 };
+    mut direct = Hasher();
+    Tag("a", "1").hash(&mut direct);
+    mut added = Hasher();
+    added.add(&Tag("a", "2"));
+    print(direct.finish() == added.finish(), direct.finish() == hash_of(&Tag("a", "3")));
+    // The free one can be called too, also on a number and on text.
+    mut free = Hasher();
+    held.hash(&mut free);
+    mut number = Hasher();
+    var n = 5;
+    n.hash(&mut number);
+    mut text = Hasher();
+    "ab".hash(&mut text);
+    print(free.finish() == hash_of(&held), number.finish() == hash_of(&5), text.finish() == hash_of(&f"a{'b'}"));
+    var before = text.clone();
+    text.add(&1);
+    print(before.finish() == text.finish());
+}
+
+// case: hash_is_a_normal_name
+// A class without `impl Key` may have any function `hash`.
+class File { pub n: i32; pub fn File => default; fn == => default; pub fn hash(&self) -> str => f"#{self.n}"; }
+fn hash(x: i32) -> i32 => x + 1;
+fn hash_is_a_normal_name() {
+    mut s: Set<File> = Set();
+    s.insert#(File(1));
+    s.insert#(File(1));
+    print(s.len(), File(7).hash(), hash(1));
+}
+
+fn main() {
+    own_hash_in_set_and_map();
+    own_hash_inside_other_keys();
+    hash_in_generic_code();
+    equatable_with_a_free_equal();
+    generic_class_as_a_key();
+    a_decimal_with_both_written();
+    free_hash_as_before();
+    struct_with_its_own();
+    child_of_a_key();
+    child_with_its_own();
+    the_same_number_every_way();
+    hash_is_a_normal_name();
+}

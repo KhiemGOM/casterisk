@@ -454,6 +454,9 @@ impl Parser {
                 let message = "a pattern is no value: it stands in the condition of an `if`, a `while` or a match line, without brackets around it";
                 Err(Error::new(self.line(), "wrong-place", message))
             }
+            TokenKind::Name(name) if name == "else" => {
+                Err(Error::syntax(self.line(), "this `else` has no `if`: it stands right after the `}` of one, with nothing between them"))
+            }
             TokenKind::Name(name) if KEYWORDS.contains(&name.as_str()) => {
                 Err(Error::not_supported(self.line(), &format!("`{name}` is")))
             }
@@ -561,9 +564,9 @@ impl Parser {
         while matches!(&self.tokens[at].kind, TokenKind::Name(word) if word == "pub" || word == "test" || word == "native") {
             at += 1;
         }
-        if matches!(&self.tokens[at].kind, TokenKind::Name(word) if word == "fn") {
+        if matches!(&self.tokens[at].kind, TokenKind::Name(word) if word == "fn" || word == "label") {
             if let TokenKind::Name(name) = &self.tokens[at + 1].kind {
-                program.broken.push(self.full_name(name.trim_end_matches('!')));
+                program.broken.push(self.full_name(name.trim_end_matches(['!', '?'])));
             }
         }
         // Skip to the next word that starts an item, outside every brace, or to the `}` that ends this `cat`.
@@ -836,9 +839,13 @@ impl Parser {
     fn label_item(&mut self) -> Result<Function> {
         let line = self.line();
         self.kind_allows("label", line)?;
+        let marked = matches!(self.peek_kind(1), TokenKind::Name(name) if name.ends_with(['!', '?']));
         (self.native_next, self.label_next) = (true, true);
         let function = self.function();
         (self.native_next, self.label_next) = (false, false);
+        if marked {
+            return Err(Error::syntax(line, "a label never runs, so its name has no `!` and no `?`"));
+        }
         let mut function = function?;
         if !function.generics.is_empty() || function.ret.is_some() {
             return Err(Error::syntax(line, "a label has only arguments: `label level(n: i32);`"));
@@ -884,7 +891,8 @@ impl Parser {
                     _ => return Err(Error::syntax(line, "a label is a name with values, such as `#[level(3)]`")),
                 };
                 self.labels.push(Label { call, scope: self.scope.clone(), line, last: 0, rest: false, on: None });
-                if !self.accept(",") {
+                // A last comma is fine, as in a call.
+                if !self.accept(",") || self.at("]") {
                     break;
                 }
             }
@@ -2745,7 +2753,7 @@ impl Parser {
                 Block { stmts: Vec::new(), tail: Some(Box::new(Expr::new(ExprKind::Name("#delete".to_string()), arrow))), line: arrow }
             } else if self.at_word("default") && matches!(self.peek_kind(1), TokenKind::Symbol(";")) {
                 // `fn == => default;`, `fn clone => default;`, `fn as<str> => default;` (step Oa).
-                let default_op = name.starts_with("op_") || name == "clone" || name.ends_with('~');
+                let default_op = name.starts_with("op_") || name == "clone" || name == "hash" && self.class_name.is_some() || name.ends_with('~');
                 // In std text a method of a trait may say it too: every class takes the trait, and the checker writes the body (`auto_traits`).
                 // `fn default => default;` gives the class with every field at its default (section 5).
                 let default_fn = name == "default" && self.class_name.is_some();

@@ -1181,6 +1181,21 @@ impl Checker {
         self.lacks(ty, ask).is_none()
     }
 
+    /// What a class must write to be a key, when it has a `==` of its own.
+    pub(super) fn key_help(&self, ty: Ty, ask: Ask) -> Option<String> {
+        let Some(Lack::Class(id)) = self.lacks(ty, ask).filter(|_| ask == Ask::Key) else { return None };
+        let ops = &self.types.tree.ops[id];
+        ops.eq_written.as_ref().filter(|_| ops.hash_written.is_none())?;
+        let class = &self.types.structs[id].name;
+        let whole = matches!(self.types.parts(ty), Some((Head::Struct(this), _)) if this == id);
+        let short = class.rsplit('.').next().unwrap_or(class);
+        let (it, its) = if whole { ("it".to_string(), "its".to_string()) } else { (format!("`{short}`"), format!("the header of `{short}`")) };
+        if self.versions.contains_key(&format!("{class}.hash")) {
+            return Some(format!(": write `impl Key` in {}", if whole { "its header" } else { &its }));
+        }
+        Some(format!(": {it} has its own `==`, so write `fn hash(&self, into: &mut Hasher)` too, and `impl Key` in its header"))
+    }
+
     /// The name of the class, the `any` or the type argument that lacks something.
     pub(super) fn lack_name(&self, lack: &Lack) -> Option<String> {
         match lack {
@@ -1316,7 +1331,11 @@ impl Checker {
         }
         for (ask, name) in bound_asks(&info) {
             if !(ask == Ask::Clone && self.fill_values.contains(&ty)) && !self.can(ty, ask) {
-                return missing(name);
+                let mut error = missing(name).expect_err("it is an error");
+                if let Some(help) = self.key_help(ty, ask) {
+                    error.message.push_str(&help);
+                }
+                return Err(error);
             }
         }
         // `P impl Iterator<T>`: a lazy list, a range, a kept `Iterator`, or another such type argument, with items of `T`.
@@ -2158,7 +2177,7 @@ impl Checker {
     }
 
     /// Does one of the traits that this type argument is bound by have a method `name`?
-    fn bound_has(&mut self, info: &ParamInfo, name: &str, line: usize) -> Result<bool> {
+    pub(super) fn bound_has(&mut self, info: &ParamInfo, name: &str, line: usize) -> Result<bool> {
         for (bound, _) in &info.bounds {
             for member in self.trait_family(bound, line)? {
                 if self.trait_sigs.get(&member).is_some_and(|sig| sig.methods.iter().any(|method| method.name == name)) && !self.op_function(&member, name) {

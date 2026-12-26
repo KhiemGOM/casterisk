@@ -332,9 +332,10 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         alias_params: HashMap::new(),
         cat_canon: HashMap::new(),
         errors: twice,
-        meaning: Default::default(),
+        meaning: labels::Meaning::new(program),
         late_headers: Vec::new(),
         parent_first: HashMap::new(),
+        free_headers: Vec::new(),
         poisoned_ids: HashSet::new(),
         poisoned_items: program.broken.iter().cloned().collect(),
         block_methods: program
@@ -465,6 +466,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     checker.over_partners();
     checker.inherited_method_checks(program);
     checker.operator_checks(program);
+    checker.free_header_checks();
     if let Err(error) = checker.path_aliases(&program.aliases, &paths) {
         checker.errors.push(error);
     }
@@ -640,6 +642,8 @@ struct Checker {
     chain_failed: HashSet<String>,
     /// The `over fn`s whose parent has no written result type, in a class with type arguments: both keys, the arguments, the line.
     late_headers: Vec<(String, String, HashMap<usize, Ty>, usize)>,
+    /// The classes that get something of a native trait in their header for free: the class, the trait and the line.
+    free_headers: Vec<(String, String, usize)>,
     /// The `over fn`s that take their result type from the body of a parent, by key: that body is checked first.
     parent_first: HashMap<String, String>,
     /// What the labels of std ask for (`labels.rs`).
@@ -1205,6 +1209,7 @@ impl Checker {
                 None => self.union_named(&name.name).map(|id| (Head::Union(id), self.types.unions[id].params.clone())),
             };
             if let Some((head, params)) = found {
+                self.type_is_named(&head, name.line);
                 // `Shared<any Shape>` and `Weak<any Shape>` (section 5, "`any`"): a pointer of std. Another native class has no such thing.
                 if let ([arg], Head::Struct(id)) = (name.args.as_slice(), &head) {
                     if arg.name == "any" && !arg.borrowed && self.struct_decls[*id].native && crate::native::pointer(&self.types.structs[*id].name).is_some() {
@@ -3703,6 +3708,50 @@ impl Checker {
         }
     }
 
+    /// A method of a native trait on a type that has the trait and wrote no such method: `x.hash(&mut h)` is `h.add(&x)`. `param`: only a
+    /// type argument is meant now.
+    fn free_trait_call(&mut self, expr: &mut Expr, param: bool) -> Result<bool> {
+        let line = expr.line;
+        let ExprKind::Method { target, path, marked, args, .. } = &expr.kind else { return Ok(false) };
+        let Some((of, call)) = path.first().filter(|_| path.len() == 1 && !marked).and_then(|name| crate::native::free_call(name)) else { return Ok(false) };
+        if args.len() != 1 || args[0].name.is_some() || !self.trait_decls.get(of).is_some_and(|decl| decl.native) {
+            return Ok(false);
+        }
+        // `Point(1, 2).hash(&mut h)`, `"red".hash(&mut h)`: a value with no name is looked at on a copy.
+        let found = match self.peek_type(target) {
+            Some(ty) => ty,
+            None if param => return Ok(false),
+            None => {
+                let snapshot = self.snapshot();
+                self.place_ok = true;
+                let found = self.expr(&mut target.clone(), None).map(|ty| self.types.resolved(ty));
+                self.restore(snapshot);
+                let Ok(found) = found else { return Ok(false) };
+                found
+            }
+        };
+        let ty = self.peel(found).0;
+        let mut info = crate::types::ParamInfo::default();
+        self.native_flags(&mut info, of);
+        if let Some((Head::Param(id), _)) = self.types.parts(ty) {
+            let own = self.types.params[id].clone();
+            if self.bound_has(&own, &path[0], line)? {
+                return Ok(false);
+            }
+        } else if param {
+            return Ok(false);
+        }
+        if crate::asks::bound_asks(&info).any(|(ask, _)| !self.can(ty, ask)) {
+            return Ok(false);
+        }
+        let ExprKind::Method { target, mut args, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!("matched above") };
+        let borrowed = matches!(self.types.parts(found), Some((Head::Ref | Head::RefMut, _))) || matches!(self.kind(found), K::RefStr | K::RefAscii);
+        let value = if borrowed { *target } else { Expr::new(ExprKind::Unary(UnOp::Borrow, target), line) };
+        let into = args.remove(0).value;
+        expr.kind = ExprKind::Method { target: Box::new(into), path: vec![call.to_string()], marked: false, args: vec![Arg { name: None, value }], opens: false };
+        Ok(true)
+    }
+
     fn dot_call(&mut self, expr: &mut Expr, expect: Option<Ty>, name: String, levels: usize) -> Result<()> {
         let ExprKind::Method { target, path, marked, args, .. } = &expr.kind else { return Ok(()) };
         let (method, marked, line) = (path.join("."), *marked, expr.line);
@@ -4632,13 +4681,14 @@ impl Checker {
                 Stmt::Expr { expr, must_be_void } => {
                     let ty = self.ending(expr, None)?;
                     // Section 3: only an unused `Result` warns. The type table is put back after a trial, so the list is in it.
-                    let marked = matches!(expr.kind, ExprKind::Call { marked: true, .. } | ExprKind::Method { marked: true, .. });
-                    let throw = if marked { "name!#(...)" } else { "name#(...)" };
-                    let reason = if self.meaning.must_use.is_empty() { None } else { labels::called(expr).and_then(|key| self.meaning.must_use.get(&key).cloned()) };
-                    if let Some(reason) = reason.filter(|_| !crate::mode::std_line(expr.line)) {
-                        let message = format!("nobody looks at the result: {reason}; use it, or write `{throw}` to throw it away");
-                        self.types.warnings.push(Error::new(expr.line, "unused-result", message));
+                    let lost = if crate::mode::std_line(expr.line) || matches!(self.kind(ty), K::Void | K::Never) { Vec::new() } else { self.must_use_lost(expr) };
+                    if !lost.is_empty() {
+                        for (line, reason, throw) in lost {
+                            let message = format!("nobody looks at the result{reason}; use it, or write `{throw}` to throw it away");
+                            self.types.warnings.push(Error::new(line, "unused-result", message));
+                        }
                     } else if !*must_be_void && matches!(self.types.parts(ty), Some((Head::Result, _))) && !crate::mode::std_line(expr.line) {
+                        let throw = labels::throw_away(expr);
                         let message = format!("this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `{throw}` to throw it away");
                         self.types.warnings.push(Error::new(expr.line, "unused-result", message));
                     }
@@ -5325,6 +5375,10 @@ impl Checker {
         if let Some(ty) = self.static_bound_call(expr)? {
             return Ok(ty);
         }
+        // `x.hash(&mut h)` where `x` is a `T impl Key`.
+        if self.free_trait_call(expr, true)? {
+            return self.expr(expr, expect);
+        }
         // `x.draw()` where `x` is a `T`: a method of one of its bounds (section 6).
         if let Some(ty) = self.bound_call(expr)? {
             return Ok(ty);
@@ -5422,6 +5476,10 @@ impl Checker {
                     self.dot_call(expr, expect, full, 0)?;
                 }
             }
+        }
+        // `point.hash(&mut h)` on a type that wrote no `hash`.
+        if self.free_trait_call(expr, false)? {
+            return self.expr(expr, expect);
         }
         // A class with an `iter.&` can be looped over, so it has the lines of `$Iter`: `set.map(f)` is `set.iter.&().map(f)` (section 9).
         // What the class or the program wrote is a call by now, so it wins. The lines that use up a kept list are not for it.

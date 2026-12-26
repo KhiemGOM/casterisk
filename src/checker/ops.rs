@@ -14,6 +14,7 @@ impl Checker {
     /// `clone` and `as<str>`, and a written body for `+` and the others on a class with one field.
     pub(super) fn default_ops(&mut self, program: &mut Program) {
         let mut keep = Vec::new();
+        let own_equal: HashSet<Vec<String>> = program.functions.iter().filter(|function| !function.default_body && function.name.ends_with(".op_eq")).map(|function| function.scope.clone()).collect();
         for mut function in std::mem::take(&mut program.functions) {
             let class = function.scope.join(".");
             let found = self.struct_ids.get(&class).copied().filter(|id| self.types.structs[*id].class);
@@ -37,6 +38,14 @@ impl Checker {
                 "op_eq" => ops.eq_default = true,
                 "op_lt" | "op_gt" | "op_le" | "op_ge" => ops.ord_default = true,
                 "clone" => ops.clone_default = true,
+                // The hash is free when `==` is, so saying it changes nothing. A free one next to a written `==` would not agree with it.
+                "hash" => {
+                    if own_equal.contains(&function.scope) {
+                        let message = "a free `hash` would count fields that the written `==` does not look at, so write the `hash` too (section 9, \"Keys\")";
+                        self.errors.push(Error::new(function.line, "no-default", message));
+                        self.free_headers.retain(|(owner, _, _)| *owner != class);
+                    }
+                }
                 "op_as_str" => ops.show_default = true,
                 name if ARITHMETIC.contains(&name) => match self.one_field_body(&mut function, id, name) {
                     Ok(()) => keep.push(function),
@@ -925,12 +934,54 @@ impl Checker {
                 }
                 continue;
             }
+            // `fn hash` of a class with `impl Key`: the Rust `Hash` calls it. `fill_from_traits` compared its header with the trait.
+            if short == "hash" && self.says_key(id) {
+                if let Some(sig) = self.fns.get(&function.key) {
+                    self.types.tree.ops[id].hash_written = Some(function.key.clone());
+                    self.types.tree.ops[id].hash_generics = sig.generics.clone();
+                }
+                continue;
+            }
             if !(short.starts_with("op_") && (op_symbol(&short) != "?" || short.starts_with("op_as_") || short.starts_with("op_cast_"))) {
                 continue;
             }
             let Some(sig) = self.fns.get(&function.key).cloned() else { continue };
             if let Err(error) = self.operator_shape(id, &short, &function.key, &sig) {
                 self.errors.push(error);
+            }
+        }
+    }
+
+    /// Does the header of this class, or the one of a parent, say `impl Key`?
+    pub(super) fn says_key(&self, id: usize) -> bool {
+        let mut at = Some(id);
+        while let Some(class) = at {
+            let says = |(name, _): &(String, bool)| self.trait_decls.get(name).is_some_and(|decl| decl.native && crate::native::trait_gives(name) == Some("key"));
+            if self.owner_traits.get(&self.types.structs[class].name).is_some_and(|traits| traits.iter().any(says)) {
+                return true;
+            }
+            at = self.parent_of(class);
+        }
+        false
+    }
+
+    /// `class A impl Key { fn == => default; }`: what the class gets for free is asked for when its fields are known.
+    pub(super) fn free_header_checks(&mut self) {
+        for (owner, name, line) in std::mem::take(&mut self.free_headers) {
+            let Some(&id) = self.struct_ids.get(&owner) else { continue };
+            let own: Vec<Ty> = self.types.structs[id].params.clone().iter().map(|param| self.types.con(Head::Param(*param), Vec::new())).collect();
+            let class = self.types.con(Head::Struct(id), own);
+            let mut info = crate::types::ParamInfo::default();
+            self.native_flags(&mut info, &name);
+            let asks: Vec<Ask> = crate::asks::bound_asks(&info).map(|(ask, _)| ask).collect();
+            if let Some(lack) = asks.into_iter().find_map(|ask| self.lacks(class, ask)) {
+                let short = |name: &str| name.rsplit('.').next().unwrap_or(name).to_string();
+                let part = match self.lack_name(&lack) {
+                    Some(part) if part != owner => format!("`{}` in it does not have it", short(&part)),
+                    _ => "a field of it does not have it".to_string(),
+                };
+                let message = format!("`{}` says `impl {}`, but {part}", short(&owner), short(&name));
+                self.errors.push(Error::new(line, "missing-trait", message));
             }
         }
     }

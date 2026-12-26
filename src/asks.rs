@@ -203,9 +203,10 @@ impl Walk<'_> {
             Rule::Yes => None,
             Rule::No(lack) => Some(lack),
             Rule::Block(block) => {
-                let map = block.iter().copied().zip(parts.iter().copied()).collect();
+                // A key has two blocks, the one of its `==` and the one of its `hash`: each lists all type arguments.
+                let map = block.iter().copied().zip(parts.iter().copied().cycle()).collect();
                 let whole = if let Head::Struct(id) = head { Lack::Class(id) } else { Lack::Plain };
-                block.iter().zip(&parts).find_map(|(param, part)| self.fits_param(*part, env, *param, &map, &whole))
+                block.iter().zip(parts.iter().cycle()).find_map(|(param, part)| self.fits_param(*part, env, *param, &map, &whole))
             }
             Rule::Parts => {
                 let types = self.types;
@@ -365,8 +366,9 @@ impl Walk<'_> {
             }
             Ask::Eq => own(ops.eq_default, ops.eq_written.is_some(), &ops.eq_generics),
             Ask::Ord => own(ops.ord_default, ops.ord_written.is_some(), &ops.ord_generics),
-            // A key needs `==` and a hash that agree, and only the ones that Rust derives do.
-            Ask::Key => own(ops.eq_default && ops.eq_written.is_none(), false, &[]),
+            // A key needs `==` and a hash that agree. Both are free, or the class writes its `hash`.
+            Ask::Key if ops.eq_written.is_some() => own(false, ops.hash_written.is_some(), &[&ops.eq_generics[..], &ops.hash_generics[..]].concat()),
+            Ask::Key => own(ops.eq_default, false, &[]),
             Ask::Show => match self.types.shown_by(id) {
                 Some(_) => Rule::Block(ops.show_generics.clone()),
                 // In the Rust text each class has a text form, for the error that ends `main`.

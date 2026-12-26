@@ -38,4 +38,27 @@ label level(x: str);    //~ name-taken
 label holds(items: Vec<i32>);    //~ not-supported
 fn l() { level(3); }    //~ wrong-kind
 
+// case: a_label_cannot_panic
+label loud!(n: i32);    //~ syntax
+label calm();
+#[loud!(1)]
+fn r() { }
+#[calm!()]    //~ wrong-mark
+fn m() { }
+
+// case: commas
+#[level(1), ]
+fn n() { }
+#[,]    //~ syntax
+fn o() { }
+#[level(1),,]    //~ syntax
+fn p() { }
+
+// case: before_an_else
+fn q(a: bool) {
+    if a { print(1); }
+    #[level(1)]
+    else { print(2); }    //~ syntax
+}
+
 fn main() { }

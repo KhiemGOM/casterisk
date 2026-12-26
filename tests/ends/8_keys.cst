@@ -1,0 +1,10 @@
+// The messages about keys.
+//==== own_equal_and_no_hash
+class Tag { pub text: str; fn ==(&self, o: &Tag) -> bool => .text == o.text; }
+fn main() { mut s: Set<Tag> = Set(); s.insert#(Tag { text: "a" }); }
+//==== inside_a_tuple
+class Tag { pub text: str; fn ==(&self, o: &Tag) -> bool => .text == o.text; }
+fn main() { mut s: Set<(Tag, i32)> = Set(); s.insert#((Tag { text: "a" }, 1)); }
+//==== hash_and_no_key_in_the_header
+class Tag { pub n: i32; fn ==(&self, o: &Tag) -> bool => .n == o.n; fn hash(&self, into: &mut Hasher) { into.add(&.n); } }
+fn main() { mut s: Set<Tag> = Set(); s.insert#(Tag { n: 1 }); }

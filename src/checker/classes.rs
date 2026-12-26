@@ -26,6 +26,9 @@ pub(super) fn given_name(property: &str) -> String {
     format!("__given_{property}")
 }
 
+/// The operators that take another object of the class itself.
+const COMPARING: &[&str] = &["op_eq", "op_lt", "op_gt", "op_le", "op_ge"];
+
 impl Checker {
     /// `class Boss inher Entity`: finds the parent of each class, once every class has its place.
     pub(super) fn class_parents(&mut self) {
@@ -299,6 +302,10 @@ impl Checker {
                 if short == "drop" && self.types.tree.ops[id].drop {
                     continue;
                 }
+                // `a == b` and `a < b` take another object of the class itself, so the one of a parent is no other version of it.
+                if COMPARING.contains(&short.as_str()) {
+                    continue;
+                }
                 // The nearest parent with a method of this name.
                 let mut above = self.parent_of(id);
                 while let Some(parent) = above {
@@ -491,7 +498,7 @@ impl Checker {
                 }
                 // The nearest parent with a method of this name.
                 let mut above = None;
-                let mut at = self.parent_of(id);
+                let mut at = self.parent_of(id).filter(|_| !COMPARING.contains(&short.as_str()));
                 while let Some(parent) = at {
                     let theirs = format!("{}.{short}", self.types.structs[parent].name);
                     if self.method_with_self(&theirs) {
@@ -521,6 +528,10 @@ impl Checker {
                 let error = |code: &'static str, message: String| Error::new(function.line, code, message);
                 let short = shown_name(&short);
                 match above {
+                    None if function.over && COMPARING.contains(&function.name.rsplit('.').next().unwrap_or_default()) && !self.over_known(&function.key) => {
+                        let message = format!("`over fn {short}` replaces nothing: it takes another `{}`, and the one of a parent takes another parent; leave out the `over`", self.types.structs[id].name);
+                        self.errors.push(error("nothing-to-override", message));
+                    }
                     None if function.over && !self.over_known(&function.key) => {
                         let message = format!("`over fn {short}` replaces nothing: no parent of `{0}` has `{short}`, and no other version of `{short}` in `{0}` takes more types", self.types.structs[id].name);
                         self.errors.push(error("nothing-to-override", message));

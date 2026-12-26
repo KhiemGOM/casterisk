@@ -1,0 +1,9 @@
+//==== own_equal_and_no_hash
+8_keys.cst:4: error[missing-trait]: `Tag` does not have `Key`, which `K` asks for: it has its own `==`, so write `fn hash(&self, into: &mut Hasher)` too, and `impl Key` in its header
+exit 1
+//==== inside_a_tuple
+8_keys.cst:7: error[missing-trait]: `(Tag, i32)` does not have `Key`, which `K` asks for: `Tag` has its own `==`, so write `fn hash(&self, into: &mut Hasher)` too, and `impl Key` in its header
+exit 1
+//==== hash_and_no_key_in_the_header
+8_keys.cst:10: error[missing-trait]: `Tag` does not have `Key`, which `K` asks for: write `impl Key` in its header
+exit 1

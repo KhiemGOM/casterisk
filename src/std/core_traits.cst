@@ -5,7 +5,7 @@ pub native trait Copy { }
 pub native trait Clone { }
 pub native trait Equatable { fn ==(&self, other: &Self) -> bool; }
 pub native trait Comparable impl Equatable { fn <(&self, other: &Self) -> bool; }
-pub native trait Key impl Equatable { }
+pub native trait Key impl Equatable { fn hash(&self, into: &mut Hasher); }
 // A whole number, and a decimal. Only the built-in number types have them. Both can be copied and compared, and a whole
 // number can be a key (`src/native.rs`). The lines name no other trait, so a program may still write one of that name.
 pub native trait Integer { }

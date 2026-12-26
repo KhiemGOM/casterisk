@@ -96,4 +96,34 @@ Got7<T> {
 }
 fn case_block_on_union_without_trait() { }
 
+// case: own_equal_and_no_hash
+class Tag1 { pub text: str; fn ==(&self, o: &Tag1) -> bool => .text == o.text; }
+fn case_own_equal_and_no_hash() { mut s: Set<Tag1> = Set(); s.insert#(Tag1 { text: "a" }); }    //~ missing-trait
+
+// case: key_in_the_header_and_no_hash
+class Tag2 impl Key { pub text: str; fn ==(&self, o: &Tag2) -> bool => .text == o.text; }    //~ missing-method
+
+// case: hash_and_no_key_in_the_header
+class Tag3 { pub n: i32; fn ==(&self, o: &Tag3) -> bool => .n == o.n; fn hash(&self, into: &mut Hasher) { into.add(&.n); } }
+fn case_hash_and_no_key_in_the_header() { mut s: Set<Tag3> = Set(); s.insert#(Tag3 { n: 1 }); }    //~ missing-trait
+
+// case: hash_and_no_equal
+class Tag4 impl Key { pub n: i32; fn hash(&self, into: &mut Hasher) { into.add(&.n); } }    //~ missing-method
+
+// case: another_header
+class Tag5 impl Key { pub n: i32; fn ==(&self, o: &Tag5) -> bool => .n == o.n; fn hash(&self) -> u64 => 1; }    //~ type-mismatch
+
+// case: decimals
+class Tag6 impl Key { pub n: f64; fn == => default; }    //~ missing-trait
+fn case_decimal_to_add() { mut h = Hasher(); h.add(&1.5); }    //~ missing-trait
+
+// case: a_hash_by_default
+// It would mix in fields that the written `==` does not look at.
+class Tag7 impl Key { pub n: i32; fn ==(&self, o: &Tag7) -> bool => .n == o.n; fn hash => default; }    //~ no-default
+
+// case: over_equal_in_a_child
+// The `==` of a parent takes a parent, so the one of a child replaces nothing.
+open class Tag8 { pub n: i32; fn ==(&self, o: &Tag8) -> bool => .n == o.n; }
+class Tag9 inher Tag8 { over fn ==(&self, o: &Tag9) -> bool => .n == o.n; }    //~ nothing-to-override
+
 fn main() { }

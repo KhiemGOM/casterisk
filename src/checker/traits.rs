@@ -792,6 +792,14 @@ impl Checker {
             for (at, function) in decl.functions.iter().enumerate() {
                 // Two traits may each ask for a method of this name: the version that fits this trait counts.
                 let mine = written(&function.name);
+                // `fn == => default;` has no header of its own. What the class gets for free is asked for later (`free_header_checks`).
+                if decl.native && self.free_part(program, owner, &written, trait_name, &function.name) {
+                    let known = (owner.full.clone(), trait_name.clone(), owner.line);
+                    if !self.free_headers.contains(&known) {
+                        self.free_headers.push(known);
+                    }
+                    continue;
+                }
                 let fits = mine.iter().find(|mine| mine.chooses.is_none() && self.compare_with_trait(owner, mine, function, *marked, trait_name).is_ok());
                 // `eat(&i32)` is there and is the one of `Eats<i32>`, so `Eats<str>` still needs one.
                 // The function of an operator comes from the operator, or the other way round. One of the two is written. A function
@@ -925,6 +933,24 @@ impl Checker {
             copies.push(copy);
         }
         Ok(copies)
+    }
+
+    /// Does the type get this function of a trait that Rust supplies for free? An operator with `=> default`, or one that a `struct` has by
+    /// itself. A `hash` is free when everything that its trait builds on is.
+    fn free_part<'f>(&self, program: &Program, owner: &Owner, written: &dyn Fn(&str) -> Vec<&'f Function>, trait_name: &str, name: &str) -> bool {
+        let mine = written(name);
+        if mine.iter().any(|mine| mine.default_body) {
+            return true;
+        }
+        if !mine.is_empty() {
+            return false;
+        }
+        if name.starts_with("op_") {
+            return self.struct_ids.get(&owner.full).is_some_and(|id| self.struct_decls[*id].data);
+        }
+        let below = self.trait_family(trait_name, owner.line).unwrap_or_default().into_iter().filter(|other| other != trait_name);
+        let parts: Vec<(String, String)> = below.flat_map(|other| self.trait_decls[&other].functions.iter().map(move |part| (other.clone(), part.name.clone())).collect::<Vec<_>>()).collect();
+        !parts.is_empty() && parts.iter().all(|(other, part)| self.free_part(program, owner, written, other, part))
     }
 
     /// A trait as the type that takes it sees it: the type arguments it was given stand in the headers of its methods.
