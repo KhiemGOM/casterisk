@@ -1,0 +1,19 @@
+// The labels of the library (spec section 8, "Labels"). They are declared as in a program. What the tools do with one is in
+// `src/checker/labels.rs`.
+// They stand in a `cat` that no program can name, so `todo` is no second `todo!`.
+
+pub cat $labels {
+    // A warning where nobody looks at the result.
+    pub label must_use(reason: str);
+    // A warning where it is used.
+    pub label deprecated(instead: str);
+    // Hides one kind of warning.
+    pub label allow(warning: str, reason: str = "");
+    // `cstar test` leaves the test out, unless it gets `--slow`.
+    pub label slow();
+    // Only checked: no tool reads these yet.
+    pub label because(reason: str);
+    pub label todo(text: str);
+    pub label group(name: str);
+    pub label keep_layout();
+}

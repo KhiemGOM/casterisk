@@ -73,9 +73,11 @@ pub fn parse(tokens: Vec<Token>) -> (Program, Vec<Error>) {
         property: None,
         property_stored: None,
         cat_kinds: Vec::new(),
+        labels: Vec::new(),
+        label_next: false,
         trait_args: std::collections::HashMap::new(),
     };
-    let mut program = Program { native_types: Vec::new(), consts: Vec::new(), functions: Vec::new(), cats: Vec::new(), aliases: Vec::new(), broken: Vec::new(), structs: Vec::new(), unions: Vec::new(), traits: Vec::new(), impls: Vec::new(), cond_impls: Vec::new(), written_in: Default::default(), trust_fns: Vec::new(), member_syns: Vec::new(), const_asserts: Vec::new(), folder: std::path::PathBuf::new(), trait_args: std::collections::HashMap::new(), plan: Default::default() };
+    let mut program = Program { native_types: Vec::new(), consts: Vec::new(), functions: Vec::new(), cats: Vec::new(), aliases: Vec::new(), broken: Vec::new(), structs: Vec::new(), unions: Vec::new(), traits: Vec::new(), impls: Vec::new(), cond_impls: Vec::new(), written_in: Default::default(), trust_fns: Vec::new(), member_syns: Vec::new(), const_asserts: Vec::new(), folder: std::path::PathBuf::new(), trait_args: std::collections::HashMap::new(), plan: Default::default(), labels: Vec::new() };
     while parser.current().kind != TokenKind::End {
         // `cat game;` holds the rest of the program, not the std text that the compiler puts after it.
         if parser.file_cat && crate::mode::std_line(parser.line()) && !crate::mode::dev_native() {
@@ -89,6 +91,7 @@ pub fn parse(tokens: Vec<Token>) -> (Program, Vec<Error>) {
     crate::twins::add(&mut program, &mut parser.errors);
     parser.check_class_cats(&program);
     program.trait_args = std::mem::take(&mut parser.trait_args);
+    program.labels = std::mem::take(&mut parser.labels);
     (program, parser.errors)
 }
 
@@ -130,6 +133,10 @@ struct Parser {
     classes: std::collections::HashSet<String>,
     /// After `trust;` in this scope: every function written below it is `trust { ... }` as a whole.
     trust_rest: bool,
+    /// Every `#[...]` so far.
+    labels: Vec<Label>,
+    /// The function that is read is a `label`.
+    label_next: bool,
     /// While the arguments of a function are read: the sizes that `[T; const n]` makes (spec section 6).
     size_decls: Option<Vec<(String, usize)>>,
     /// The type arguments of the traits in the lists after `impl`, by the name they get there (`Holder<i32>`).
@@ -547,6 +554,10 @@ impl Parser {
         self.in_short_lambda = false;
         // `fn name` with a mistake later: calls of `name` make no new errors.
         let mut at = start;
+        while matches!(self.tokens[at].kind, TokenKind::Symbol("#")) {
+            at += self.tokens[at..].iter().position(|token| matches!(token.kind, TokenKind::Symbol("]") | TokenKind::End)).unwrap_or(0).max(1);
+            at += usize::from(matches!(self.tokens[at].kind, TokenKind::Symbol("]")));
+        }
         while matches!(&self.tokens[at].kind, TokenKind::Name(word) if word == "pub" || word == "test" || word == "native") {
             at += 1;
         }
@@ -572,7 +583,7 @@ impl Parser {
                 TokenKind::Name(word) if depth == 0 && matches!(word.as_str(), "fn" | "const" | "cat" | "import" | "pub" | "test" | "class" | "struct" | "union" | "enum" | "trait")
                     && !(self.position > 0 && matches!(&self.tokens[self.position - 1].kind, TokenKind::Name(before) if before == "native" || before == "open" || before == "memo")) => return,
                 // These words also stand inside an item, so only the start of a line of its own counts.
-                TokenKind::Name(word) if depth == 0 && matches!(word.as_str(), "var" | "mut" | "memo") && matches!(&self.tokens[self.position - 1].kind, TokenKind::Symbol(";" | "}")) => return,
+                TokenKind::Name(word) if depth == 0 && matches!(word.as_str(), "var" | "mut" | "memo" | "label") && matches!(&self.tokens[self.position - 1].kind, TokenKind::Symbol(";" | "}")) => return,
                 _ => {}
             }
             self.advance();
@@ -581,6 +592,23 @@ impl Parser {
 
     fn item(&mut self, program: &mut Program, public: bool) -> Result<()> {
         let public = public || self.levels.last().expect("the file level").public_rest;
+        if self.at("#") {
+            let Some(first) = self.labels_above()? else { return Ok(()) };
+            let functions = program.functions.len();
+            let on_function = self.labels_on(first);
+            self.item(program, public)?;
+            self.labels_end(first, on_function, &mut program.functions[functions..]);
+            return Ok(());
+        }
+        // `label level(n: i32, boss: str = "none");` (section 8, "Labels").
+        if self.label_ahead() {
+            let mut function = self.label_item()?;
+            function.name = self.full_name(&function.name);
+            function.scope = self.scope.clone();
+            function.public = public;
+            program.functions.push(function);
+            return Ok(());
+        }
         // `trust;` trusts every function below it, up to the end of the scope (a `cat`, or the file).
         if self.at_word("trust") && matches!(self.peek_kind(1), TokenKind::Symbol(";")) {
             self.advance();
@@ -800,6 +828,131 @@ impl Parser {
         Ok(())
     }
 
+    fn label_ahead(&self) -> bool {
+        self.at_word("label") && matches!(self.peek_kind(1), TokenKind::Name(_)) && matches!(self.peek_kind(2), TokenKind::Symbol("(" | "<" | ";"))
+    }
+
+    /// `label level(n: i32);`. It is read as a function without a body. Its arguments are what a constant can be.
+    fn label_item(&mut self) -> Result<Function> {
+        let line = self.line();
+        self.kind_allows("label", line)?;
+        (self.native_next, self.label_next) = (true, true);
+        let function = self.function();
+        (self.native_next, self.label_next) = (false, false);
+        let mut function = function?;
+        if !function.generics.is_empty() || function.ret.is_some() {
+            return Err(Error::syntax(line, "a label has only arguments: `label level(n: i32);`"));
+        }
+        (function.native, function.label) = (false, true);
+        if let Some(param) = function.params.iter().find(|param| param.many || param.ty.borrowed || !(param.ty.name == "str" || Prim::from_name(&param.ty.name).is_some())) {
+            return Err(Error::not_supported(param.line, "an argument of this type in a label (numbers, `bool`, `char` and `str` work) is"));
+        }
+        Ok(function)
+    }
+
+    /// `#[level(3), slow]`, one or more above the same thing. Gives the first of them, or `None` when only `#[...];` stood here,
+    /// which covers the rest of the scope.
+    fn labels_above(&mut self) -> Result<Option<usize>> {
+        let (start, line) = (self.labels.len(), self.line());
+        self.read_labels().map_err(|mut error| {
+            self.labels.truncate(start);
+            // The file ended inside the label, and the text of std comes next.
+            if crate::mode::std_line(error.line) && !crate::mode::std_line(line) {
+                error = Error::syntax(line, "this label is never closed with `]`");
+            }
+            error
+        })
+    }
+
+    fn read_labels(&mut self) -> Result<Option<usize>> {
+        let mut first = None;
+        while self.at("#") {
+            let start = self.labels.len();
+            self.advance();
+            self.expect("[")?;
+            loop {
+                let line = self.line();
+                if !matches!(self.current().kind, TokenKind::Name(_)) {
+                    return Err(self.unexpected("the name of a label, such as `slow`"));
+                }
+                let mut call = self.expr()?;
+                call.kind = match call.kind {
+                    // `#[slow]` is `#[slow()]`.
+                    ExprKind::Name(name) => ExprKind::Call { name, marked: false, args: Vec::new(), opens: false, fills: Vec::new() },
+                    ExprKind::Dot(target, name) => ExprKind::Method { target, path: vec![name], marked: false, args: Vec::new(), opens: false },
+                    kind @ (ExprKind::Call { .. } | ExprKind::Method { .. }) => kind,
+                    _ => return Err(Error::syntax(line, "a label is a name with values, such as `#[level(3)]`")),
+                };
+                self.labels.push(Label { call, scope: self.scope.clone(), line, last: 0, rest: false, on: None });
+                if !self.accept(",") {
+                    break;
+                }
+            }
+            self.expect("]")?;
+            if self.accept(";") {
+                let last = self.scope_end();
+                for label in &mut self.labels[start..] {
+                    (label.rest, label.last) = (true, last);
+                }
+            } else {
+                first = first.or(Some(start));
+            }
+        }
+        let ends = self.at("}") || self.current().kind == TokenKind::End || crate::mode::std_line(self.line());
+        match first {
+            Some(first) if ends => Err(Error::new(self.labels[first].line, "nothing-to-label", "there is nothing below this label; `#[...];` is for the rest of the scope")),
+            _ => Ok(first),
+        }
+    }
+
+    /// The last line of the scope around this place.
+    fn scope_end(&self) -> usize {
+        let mut depth = 0i32;
+        let mut last = self.previous_line();
+        for token in &self.tokens[self.position..] {
+            match token.kind {
+                TokenKind::End => break,
+                _ if crate::mode::std_line(token.line) => break,
+                TokenKind::Symbol("{") => depth += 1,
+                TokenKind::Symbol("}") if depth == 0 => return token.line,
+                TokenKind::Symbol("}") => depth -= 1,
+                _ => {}
+            }
+            last = token.line;
+        }
+        last
+    }
+
+    /// What do the labels from `first` on stand on? Notes the name of a type, and tells if it is a function.
+    fn labels_on(&mut self, first: usize) -> bool {
+        let mut at = 0;
+        while matches!(self.peek_kind(at), TokenKind::Name(word) if matches!(word.as_str(), "pub" | "prot" | "open" | "over" | "const" | "trust" | "test" | "memo" | "native")) {
+            at += 1;
+        }
+        let TokenKind::Name(word) = self.peek_kind(at) else { return false };
+        let function = word == "fn";
+        if let (true, TokenKind::Name(name)) = (matches!(word.as_str(), "class" | "struct" | "union" | "enum"), self.peek_kind(at + 1)) {
+            let full = self.full_name(name);
+            for label in self.labels[first..].iter_mut().filter(|label| !label.rest) {
+                label.on = Some(full.clone());
+            }
+        }
+        function
+    }
+
+    /// What the labels from `first` on stand on is read now: they end here. `functions` are the ones that were read.
+    fn labels_end(&mut self, first: usize, on_function: bool, functions: &mut [Function]) {
+        let last = self.previous_line();
+        for at in first..self.labels.len() {
+            if self.labels[at].last == 0 {
+                self.labels[at].last = last;
+                if on_function {
+                    functions.iter_mut().for_each(|function| function.labels.push(at));
+                }
+            }
+        }
+    }
+
     /// `struct Point { x: i32; y: i32 = 0; }` (section 5).
     fn struct_item(&mut self, program: &mut Program, public: bool) -> Result<()> {
         let line = self.advance().line;
@@ -815,6 +968,10 @@ impl Parser {
             if self.current().kind == TokenKind::End {
                 return Err(Error::syntax(line, "this `struct` is never closed with `}`"));
             }
+            let labels = self.labels_above()?;
+            if labels.is_none() && self.at("}") {
+                continue;
+            }
             if self.at_word("pub") || self.at_word("prot") {
                 return Err(Error::new(self.line(), "wrong-kind", "everybody sees all of a `struct`, so nothing in it is marked; hidden parts need a `class`"));
             }
@@ -824,6 +981,7 @@ impl Parser {
             let default = if self.accept("=") { Some(self.expr()?) } else { None };
             self.expect_semicolon()?;
             fields.push(FieldDecl { name: field, ty, default, line: field_line, public: true, prot: false });
+            self.labels_end(labels.unwrap_or(self.labels.len()), false, &mut []);
         }
         program.structs.push(StructDecl { name: self.full_name(&name), fields, line, scope: self.scope.clone(), public, class: false, data: false, traits: Vec::new(), generics, open: false, parent: None, parent_args: Vec::new(), native: false });
         Ok(())
@@ -849,6 +1007,10 @@ impl Parser {
         while !self.accept("}") {
             if self.current().kind == TokenKind::End {
                 return Err(Error::syntax(line, format!("this {kind} is never closed with `}}`")));
+            }
+            let labels = self.labels_above()?;
+            if labels.is_none() && self.at("}") {
+                continue;
             }
             // `fn ^ => Done;`: which case is the good one (step C18).
             if self.at_word("fn") && matches!(self.peek_kind(1), TokenKind::Symbol("^")) && !is_enum {
@@ -895,6 +1057,7 @@ impl Parser {
                 None
             };
             cases.push(CaseDecl { name: case, fields, value, line: case_line });
+            self.labels_end(labels.unwrap_or(self.labels.len()), false, &mut []);
             if !self.accept(",") && !self.at("}") {
                 return Err(self.unexpected("`,` or `}`"));
             }
@@ -970,7 +1133,7 @@ impl Parser {
                 TokenKind::Name(word) if starts && depth == 0 && matches!(word.as_str(), "fn" | "cat" | "const" | "trust" | "test" | "open" | "over") => return !matches!(&self.tokens[at + 1].kind, TokenKind::Symbol(":")),
                 _ => {}
             }
-            starts = matches!(&self.tokens[at].kind, TokenKind::Symbol(";" | "}"));
+            starts = matches!(&self.tokens[at].kind, TokenKind::Symbol(";" | "}" | "]"));
             at += 1;
         }
     }
@@ -1215,10 +1378,15 @@ impl Parser {
                 if self.at_word("cat") || self.at_word("const") {
                     return Err(Error::not_supported(self.line(), "a `cat var` or a constant inside a trait is"));
                 }
+                let labels = self.labels_above()?;
+                if labels.is_none() && self.at("}") {
+                    continue;
+                }
                 if !self.at_word("fn") {
                     return Err(self.unexpected("`fn`"));
                 }
                 let mut function = self.function()?;
+                self.labels_end(labels.unwrap_or(self.labels.len()), true, std::slice::from_mut(&mut function));
                 function.public = true;
                 // `fn eat.fast(..)`: the long form of a `cat fn eat { }`.
                 function.name = method_name(&function.name.replace(DOT, "."));
@@ -1279,10 +1447,15 @@ impl Parser {
                 if self.current().kind == TokenKind::End {
                     return Err(Error::syntax(line, "this `impl` is never closed with `}`"));
                 }
+                let labels = self.labels_above()?;
+                if labels.is_none() && self.at("}") {
+                    continue;
+                }
                 if !self.at_word("fn") {
                     return Err(Error::new(self.line(), "wrong-kind", "an `impl` of a type that exists holds only the methods of its trait"));
                 }
                 let mut function = self.function()?;
+                self.labels_end(labels.unwrap_or(self.labels.len()), true, std::slice::from_mut(&mut function));
                 // `fn eat.fast(..)` is one method with a dot in its name, as in the trait.
                 function.name = self.full_name(&function.name.replace(DOT, "."));
                 function.scope = self.scope.clone();
@@ -1302,12 +1475,36 @@ impl Parser {
 
     /// The members of a class, up to its `}`. `pub;` makes the rest public, and `pub { ... }` a group.
     fn class_body(&mut self, program: &mut Program, fields: &mut Vec<FieldDecl>, rest_public: &mut bool, group: bool) -> Result<()> {
+        // The labels on the member that is read: the first of them, whether it is a function, and how many functions there were.
+        let mut labels: Option<(usize, bool, usize)> = None;
         loop {
+            if let Some((first, on_function, functions)) = labels.take() {
+                self.labels_end(first, on_function, &mut program.functions[functions..]);
+            }
             if self.accept("}") {
                 return Ok(());
             }
             if self.current().kind == TokenKind::End {
                 return Err(Error::syntax(self.line(), "this class is never closed with `}`"));
+            }
+            if self.at("#") {
+                match self.labels_above() {
+                    Ok(Some(first)) => labels = Some((first, self.labels_on(first), program.functions.len())),
+                    Ok(None) => continue,
+                    Err(error) => {
+                        self.errors.push(error);
+                        while !matches!(self.current().kind, TokenKind::End | TokenKind::Symbol("}" | ";" | "]")) {
+                            self.advance();
+                        }
+                        if !self.at("}") {
+                            self.advance();
+                        }
+                        continue;
+                    }
+                }
+            }
+            if self.label_ahead() {
+                return Err(Error::not_supported(self.line(), "a `label` inside a class is"));
             }
             let mut public = *rest_public || group;
             let marked = ["pub", "prot", "open", "over"].into_iter().any(|word| self.at_word(word)) && !matches!(self.peek_kind(1), TokenKind::Symbol(":"));
@@ -2211,7 +2408,7 @@ impl Parser {
                 let mut function = Function {
                     name: short.clone(), panics, params, ret, body, line: fn_line, ret_ty: Ty::Prim(Prim::Void), test: false, key: short.clone(),
                     scope: Vec::new(), public: false, default_body: false, all_fields: false, no_body: false, constant: false, global: false, memo: None, native: false, chooses: None, generics: Vec::new(), generic_ids: Vec::new(), fills: Vec::new(),
-                    prot: false, open: false, over: false, passes_on: false, from: Vec::new(), arg_from: Vec::new(), cond: Vec::new(),
+                    prot: false, open: false, over: false, passes_on: false, from: Vec::new(), arg_from: Vec::new(), cond: Vec::new(), label: false, labels: Vec::new(),
                 };
                 function.name = self.full_name(&short);
                 function.scope = self.scope.clone();
@@ -2522,6 +2719,9 @@ impl Parser {
             Block { stmts: Vec::new(), tail: None, line }
         } else if native && !self.at("=>") {
             if self.at("{") {
+                if self.label_next {
+                    return Err(Error::syntax(self.line(), "a label has no body, it never runs: end it with `;`"));
+                }
                 return Err(Error::new(self.line(), "native-body", "a `native fn` has no body: end it with `;`. Rust supplies the body"));
             }
             self.expect(";")?;
@@ -2627,9 +2827,29 @@ impl Parser {
 
     fn block_inside(&mut self, start: usize) -> Result<Block> {
         let mut stmts = Vec::new();
+        let mut labels: Option<usize> = None;
         loop {
+            if let Some(first) = labels.take() {
+                self.labels_end(first, false, &mut []);
+            }
             if self.accept("}") {
                 return Ok(Block { stmts, tail: None, line: start });
+            }
+            if self.at("#") {
+                match self.labels_above() {
+                    Ok(None) => continue,
+                    Ok(found) => labels = found,
+                    Err(error) => {
+                        self.errors.push(error);
+                        while !matches!(self.current().kind, TokenKind::End | TokenKind::Symbol("}" | ";" | "]")) {
+                            self.advance();
+                        }
+                        if !self.at("}") {
+                            self.advance();
+                        }
+                        continue;
+                    }
+                }
             }
             // A block of the program that runs into the std text after it was never closed.
             let ran_out = !crate::mode::std_line(start) && crate::mode::std_line(self.line());
@@ -2649,13 +2869,21 @@ impl Parser {
                 self.advance();
                 self.advance();
                 let inner = self.block_rest(line)?;
+                if let Some(first) = labels.take() {
+                    self.labels_end(first, false, &mut []);
+                }
                 let expr = Expr::new(ExprKind::Trust(inner), line);
                 return Ok(Block { stmts, tail: Some(Box::new(expr)), line: start });
             }
             let at = self.position;
             let (loops, short) = (self.loops.len(), self.in_short_lambda);
             match self.statement(&mut stmts, start) {
-                Ok(Some(block)) => return Ok(block),
+                Ok(Some(block)) => {
+                    if let Some(first) = labels.take() {
+                        self.labels_end(first, false, &mut []);
+                    }
+                    return Ok(block);
+                }
                 Ok(None) => {}
                 Err(error) => {
                     // Step 3b: note it, skip to the end of the statement, and go on.
@@ -2758,7 +2986,7 @@ impl Parser {
     fn item_ahead(&self) -> bool {
         let TokenKind::Name(word) = &self.current().kind else { return false };
         let named = matches!(self.peek_kind(1), TokenKind::Name(next) if !KEYWORDS.contains(&next.as_str()));
-        named && matches!(word.as_str(), "struct" | "class" | "union" | "enum" | "trait" | "fn" | "cat") && matches!(self.peek_kind(2), TokenKind::Symbol("{" | "(" | "<") | TokenKind::Name(_))
+        named && matches!(word.as_str(), "struct" | "class" | "union" | "enum" | "trait" | "fn" | "cat" | "label") && matches!(self.peek_kind(2), TokenKind::Symbol("{" | "(" | "<") | TokenKind::Name(_))
     }
 
     fn let_statement(&mut self) -> Result<Stmt> {
@@ -3611,7 +3839,7 @@ impl Parser {
                 changed.push(own_argument(&name, param_line));
             }
             let ty = if self.accept(":") { Some(self.type_name()?) } else { None };
-            params.push(LambdaParam { name, ty, line: param_line });
+            params.push(LambdaParam { name, ty, line: param_line, inside: None });
             if !self.accept(",") && !self.at(")") && !self.at(";") {
                 return Err(self.unexpected("`,`, `;` or `)`"));
             }
@@ -3640,7 +3868,7 @@ impl Parser {
             let message = "a short lambda (`fn => it`) inside another one; give the outer one a name, as in `fn(x) => ...`";
             return Err(Error::new(line, "nested-it", message));
         }
-        let params = vec![LambdaParam { name: "it".to_string(), ty: None, line }];
+        let params = vec![LambdaParam { name: "it".to_string(), ty: None, line, inside: None }];
         let outside = std::mem::take(&mut self.loops);
         self.in_short_lambda = true;
         let body = if self.at("=>") {

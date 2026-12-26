@@ -213,6 +213,7 @@ impl Checker {
             if self.number_of(self.value_of(ty)).is_some() && self.is_number_method(&full) {
                 return self.number_method(target, ty, &full, marked, args, &given, opens, line);
             }
+            self.mark_positions(target, ty, &full, args);
             // The lines of a block for this type: an `Option`, a union with a `fn ^`, a fixed map, an `Ordering` and the others.
             if let Some(result) = self.union_sig_method(target, ty, &full, marked, args, opens, line, iter_ok)? {
                 return Ok(result);

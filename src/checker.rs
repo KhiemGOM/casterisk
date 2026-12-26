@@ -35,6 +35,7 @@ mod once;
 mod endless;
 mod globals;
 mod memo;
+mod labels;
 use std::collections::{HashMap, HashSet};
 
 /// True when `as` loses nothing.
@@ -257,6 +258,8 @@ enum Check {
 /// The types, and every error. Checking goes on after an error (step 3b).
 pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     classes::auto_traits(program);
+    let mut twice = Vec::new();
+    labels::unique(program, &mut twice);
     let mut checker = Checker {
         types: Types::default(),
         fns: HashMap::new(),
@@ -300,6 +303,8 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         broken: HashSet::new(),
         nonzero: Vec::new(),
         safe_grids: Vec::new(),
+        inside: HashMap::new(),
+        discard_ok: false,
         lambdas: Vec::new(),
         param_ids: HashSet::new(),
         memo: None,
@@ -326,7 +331,8 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         type_imports: HashMap::new(),
         alias_params: HashMap::new(),
         cat_canon: HashMap::new(),
-        errors: Vec::new(),
+        errors: twice,
+        meaning: Default::default(),
         poisoned_ids: HashSet::new(),
         poisoned_items: program.broken.iter().cloned().collect(),
         block_methods: program
@@ -477,6 +483,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     checker.memo_headers(program);
     checker.global_bodies(program);
     checker.struct_values(true);
+    checker.labels(program);
     for function in program.functions.iter_mut().filter(|function| !function.global) {
         checker.scope = function.scope.clone();
         if let Err(error) = checker.function(function) {
@@ -491,6 +498,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     checker.const_literals_check(program);
     checker.trust_check(program);
     checker.const_uses_check();
+    checker.labels_done(program);
     let main_known = checker.fns.contains_key("main") || checker.poisoned_items.contains("main");
     if !main_known && !(tests && program.functions.iter().any(|function| function.test)) {
         checker.errors.push(Error::new(1, "no-main", "a program needs a `fn main()`"));
@@ -626,6 +634,8 @@ struct Checker {
     /// Every function written with `over fn`, also in a class, and those that cannot stand beside an earlier version.
     over_keys: HashSet<String>,
     chain_failed: HashSet<String>,
+    /// What the labels of std ask for (`labels.rs`).
+    meaning: labels::Meaning,
     /// The function is a copy version of std (`$first_copy`): a `first()` in it is the plain one.
     copy_version: bool,
     /// The place is the target of a plain `=`: one letter of an `ascii` can be such a target, and nothing else that needs a place.
@@ -781,6 +791,10 @@ struct Checker {
     nonzero: Vec<(usize, String)>,
     /// Loops `for (r, c) in g.neighbors(...)`: the ids of `g`, `r` and `c`. `g[r, c]` needs no `!` there.
     safe_grids: Vec<(usize, usize, usize)>,
+    /// The arguments of lambdas that get a position inside a grid: the id of the argument, and of the grid.
+    inside: HashMap<usize, usize>,
+    /// The next expression may be an `f#(x)`: nobody needs its value.
+    discard_ok: bool,
     /// The lambdas around the code being checked, the innermost last.
     lambdas: Vec<LambdaCtx>,
     /// The ids of the arguments of the function being checked.
@@ -2699,11 +2713,9 @@ impl Checker {
         };
         let (mut peeled, _) = self.peel(ty);
         // `r.start` and `r.end` of a kept `Range<T>`.
-        if let Some((head @ (Head::Range | Head::RangeFrom | Head::RangeTo), parts)) = self.types.parts(peeled) {
-            if (name == "start" && head != Head::RangeTo) || (name == "end" && head != Head::RangeFrom) {
-                expr.kind = ExprKind::RangeField(inner, name);
-                return Ok(Some(parts[0]));
-            }
+        if let Some(end) = self.range_end(peeled, &name) {
+            expr.kind = ExprKind::RangeField(inner, name);
+            return Ok(Some(end));
         }
         // `b.x` where `b` is a `Box`: the field of what it holds (step A).
         if let Some((Head::Box, parts)) = self.types.parts(peeled) {
@@ -4443,7 +4455,7 @@ impl Checker {
             }
         }
         let result = match &mut block.tail {
-            Some(tail) => self.expr(tail, expect).map_err(|error| {
+            Some(tail) => self.ending(tail, expect).map_err(|error| {
                 // An `if` or a loop at the end is like a statement: an error on something that is wrong already says nothing new.
                 let statement = matches!(tail.kind, ExprKind::If { .. } | ExprKind::IfVar { .. } | ExprKind::WhileVar { .. } | ExprKind::While { .. } | ExprKind::For { .. } | ExprKind::ForEach { .. } | ExprKind::Loop { .. } | ExprKind::Match { .. });
                 let (line, follows) = (error.line, statement && self.has_poison(tail));
@@ -4456,6 +4468,12 @@ impl Checker {
             self.end_check(id);
         }
         result
+    }
+
+    /// An expression that may give nothing: a statement, the last thing of a block, or the body of a `match` line.
+    fn ending(&mut self, expr: &mut Expr, expect: Option<Ty>) -> Result<Ty> {
+        self.discard_ok = matches!(expr.kind, ExprKind::Discard(_));
+        self.expr(expr, expect)
     }
 
     /// One statement of a block.
@@ -4591,15 +4609,26 @@ impl Checker {
                             }
                         }
                     }
+                    // `var (r, c) = p;` where `p` is a position inside a grid (`LambdaParam::inside`).
+                    if let (ExprKind::Name(name), PatKind::Tuple(_), [(_, r), (_, c)]) = (&init.kind, &pat.kind, &binds[..]) {
+                        let grid = self.lookup(name).and_then(|local| self.inside.get(&local.id)).copied();
+                        if let Some(grid) = grid.filter(|_| !r.mutable && !c.mutable) {
+                            self.safe_grids.push((grid, r.id, c.id));
+                        }
+                    }
                     let scope = self.scopes.last_mut().expect("a scope");
                     for (name, local) in binds {
                         scope.insert(name, local);
                     }
                 }
                 Stmt::Expr { expr, must_be_void } => {
-                    let ty = self.expr(expr, None)?;
+                    let ty = self.ending(expr, None)?;
                     // Section 3: only an unused `Result` warns. The type table is put back after a trial, so the list is in it.
-                    if !*must_be_void && matches!(self.types.parts(ty), Some((Head::Result, _))) && !crate::mode::std_line(expr.line) {
+                    let reason = if self.meaning.must_use.is_empty() { None } else { labels::called(expr).and_then(|key| self.meaning.must_use.get(&key).cloned()) };
+                    if let Some(reason) = reason.filter(|_| !crate::mode::std_line(expr.line)) {
+                        let message = format!("nobody looks at the result: {reason}; use it, or write `name#(...)` to throw it away");
+                        self.types.warnings.push(Error::new(expr.line, "unused-result", message));
+                    } else if !*must_be_void && matches!(self.types.parts(ty), Some((Head::Result, _))) && !crate::mode::std_line(expr.line) {
                         let message = "this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away";
                         self.types.warnings.push(Error::new(expr.line, "unused-result", message));
                     }
@@ -4619,6 +4648,19 @@ impl Checker {
     /// `for (r, c) in g.neighbors(...)` where `g` is a plain name that the body never gives a new value, and `r`
     /// and `c` are not `mut`: the ids of `g`, `r` and `c` ([P], section 8).
     fn neighbor_loop(&self, iter: &Expr, binds: &[(String, Local)], body: &Block) -> Option<(usize, usize, usize)> {
+        let (grid, class) = self.neighbors_of(iter)?;
+        let [(_, r), (_, c)] = binds else { return None };
+        if r.mutable || c.mutable {
+            return None;
+        }
+        if self.replaces_grid(&mut |visit| body.walk(visit), grid, class) {
+            return None;
+        }
+        Some((self.lookup(grid)?.id, r.id, c.id))
+    }
+
+    /// The name of the grid and its class, when this is a call of its `neighbors`.
+    fn neighbors_of<'e>(&self, iter: &'e Expr) -> Option<(&'e str, &'e str)> {
         // The `neighbors` of a class that wrote `$index_inside` (the `Grid` of std does), as a call with the grid as `self`:
         // the class says with it that every position its `neighbors` gives is inside.
         let ExprKind::Call { name, args, .. } = &iter.kind else { return None };
@@ -4626,15 +4668,95 @@ impl Checker {
         if !self.fns.contains_key(&format!("{class}.$index_inside")) {
             return None;
         }
-        let grid = Self::lent_name(&args.first()?.value)?;
-        let [(_, r), (_, c)] = binds else { return None };
-        if r.mutable || c.mutable {
+        Some((Self::lent_name(&args.first()?.value)?, class))
+    }
+
+    /// The same behind methods that only choose or order the positions: `grid.neighbors(r, c).filter(..).rev()`.
+    fn positions_of<'e>(&mut self, items: &'e Expr) -> Option<(&'e str, &'e str)> {
+        if let ExprKind::Method { target, path, args, .. } = &items.kind {
+            let found = self.positions_of(target)?;
+            let same = self.item_lines(target.ty, &path.join("."), args.len())?.iter().all(|(sig, item)| match self.types.parts(sig.ret) {
+                Some((Head::Iter | Head::Vec, parts)) => self.types.resolved(parts[0]) == self.types.resolved(*item),
+                _ => false,
+            });
+            return same.then_some(found);
+        }
+        self.neighbors_of(items)
+    }
+
+    /// The lines of std that a method with this name can mean on a list or a loop, each with the type of its items. `None` when
+    /// one of them gives its functions a value of that type that may be no item (`passes_items`).
+    fn item_lines(&mut self, ty: Ty, full: &str, args: usize) -> Option<Vec<(Sig, Ty)>> {
+        let mut lines: Vec<Sig> = self.built_in_line(ty, full, args).map(|(_, sig)| sig).into_iter().collect();
+        lines.extend(self.list_lines(full).into_iter().map(|(sig, _)| sig));
+        lines.extend(self.loop_lines(full));
+        // A line for items of another shape, such as `$Iter<&T>`, is not for positions.
+        lines.retain(|sig| {
+            let item = sig.params.first().and_then(|own| self.types.parts(self.peel(*own).0)).and_then(|(_, parts)| parts.first().copied());
+            sig.params.len() == args + 1 && item.is_some_and(|item| matches!(self.types.parts(item), Some((Head::Param(_), _))))
+        });
+        let found: Vec<(Sig, Ty)> = lines.into_iter().map(|sig| self.passes_items(&sig).map(|item| (sig, item))).collect::<Option<_>>()?;
+        (!found.is_empty()).then_some(found)
+    }
+
+    /// The type of the items of a std method that works on a list or a loop, when every value of that type that its functions
+    /// get is an item: the type is in no other argument, and in no result of a function.
+    fn passes_items(&self, sig: &Sig) -> Option<Ty> {
+        let (head, parts) = self.types.parts(self.peel(*sig.params.first()?).0)?;
+        let item = *parts.first()?;
+        let Some((Head::Param(id), _)) = self.types.parts(item) else { return None };
+        if !matches!(head, Head::Iter | Head::Vec | Head::Array(_) | Head::Slice) || !crate::mode::std_line(sig.line) {
             return None;
         }
-        if self.replaces_grid(body, grid, class) {
-            return None;
+        let fits = sig.params[1..].iter().all(|param| match self.types.parts(*param) {
+            Some((Head::Fn { .. }, takes)) => {
+                let (gives, takes) = takes.split_last().expect("a function type has a result");
+                !self.mentions(*gives, id) && takes.iter().all(|take| self.gets_item(*take, item) || !self.mentions(*take, id))
+            }
+            _ => !self.mentions(*param, id),
+        });
+        fits.then_some(item)
+    }
+
+    /// `T` or `&T`, where `T` is the type of the items.
+    fn gets_item(&self, take: Ty, item: Ty) -> bool {
+        let (inner, how) = self.peel(take);
+        how != Some(true) && self.types.resolved(inner) == self.types.resolved(item)
+    }
+
+    /// Is this type argument anywhere in the type?
+    fn mentions(&self, ty: Ty, id: usize) -> bool {
+        self.types.parts(ty).is_some_and(|(head, parts)| head == Head::Param(id) || parts.iter().any(|part| self.mentions(*part, id)))
+    }
+
+    /// `grid.neighbors(r, c).map(fn((r, c)) => grid[r, c])`: marks the arguments of lambdas that get a position inside the grid
+    /// ([P], section 8: the same as in a loop over them).
+    fn mark_positions(&mut self, items: &Expr, ty: Ty, full: &str, args: &mut [Arg]) {
+        if !args.iter().any(|arg| matches!(arg.value.kind, ExprKind::Lambda { .. })) {
+            return;
         }
-        Some((self.lookup(grid)?.id, r.id, c.id))
+        let Some((grid, class)) = self.positions_of(items) else { return };
+        let Some(lines) = self.item_lines(ty, full, args.len()) else { return };
+        // Nothing in the whole row of calls may put another grid there.
+        let replaced = self.replaces_grid(&mut |visit| {
+            let mut link = items;
+            while let ExprKind::Method { target, args, .. } = &link.kind {
+                args.iter().for_each(|arg| arg.value.walk(visit));
+                link = target;
+            }
+            args.iter().for_each(|arg| arg.value.walk(visit));
+        }, grid, class);
+        let Some(local) = self.lookup(grid).filter(|_| !replaced) else { return };
+        for (at, arg) in args.iter_mut().enumerate() {
+            let ExprKind::Lambda { params, .. } = &mut arg.value.kind else { continue };
+            for (place, param) in params.iter_mut().enumerate() {
+                let gets = lines.iter().all(|(sig, item)| match self.types.parts(sig.params[at + 1]) {
+                    Some((Head::Fn { .. }, takes)) => takes.len() > place + 1 && self.gets_item(takes[place], *item),
+                    _ => false,
+                });
+                param.inside = gets.then_some(local.id);
+            }
+        }
     }
 
     /// The variable before the dot of a method that reads it: `g`, or `&g` where the function owns it.
@@ -4646,10 +4768,10 @@ impl Checker {
         }
     }
 
-    /// Can anything in this block put another grid, of another size, where the one called `name` is? A grid never changes its size
+    /// Can anything that `walk` goes through put another grid, of another size, where the one called `name` is? A grid never changes its size
     /// itself. Any use of the bare name that is not a plain read counts, as in `changes_length`: `*g = other`, `cut(g)` with a
     /// `&mut Grid`, or a method of the program with `&mut self`.
-    fn replaces_grid(&self, body: &Block, name: &str, class: &str) -> bool {
+    fn replaces_grid(&self, walk: &mut dyn FnMut(&mut dyn FnMut(&Expr) -> bool), name: &str, class: &str) -> bool {
         let is_name = |expr: &Expr| matches!(&expr.kind, ExprKind::Name(other) if other == name);
         let Some(local) = self.lookup(name) else { return true };
         let (_, how) = self.peel(local.ty);
@@ -4664,7 +4786,7 @@ impl Checker {
             }))
         };
         let (mut uses, mut reads, mut found) = (0, 0, false);
-        body.walk(&mut |expr| {
+        walk(&mut |expr| {
             match &expr.kind {
                 ExprKind::Name(other) if other == name => uses += 1,
                 ExprKind::Method { target, path, .. } if is_name(target) => {
@@ -4672,6 +4794,8 @@ impl Checker {
                     reads += 1;
                 }
                 ExprKind::Index2(base, ..) | ExprKind::Field(base, _) | ExprKind::Unary(UnOp::Borrow, base) if is_name(base) => reads += 1,
+                // `&*g`: how the checker writes a read through an `&mut`.
+                ExprKind::Unary(UnOp::Borrow, base) if matches!(&base.kind, ExprKind::Unary(UnOp::Deref, name) if is_name(name)) => reads += 1,
                 ExprKind::Binary(_, left, right) => reads += is_name(left) as usize + is_name(right) as usize,
                 _ => {}
             }
@@ -4906,6 +5030,13 @@ impl Checker {
                 let inner = std::mem::replace(expr, Expr::new(ExprKind::Unit, line));
                 *expr = Expr::typed(ExprKind::KeepIter(Box::new(inner)), line, want);
                 ty = want;
+            }
+        }
+        if let (ExprKind::Name(name), Some(_)) = (&expr.kind, self.types.parts(ty)) {
+            // For a `T`, the next message says that it needs the bound `impl Clone`.
+            let own = !matches!(self.types.parts(ty), Some((Head::Param(_), _)));
+            if own && !crate::mode::std_line(expr.line) && !self.can(ty, Ask::CloneCall) && !self.is_fn(ty) {
+                self.types.no_clone.insert((expr.line, name.clone()));
             }
         }
         expr.ty = ty;
@@ -6423,6 +6554,9 @@ impl Checker {
                         }
                     };
                     let local = self.local(ty, false);
+                    if let Some(grid) = param.inside {
+                        self.inside.insert(local.id, grid);
+                    }
                     if scope.insert(param.name.clone(), local).is_some() {
                         let message = format!("there is already an argument called `{}`", param.name);
                         return Err(Error::new(param.line, "name-taken", message));
@@ -6829,7 +6963,12 @@ impl Checker {
                 }
                 Ok(result)
             }
+            // `f#(x)` is a statement, or the last thing of a block that gives nothing. Anywhere else a value is needed.
             ExprKind::Discard(inner) => {
+                let given = expect.is_some_and(|ty| !matches!(self.kind(ty), K::Void | K::Never | K::Any));
+                if !std::mem::take(&mut self.discard_ok) || given {
+                    return Err(Error::new(line, "no-value", "`#` throws the result of the call away, so there is no value here; write the call without `#` to use it"));
+                }
                 self.expr(inner, None)?;
                 Ok(VOID)
             }
@@ -7048,7 +7187,7 @@ impl Checker {
                 let ret = self.ret;
                 match value {
                     Some(value) => {
-                        let mut found = self.expr(value, Some(ret))?;
+                        let mut found = self.ending(value, Some(ret))?;
                         if self.copy_borrow(value, ret) {
                             found = value.ty;
                         }
@@ -7124,6 +7263,17 @@ impl Checker {
     }
 
     /// The thing on the left of `=`, or the receiver of `push`: a variable, a part of a tuple, or a list item.
+    /// The type of `r.start` or `r.end`, when this is a kept range that has that end.
+    fn range_end(&self, ty: Ty, name: &str) -> Option<Ty> {
+        let (head, parts) = self.types.parts(self.peel(ty).0)?;
+        let has = match name {
+            "start" => matches!(head, Head::Range | Head::RangeFrom),
+            "end" => matches!(head, Head::Range | Head::RangeTo),
+            _ => false,
+        };
+        has.then(|| parts[0])
+    }
+
     fn place(&mut self, target: &mut Expr, line: usize) -> Result<Place> {
         let letter = std::mem::take(&mut self.letter_ok);
         // What a method borrowed (`lend_global`).
@@ -7175,6 +7325,13 @@ impl Checker {
                 target.kind = ExprKind::Field(inner, STRUCT_FIELD + index);
             }
         }
+        // `r.start = 3`: an end of a kept range is a part of it.
+        if let ExprKind::Dot(inner, name) = &mut target.kind {
+            if self.peek_type(inner).is_some_and(|ty| self.range_end(ty, name).is_some()) {
+                let inner = std::mem::replace(inner, Box::new(Expr::new(ExprKind::Unit, line)));
+                target.kind = ExprKind::RangeField(inner, std::mem::take(name));
+            }
+        }
         let given = target.kept || matches!(target.kind, ExprKind::Method { .. } | ExprKind::HandUp(_));
         if let ExprKind::Name(name) = &target.kind {
             let name = name.clone();
@@ -7220,6 +7377,14 @@ impl Checker {
                     Some(how) => how,
                     None => base.data_mutable,
                 };
+                Ok(Place { ty, data_mutable, own_mutable: data_mutable, name: base.name, shared: base.shared || how == Some(false), pointer: false })
+            }
+            ExprKind::RangeField(inner, name) => {
+                let base = self.place(inner, line)?;
+                let (_, how) = self.peel(base.ty);
+                let ty = self.range_end(base.ty, name).expect("looked at above");
+                target.ty = ty;
+                let data_mutable = how.unwrap_or(base.data_mutable);
                 Ok(Place { ty, data_mutable, own_mutable: data_mutable, name: base.name, shared: base.shared || how == Some(false), pointer: false })
             }
             // `*v.first.&mut!() = 10`: what a method gives is no variable, but its `&mut` can still be changed through.
@@ -8227,7 +8392,7 @@ impl Checker {
         let grid = Self::lent_name(&grid.value)?;
         let id = self.lookup(grid)?.id;
         let kind = match side { "rows" => SafeKind::Rows(id), "cols" => SafeKind::Cols(id), _ => return None };
-        let safe = self.fns.contains_key(&format!("{class}.$index_inside")) && !self.replaces_grid(body, grid, class);
+        let safe = self.fns.contains_key(&format!("{class}.$index_inside")) && !self.replaces_grid(&mut |visit| body.walk(visit), grid, class);
         safe.then_some(kind)
     }
 
@@ -8614,13 +8779,13 @@ impl Checker {
     fn arm_body(&mut self, arm: &mut Arm, expect: Option<Ty>) -> Result<Ty> {
         if let Some(guard) = arm.guard.as_mut().filter(|guard| guard.has_pattern()) {
             let body = &mut arm.body;
-            return self.in_row(guard, |this| this.expr(body, expect));
+            return self.in_row(guard, |this| this.ending(body, expect));
         }
         if let Some(guard) = &mut arm.guard {
             let ty = self.expr(guard, None)?;
             self.unify(BOOL, ty, guard.line, "the condition of a match arm")?;
         }
-        self.expr(&mut arm.body, expect)
+        self.ending(&mut arm.body, expect)
     }
 
     /// Checks a pattern against the type it must match, and collects the names it makes.

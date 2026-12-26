@@ -1,0 +1,76 @@
+// What the labels of the library do: warnings that they add, and warnings that they hide.
+//==== must_use
+#[must_use("this gives a new number")]
+fn doubled(n: i32) -> i32 => n * 2;
+class Bag { n: i32; #[must_use("it changes nothing")] pub fn with(&self, m: i32) -> Bag => Bag(.n + m); }
+fn main() {
+    doubled(1);
+    Bag(1).with(2);
+    doubled#(3);
+    print(doubled(4));
+}
+//==== deprecated
+#[deprecated("use insert")]
+fn add(n: i32) -> i32 => if n == 0 { 0 } else { add(n - 1) };
+#[deprecated("use Box2")]
+class Old { }
+fn main() {
+    print(add(1));
+    var f = add;
+    print(f(0));
+    var old = Old();
+}
+//==== allow_one_statement
+fn work() -> Result<i32, str> => Err("bad");
+fn main() {
+    #[allow("unused-result")]
+    work();
+    work();
+    #[allow("unused-result", "it cannot fail here")]
+    if true { work(); }
+}
+//==== allow_a_function_and_a_class
+fn work() -> Result<i32, str> => Err("bad");
+#[allow("unused-result")]
+fn quiet() { work(); if true { work(); } }
+#[allow("unused-result")]
+class A { pub fn go(&self) { work(); } }
+fn main() { quiet(); A().go(); work(); }
+//==== allow_the_rest_of_a_block
+fn work() -> Result<i32, str> => Err("bad");
+fn main() {
+    if true {
+        work();
+        #[allow("unused-result")];
+        work();
+        work();
+    }
+    work();
+}
+//==== allow_the_whole_file
+#[allow("unused-result")];
+fn work() -> Result<i32, str> => Err("bad");
+fn main() { work(); }
+//==== allow_hides_nothing
+fn work() -> Result<i32, str> => Err("bad");
+#[allow("unused-result")]
+fn main() { print(work()); }
+//==== allow_only_its_own_warning
+#[deprecated("use insert")]
+fn add() -> Result<i32, str> => Err("bad");
+fn main() {
+    #[allow("deprecated")]
+    add();
+}
+//==== allow_an_unknown_warning
+#[allow("unused-reslut")]
+fn main() { }
+//==== allow_an_error
+#[allow("type-mismatch")]
+fn main() { var x: i32 = "a"; }
+//==== on_something_it_does_not_fit
+#[must_use("no")]
+class A { }
+#[must_use("no")];
+#[slow]
+fn main() { }

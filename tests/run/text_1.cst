@@ -368,6 +368,22 @@ fn ascii_methods_case() {
     print(a"5".digit?(), a'q'.letter?(), a"key=v".split.once(a"="));
 }
 
+// case: closest_ascii
+// `to.ascii.or_closest()` gives each letter its closest ascii form (section 10).
+fn closest_ascii_case() {
+    print(&"xin chào".to.ascii.or_closest());
+    print(&"Đà Nẵng, Việt Nam: ƯỚC mơ, đường".to.ascii.or_closest());
+    print(&"straße Ærø Œuvre Þór Łódź İstanbul ñandú".to.ascii.or_closest());
+    print(&"“ok” – it’s 2 × 3…".to.ascii.or_closest());
+    // A letter with no close form is dropped, or `missing` stands for it.
+    print(&"a日b本".to.ascii.or_closest(), &"a日b本".to.ascii.or_closest(missing: "?"), &"日".to.ascii.or_closest(missing: "<no>"));
+    // An accent that is stored by itself belongs to the letter before it, so nothing is missing.
+    print(&"à ệ".to.ascii.or_closest(missing: "?"));
+    print("".to.ascii.or_closest().len(), &"plain ~!".to.ascii.or_closest(missing: "?"));
+    var name: str = "Nguyễn".clone();
+    print(&name.to.ascii.or_closest().to.lower());
+}
+
 fn main!() {
     print_case();
     fstring_names_case();
@@ -388,4 +404,5 @@ fn main!() {
     letters_case!();
     text_methods_case_2!();
     ascii_methods_case();
+    closest_ascii_case();
 }

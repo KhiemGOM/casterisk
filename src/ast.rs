@@ -156,6 +156,8 @@ pub struct Program {
     pub trait_args: std::collections::HashMap<String, Vec<TypeName>>,
     /// The constants that a helper program computes (`helper.rs`).
     pub plan: crate::helper::Plan,
+    /// Every `#[...]` (section 8, "Labels").
+    pub labels: Vec<Label>,
 }
 
 /// `const assert(prime?(p), f"{p} is not a prime");` in the class `class`.
@@ -358,6 +360,26 @@ pub struct Function {
     /// A block `Matrix<T impl Ring, const size: usize> impl Sub { ... }` (step N6): the type arguments with the bounds that
     /// only this function asks for, in the order of the class. Empty for every other function.
     pub cond: Vec<Generic>,
+    /// `label level(n: i32);`: a label, kept as a function that never runs (`checker/labels.rs`).
+    pub label: bool,
+    /// The labels that stand on it, by their place in `Program::labels`.
+    pub labels: Vec<usize>,
+}
+
+/// `#[level(3)]`: one label where it is used (section 8, "Labels").
+#[derive(Debug, Clone)]
+pub struct Label {
+    /// The label as a call: `level(3)`.
+    pub call: Expr,
+    /// The `cat` it stands in.
+    pub scope: Vec<String>,
+    /// The lines it covers: from its own line to the end of what stands below it.
+    pub line: usize,
+    pub last: usize,
+    /// `#[...];`: everything below, to the end of the scope.
+    pub rest: bool,
+    /// The full name of the class, union or enum that it stands on.
+    pub on: Option<String>,
 }
 
 impl Param {
@@ -374,7 +396,7 @@ impl Function {
         Function {
             name: String::new(), panics: false, params: Vec::new(), ret: None, body: Block { stmts: Vec::new(), tail: None, line: 0 }, line: 0, ret_ty: Ty::Prim(Prim::Void), test: false,
             key: String::new(), scope: Vec::new(), public: false, default_body: false, all_fields: false, no_body: false, constant: false, global: false, memo: None, native: false, chooses: None,
-            generics: Vec::new(), generic_ids: Vec::new(), fills: Vec::new(), prot: false, open: false, over: false, passes_on: false, from: Vec::new(), arg_from: Vec::new(), cond: Vec::new(),
+            generics: Vec::new(), generic_ids: Vec::new(), fills: Vec::new(), prot: false, open: false, over: false, passes_on: false, from: Vec::new(), arg_from: Vec::new(), cond: Vec::new(), label: false, labels: Vec::new(),
         }
     }
 }
@@ -645,12 +667,17 @@ pub const PATTERN_ARG: &str = "$arg";
 /// The hidden names of the parts of what a call spreads, `f(pair...)`.
 pub const SPREAD_PART: &str = "$part";
 
+/// How the panic of an `[]` ends that comes from the `get` of a class: the checker writes it as `get(i).unwrap!("...")`.
+pub const INDEX_FROM_GET: &str = " gave `None` for this `[]`";
+
 /// An argument of a lambda. Its type may be left out, and then comes from where the lambda is used.
 #[derive(Debug, Clone)]
 pub struct LambdaParam {
     pub name: String,
     pub ty: Option<TypeName>,
     pub line: usize,
+    /// It gets a position inside this grid (the id of its variable): `grid.neighbors(..).map(fn((r, c)) => grid[r, c])`.
+    pub inside: Option<usize>,
 }
 
 /// An entry of the list of what a lambda takes from outside: `name`, `&name`, `&mut name`, `mut name` or

@@ -35,6 +35,17 @@ pub fn overflow_checks() -> &'static str {
     if release() { "overflow-checks=off" } else { "overflow-checks=on" }
 }
 
+/// `--slow`: `cstar test` runs the tests with the label `slow` too.
+static SLOW: AtomicBool = AtomicBool::new(false);
+
+pub fn set_slow() {
+    SLOW.store(true, Ordering::Relaxed);
+}
+
+pub fn slow() -> bool {
+    SLOW.load(Ordering::Relaxed)
+}
+
 pub fn set_user_lines(lines: usize) {
     USER_LINES.store(lines, Ordering::Relaxed);
 }

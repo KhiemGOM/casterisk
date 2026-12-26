@@ -6,7 +6,7 @@ use super::*;
 impl Checker {
     /// The lines that std has for `full` in the blocks for `[T]` and then those for `Vec<T>` (`src/std/core_blocks.cst`), and
     /// whether only a `Vec` has it.
-    fn list_lines(&self, full: &str) -> Vec<(Sig, bool)> {
+    pub(super) fn list_lines(&self, full: &str) -> Vec<(Sig, bool)> {
         let of = |owner: &str| {
             let key = format!("{owner}.{full}");
             let keys = self.versions.get(&key).filter(|_| crate::native::has(&key)).cloned().unwrap_or_default();

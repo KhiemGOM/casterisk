@@ -1,0 +1,11 @@
+// A `slow` test is left out, unless all are asked for with `--slow`.
+#[slow]
+test fn big() { var n = Vec[1, 2].len(); assert!(n == 3); }
+
+test fn small() { assert!(Vec[1, 2].len() == 2); }
+
+cat later {
+    #[slow];
+    test fn one() { }
+    test fn two() { }
+}

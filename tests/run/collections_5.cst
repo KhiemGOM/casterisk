@@ -546,6 +546,23 @@ fn entry_removes_many!() {
     print(m.len(), s.len());
 }
 
+// case: grid_neighbor_lambdas
+// A lambda that gets the positions of `neighbors` needs no mark, as the loop does (section 8).
+fn near_sum(g: &Grid<i32>, r: usize, c: usize) -> i32 => g.neighbors(r, c).map(fn((nr, nc)) => g[nr, nc]).sum();
+fn near_alive(g: &Grid<i32>, r: usize, c: usize) -> usize => g.neighbors.diagonal(r, c).filter(fn((nr, nc)) => g[nr, nc] > 4).count();
+fn near_sum_mut(g: &mut Grid<i32>) -> i32 { g.neighbors(1, 1).filter(fn((r, c)) => g[r, c] > 1).map(fn((r, c)) => g[r, c]).sum() }
+fn grid_neighbor_lambdas_case() {
+    mut g = Grid[1; 3; 3];
+    for r in 0..g.rows() { for c in 0..g.cols() { g[r, c] = r.cast<i32>().unwrap.or(0) * 3 + c.cast<i32>().unwrap.or(0); } }
+    print(near_sum(&g, 1, 1), near_sum(&g, 0, 0), near_alive(&g, 1, 1));
+    print(g.neighbors(1, 1).any?(fn((r, c)) => g[r, c] == 7), g.neighbors(1, 1).fold(100, fn(all, (r, c)) => all + g[r, c]));
+    // Behind methods that only choose or order the positions.
+    print(&g.neighbors(1, 1).filter(fn((r, c)) => g[r, c] > 1).take(9).map(fn((r, c)) => g[r, c] * 10).collect());
+    // With a name for the position, opened in the body.
+    print(g.neighbors(0, 0).map(fn(p) { var (r, c) = p; g[r, c] }).sum());
+    print(near_sum_mut(&mut g));
+}
+
 fn main!() {
     sorted_set_basics_case();
     sorted_by_order_case();
@@ -568,4 +585,5 @@ fn main!() {
     entry_found_place.run!();
     entry_found_place_sorted.run!();
     entry_removes_many!();
+    grid_neighbor_lambdas_case();
 }

@@ -14,7 +14,7 @@ A fail or panic test may hold several programs, each after a line '//==== NAME'.
 still has to name the line of the whole file.
 A run test may have a FILE.in, which is given to the program as its input.
 A test in tests/test runs `cstar test FILE`. Its output must be FILE.out, and the exit code
-1 when a line starts with FAIL, else 0.
+1 when a line starts with FAIL, else 0. A name that ends in `--slow` runs with that flag.
 A test in tests/ends holds several programs, each after a line '//==== NAME'. FILE.out has the same lines, and below each one
 what `cstar run` writes on both outputs, in the order in which it comes, and then `exit CODE` (`exit stopped` when the program
 stopped itself, which has another number on each system).
@@ -86,7 +86,7 @@ def check_one(test):
     command = "test" if test.parent.name == "test" else "run"
     # tests/native counts as a std file: `native` is allowed in it (docs/primitives.md, P7).
     flags = ["--allow-native"] if test.parent.parent.name == "native" else []
-    release = ["--release"] if test.parent.name == "release" else []
+    release = ["--release"] if test.parent.name == "release" else ["--slow"] if test.stem.endswith("--slow") else []
     done = subprocess.run([*compiler, *flags, command, *release, str(test)], capture_output=True, input=(test.with_suffix('.in').read_text(encoding='utf-8') if test.with_suffix('.in').exists() else ''),
                           text=True, encoding="utf-8", timeout=120)
     if test.parent.name == "test":

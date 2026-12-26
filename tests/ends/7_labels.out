@@ -1,0 +1,43 @@
+//==== must_use
+7_labels.cst:7: warning[unused-result]: nobody looks at the result: this gives a new number; use it, or write `name#(...)` to throw it away
+7_labels.cst:8: warning[unused-result]: nobody looks at the result: it changes nothing; use it, or write `name#(...)` to throw it away
+8
+exit 0
+//==== deprecated
+7_labels.cst:18: warning[deprecated]: `add` is deprecated: use insert
+7_labels.cst:19: warning[deprecated]: `add` is deprecated: use insert
+7_labels.cst:21: warning[deprecated]: `Old` is deprecated: use Box2
+0
+0
+exit 0
+//==== allow_one_statement
+7_labels.cst:28: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
+exit 0
+//==== allow_a_function_and_a_class
+7_labels.cst:38: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
+exit 0
+//==== allow_the_rest_of_a_block
+7_labels.cst:43: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
+7_labels.cst:48: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
+exit 0
+//==== allow_the_whole_file
+exit 0
+//==== allow_hides_nothing
+7_labels.cst:56: warning[unused-allow]: there is no `unused-result` warning here, so this `allow` is not needed
+Err("bad")
+exit 0
+//==== allow_only_its_own_warning
+7_labels.cst:63: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
+exit 0
+//==== allow_an_unknown_warning
+7_labels.cst:66: error[unknown-name]: there is no warning called `unused-reslut`; there are `unused-result`, `deprecated`, `unused-allow`, `label-without-effect`
+exit 1
+//==== allow_an_error
+7_labels.cst:69: error[unknown-name]: there is no warning called `type-mismatch`; an error cannot be hidden
+7_labels.cst:70: error[type-mismatch]: the type of this variable: expected `i32`, found `str`
+exit 1
+//==== on_something_it_does_not_fit
+7_labels.cst:72: warning[label-without-effect]: `must_use` is for a function, so it does nothing here
+7_labels.cst:74: warning[label-without-effect]: `must_use` is for one function, so it does nothing with a `;`
+7_labels.cst:75: warning[label-without-effect]: `slow` is for a `test fn`, so it does nothing here
+exit 0

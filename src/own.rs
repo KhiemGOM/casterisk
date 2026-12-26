@@ -209,6 +209,8 @@ impl Names {
                     }
                     start = at + 1;
                 }
+                // After the labels `#[..]` an item starts.
+                TokenKind::Symbol("]") if symbol(tokens.get(start), "#") => start = at + 1,
                 TokenKind::Symbol("(") => parens += 1,
                 TokenKind::Symbol(")") => parens -= 1,
                 TokenKind::Name(name) if names.scopes[here].items && parens == 0 && !symbol(before, ".") && !symbol(before, "<") => {
@@ -241,6 +243,10 @@ impl Names {
                                 part += 2;
                             }
                             header = Some((inner, names.scopes[here].class.clone(), false));
+                        }
+                        // `label level(n: i32);`
+                        ("label", Some(next)) if symbol(tokens.get(at + 2), "(") => {
+                            names.others.insert((path, base(next)));
                         }
                         // `var` and `mut` also stand inside a value: `if var Some(x) = y`.
                         (kind @ ("fn" | "const" | "var" | "mut"), Some(next)) if !matches!(next, "fn" | "const" | "native" | "mut") && (kind == "fn" || at == start || matches!(word(before), Some("pub" | "var"))) => {
@@ -439,7 +445,7 @@ pub fn mark_std(tokens: &mut [Token], functions: &HashSet<String>) {
         }
         let Some(name) = word(tokens.get(at)).filter(|name| functions.contains(name.trim_end_matches('!'))) else { continue };
         let before = at.checked_sub(1).and_then(|before| tokens.get(before));
-        let declared = word(before) == Some("fn");
+        let declared = matches!(word(before), Some("fn" | "label"));
         let called = symbol(tokens.get(at + 1), "(") || symbol(tokens.get(at + 1), "<");
         if if declared { depth == 0 } else { called && !symbol(before, ".") } {
             let name = format!("{STD}{name}");

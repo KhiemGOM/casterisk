@@ -88,6 +88,7 @@ const native fn $ascii_push(t: &mut ascii, c: achar);
 const native fn $ascii_text(t: &ascii) -> &str;
 const native fn $ascii_cut<R impl Span<usize>>(t: &ascii, r: R) -> Option<&ascii>;
 const native fn $letter(c: achar) -> char;
+const native fn $ascii_letter(c: char) -> Option<achar>;
 
 ascii {
     pub const native fn len(&self) -> usize;

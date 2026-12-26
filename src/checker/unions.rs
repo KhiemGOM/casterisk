@@ -152,7 +152,11 @@ impl Checker {
             if !marked {
                 return Err(Error::new(line, "missing-mark", format!("`{full}` can panic, write `{full}!(...)`")));
             }
-            self.note_panic(line, &format!("`{full}!` panics when there is no good value"));
+            if matches!(args.first().map(|arg| &arg.value.kind), Some(ExprKind::Str(why)) if why.ends_with(crate::ast::INDEX_FROM_GET)) {
+                self.note_panic(line, "indexing panics when the position or key is not there");
+            } else {
+                self.note_panic(line, &format!("`{full}!` panics when there is no good value"));
+            }
             return Ok(Some(result));
         }
         self.union_mark(full, result, marked, opens, line).map(Some)

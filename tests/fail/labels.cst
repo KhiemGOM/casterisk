@@ -1,0 +1,41 @@
+// Mistakes in labels. Every marked line is an error, and no other line is.
+label level(n: i32, boss: str = "none");
+cat game { label secret(); pub label open_one(); }
+fn three() -> i32 => 3;
+
+// case: names
+#[levle(3)]    //~ unknown-name
+fn a() { }
+#[game.secret]    //~ not-visible
+fn b() { }
+#[three()]    //~ wrong-kind
+fn c() { }
+
+// case: arguments
+#[level("3")]    //~ type-mismatch
+fn d() { }
+#[level]    //~ missing-argument
+fn e() { }
+#[level(1, "Rex", 3)]    //~ wrong-argument-count
+fn f() { }
+#[level(1, chief: "Rex")]    //~ unknown-name
+fn g() { }
+#[level(three())]    //~ not-const
+fn h() { }
+#[because(3)]    //~ type-mismatch
+fn i() { }
+
+// case: places
+fn j() {
+    print(1);
+    #[level(1)]    //~ nothing-to-label
+}
+#[]    //~ syntax
+fn k() { }
+
+// case: declared
+label level(x: str);    //~ name-taken
+label holds(items: Vec<i32>);    //~ not-supported
+fn l() { level(3); }    //~ wrong-kind
+
+fn main() { }

@@ -1,0 +1,118 @@
+// Labels (spec section 8). A label never changes what the program does, so this file prints the same without them.
+// Each case prints its own lines, in the order of `main`.
+
+// case: custom_labels
+// A program declares its own label in one line. It is checked like a call: types, names and default arguments.
+const HARD: i32 = 3;
+label level(n: i32, boss: str = "none");
+label hidden();
+
+#[level(1)]
+fn forest() -> str => "forest";
+
+#[level(HARD, boss: "Rex"), hidden]
+fn cave() -> str => "cave";
+
+#[level(-2)]
+#[hidden()]
+fn cellar() -> str => "cellar";
+
+fn custom_labels_case() { print(forest(), cave(), cellar()); }
+
+// case: everywhere
+// A label stands on whatever comes below it.
+#[level(1)]
+class Hero impl Named {
+    #[hidden]
+    pub name: str;
+    #[level(2)]
+    pub fn shout(&self) -> str => f"{.name}!";
+    #[hidden]
+    fn id(&self) -> i32 => 7;
+}
+
+#[hidden] enum Side { #[level(1)] Left, Right }
+
+#[hidden]
+trait Named { #[level(3)] fn id(&self) -> i32; }
+
+#[hidden]
+i32 impl Named { fn id(&self) -> i32 => *self; }
+
+#[hidden]
+const LIMIT: i32 = 10;
+
+fn everywhere_case() {
+    #[level(1)]
+    var hero = Hero("Ana");
+    #[hidden]
+    if LIMIT > 5 {
+        #[level(2)]
+        print(hero.shout(), hero.id(), 8.id());
+    }
+    #[level(3)]
+    for i in 0..2 { print(i); }
+    #[hidden]
+    print(Side.Left == Side.Left);
+}
+
+// case: rest_of_the_scope
+// With a `;` it covers everything below, to the end of the scope.
+cat rest {
+    #[level(4)];
+    pub fn a() -> i32 => 1;
+    pub fn b() -> i32 { #[hidden]; var x = 2; x }
+}
+
+fn rest_of_the_scope_case() { print(rest.a() + rest.b()); }
+
+// case: labels_in_a_cat
+// A label has a path, `pub` and `import`, as a function has.
+cat game {
+    pub label spawn(at: i32);
+    label secret();
+    #[secret, spawn(1)]
+    pub fn first() -> i32 => 1;
+}
+import game.spawn;
+
+#[game.spawn(2)]
+fn second() -> i32 => 2;
+
+#[spawn(3)]
+fn third() -> i32 => 3;
+
+fn labels_in_a_cat_case() { print(game.first(), second(), third()); }
+
+// case: near_names
+// `label` is a normal name everywhere else, a list may stand below a label, and `f#(x)` is not a label.
+fn twice(label: i32) -> i32 => label * 2;
+fn try_it(n: i32) -> Result<i32, str> { print("tried", n); Ok(n) }
+
+fn near_names_case() {
+    var label = "Start";
+    print(&label, twice(4));
+    #[hidden]
+    [1, 2].len();
+    #[hidden]
+    try_it#(5);
+}
+
+// case: library_labels
+// The labels of the library are there without an import.
+#[todo("more sizes"), group("math"), slow, keep_layout]
+fn quarter(n: i32) -> i32 {
+    #[because("4 is not 0")]
+    trust { n / 4 }
+}
+
+fn library_labels_case() { print(quarter(12)); }
+
+fn main() {
+    custom_labels_case();
+    everywhere_case();
+    rest_of_the_scope_case();
+    labels_in_a_cat_case();
+    near_names_case();
+    library_labels_case();
+}

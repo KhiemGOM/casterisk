@@ -31,3 +31,13 @@ exit 1
 //==== the_text_of_a_parent
 3_help_in_messages.cst:39: error[missing-over]: `as<str>` replaces the `open fn` of `Error`, so it must be written `over fn as<str>`
 exit 1
+//==== a_moved_value_without_clone
+3_help_in_messages.cst:47: error[moved]: `ticket` is used here, but its value was moved earlier; it has no `clone`, so use it only once, or get a new one
+exit 1
+//==== an_index_from_get
+3_help_in_messages.cst:51: error[can-panic]: `first` can panic (indexing panics when the position or key is not there), so it needs the mark: write `fn first!(...)`, or handle the problem
+exit 1
+//==== an_index_from_get_that_is_not_there
+a
+3_help_in_messages.cst:58: panic: `get` of `Shelf` gave `None` for this `[]`
+exit 101

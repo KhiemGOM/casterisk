@@ -156,6 +156,7 @@ const BODIES: &[(&str, &str)] = &[
     ("$ascii_push", "{ v_t.0.push(v_c as u8) }"),
     ("$ascii_text", "{ v_t.s() }"),
     ("$letter", "{ v_c }"),
+    ("$ascii_letter", "{ v_c.is_ascii().then_some(v_c) }"),
     ("ascii.get", "{ usize::try_from(CWhole::c_wide(v_n)).ok().and_then(|n| v_self.0.get(n)).map(|b| *b as char) }"),
     ("$ascii_cut", "{ cbounds(v_r, v_t.len()).map(|(a, b)| CARef(&v_t.0[a..b])) }"),
     ("str.remove.range", "{ let (low, high, inclusive) = v_r.c_ends(); cstr_drain(v_self, low, high, inclusive) }"),

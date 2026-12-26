@@ -193,7 +193,8 @@ impl Checker {
                 let args = args.into_iter().zip(wants).map(|(arg, wants)| self.index_arg(arg, wants, line)).collect();
                 let path = get.split('.').map(str::to_string).collect();
                 let call = Expr::new(ExprKind::Method { target: Box::new(base), path, marked: false, args, opens: false }, line);
-                let call = Expr::new(ExprKind::Method { target: Box::new(call), path: vec!["unwrap".to_string()], marked: true, args: Vec::new(), opens: false }, line);
+                let why = Arg { name: None, value: Expr::new(ExprKind::Str(format!("`{get}` of `{short}`{INDEX_FROM_GET}")), line) };
+                let call = Expr::new(ExprKind::Method { target: Box::new(call), path: vec!["unwrap".to_string()], marked: true, args: vec![why], opens: false }, line);
                 *slot = if lent && !borrow { Expr::new(ExprKind::Unary(UnOp::Deref, Box::new(call)), line) } else { call };
                 return Ok(());
             }
@@ -219,7 +220,13 @@ impl Checker {
             let wants = found.as_ref().is_some_and(|(full, _)| self.versions[full].iter().any(|key| self.fns[key].params.get(at + 1).is_some_and(|ty| matches!(self.types.parts(*ty), Some((Head::Ref, _))))));
             self.index_arg(arg, wants, line)
         }).collect();
-        let target = base.clone();
+        // Reading through an `&mut` only looks at it, so a lambda can do that with one from outside.
+        let through = matches!(&base.kind, ExprKind::Name(name) if self.lookup(name).is_some_and(|local| matches!(self.types.parts(local.ty), Some((Head::RefMut, _)))));
+        let target = if through && !write {
+            Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(Expr::new(ExprKind::Unary(UnOp::Deref, Box::new(base.clone())), line))), line)
+        } else {
+            base.clone()
+        };
         let panics = found.is_some_and(|(full, _)| self.versions[&full].iter().any(|key| self.fns[key].panics)) && !safe;
         let name = if safe { if write { "$index_inside_mut" } else { "$index_inside" } } else { name };
         let call = Expr::new(ExprKind::Method { target: Box::new(target), path: vec![name.to_string()], marked: panics, args, opens: false }, line);
@@ -1125,7 +1132,7 @@ impl Checker {
                 let inverse = Expr::new(ExprKind::Method { target: Box::new(divisor), path: vec!["inverse".to_string()], marked: false, args: Vec::new(), opens: false }, line);
                 let product = self.times(class, *target, Expr::new(ExprKind::Name("__inv".to_string()), line), line);
                 let lambda = ExprKind::Lambda {
-                    params: vec![LambdaParam { name: "__inv".to_string(), ty: None, line }],
+                    params: vec![LambdaParam { name: "__inv".to_string(), ty: None, line, inside: None }],
                     captures: None,
                     panics: false,
                     mutable: false,

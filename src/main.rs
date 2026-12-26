@@ -37,6 +37,8 @@ const USAGE: &str = "usage:
 `cstar run --release FILE` makes a release build: `+`, `-` and `*` on whole numbers wrap around. Without it the program stops on an
 overflow and shows the line. `test` and `rust` take the flag too.
 
+`cstar test --slow FILE` also runs the tests with the label `#[slow]`. Without it they are left out.
+
 A flag in front of the command, `--core-only`, hides every std name that the compiler builds in (see docs/primitives.md).";
 
 /// The memory for code inside code: the parser, the checker and the writer call themselves for each level.
@@ -68,6 +70,10 @@ fn start() {
     if words.contains(&"--release") {
         mode::set_release();
         words.retain(|word| *word != "--release");
+    }
+    if words.first() == Some(&"test") && words.contains(&"--slow") {
+        mode::set_slow();
+        words.retain(|word| *word != "--slow");
     }
     match words[..] {
         ["run", file] => exit(run(file, &compile(file, false), false)),
@@ -271,7 +277,10 @@ fn build(file: &str, code: &RustCode, source: &Path, program: &Path, overflow_ch
     let no_number = message.lines().find(|line| line.contains(": error")).filter(|text| *line > 0 && text.contains(": error: lifetime may not live long enough"));
     let message = no_number.unwrap_or(first.as_str());
     // `rustc` does the borrow checking, so a moved value is a mistake in the C* program.
-    if let Some(text) = moved_message(&message) {
+    if let Some(mut text) = moved_message(&message) {
+        if named(message).is_some_and(|name| code.no_clone.contains(&(*line, name))) {
+            text = text.replace("use `.clone()` there to copy it", "it has no `clone`, so use it only once, or get a new one");
+        }
         eprintln!("{file}:{line}: error[moved]: {text}");
         return Err(1);
     }

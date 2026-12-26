@@ -313,6 +313,10 @@ pub struct TypesBefore {
 pub struct Types {
     /// What the program may want to change, though it runs: `FILE:LINE: warning[code]: message`.
     pub warnings: Vec<crate::error::Error>,
+    /// The lines on which every test is `slow`: from the first to the last.
+    pub slow: Vec<(usize, usize)>,
+    /// Where the program uses a variable that has no `clone`: the line and the name, for the message about a moved value.
+    pub no_clone: std::collections::HashSet<(usize, String)>,
     slots: Vec<Slot>,
     cons: Vec<Con>,
     /// Each variable that was filled or joined, and what it was before, so that a trial can be undone.
@@ -830,6 +834,8 @@ impl Types {
             cons: Vec::new(),
             filled_vars: Vec::new(),
             warnings: self.warnings.clone(),
+            slow: self.slow.clone(),
+            no_clone: self.no_clone.clone(),
             structs: self.structs.clone(),
             unions: self.unions.clone(),
             params: self.params.clone(),

@@ -38,3 +38,22 @@ fn main() { var v = Vec[1]; eat(v); print(&v); }
 //==== the_text_of_a_parent
 class Bad inher Error { fn as<str>(&self) -> str => "bad"; }
 fn main() { print(Bad()); }
+//==== a_moved_value_without_clone
+class Ticket { n: i32; }
+fn use_up(t: Ticket) { }
+fn main() {
+    var ticket = Ticket { n: 1 };
+    use_up(ticket);
+    use_up(ticket);
+}
+//==== an_index_from_get
+class Shelf { items: Vec<str>; pub fn get(&self, i: usize) -> Option<&str> => .items.get(i); }
+fn first(s: &Shelf) -> str => s[0].clone();
+fn main() { }
+//==== an_index_from_get_that_is_not_there
+class Shelf { items: Vec<str>; pub fn get(&self, i: usize) -> Option<&str> => .items.get(i); }
+fn main!() {
+    var s = Shelf { items: Vec["a".clone()] };
+    print(s[0]);
+    print(s[7]);
+}

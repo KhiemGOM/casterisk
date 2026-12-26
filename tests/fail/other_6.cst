@@ -481,4 +481,14 @@ trait Told8 { fn n(&self) -> i32; fn told(&self) => print(.n()); }    //~ not-su
 // case: no_obvious_index
 class Row8 { v: Vec<i32>; pub fn []! => default; }    //~ no-default
 
+// case: discard_as_a_value
+fn thrown(x: i32) -> i32 => x;
+fn case_discard_kept() { var a = thrown#(1); }    //~ no-value
+fn case_discard_printed() { print(thrown#(1)); }    //~ no-value
+fn case_discard_added() -> i32 => thrown#(1) + 2;    //~ no-value
+fn case_discard_given() -> i32 => thrown#(1);    //~ no-value
+fn case_discard_compared() { if thrown#(1) == 1 { print(1); } }    //~ no-value
+fn case_discard_in_text() { print(f"{thrown#(1)}"); }    //~ no-value
+
+
 fn main() { }

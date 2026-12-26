@@ -10,7 +10,7 @@ use crate::own;
 
 /// The parts that are global names (no `import`): the names that load a part, and its text. A name with a dot in it
 /// (`group.by_key`) loads the part only where the program writes those words together.
-const PARTS: &[(&[&str], &str)] = &[(&["Error"], include_str!("std/error.cst")), (&["Heap"], include_str!("std/heap.cst")), (&["HTable", "Set", "Map", "counts", "group.by_key"], include_str!("std/htable.cst")), (&["List", "Pool", "Spot"], include_str!("std/list.cst")), (&["BTree", "SortedBag"], include_str!("std/btree.cst")), (&["SortedBag"], include_str!("std/bag.cst")), (&["SortedMap", "SortedSet"], include_str!("std/sorted.cst")), (&["Deque"], include_str!("std/deque.cst")), (&["Grid"], include_str!("std/grid.cst")), (&["Regex", "RegexMatch", "CRegex"], include_str!("std/regex.cst")), (&["combinations", "permutations", "pairs"], include_str!("std/combos.cst")), (&["scan"], include_str!("std/scan.cst")), (&["pick"], include_str!("std/pick.cst")), (&["memo"], include_str!("std/memo.cst"))];
+const PARTS: &[(&[&str], &str)] = &[(&["Error"], include_str!("std/error.cst")), (&["Heap"], include_str!("std/heap.cst")), (&["HTable", "Set", "Map", "counts", "group.by_key"], include_str!("std/htable.cst")), (&["List", "Pool", "Spot"], include_str!("std/list.cst")), (&["BTree", "SortedBag"], include_str!("std/btree.cst")), (&["SortedBag"], include_str!("std/bag.cst")), (&["SortedMap", "SortedSet"], include_str!("std/sorted.cst")), (&["Deque"], include_str!("std/deque.cst")), (&["Grid"], include_str!("std/grid.cst")), (&["Regex", "RegexMatch", "CRegex"], include_str!("std/regex.cst")), (&["combinations", "permutations", "pairs"], include_str!("std/combos.cst")), (&["scan"], include_str!("std/scan.cst")), (&["pick"], include_str!("std/pick.cst")), (&["memo"], include_str!("std/memo.cst")), (&["or_closest"], include_str!("std/closest.cst"))];
 
 /// The contest structures of `std.ds` (docs/ds_plan.md). Every one is a `pub class` that goes into `cat std.ds`.
 const STRUCTURES: &[(&str, &str)] = &[
@@ -44,6 +44,8 @@ const READ: &str = include_str!("std/read.cst");
 const VALUES: &str = include_str!("std/core_values.cst");
 const TEXT_TRAITS: &str = include_str!("std/traits.cst");
 const ALGEBRA: &str = include_str!("std/algebra.cst");
+/// Only for a program that writes a `#[...]`.
+const LABELS: &str = include_str!("std/labels.cst");
 
 /// Parts for std only: a user program does not see them (spec issue 118) unless `--allow-native` is given.
 const INTERNAL: &[&str] = &["HTable", "CRegex", "CCombos", "CPerms", "CScan", "CPick", "CMemo"];
@@ -154,7 +156,7 @@ fn declared(tokens: &[Token]) -> Vec<(String, bool)> {
             TokenKind::Name(word) if depth == 0 => {
                 let function = match word.as_str() {
                     "trait" | "class" | "struct" | "union" | "enum" | "syn" => false,
-                    "fn" => true,
+                    "fn" | "label" => true,
                     _ => continue,
                 };
                 if let Some(TokenKind::Name(name)) = tokens.get(at + 1).map(|next| &next.kind) {
@@ -314,7 +316,7 @@ pub fn load(program: &mut [Token]) -> Result<Vec<Token>> {
         // Every word of std text, and its functions and `cat`s at the top.
         let mut said = HashSet::new();
         let mut functions = HashSet::new();
-        let texts = PARTS.iter().map(|(_, text)| *text).chain(IMPORTED.iter().chain(STRUCTURES).map(|(_, text)| *text)).chain(ALWAYS.iter().copied()).chain([TRAITS, IO, READ, VALUES, TEXT_TRAITS, ALGEBRA]);
+        let texts = PARTS.iter().map(|(_, text)| *text).chain(IMPORTED.iter().chain(STRUCTURES).map(|(_, text)| *text)).chain(ALWAYS.iter().copied()).chain([TRAITS, IO, READ, VALUES, TEXT_TRAITS, ALGEBRA, LABELS]);
         for text in texts {
             let tokens = std_tokens(text);
             said.extend(Words::of(&tokens).all);
@@ -361,6 +363,10 @@ pub fn load(program: &mut [Token]) -> Result<Vec<Token>> {
     library.add_blocks(&read, &[]);
     library.add_blocks(VALUES, &[]);
     library.add_blocks(TEXT_TRAITS, &[]);
+    let labels = library.program.windows(2).any(|pair| matches!((&pair[0].kind, &pair[1].kind), (TokenKind::Symbol("#"), TokenKind::Symbol("["))));
+    if labels {
+        library.add(LABELS);
+    }
     if !asked {
         library.words.all.remove("power");
     }

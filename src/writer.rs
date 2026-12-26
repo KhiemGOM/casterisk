@@ -15,6 +15,8 @@ pub struct RustCode {
     pub lines: Vec<usize>,
     /// What is shown before the program runs.
     pub warnings: Vec<crate::error::Error>,
+    /// `Types::no_clone`.
+    pub no_clone: std::collections::HashSet<(usize, String)>,
     /// The generic functions, by name and line, that this text calls although only copies of them are written.
     pub lost: Vec<(String, usize)>,
 }
@@ -1262,6 +1264,7 @@ pub fn write(program: &Program, types: &Types, tests: bool) -> RustCode {
     }
     let mut code = split_markers(&raw);
     code.warnings = types.warnings.clone();
+    code.no_clone = types.no_clone.clone();
     for (key, shown, line) in &types.late {
         let name = fn_name(key);
         let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
@@ -1660,7 +1663,7 @@ fn split_markers(raw: &str) -> RustCode {
             _ => text.push(c),
         }
     }
-    RustCode { text: crate::own::rust(text), lines, warnings: Vec::new(), lost: Vec::new() }
+    RustCode { text: crate::own::rust(text), lines, warnings: Vec::new(), no_clone: Default::default(), lost: Vec::new() }
 }
 
 fn marker(line: usize) -> String {
@@ -1776,7 +1779,9 @@ impl Writer<'_> {
 
     /// `main` for `cstar test`: every test in the order they are written, then the count.
     fn test_main(&self, program: &Program) -> String {
-        let tests: Vec<&Function> = program.functions.iter().filter(|function| function.test).collect();
+        let all = program.functions.iter().filter(|function| function.test);
+        let (slow, tests): (Vec<&Function>, Vec<&Function>) = all.partition(|function| !crate::mode::slow() && self.types.slow.iter().any(|(first, last)| (*first..=*last).contains(&function.line)));
+        let left_out = if slow.is_empty() { String::new() } else { format!(", {} left out (`--slow` runs them)", slow.len()) };
         let mut text = String::from("fn main() {\n    ctest_start();\n    let mut failed = 0;\n");
         for test in &tests {
             let call = format!("{}()", test_name(&test.name));
@@ -1787,7 +1792,7 @@ impl Writer<'_> {
             };
                 text.push_str(&format!("    ctest({:?}, &|| {body}, &mut failed);\n", test.name));
         }
-        text.push_str(&format!("    cout(format_args!(\"{} tests, {{failed}} failed\\n\"));\n    cflush();\n", tests.len()));
+        text.push_str(&format!("    cout(format_args!(\"{} tests, {{failed}} failed{left_out}\\n\"));\n    cflush();\n", tests.len()));
         text.push_str("    if failed > 0 { std::process::exit(1); }\n}\n");
         text
     }
@@ -3539,6 +3544,7 @@ impl Writer<'_> {
                 format!("{}[(({}) as i128, ({}) as i128)]", self.place_text(base), self.expr(row), self.expr(col))
             }
             ExprKind::Field(inner, index) => format!("{}.{}", self.field_base(inner, true), index % STRUCT_FIELD),
+            ExprKind::RangeField(inner, name) => format!("{}.{name}", self.place_text(inner)),
             ExprKind::Unbox(inner) => format!("({}{})", "*".repeat(self.ref_depth(inner.ty) + 1), self.place_text(inner)),
             ExprKind::Unary(UnOp::Deref, inner) => format!("(*{})", self.expr(inner)),
             _ => self.expr(target),
