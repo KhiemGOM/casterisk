@@ -8,3 +8,17 @@ number 7 yes/no true
 61
 91
 10 20 30
+circle 2 x1, circle 2 x1, square 4 x3, circle 2 x2
+shape, round, shape, round
+-3 -3
+703
+number
+circle
+4
+entity boss king
+here, cat dog
+1 2
+entity
+true 7
+2
+r12 r21 s21

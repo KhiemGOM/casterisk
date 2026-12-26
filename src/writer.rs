@@ -2573,7 +2573,9 @@ impl Writer<'_> {
     fn class_call(&self, name: &str, args: &[Arg]) -> Option<String> {
         let key = name.strip_prefix("glob.").unwrap_or(name);
         self.types.tree.methods.get(key)?;
-        let first = &args.first()?.value;
+        // The object: the first one, or in `screen.draw(&circle)` the one that goes to `self`.
+        let caller = args.iter().position(|arg| arg.name.as_deref() == Some("self")).unwrap_or(0);
+        let first = &args.get(caller)?.value;
         let (on_self, through_super) = self_rooted(first);
         let in_generic = self.gen_self.borrow().is_some();
         let virtual_root = self.types.tree.virtuals.get(key).copied();
@@ -2583,13 +2585,10 @@ impl Writer<'_> {
                 let short = &self.types.tree.methods[key].1;
                 let callee = format!("K{}::o{}", self.types.structs[root].rust, fn_name(short));
                 let mut changed = args.to_vec();
-                changed[0].value = Expr::new(ExprKind::Name(format!("\u{1}{}", self.expr(inner))), first.line);
+                changed[caller].value = Expr::new(ExprKind::Name(format!("\u{1}{}", self.expr(inner))), first.line);
                 let text = self.call(name, &changed);
                 let plain = fn_name(name);
-                return Some(match text.strip_prefix(&plain) {
-                    Some(rest) => format!("{callee}{rest}"),
-                    None => text,
-                });
+                return Some(renamed(text, &plain, &callee));
             }
         }
         let whole = |this: &Self| match &first.kind {
@@ -2607,13 +2606,10 @@ impl Writer<'_> {
             _ => return None,
         };
         let mut changed = args.to_vec();
-        changed[0].value = Expr::new(ExprKind::Name(format!("\u{1}{me}")), first.line);
+        changed[caller].value = Expr::new(ExprKind::Name(format!("\u{1}{me}")), first.line);
         let text = self.call(name, &changed);
         let plain = fn_name(name);
-        Some(match text.strip_prefix(&plain) {
-            Some(rest) => format!("{callee}{rest}"),
-            None => text,
-        })
+        Some(renamed(text, &plain, &callee))
     }
 
     /// `{`, one statement per line, `}`. It has no newline at the end.
@@ -5493,6 +5489,15 @@ fn name_lifetimes(types: Vec<String>) -> (Vec<String>, usize) {
         })
         .collect();
     (named, next)
+}
+
+/// The text of a call with another function in it. With arguments in another order the call stands at the end, behind a `match`
+/// that works them out, so the last place with the name is the call.
+fn renamed(text: String, plain: &str, callee: &str) -> String {
+    match text.rfind(plain).filter(|at| *at > 0 && !text.starts_with(plain)) {
+        Some(at) => format!("{}{callee}{}", &text[..at], &text[at + plain.len()..]),
+        None => text.strip_prefix(plain).map(|rest| format!("{callee}{rest}")).unwrap_or(text),
+    }
 }
 
 /// The Rust type with this lifetime in every borrow of it.

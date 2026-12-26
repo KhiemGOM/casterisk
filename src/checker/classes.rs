@@ -805,7 +805,7 @@ impl Checker {
 
     /// Is `have` the class behind `any` of `want`, or one below it, with the same type arguments? A class below `Box2<i32>` is
     /// no `any Box2<str>`.
-    fn is_below(&mut self, have: Ty, want: Ty, line: usize) -> bool {
+    pub(super) fn is_below(&mut self, have: Ty, want: Ty, line: usize) -> bool {
         let (Some((Head::AnyClass(parent), wanted)), Some((Head::Struct(child) | Head::AnyClass(child), _))) = (self.types.parts(want), self.types.parts(have)) else { return false };
         if !self.is_ancestor(parent, child) || child == parent && matches!(self.types.parts(have), Some((Head::AnyClass(_), _))) {
             return false;

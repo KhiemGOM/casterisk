@@ -421,3 +421,39 @@ fn two(plant: &Plant) { print(plant.cut~().n); }    //~ deleted
 fn three(leaf: &mut Leaf) { leaf.turn(); }    //~ no-method
 
 fn main() { }
+
+// case: any_versions_overlap
+// Found where the second one is written, not at a call (section 3, rules 4 and 7).
+open class Ent1 { }
+class Bos1 inher Ent1 { }
+fn meets1(x: &any Ent1) { print(1); }
+fn meets1(x: &Bos1) { print(2); }    //~ overlap
+trait NameA { fn a(&self); }
+trait NameB { fn b(&self); }
+fn meets2(x: &any NameA) { print(1); }
+fn meets2(x: &any NameB) { print(2); }    //~ overlap
+fn meets3(a: &any Ent1, b: &Bos1) { print(1); }
+over fn meets3(a: &Bos1, b: &any Ent1) { print(2); }    //~ overlap
+
+// case: mark_meets_a_method
+// The mark of `Pen1.put` gives `Pad1` a second `put` with the same arguments.
+class Pad1 { pub fn Pad1() => default; pub fn put(&mut self, pen: &Pen1) { print(1); } }
+class Pen1 { pub fn Pen1() => default; pub fn put(&self, @pad: &mut Pad1) { print(2); } }    //~ overlap
+
+// case: mark_that_is_private
+cat mark_private1 {
+    pub class Pad2 { pub fn Pad2() => default; }
+    pub class Pen2 { pub fn Pen2() => default; fn put(&self, @pad: &mut Pad2) { print(2); } }
+}
+fn case_mark_that_is_private() {
+    mut pad = mark_private1.Pad2();
+    pad.put(&mark_private1.Pen2());    //~ not-visible
+}
+
+// case: mark_with_wrong_arguments
+class Pad3 { pub fn Pad3() => default; }
+class Pen3 { pub fn Pen3() => default; pub fn put(&self, @pad: &mut Pad3) { print(2); } }
+fn case_mark_with_wrong_arguments() {
+    mut pad = Pad3();
+    pad.put(&5);    //~ no-match
+}

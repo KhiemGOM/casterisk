@@ -61,8 +61,107 @@ fn over_marks_case!() {
     print(b.keep!(), b.lose(), b.plain());
 }
 
+// case: mark_on_a_method
+// `@` on an argument of a method gives that type the call too: `screen.draw(&circle)` is `circle.draw(&mut screen)` (section 3).
+pub cat mark_on_a_method {
+    class Screen { pub log: Vec<str>; pub fn Screen() => default; pub fn wipe(&mut self) { .log.clear(); } }
+    trait Drawn { fn draw(&self, @screen: &mut Screen, times: i32 = 1); }
+    class Circle impl Drawn {
+        pub r: i32;
+        pub fn Circle => default;
+        pub fn draw(&self, @screen: &mut Screen, times: i32 = 1) { screen.log.push(f"circle {.r} x{times}"); }
+        pub fn hit(&self, @by: i32) -> i32 => .r - by;
+    }
+    class Square impl Drawn {
+        pub w: i32;
+        pub fn Square => default;
+        pub fn draw(&self, @screen: &mut Screen, times: i32 = 1) { screen.log.push(f"square {.w} x{times}"); }
+    }
+    // A type with its own method of the name keeps it, and the mark adds one more version.
+    class Page { pub n: i32; pub fn Page => default; pub fn put(&mut self, x: i32) { .n += x; } }
+    class Stamp { pub v: i32; pub fn Stamp => default; pub fn put(&self, @page: &mut Page) { page.n += .v * 100; } }
+    // The `self` place takes a class below and a value behind `any`, as before a dot. `over` gives no second version.
+    open class Shape { pub fn Shape() => default; pub open fn stamp(&self, @screen: &mut Screen) { screen.log.push("shape"); } }
+    class Round inher Shape { pub fn Round() => default; pub over fn stamp(&self, @screen: &mut Screen) { screen.log.push("round"); } }
+    class Plain inher Shape { pub fn Plain() => default; }
+    fn said<T>(x: T, what: &str) -> T { print(what); x }
+    pub fn run!() {
+        mut s = Screen();
+        var c = Circle(2);
+        c.draw(&mut s);
+        s.draw(&c);
+        s.draw(&Square(4), 3);
+        s.draw(times: 2, self: &c);
+        print(s.log.join(", "));
+        s.wipe();
+        var held: Box<any Shape> = Box(Round());
+        s.stamp(&Shape()); s.stamp(&Round()); s.stamp(&Plain()); s.stamp(&*held);
+        print(s.log.join(", "));
+        print(c.hit(5), 5.hit(&c));
+        mut p = Page(1);
+        p.put(2);
+        p.put(&Stamp(7));
+        print(p.n);
+        // The value before the dot comes first, then the arguments.
+        print(said(5, "number").hit(&said(Circle(9), "circle")));
+    }
+}
+
+// case: over_any
+// `&any Entity` takes every class below it, so the version for one of them says `over` (section 3, rule 4).
+pub cat over_any {
+    open class Entity { pub fn Entity() => default; }
+    open class Boss inher Entity { pub fn Boss() => default; }
+    class King inher Boss { pub fn King() => default; }
+    fn kind(x: &any Entity) -> str => "entity";
+    over fn kind(x: &any Boss) -> str => "boss";
+    over fn kind(x: &King) -> str => "king";
+    trait Named { fn name(&self) -> str; }
+    class Cat3 impl Named { pub fn Cat3() => default; pub fn name(&self) -> str => "cat"; }
+    class Dog3 impl Named { pub fn Dog3() => default; pub fn name(&self) -> str => "dog"; }
+    over fn call(x: &Cat3) -> str => "here, cat";
+    fn call(x: &any Named) -> str => x.name();
+    // Two classes that are not above each other never meet.
+    open class Other { pub fn Other() => default; }
+    fn apart(x: &any Entity) -> i32 => 1;
+    fn apart(x: &any Other) -> i32 => 2;
+    pub fn run!() {
+        print(kind(&Entity()), kind(&Boss()), kind(&King()));
+        print(call(&Cat3()), call(&Dog3()));
+        print(apart(&King()), apart(&Other()));
+        // Behind `any`, only what the type says counts.
+        var b: Box<any Entity> = Box(King());
+        print(kind(&*b));
+    }
+}
+
+// case: tuple_of_nothing
+// `(,)` is the tuple with no items, as a value, a type and a pattern (section 3).
+pub cat tuple_of_nothing {
+    fn nothing() -> (,) => (,);
+    fn opened(x: (,)) -> i32 => match x { (,) => 7 };
+    pub fn run!() {
+        var x: (,) = (,);
+        print(x == nothing(), opened(x));
+        var many = Vec[(,), (,)];
+        print(many.len());
+    }
+}
+
+// case: open_method_with_named_arguments
+// The names may stand in any order, also where the real class is found while running.
+pub cat open_method_with_named_arguments {
+    open class Sheet { pub fn Sheet() => default; pub open fn at(&self, x: i32, y: i32) -> str => f"s{x}{y}"; pub fn both(&self) -> str => .at(y: 1, x: 2); }
+    class Roll inher Sheet { pub fn Roll() => default; pub over fn at(&self, x: i32, y: i32) -> str => f"r{x}{y}"; }
+    pub fn run!() { var b: Box<any Sheet> = Box(Roll()); print(b.at(y: 2, x: 1), b.both(), Sheet().both()); }
+}
+
 fn main!() {
     dot_calls_case();
     deep_overloads_case();
     over_marks_case!();
+    mark_on_a_method.run!();
+    over_any.run!();
+    tuple_of_nothing.run!();
+    open_method_with_named_arguments.run!();
 }

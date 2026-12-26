@@ -1174,6 +1174,7 @@ impl Types {
                     })
                     .collect();
                 match con.head {
+                    Head::Tuple if texts.is_empty() => "(,)".to_string(),
                     Head::Tuple if texts.len() == 1 => format!("({},)", texts[0]),
                     Head::Tuple => format!("({})", texts.join(", ")),
                     Head::Optional => format!("Option<{}>", texts[0]),

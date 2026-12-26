@@ -1821,6 +1821,16 @@ impl Parser {
         Ok(Const { name, ty, value, line, scope: Vec::new(), public: false })
     }
 
+    /// After a `(`: the `,)` of `(,)`, the tuple with no items (section 3).
+    fn empty_tuple(&mut self) -> bool {
+        let found = self.at(",") && matches!(self.peek_kind(1), TokenKind::Symbol(")"));
+        if found {
+            self.advance();
+            self.advance();
+        }
+        found
+    }
+
     fn type_name(&mut self) -> Result<TypeName> {
         self.type_name_with(true)
     }
@@ -1962,6 +1972,9 @@ impl Parser {
                 return Err(Error::not_supported(line, "tuple types here are"));
             }
             self.advance();
+            if self.empty_tuple() {
+                return Ok(TypeName { name: "(".to_string(), borrowed, mutable, args: Vec::new(), size: None, line });
+            }
             let mut args = Vec::new();
             let mut trailing = false;
             while !self.accept(")") {
@@ -3383,6 +3396,9 @@ impl Parser {
             TokenKind::Symbol(".") if matches!(self.peek_kind(1), TokenKind::Name(_)) => Ok(Expr::new(ExprKind::Name("self".to_string()), line)),
             TokenKind::Symbol("(") => {
                 self.advance();
+                if self.empty_tuple() {
+                    return Ok(Expr::new(ExprKind::Tuple(Vec::new()), line));
+                }
                 if self.at(")") {
                     return Err(Error::syntax(line, "`()` alone is not a value, there is nothing in the brackets"));
                 }
@@ -4118,6 +4134,9 @@ impl Parser {
         }
         if self.at("(") {
             self.advance();
+            if self.empty_tuple() {
+                return Ok(make(PatKind::Tuple(Vec::new())));
+            }
             let mut items = Vec::new();
             let mut trailing = false;
             while !self.accept(")") {

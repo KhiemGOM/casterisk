@@ -308,6 +308,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         loop_changes: HashSet::new(),
         versions: HashMap::new(),
         over_beats: HashMap::new(),
+        marks: HashMap::new(),
         over_free: Vec::new(),
         over_keys: HashSet::new(),
         chain_failed: HashSet::new(),
@@ -613,6 +614,8 @@ struct Checker {
     versions: HashMap<String, Vec<String>>,
     /// For each `over fn`: the less specific versions it beats, by key (spec issue 107).
     over_beats: HashMap<String, Vec<String>>,
+    /// Methods with an `@` on an argument, by the name a call writes: `draw` has `Circle.draw` (section 3).
+    marks: HashMap<String, Vec<String>>,
     /// The free functions written with `over fn`, by key, with their lines.
     over_free: Vec<(String, usize)>,
     /// Every function written with `over fn`, also in a class, and those that cannot stand beside an earlier version.
@@ -3641,6 +3644,26 @@ impl Checker {
         }
     }
 
+    /// `screen.draw(&circle)`: the value in the `self` place may be of a class below, or behind `any`, as before a dot.
+    fn as_caller(&mut self, value: Expr, wanted: Ty) -> Expr {
+        let class = |this: &Self, ty: Ty| match this.types.parts(this.peel(ty).0) {
+            Some((Head::Struct(id), _)) => Some((id, false)),
+            Some((Head::AnyClass(id), _)) => Some((id, true)),
+            _ => None,
+        };
+        let snapshot = self.snapshot();
+        let ty = self.expr(&mut value.clone(), None);
+        let have = ty.ok().and_then(|ty| class(self, self.types.resolved(ty)));
+        self.restore(snapshot);
+        match (have, class(self, wanted)) {
+            (Some((id, any)), Some((parent, _))) if (any || id != parent) && self.is_ancestor(parent, id) => {
+                let (levels, line) = (self.levels_between(id, parent), value.line);
+                Expr::new(ExprKind::Upcast(Box::new(value), levels), line)
+            }
+            _ => value,
+        }
+    }
+
     fn dot_call(&mut self, expr: &mut Expr, expect: Option<Ty>, name: String, levels: usize) -> Result<()> {
         let ExprKind::Method { target, path, marked, args, .. } = &expr.kind else { return Ok(()) };
         let (method, marked, line) = (path.join("."), *marked, expr.line);
@@ -3717,7 +3740,8 @@ impl Checker {
                             }
                         },
                     };
-                    filled.push(Arg { name: Some(name), value: arg.value.clone() });
+                    let value = if name == "self" { self.as_caller(arg.value.clone(), sig.params[0]) } else { arg.value.clone() };
+                    filled.push(Arg { name: Some(name), value });
                 }
                 if !fits {
                     continue;
@@ -5149,6 +5173,8 @@ impl Checker {
                 }
             }
         }
+        // `screen.draw(&circle)`: a method of `Circle` with `@screen` (section 3).
+        self.marked_method(expr, expect)?;
         // `b.hit(5)`: a function of the object's class that takes `self` (section 5).
         let mut found_class = None;
         if let ExprKind::Method { target, path, .. } = &mut expr.kind {
@@ -5930,7 +5956,7 @@ impl Checker {
                 *fills = std::mem::take(&mut self.last_fills);
                 self.mark_fill(&key, &sig);
                 // `Boss.hit(&mut b, 5)`: a function that takes `self` is called with a caller, `b.hit(5)`.
-                if sig.names.first().is_some_and(|first| first == "self") && !key.rsplit('.').skip(1).any(|owner| self.native_types.contains_key(owner)) && args.first().is_none_or(|arg| arg.name.as_deref() != Some("self")) {
+                if sig.names.first().is_some_and(|first| first == "self") && !key.rsplit('.').skip(1).any(|owner| self.native_types.contains_key(owner)) && !args.iter().any(|arg| arg.name.as_deref() == Some("self")) {
                     let short = name.rsplit('.').next().unwrap_or(name);
                     let message = format!("`{name}` takes `self`, so it needs a caller: write `x.{short}(...)`");
                     return Err(Error::new(line, "needs-caller", message));
