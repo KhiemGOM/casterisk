@@ -348,6 +348,53 @@ fn default_constructor_two_borrows_case() {
     print(t.a, t.b);
 }
 
+// case: holds_its_own_kind
+// A class or a union that holds itself uses its own borrows again; two that hold each other share one.
+cat holds_its_own_kind {
+    union Tree { Leaf(&str), Node(Vec<Tree>) }
+    fn size(t: &Tree) -> usize {
+        mut n = 0;
+        match t { Leaf(var s) => { n += s.len(); } Node(var v) => { for x in v { n += size(x); } } }
+        n
+    }
+    fn r2_run() { var t = f"ab"; var tree = Tree.Node(Vec[Leaf(&t), Node(Vec[Leaf("xyz")])]); print(size(&tree)); print(&tree); }
+    class Dir { pub name: &str; pub files: Vec<Entry9>; pub fn Dir => default; }
+    union Entry9 { File9(&str), Sub9(Dir) }
+    fn count(d: &Dir) -> i32 { mut n = 0; for f in &d.files { match f { File9(_) => { n += 1; } Sub9(var s) => { n += count(s); } } } n }
+    fn r3_run() { print(count(&Dir("a", Vec[File9("x"), Sub9(Dir("b", Vec[File9("y")]))]))); }
+    class Node4 { pub up: Option<&Node4>; pub name: &str; pub fn Node4 => default; pub fn path(&self) -> str => match self.up { Some(var u) => f"{u.path()}/{self.name}", None => f"{self.name}" }; }
+    fn r4_run() { var a = Node4(None, "a"); var b = Node4(Some(&a), "b"); print(b.path(), Node4(Some(&b), "c").path()); }
+    open class Shape6 { pub tag: &str; pub kids: Vec<Box<any Shape6>>; open fn sum(&self) -> i32 { mut n = 0; for k in &self.kids { n += k.sum(); } n } }
+    class One6 inher Shape6 { pub v: i32; over fn sum(&self) -> i32 => self.v; }
+    class Scope6 { pub parent: Option<&Scope6>; pub fn Scope6 => default; pub fn depth(&self) -> i32 => match self.parent { Some(var p) => p.depth() + 1, None => 0 }; }
+    class Pair6<A> { pub item: A; pub name: &str; pub other: &str; pub rest: Vec<Pair6<A>>; pub fn Pair6 => default; }
+    fn r6_run() {
+        var s = Shape6 { tag: "a", kids: Vec[Box(One6 { tag: "b", kids: Vec[], v: 4 }), Box(One6 { tag: "c", kids: Vec[], v: 5 })] };
+        print(s.sum());
+        var a = Scope6(None); var b = Scope6(Some(&a)); print(Scope6(Some(&b)).depth());
+        var t = f"o"; var p = Pair6(1, "x", &t, Vec[Pair6(2, &t, "y", Vec[])]);
+        for q in &p.rest { print(q.item, q.name, q.other); }
+    }
+    class Tr8 { pub s: &str; pub kids: Vec<Tr8>; pub log: &mut Vec<i32>; pub fn Tr8 => default; pub fn word(&self) -> &str from .s => self.s; pub fn first(&self) -> Option<&Tr8> => self.kids.get(0); }
+    class Cl8 { pub s: &str; pub kids: Vec<Cl8>; pub fn Cl8 => default; pub fn clone(&self) -> Self => Cl8(self.s, Vec[]); }
+    class A8 { pub s: &str; pub bs: Vec<B8>; pub fn A8 => default; pub fn name(&self) -> &str from .s => self.s; }
+    class B8 { pub t: &str; pub u: &str; pub to: Vec<A8>; pub fn B8 => default; }
+    union Ex8<T> { Num8(T), Neg8(Box<Ex8<T>>), Name8(&str), Two8(Box<Ex8<T>>, Box<Ex8<T>>) }
+    fn show(e: &Ex8<i32>) -> str => match e { Num8(var n) => f"{n}", Neg8(var i) => f"-{show(i)}", Name8(var s) => f"{s}", Two8(var a, var b) => f"({show(a)} {show(b)})" };
+    fn r8_run() {
+        mut l1: Vec<i32> = Vec[]; mut l2: Vec<i32> = Vec[]; var t = f"q";
+        mut a = Tr8("x", Vec[Tr8(&t, Vec[], &mut l2)], &mut l1);
+        a.log.push(4); print(a.word(), a.log.len());
+        if var Some(k) = a.first() { print(k.s); }
+        var c = Cl8(&t, Vec[Cl8("z", Vec[])]); print(c.clone().kids.len(), c.kids.len());
+        var w = { var x = A8("lit", Vec[B8("a", &t, Vec[A8("in", Vec[])])]); print(x.bs.len()); x.name() }; print(w);
+        var e: Ex8<i32> = Two8(Box(Neg8(Box(Num8(3)))), Box(Name8(&t))); print(show(&e));
+    }
+    class Cl9 { pub s: &str; pub n: i32; pub fn Cl9 => default; pub fn clone(&self) -> Self => Cl9(self.s, 0); }
+    fn cl_run() { var t = f"q"; var c = Cl9(&t, 3); print(c.clone().n, c.n); }
+    pub fn run() { r2_run(); r3_run(); r4_run(); r6_run(); r8_run(); cl_run(); }
+}
+
 fn main!() {
     borrow_class_case();
     class_catalog_case();
@@ -359,4 +406,5 @@ fn main!() {
     start_value_without_set.run!();
     named_constructor_inside_case();
     default_constructor_two_borrows_case();
+    holds_its_own_kind.run();
 }

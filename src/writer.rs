@@ -2112,6 +2112,22 @@ impl Writer<'_> {
                 None => "<'r>".to_string(),
             };
         }
+        // A written `fn clone` gives a value that holds the same borrows as `self`, not one that borrows from `self`: Rust's
+        // `Clone` asks for exactly that type.
+        let cloned = self_with_lifetimes.then(|| self.types.parts(self.peel(function.params[0].resolved).0)).flatten().and_then(|(head, _)| match head {
+            Head::Struct(id) if self.types.tree.ops.get(id).is_some_and(|ops| ops.clone_written.as_ref() == Some(&function.key)) => Some(self.lives(id)),
+            _ => None,
+        });
+        if let Some(lives) = cloned.filter(|_| function.from.is_empty()) {
+            result_has_borrow = false;
+            let put = |text: &str| lives.iter().fold(text.to_string(), |text, life| text.replacen("'_", life, 1));
+            params[0] = put(&params[0]);
+            ret = put(&ret);
+            generics = match generics.strip_prefix('<') {
+                Some(rest) => format!("<{}, {rest}", lives.join(", ")),
+                None => angle(&lives),
+            };
+        }
         // `from .history`: the result borrows from what a field borrows, not from `self` (step Dc4).
         let from_life = if result_has_borrow && !function.from.is_empty() {
             match self.types.parts(function.params[0].resolved) {
@@ -3740,7 +3756,7 @@ impl Writer<'_> {
         let unused = self.unused_params(id);
         let mut manual = String::new();
         if let Some(key) = &ops.clone_written {
-            let lifetimes = name_lifetimes(types.clone()).1;
+            let lifetimes = self.types.struct_lifetimes(id);
             let head = self.bounded_head(id, lifetimes, &ops.clone_generics);
             let back: Vec<String> = (0..lifetimes).map(|at| format!("'l{at}")).chain(info.params.iter().map(|p| self.types.params[*p].rust.clone())).collect();
             let back = if back.is_empty() { String::new() } else { format!("<{}>", back.join(", ")) };
@@ -3753,7 +3769,7 @@ impl Writer<'_> {
             derives.clear();
         }
         // A class that holds borrows: each borrow has its own named lifetime on the `struct` (step Db).
-        let (types, lifetimes) = name_lifetimes(types);
+        let (types, lifetimes) = self.name_held(id, types);
         let short = info.name.rsplit('.').next().unwrap_or(&info.name);
         let mut show = format!("        out.push_str(\"{short}(\");\n");
         for (index, (name, ty)) in info.fields.iter().enumerate() {
@@ -3903,7 +3919,7 @@ impl Writer<'_> {
             return String::new();
         }
         // Each class with the names that its borrows have on the `enum`, as in `union_def`.
-        let (classes, lifetimes) = name_lifetimes(info.cases.iter().map(|case| self.types.rust_type(case.fields[0].1)).collect());
+        let (classes, lifetimes) = self.name_held(usize::MAX - id, info.cases.iter().map(|case| self.types.rust_type(case.fields[0].1)).collect());
         let lives: Vec<String> = (0..lifetimes).map(|at| format!("'l{at}")).collect();
         let whole = format!("{}{}", info.rust, angle(&lives));
         let mut text: String = info
@@ -3923,6 +3939,29 @@ impl Writer<'_> {
         text
     }
 
+    /// The types that a class or a union holds, with a name for each borrow, and how many names there are (step Db). What
+    /// holds its own kind uses its own names again there. In a circle all of them share one name.
+    /// `node`: the class, or `usize::MAX - id` for a union.
+    fn name_held(&self, node: usize, types: Vec<String>) -> (Vec<String>, usize) {
+        if self.types.circle(node).is_some() {
+            let (named, count) = name_lifetimes(types);
+            let one = |ty: String| (1..count).rev().fold(ty, |ty, at| ty.replace(&format!("'l{at}"), "'l0"));
+            return (named.into_iter().map(one).collect(), count.min(1));
+        }
+        let (head, rust) = match self.types.structs.get(node) {
+            Some(info) => (Head::Struct(node), &info.rust),
+            None => (Head::Union(usize::MAX - node), &self.types.unions[usize::MAX - node].rust),
+        };
+        let count = self.types.hidden_lifetimes(&head);
+        if count == 0 {
+            return name_lifetimes(types);
+        }
+        let used = format!("{rust}<{}", vec!["'_"; count].join(", "));
+        let again = format!("{rust}<{}", (0..count).map(|at| format!("'l{at}")).collect::<Vec<_>>().join(", "));
+        let (named, _) = name_lifetimes(types.iter().map(|ty| swap_name(ty, &used, &again)).collect());
+        (named, count)
+    }
+
     fn union_def(&self, id: usize) -> String {
         let info = &self.types.unions[id];
         let fields = || info.cases.iter().flat_map(|case| case.fields.iter());
@@ -3940,7 +3979,7 @@ impl Writer<'_> {
         let unused: Vec<String> = self.unused_in_union(id).into_iter().map(|param| self.types.params[param].rust.clone()).collect();
         // Each borrow in a case has its own named lifetime on the `enum`, as in a class (step Db).
         let held: Vec<String> = fields().map(|(_, ty)| self.types.rust_type(*ty)).collect();
-        let (named, lifetimes) = name_lifetimes(held);
+        let (named, lifetimes) = self.name_held(usize::MAX - id, held);
         let mut named = named.into_iter();
         let mut good_type = String::new();
         for (index, case) in info.cases.iter().enumerate() {
@@ -5388,6 +5427,20 @@ fn symbol(op: BinOp) -> &'static str {
         BinOp::Eq => "==", BinOp::Ne => "!=", BinOp::Lt => "<", BinOp::Le => "<=", BinOp::Gt => ">",
         BinOp::Ge => ">=", BinOp::And => "&&", BinOp::Or => "||",
     }
+}
+
+/// Writes `new` for `old`, where `old` is a whole name: `S_T<'_` is no part of `J_S_T<'_`. The trait of a class (`KS_T`) counts.
+fn swap_name(text: &str, old: &str, new: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(old) {
+        out.push_str(&rest[..at]);
+        let before = out.strip_suffix('K').unwrap_or(&out);
+        let whole = !before.ends_with(|c: char| c.is_alphanumeric() || c == '_');
+        out.push_str(if whole { new } else { old });
+        rest = &rest[at + old.len()..];
+    }
+    out + rest
 }
 
 /// The named lifetimes in a type, in order: `["'l0", "'l1"]` of `S_Pair<'l0, &'l1 str>`.

@@ -166,3 +166,13 @@ fn main() {
     var b: &any Beast2 = &h;
     print(b.say());
 }
+//==== own_kind_leaves
+class T7 { pub s: &str; pub kids: Vec<T7>; pub fn T7 => default; }
+fn main() {
+    mut root = T7("a", Vec[]);
+    { var t = f"b"; root.kids.push(T7(&t, Vec[])); }    //~ borrow
+    print(root.kids.len());
+}
+//==== clone_swaps_borrows
+class Two4<T impl Copy> { pub s: &str; pub u: &str; pub n: T; pub fn Two4 => default; pub fn clone(&self) -> Self => Two4(self.u, self.u, self.n); }    //~ borrow
+fn main() { var t = f"q"; var d = { var c = Two4("a", &t, 3); c.clone() }; print(d.s, d.n); }

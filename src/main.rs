@@ -267,7 +267,9 @@ fn build(file: &str, code: &RustCode, source: &Path, program: &Path, overflow_ch
         eprintln!("{file}: this is a bug in cstar, not in your program: its own library text is refused. rustc said:\n{full}");
         return Err(2);
     }
-    let message = first.as_str();
+    // This one has no number either. Where no line of the program made the text, it is a bug of ours.
+    let no_number = message.lines().find(|line| line.contains(": error")).filter(|text| *line > 0 && text.contains(": error: lifetime may not live long enough"));
+    let message = no_number.unwrap_or(first.as_str());
     // `rustc` does the borrow checking, so a moved value is a mistake in the C* program.
     if let Some(text) = moved_message(&message) {
         eprintln!("{file}:{line}: error[moved]: {text}");
@@ -304,6 +306,10 @@ fn borrow_message(message: &str) -> Option<String> {
     let text = text.split_once(": ").map_or(text, |(_, text)| text);
     let name = named(text);
     let or = |other: &str| name.as_ref().map_or_else(|| other.to_string(), |name| format!("`{name}`"));
+    // `'l0` and `'l1` are the borrows of one class. The program puts one where the other must be.
+    if first.contains("lifetime may not live long enough") && text.matches("`'l").count() > 1 {
+        return Some("the result has one borrow of the class in the place of another one, and each of them may end at another time; keep each in its own field, or hold a copy".to_string());
+    }
     // These two have no code or speak of lifetimes, which C* does not have.
     if first.contains("lifetime may not live long enough") || first.contains("error[E0621]") {
         return Some(format!("the result may borrow from {}, and the header does not say so; write `from` with every argument that it can come from", or("another argument")));

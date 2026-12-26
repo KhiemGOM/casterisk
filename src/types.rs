@@ -453,7 +453,8 @@ impl Types {
     }
 
     /// How many hidden lifetimes a type needs (step Db): each borrow counts one, and a class that holds borrows
-    /// brings its own. A class that borrows its own kind counts once.
+    /// brings its own. A class that holds its own kind counts once: it uses the same lifetimes again. Classes and unions
+    /// that hold each other in a circle share one lifetime.
     pub fn borrow_count(&self, ty: Ty, seen: &mut Vec<usize>) -> usize {
         if matches!(self.kind(ty), K::RefStr | K::RefAscii) {
             return 1;
@@ -465,6 +466,8 @@ impl Types {
             Some((Head::Struct(id) | Head::AnyClass(id), parts)) => {
                 let own = if seen.contains(&id) {
                     0
+                } else if let Some(circle) = self.circle(id) {
+                    self.circle_lifetimes(&circle)
                 } else {
                     seen.push(id);
                     let count = self.structs[id].fields.iter().map(|(_, field)| self.borrow_count(*field, seen)).sum::<usize>();
@@ -478,6 +481,8 @@ impl Types {
                 let mark = usize::MAX - id;
                 let own = if seen.contains(&mark) {
                     0
+                } else if let Some(circle) = self.circle(mark) {
+                    self.circle_lifetimes(&circle)
                 } else {
                     seen.push(mark);
                     let count = self.unions[id].cases.iter().flat_map(|case| &case.fields).map(|(_, field)| self.borrow_count(*field, seen)).sum::<usize>();
@@ -493,14 +498,68 @@ impl Types {
         }
     }
 
+    /// What a class or a union holds itself. A union has the number `usize::MAX - id` here.
+    fn held_types(&self, node: usize) -> Vec<Ty> {
+        match self.structs.get(node) {
+            Some(info) => info.fields.iter().map(|(_, field)| *field).collect(),
+            None => self.unions[usize::MAX - node].cases.iter().flat_map(|case| case.fields.iter().map(|(_, field)| *field)).collect(),
+        }
+    }
+
+    /// The classes and unions that a type names, where it may hold a borrow (as `borrow_count` looks at it).
+    fn held_in(&self, ty: Ty, found: &mut Vec<usize>) {
+        let Some((head, parts)) = self.parts(ty) else { return };
+        match head {
+            Head::Struct(id) | Head::AnyClass(id) => found.push(id),
+            Head::Union(id) => found.push(usize::MAX - id),
+            Head::AnyTrait(_) => return,
+            Head::Fn { .. } => return parts.last().map_or((), |result| self.held_in(*result, found)),
+            _ => {}
+        }
+        parts.iter().for_each(|part| self.held_in(*part, found));
+    }
+
+    /// Everything that `node` holds, also through others.
+    fn reached(&self, node: usize) -> Vec<usize> {
+        let (mut all, mut todo) = (Vec::new(), vec![node]);
+        while let Some(next) = todo.pop() {
+            let mut found = Vec::new();
+            self.held_types(next).into_iter().for_each(|ty| self.held_in(ty, &mut found));
+            for one in found {
+                if !all.contains(&one) {
+                    all.push(one);
+                    todo.push(one);
+                }
+            }
+        }
+        all
+    }
+
+    /// The classes and unions that hold each other in a circle with this one. `None` when there are no others.
+    pub fn circle(&self, node: usize) -> Option<Vec<usize>> {
+        let reached = self.reached(node);
+        if !reached.contains(&node) {
+            return None;
+        }
+        let circle: Vec<usize> = reached.into_iter().filter(|other| *other == node || self.reached(*other).contains(&node)).collect();
+        (circle.len() > 1).then_some(circle)
+    }
+
+    /// One lifetime for all of them, when any of them holds a borrow.
+    fn circle_lifetimes(&self, circle: &[usize]) -> usize {
+        let mut seen = circle.to_vec();
+        circle.iter().flat_map(|node| self.held_types(*node)).any(|ty| self.borrow_count(ty, &mut seen) > 0) as usize
+    }
+
     /// Where the hidden lifetimes of a field start, among those of the class: `from .history` names this one (step Dc4).
     pub fn field_lifetime_start(&self, id: usize, field: &str) -> Option<usize> {
-        let mut seen = vec![id];
+        let circle = self.circle(id);
+        let mut seen = circle.clone().unwrap_or(vec![id]);
         let mut at = 0;
         for (name, ty) in &self.structs[id].fields {
             let count = self.borrow_count(*ty, &mut seen);
             if name == field {
-                return (count > 0).then_some(at);
+                return (count > 0).then_some(if circle.is_some() { 0 } else { at });
             }
             at += count;
         }
@@ -512,8 +571,16 @@ impl Types {
         if !self.structs[id].class {
             return 0;
         }
-        let mut seen = vec![id];
-        self.structs[id].fields.iter().map(|(_, field)| self.borrow_count(*field, &mut seen)).sum()
+        self.own_lifetimes(id)
+    }
+
+    /// The same for a class or a union by its number, as `held_types` takes it.
+    fn own_lifetimes(&self, node: usize) -> usize {
+        if let Some(circle) = self.circle(node) {
+            return self.circle_lifetimes(&circle);
+        }
+        let mut seen = vec![node];
+        self.held_types(node).into_iter().map(|field| self.borrow_count(field, &mut seen)).sum()
     }
 
     /// The hidden lifetimes that a class or a union brings, so that it counts as a borrow itself. 0 for every other type.
@@ -521,10 +588,7 @@ impl Types {
         match head {
             // The Rust trait of a class family has the lifetimes of its class.
             Head::Struct(id) | Head::AnyClass(id) => self.struct_lifetimes(*id),
-            Head::Union(id) => {
-                let mut seen = vec![usize::MAX - id];
-                self.unions[*id].cases.iter().flat_map(|case| &case.fields).map(|(_, field)| self.borrow_count(*field, &mut seen)).sum()
-            }
+            Head::Union(id) => self.own_lifetimes(usize::MAX - id),
             _ => 0,
         }
     }
