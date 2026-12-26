@@ -2103,7 +2103,13 @@ impl Writer<'_> {
             result_has_borrow = false;
             for param in params.iter_mut() {
                 if function.from.iter().any(|name| param.starts_with(&format!("{}: ", var_name(&name[1..])))) {
-                    *param = with_lifetime(param, "'r");
+                    // A result with one borrow needs only the outer `&` of `t: &mut T`. With the borrows inside `T` tied to it
+                    // too, `t` could not be used again after the call.
+                    let outer = param.find(": &").filter(|_| self.types.borrow_count(function.ret_ty, &mut Vec::new()) == 1);
+                    *param = match outer {
+                        Some(at) => format!("{}: &'r {}", &param[..at], &param[at + 3..]),
+                        None => with_lifetime(param, "'r"),
+                    };
                 }
             }
             ret = with_lifetime(&ret, "'r");

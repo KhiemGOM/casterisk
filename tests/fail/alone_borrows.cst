@@ -176,3 +176,9 @@ fn main() {
 //==== clone_swaps_borrows
 class Two4<T impl Copy> { pub s: &str; pub u: &str; pub n: T; pub fn Two4 => default; pub fn clone(&self) -> Self => Two4(self.u, self.u, self.n); }    //~ borrow
 fn main() { var t = f"q"; var d = { var c = Two4("a", &t, 3); c.clone() }; print(d.s, d.n); }
+//==== one_borrowed_argument_ends
+class Tb { pub s: &str; pub u: &str; pub fn Tb => default; }
+fn get(t: &Tb) -> &str => t.s;
+fn main() { var r = { var t = Tb("a", "b"); get(&t) };    //~ borrow
+    print(r);
+}

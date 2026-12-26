@@ -1765,6 +1765,17 @@ impl Checker {
             let holding = function.params.iter().zip(&params).filter(|(_, ty)| self.borrow_count(**ty) > 0).map(|(param, _)| format!("={}", param.name));
             function.from = holding.collect::<Vec<_>>();
         }
+        // With one borrowed argument the result comes from it, also when what it lends holds borrows itself (section 13). A
+        // value that holds several, such as a pair of borrows, is no borrowed argument: there `from` says it.
+        if function.from.is_empty() && self.has_borrow(ret) {
+            let mut holding = function.params.iter().zip(&params).filter(|(_, ty)| self.borrow_count(**ty) > 0);
+            if let (Some((param, ty)), None) = (holding.next(), holding.next()) {
+                let lent = matches!(self.types.parts(*ty), Some((Head::Ref | Head::RefMut, _)));
+                if lent && self.borrow_count(*ty) > 1 && param.name != "self" && !param.name.starts_with(PATTERN_ARG) {
+                    function.from = vec![format!("={}", param.name)];
+                }
+            }
+        }
         // `from a | b` names arguments that hold a borrow, and then the result holds one too (spec section 13).
         for name in function.from.iter().filter_map(|name| name.strip_prefix('=')) {
             let Some(at) = function.params.iter().position(|param| param.name == name) else {

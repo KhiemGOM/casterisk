@@ -395,6 +395,27 @@ cat holds_its_own_kind {
     pub fn run() { r2_run(); r3_run(); r4_run(); r6_run(); r8_run(); cl_run(); }
 }
 
+// case: from_the_one_borrowed_argument
+// With one borrowed argument the result comes from it, also when what it lends holds borrows itself. The `&mut` ends after the call.
+cat from_the_one_borrowed_argument {
+    class T9 { pub s: &str; pub n: Vec<i32>; pub kids: Vec<T9>; pub fn T9 => default; }
+    fn deep(t: &T9) -> &str => if var Some(k) = t.kids.first() { deep(k) } else { t.s };
+    fn first_kid(t: &T9, at: usize) -> Option<&T9> => t.kids.get(at);
+    fn words(v: &Vec<&str>) -> &str => if var Some(w) = v.first() { w } else { "none" };
+    fn numbers(t: &mut T9) -> &mut Vec<i32> => &mut t.n;
+    fn either(a: &T9, b: &mut T9, left: bool) -> &str from a | b => if left { a.s } else { b.s };
+    union Lk9 { Sn9(&str), No9 }
+    fn text(l: &Lk9) -> &str => match l { Sn9(var s) => s, No9 => "no" };
+    pub fn run() {
+        var x = f"y"; mut t = T9("a", Vec[], Vec[T9("b", Vec[], Vec[T9(&x, Vec[], Vec[])])]);
+        print(deep(&t));
+        if var Some(k) = first_kid(&t, 0) { print(k.s); }
+        print(words(&Vec["p", &x]), text(&Sn9(&x)));
+        numbers(&mut t).push(1); numbers(&mut t).push(2); print(t.n.len());
+        var u = T9("u", Vec[], Vec[]); print(either(&u, &mut t, true)); print(either(&u, &mut t, false));
+    }
+}
+
 fn main!() {
     borrow_class_case();
     class_catalog_case();
@@ -407,4 +428,5 @@ fn main!() {
     named_constructor_inside_case();
     default_constructor_two_borrows_case();
     holds_its_own_kind.run();
+    from_the_one_borrowed_argument.run();
 }
