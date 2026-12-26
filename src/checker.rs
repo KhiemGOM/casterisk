@@ -333,6 +333,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         cat_canon: HashMap::new(),
         errors: twice,
         meaning: Default::default(),
+        late_headers: Vec::new(),
         poisoned_ids: HashSet::new(),
         poisoned_items: program.broken.iter().cloned().collect(),
         block_methods: program
@@ -498,6 +499,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     checker.const_literals_check(program);
     checker.trust_check(program);
     checker.const_uses_check();
+    checker.late_headers_check();
     checker.labels_done(program);
     let main_known = checker.fns.contains_key("main") || checker.poisoned_items.contains("main");
     if !main_known && !(tests && program.functions.iter().any(|function| function.test)) {
@@ -634,6 +636,8 @@ struct Checker {
     /// Every function written with `over fn`, also in a class, and those that cannot stand beside an earlier version.
     over_keys: HashSet<String>,
     chain_failed: HashSet<String>,
+    /// The `over fn`s whose parent has no written result type, in a class with type arguments: both keys, the arguments, the line.
+    late_headers: Vec<(String, String, HashMap<usize, Ty>, usize)>,
     /// What the labels of std ask for (`labels.rs`).
     meaning: labels::Meaning,
     /// The function is a copy version of std (`$first_copy`): a `first()` in it is the plain one.

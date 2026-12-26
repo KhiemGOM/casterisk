@@ -4307,7 +4307,7 @@ impl Writer<'_> {
             let texts: Vec<String> = (0..names.len())
                 .map(|at| match given(at) {
                     Some(index) => self.passed(&args[index].value, types[at]),
-                    None => self.passed(declared[at].1.as_ref().expect("the checker found a default"), types[at]),
+                    None => self.default_text(declared[at].1.as_ref().expect("the checker found a default"), types[at]),
                 })
                 .collect();
             return self.finish_call(name, args, texts);
@@ -4322,13 +4322,22 @@ impl Writer<'_> {
         for at in 0..names.len() {
             let value = match given(at) {
                 Some(index) => format!("__c{id}_{index}"),
-                None => self.passed(declared[at].1.as_ref().expect("the checker found a default"), types[at]),
+                None => self.default_text(declared[at].1.as_ref().expect("the checker found a default"), types[at]),
             };
             text.push_str(&format!("let {} = {value}; ", var_name(&names[at])));
         }
         let all: Vec<String> = names.iter().map(|param| var_name(param)).collect();
         text.push_str(&format!("{}({}) }} }}", fn_name(name), all.join(", ")));
         format!("({text})")
+    }
+
+    /// A default is written at the call, where the type arguments of the function have no name: `<Vec<_>>::new()`.
+    fn default_text(&self, default: &Expr, ty: Ty) -> String {
+        let holes = self.types.params.iter().enumerate().filter(|(_, param)| param.const_ty.is_none()).map(|(id, _)| (id, "_".to_string())).collect();
+        let before = self.types.filled.replace(holes);
+        let text = self.passed(default, ty);
+        self.types.filled.replace(before);
+        text
     }
 
     /// `f(&mut b, g(&b))`: Rust takes the `&mut b` first and refuses the `&b` after it (a method call `b.f(g(&b))` has two-phase

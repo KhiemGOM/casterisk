@@ -67,6 +67,25 @@ class Dog inher Pet {
     over fn sit(&self, x: i32) -> str => "t";    //~ nothing-to-override
 }
 
+// case: over_without_a_result_type
+// Without a result type, `=>` must fit the type of the parent, and `{ }` gives nothing.
+open class Base8 {
+    pub open fn whole(&self) -> i32 => 1;
+    pub open fn text(&self) -> str => "a";
+    pub open fn nothing(&self) { }
+    pub open fn free(&self) => 5;
+    pub open fn block(&self) -> i32 => 1;
+}
+class Child8 inher Base8 {
+    over fn whole(&self) => "x";    //~ type-mismatch
+    over fn text(&self) => 5;    //~ type-mismatch
+    over fn nothing(&self) => 5;    //~ type-mismatch
+    over fn free(&self) => "a";    //~ type-mismatch
+    over fn block(&self) { print(1); }    //~ type-mismatch
+}
+open class Pile8<T impl Copy> { items: Vec<T>; pub open fn top(&self) => .items.last(); }
+class Tens8 inher Pile8<i32> { over fn top(&self) => 3; }    //~ type-mismatch
+
 // case: block_on_union_without_trait
 // A block for a type that is not a class holds only the methods of its traits.
 union Got7<T> { Yes7(T), No7 }

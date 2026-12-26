@@ -680,12 +680,37 @@ impl Checker {
         names
     }
 
+    /// The headers that had to wait for the body of the parent.
+    pub(super) fn late_headers_check(&mut self) {
+        for (mine, theirs, map, line) in std::mem::take(&mut self.late_headers) {
+            let known = self.fns.get(&theirs).is_some_and(|sig| !matches!(self.types.resolved(sig.ret), Ty::Var(_)));
+            if known {
+                if let Err(error) = self.same_header(&mine, &theirs, &map, line) {
+                    self.errors.push(error);
+                }
+            }
+        }
+    }
+
     /// `over fn` keeps the header of the method it replaces.
     /// `map` says what the type arguments of the parent are here: `put(&mut self, item: T)` is `put(&mut self, item: i32)`.
     fn same_header(&mut self, mine: &str, theirs_key: &str, map: &HashMap<usize, Ty>, line: usize) -> Result<()> {
-        let (Some(mine), Some(mut theirs)) = (self.fns.get(mine).cloned(), self.fns.get(theirs_key).cloned()) else { return Ok(()) };
+        let (Some(mut mine), Some(mut theirs)) = (self.fns.get(mine).cloned(), self.fns.get(theirs_key).cloned()) else { return Ok(()) };
+        let open = |this: &Self, ty: Ty| matches!(this.types.resolved(ty), Ty::Var(_));
+        if !map.is_empty() && open(self, theirs.ret) {
+            // `open fn top(&self) => .items.last();` in a class with type arguments: what it gives is known after its body, and
+            // only then can the type arguments be put in.
+            self.late_headers.push((mine.key, theirs.key, map.clone(), line));
+            return Ok(());
+        }
         for ty in theirs.params.iter_mut().skip(1).chain([&mut theirs.ret]) {
             *ty = self.types.subst(*ty, map);
+        }
+        if open(self, mine.ret) {
+            // `over fn n(&self) => 2;`: it gives what the parent gives, and the body is checked against that.
+            self.unify(theirs.ret, mine.ret, line, "the result")?;
+            mine.ret = theirs.ret;
+            self.fns.get_mut(&mine.key).expect("found above").ret = theirs.ret;
         }
         let (mine, theirs) = (&mine, &theirs);
         let text = |sig: &Sig| {
@@ -701,7 +726,10 @@ impl Checker {
             let parent = theirs_key.split('#').next().unwrap_or(theirs_key);
             let short = parent.rsplit('.').next().unwrap_or(parent);
             let short = shown_name(short);
-            let message = format!("`{short}` must take and give the same as `{}{short}`, which it replaces", parent.strip_suffix(parent.rsplit('.').next().unwrap_or(parent)).unwrap_or_default());
+            let (own, asked) = (text(mine), text(theirs));
+            // Only the result is another one: say both.
+            let results = if (&own.0, &own.1) == (&asked.0, &asked.1) { format!(": that gives {}, and this gives {}", asked.2, own.2) } else { String::new() };
+            let message = format!("`{short}` must take and give the same as `{}{short}`, which it replaces{results}", parent.strip_suffix(parent.rsplit('.').next().unwrap_or(parent)).unwrap_or_default());
             return Err(Error::new(line, "type-mismatch", message));
         }
         if text(theirs).0 == "self" {

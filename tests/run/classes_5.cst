@@ -681,6 +681,55 @@ cat types_on_a_class_name {
     }
 }
 
+// case: over_without_a_result_type
+// With `=>`, an `over fn` may leave out its result type: the one of the parent is known.
+cat over_without_a_result_type {
+    open class A {
+        pub fn A => default;
+        pub open fn whole(&self) -> i64 => 1;
+        pub open fn list(&self) -> Vec<i32> => [1];
+        pub open fn maybe(&self) -> Option<i32> => Some(1);
+        pub open fn text(&self) -> str => "a";
+        pub open fn free(&self) => 5;
+        pub open fn nothing(&self) { print("a"); }
+    }
+    open class B inher A {
+        pub fn B => default;
+        over fn whole(&self) => 2;
+        over fn list(&self) => [];
+        over fn maybe(&self) => None;
+        over fn text(&self) => "meow";
+        over fn free(&self) => 6;
+        over fn nothing(&self) => print("b");
+    }
+    class C inher B {
+        pub fn C => default;
+        over fn whole(&self) => super.whole() + 3000000000;
+    }
+    // The parent gives its own type argument, which is a real type here.
+    open class Pile<T impl Copy> {
+        pub items: Vec<T> = [];
+        pub fn Pile => default;
+        pub open fn top(&self) -> Option<T> => .items.last();
+        pub open fn count(&self) => .items.len();
+    }
+    class Tens inher Pile<i64> {
+        pub fn Tens => default;
+        over fn top(&self) => Some(10);
+        over fn count(&self) => 10;
+    }
+    pub fn run() {
+        var b = B();
+        print(b.whole(), b.list(), b.maybe(), b.text(), b.free());
+        b.nothing();
+        var any_one: Box<any A> = Box(C());
+        print(any_one.whole(), any_one.maybe());
+        var tens = Tens();
+        var pile = Pile<i32>();
+        print(tens.top(), tens.count(), pile.top(), pile.count());
+    }
+}
+
 // case: default_constructors_and_borrows
 // `=> default` with a lambda in a field keeps it, with the argument written or not. A constructor without arguments starts an empty list of borrows.
 cat default_constructors_and_borrows {
@@ -758,6 +807,7 @@ fn main!() {
     a_parent_by_every_name_case();
     family_that_holds_a_borrow.run();
     types_on_a_class_name.run();
+    over_without_a_result_type.run();
     default_constructors_and_borrows.run!();
     filled_with_several_sizes.run!();
 }

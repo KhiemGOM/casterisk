@@ -100,6 +100,10 @@ die 6 20 8
 die 6 6
 a 2.5
 true
+2 [] None meow 6
+b
+3000000002 None
+Some(10) 10 None 0
 13
 3
 2 yy 2
