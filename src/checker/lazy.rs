@@ -125,7 +125,7 @@ impl Checker {
             return Err(Error::new(line, "no-method", message));
         }
         if crate::native::needs(&key, "v_again") && self.cannot_restart(target) {
-            let message = format!("`{full}()` needs a lazy list that can start again, so one after a `mut fn` or from `read` is not supported yet; collect it first");
+            let message = format!("`{full}()` needs a lazy list that can start again, so one after a `mut fn`, from `read` or behind `&mut` is not supported yet; collect it first");
             return Err(Error::new(line, "not-supported", message));
         }
         Ok(())
@@ -137,6 +137,9 @@ impl Checker {
             ExprKind::Method { target, args, .. } => {
                 args.iter().any(|arg| self.is_mut_fn(&arg.value) || self.cannot_restart(&arg.value)) || self.cannot_restart(target)
             }
+            // `(&mut it).cycle()`: what was taken from `it` is gone.
+            ExprKind::Unary(crate::ast::UnOp::BorrowMut, _) => true,
+            ExprKind::RangeIter(inner) => matches!(self.types.parts(inner.ty), Some((Head::RefMut, _))),
             _ => false,
         }
     }
@@ -155,12 +158,14 @@ impl Checker {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn lazy_place_method(&mut self, target: &mut Expr, full: &str, marked: bool, args: &mut [crate::ast::Arg], given: &[String], opens: &mut bool, line: usize) -> Result<Option<Ty>> {
         let key = format!("$Iter.{full}");
-        if !self.loop_changes.contains(&key) || !matches!(target.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Dot(..)) {
+        if !self.loop_changes.contains(&key) || !Self::kept_place(target) {
             return Ok(None);
         }
         let Some(ty) = self.peek_type(target) else { return Ok(None) };
         let item = match self.types.parts(self.peel(ty).0) {
-            Some((Head::Iter | Head::DynIter, parts)) => parts[0],
+            // What a range has itself, such as `has?`, only looks at it.
+            Some((Head::Range | Head::RangeFrom, _)) if self.has_built_in(ty, full) => return Ok(None),
+            Some((Head::Iter | Head::DynIter | Head::Range | Head::RangeFrom, parts)) => parts[0],
             // `P impl Iterator<T>`: its items.
             Some((Head::Param(id), _)) if self.types.params[id].iter_item.is_some() => self.types.params[id].iter_item.expect("checked"),
             _ => return Ok(None),
@@ -179,7 +184,21 @@ impl Checker {
         if !place.data_mutable {
             return Err(place.not_mutable(line));
         }
+        // A kept range is walked through `&mut`, so what is taken from it is gone.
+        let (whole, borrowed) = self.peel(place.ty);
+        if matches!(self.types.parts(whole), Some((Head::Range | Head::RangeFrom, _))) {
+            let through = if borrowed == Some(true) { place.ty } else { self.types.con(Head::RefMut, vec![place.ty]) };
+            let mut range = std::mem::replace(target, Expr::new(ExprKind::Unit, line));
+            range.ty = place.ty;
+            let range = Expr::typed(ExprKind::Unary(crate::ast::UnOp::BorrowMut, Box::new(range)), line, through);
+            *target = Expr::typed(ExprKind::RangeIter(Box::new(range)), line, self.types.con(Head::Iter, vec![item]));
+        }
         self.loop_line_call(target, Receiver::Iter(item), item, full, marked, args, given, opens, line, false).map(Some)
+    }
+
+    /// A place that keeps a lazy list: a variable, a field, an item, or what a borrow points at.
+    pub(super) fn kept_place(target: &Expr) -> bool {
+        matches!(target.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Dot(..) | ExprKind::Index(..) | ExprKind::Index2(..) | ExprKind::Unary(crate::ast::UnOp::Deref, _))
     }
 
     fn not_peekable(full: &str, line: usize) -> Error {

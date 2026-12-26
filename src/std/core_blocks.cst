@@ -231,6 +231,8 @@ cat Vec {
     pub const native fn sort.nth(&mut self, k: usize) -> Option<&T>;
     pub const native fn max(&self) -> Option<&T>;
     pub const native fn min(&self) -> Option<&T>;
+    pub const native fn max.index(&self) -> Option<usize>;
+    pub const native fn min.index(&self) -> Option<usize>;
 }
 // The function says the order. A key may borrow from its item.
 [T] {

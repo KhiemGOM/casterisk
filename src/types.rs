@@ -648,6 +648,15 @@ impl Types {
         if let ExprKind::Range { .. } = &expr.kind {
             return (true, false, true);
         }
+        // A kept range walks from both sides, one with no end does not.
+        if let ExprKind::RangeIter(range) = &expr.kind {
+            let whole = match self.parts(range.ty) {
+                Some((Head::Ref | Head::RefMut, parts)) => parts[0],
+                _ => range.ty,
+            };
+            let both = matches!(self.parts(whole), Some((Head::Range, _)));
+            return (both, false, both);
+        }
         let inner = match self.parts(expr.ty) {
             Some((Head::Ref | Head::RefMut, parts)) => parts[0],
             _ => expr.ty,

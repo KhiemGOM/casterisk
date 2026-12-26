@@ -221,6 +221,9 @@ fn j() { var m = [1: 2]; print(m.get.&mut(1)); }    //~ not-mutable
 fn k() { var m = [1: 2]; print(m.has?()); }    //~ wrong-argument-count
 
 fn l() { var it = Vec[1, 2].iter(); print(it.next()); }    //~ not-mutable
+fn l_range() { var r = 1..5; print(r.next()); }    //~ not-mutable
+fn l_find() { var r = 1..; print(r.find(fn(x) => *x > 3)); }    //~ not-mutable
+fn l_again() { mut it = Vec[1, 2].iter(); print((&mut it).cycle().take(4).count()); }    //~ not-supported
 fn m() { mut it = Vec[1, 2].iter(); print(it.peek()); }    //~ no-method
 fn n() { mut v = Vec[1, 2]; print(v.next()); }    //~ no-method
 fn o() { mut it = Vec[1, 2].iter(); print(it.nth("a")); }    //~ type-mismatch

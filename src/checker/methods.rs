@@ -114,8 +114,11 @@ impl Checker {
                         let message = format!("a range with no start has no method `{full}`; it has no numbers to give");
                         return Err(Error::new(line, "type-mismatch", message));
                     }
-                    let inner = std::mem::replace(target, Expr::new(ExprKind::Unit, line));
-                    *target = Expr::new(ExprKind::RangeIter(Box::new(inner)), line);
+                    // `r.next()` moves a kept range on (`lazy_place_method`).
+                    if !self.loop_changes.contains(&format!("$Iter.{full}")) || !Self::kept_place(target) {
+                        let inner = std::mem::replace(target, Expr::new(ExprKind::Unit, line));
+                        *target = Expr::new(ExprKind::RangeIter(Box::new(inner)), line);
+                    }
                 }
             }
         }
@@ -164,9 +167,11 @@ impl Checker {
             };
             let mut ty = self.expr(target, expected)?;
             // A kept `Iterator<T>` that comes out of a call or a field is a lazy list too (spec issue 114).
-            if let Some((Head::DynIter, parts)) = self.types.parts(self.peel(ty).0) {
+            // So is a range behind `&mut`: `(&mut r).take(2)`.
+            let range = matches!(self.types.parts(self.peel(ty).0), Some((Head::Range | Head::RangeFrom, _))) && !self.has_built_in(ty, &full);
+            if let (Some((Head::DynIter, parts)), _) | (Some((_, parts)), true) = (self.types.parts(self.peel(ty).0), range) {
                 let item = parts[0];
-                let inner = std::mem::replace(target, Expr::new(ExprKind::Unit, line));
+                let inner = std::mem::replace(target, Expr::typed(ExprKind::Unit, line, ty));
                 ty = self.types.con(Head::Iter, vec![item]);
                 *target = Expr::typed(ExprKind::RangeIter(Box::new(inner)), line, ty);
             }

@@ -237,6 +237,8 @@ const BODIES: &[(&str, &str)] = &[
     ("[.sort.nth", "{ let __k: usize = v_k; let __v: &mut [_] = &mut (v_mut)[..]; c_nth(__v, __k); let __v: &[_] = __v; __v.get(__k).map(|__x| look!(__x)) }"),
     ("[.max", "(v_self)[..].iter().max_by(|__a, __b| c_order(*__a, *__b)).map(|__x| look!(__x))"),
     ("[.min", "(v_self)[..].iter().min_by(|__a, __b| c_order(*__a, *__b)).map(|__x| look!(__x))"),
+    ("[.max.index", "(v_self)[..].iter().enumerate().max_by(|__a, __b| c_order(__a.1, __b.1)).map(|__x| __x.0)"),
+    ("[.min.index", "(v_self)[..].iter().enumerate().min_by(|__a, __b| c_order(__a.1, __b.1)).map(|__x| __x.0)"),
     ("[.sort.by", "{ let _: bool = v_stable?; (v_mut)[..].csort_by(a_before) }"),
     ("[.sort.by~", "{ let _: bool = v_stable?; let mut __s = (v_self)[..].to_vec(); __s.csort_by(a_before); __s }"),
     ("[.sort.by_key", "{ let __desc: bool = v_desc?; let _: bool = v_stable?; (v_mut)[..].csort_by(|__a, __b| if __desc { c_before(&apply!(key, __b), &apply!(key, __a)) } else { c_before(&apply!(key, __a), &apply!(key, __b)) }) }"),

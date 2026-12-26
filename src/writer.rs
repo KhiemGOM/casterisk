@@ -577,6 +577,37 @@ macro_rules! crange_impl {
                 (self.start..self.end).chain((self.inclusive && self.start <= self.end).then_some(self.end))
             }
         }
+        /// A range that is kept in a `mut` place: what is taken moves its ends.
+        impl Iterator for CRange<$t> {
+            type Item = $t;
+            fn next(&mut self) -> Option<$t> {
+                let mut open = self.start..self.end;
+                let item = open.next();
+                self.start = open.start;
+                if item.is_none() && self.inclusive && self.start == self.end { self.inclusive = false; return Some(self.end); }
+                item
+            }
+            fn nth(&mut self, n: usize) -> Option<$t> {
+                let mut open = self.start..self.end;
+                let before = open.size_hint().0;
+                let item = open.nth(n);
+                self.start = open.start;
+                if item.is_some() { return item; }
+                let last = self.inclusive && self.start == self.end;
+                self.inclusive = false;
+                if last && n == before { Some(self.end) } else { None }
+            }
+            fn size_hint(&self) -> (usize, Option<usize>) { self.c_iter().size_hint() }
+        }
+        impl DoubleEndedIterator for CRange<$t> {
+            fn next_back(&mut self) -> Option<$t> {
+                if self.inclusive && self.start <= self.end { self.inclusive = false; return Some(self.end); }
+                let mut open = self.start..self.end;
+                let item = open.next_back();
+                self.end = open.end;
+                item
+            }
+        }
     )*}
 }
 crange_impl!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
@@ -598,6 +629,12 @@ macro_rules! crange_from_impl {
     ($($t:ty),*) => {$(
         impl CRangeFrom<$t> {
             fn c_iter(self) -> impl Iterator<Item = $t> + Clone { self.start.. }
+        }
+        impl Iterator for CRangeFrom<$t> {
+            type Item = $t;
+            fn next(&mut self) -> Option<$t> { let mut open = self.start..; let item = open.next(); self.start = open.start; item }
+            fn nth(&mut self, n: usize) -> Option<$t> { let mut open = self.start..; let item = open.nth(n); self.start = open.start; item }
+            fn size_hint(&self) -> (usize, Option<usize>) { (usize::MAX, None) }
         }
     )*}
 }
@@ -3291,6 +3328,8 @@ impl Writer<'_> {
                 format!("CRange {{ start: {}, end: {}, inclusive: {inclusive} }}", self.expr(from), self.expr(to))
             }
             ExprKind::RangeIter(inner) if matches!(self.types.parts(self.peel(inner.ty).0), Some((Head::DynIter, _))) => self.expr(inner),
+            // `&mut r`: the range itself is walked, so what is not taken stays in it.
+            ExprKind::RangeIter(inner) if matches!(self.types.parts(inner.ty), Some((Head::RefMut, _))) => format!("(&mut *{})", self.expr(inner)),
             ExprKind::RangeIter(inner) => format!("({}).c_iter()", self.expr(inner)),
             ExprKind::KeepIter(inner) => format!("Box::new({})", self.expr(inner)),
             ExprKind::RangeField(inner, name) => format!("({}).{name}", self.expr(inner)),
@@ -4701,7 +4740,7 @@ impl Writer<'_> {
         }
         for word in ["v_kept", "v_peek"] {
             if body.contains(word) {
-                let kept = matches!(target.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Dot(..));
+                let kept = matches!(target.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Dot(..) | ExprKind::Index(..) | ExprKind::Index2(..) | ExprKind::Unary(UnOp::Deref, _));
                 with.push((word.to_string(), if kept { self.place_text(target) } else { self.iter_text(target) }));
             }
         }

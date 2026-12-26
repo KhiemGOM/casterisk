@@ -932,6 +932,18 @@ impl Checker {
         }
     }
 
+    /// The items of a kept range or `Iterator<T>`, or of a range behind `&mut`: what the loop does not reach stays in it.
+    fn kept_items(&self, ty: Ty) -> Option<Ty> {
+        match self.types.parts(ty) {
+            Some((Head::Range | Head::RangeFrom | Head::DynIter, parts)) => Some(parts[0]),
+            Some((Head::RefMut, whole)) => match self.types.parts(whole[0]) {
+                Some((Head::Range | Head::RangeFrom, parts)) => Some(parts[0]),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// A kept range or `Iterator<T>` where a lazy list is wanted: the same value, seen as the lazy list of its items.
     pub(super) fn lazy_view(&mut self, expr: &mut Expr, ty: Ty) -> Ty {
         // Your own iterator, not borrowed, is a lazy list as it is (section 9).
@@ -5407,7 +5419,7 @@ impl Checker {
                 }
                 let list = matches!(
                     self.types.parts(peeled),
-                    Some((Head::Vec | Head::Array(_) | Head::Slice | Head::FixedMap(_) | Head::Optional | Head::Struct(_) | Head::Union(_) | Head::Param(_) | Head::Tuple | Head::Box | Head::AnyClass(_) | Head::AnyTrait(_), _))
+                    Some((Head::Vec | Head::Array(_) | Head::Slice | Head::FixedMap(_) | Head::Optional | Head::Struct(_) | Head::Union(_) | Head::Param(_) | Head::Tuple | Head::Box | Head::AnyClass(_) | Head::AnyTrait(_) | Head::Range | Head::RangeFrom | Head::RangeTo | Head::RangeFull, _))
                 );
                 // An owned text too: `take(&mut name)` (library.md section 7), `fn shout(s: &mut str)`.
                 let plain = matches!(self.kind(peeled), K::Int | K::Float | K::Bool | K::Char | K::Achar | K::Str | K::Ascii);
@@ -6881,8 +6893,7 @@ impl Checker {
                 if let Some((Head::RangeTo | Head::RangeFull, _)) = self.types.parts(iter_ty) {
                     return Err(Error::new(line, "type-mismatch", "a range with no start cannot be looped over"));
                 }
-                if let Some((Head::Range | Head::RangeFrom | Head::DynIter, parts)) = self.types.parts(iter_ty) {
-                    let item = parts[0];
+                if let Some(item) = self.kept_items(iter_ty) {
                     let inner = std::mem::replace(iter, Box::new(Expr::new(ExprKind::Unit, line)));
                     iter_ty = self.types.con(Head::Iter, vec![item]);
                     **iter = Expr::typed(ExprKind::RangeIter(inner), line, iter_ty);
@@ -8295,8 +8306,7 @@ impl Checker {
         let wanted = wanted.filter(|item| list && !borrowed && !self.types.is_open(*item)).map(|item| self.types.con(Head::Vec, vec![item]));
         let mut ty = self.expr(source, wanted)?;
         // A kept `Range<T>` or `RangeFrom<T>` is a lazy list of its numbers (spec issue 95).
-        if let Some((Head::Range | Head::RangeFrom | Head::DynIter, parts)) = self.types.parts(ty) {
-            let item_ty = parts[0];
+        if let Some(item_ty) = self.kept_items(ty) {
             let taken = std::mem::replace(&mut **source, Expr::new(ExprKind::Unit, line));
             ty = self.types.con(Head::Iter, vec![item_ty]);
             **source = Expr::typed(ExprKind::RangeIter(Box::new(taken)), line, ty);

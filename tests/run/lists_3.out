@@ -77,3 +77,5 @@ nothing hit orc for 5 just run a and 2 more
 0 7 7
 1 [2, 3]
 north 1
+Some(3) Some(2) Some(0) Some(1)
+None None

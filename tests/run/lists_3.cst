@@ -295,6 +295,15 @@ fn list_patterns_case() {
     }
 }
 
+// case: index_of_the_biggest
+// Of equal items `max` gives the last one and `min` the first one, as in Rust, and so do their positions.
+fn index_of_the_biggest_case() {
+    var v = Vec[3, 9, 1, 9, 1];
+    print(v.max.index(), v.min.index(), [2.5, 0.5].max.index(), ["b", "a"].min.index());
+    var none: Vec<i32> = Vec[];
+    print(none.max.index(), none.min.index());
+}
+
 fn main!() {
     list_positions_case!();
     sort_decimals_case();
@@ -304,4 +313,5 @@ fn main!() {
     lambda_lists_case();
     binary_search_case_2();
     list_patterns_case();
+    index_of_the_biggest_case();
 }
