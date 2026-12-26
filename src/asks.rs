@@ -85,13 +85,15 @@ struct Walk<'a> {
     seen: HashSet<(Ask, Code)>,
     /// The question is about a part of a type, and not about the value itself or what it borrows.
     inside: bool,
+    /// The type asked about next is the part of the parent in a class with `=> default`, which looks at every field in it.
+    parent_part: bool,
 }
 
 /// The questions that the bounds of a type argument stand for, each with the name of its trait.
 pub fn bound_asks(info: &ParamInfo) -> impl Iterator<Item = (Ask, &'static str)> {
     [
         (info.copy, Ask::Copy, "Copy"),
-        (info.ord && !info.key, Ask::Ord, "Comparable"),
+        (info.ord, Ask::Ord, "Comparable"),
         (info.eq, Ask::Eq, "Equatable"),
         (info.key, Ask::Key, "Key"),
         (info.clone, Ask::Clone, "Clone"),
@@ -136,7 +138,7 @@ impl Types {
     }
 
     fn ask(&self, ty: Ty, ask: Ask, derive: bool, fits: Option<Fits>) -> Option<Lack> {
-        let mut walk = Walk { types: self, ask, derive, fits, seen: HashSet::new(), inside: false };
+        let mut walk = Walk { types: self, ask, derive, fits, seen: HashSet::new(), inside: false, parent_part: false };
         if !matches!(self.kind(ty), K::Con(Head::Struct(_) | Head::Union(_))) {
             return walk.lacks(ty, None);
         }
@@ -190,7 +192,10 @@ impl Walk<'_> {
     fn lacks(&mut self, ty: Ty, env: Option<&Env>) -> Option<Lack> {
         let (ty, env) = self.open(ty, env);
         let Some((head, parts)) = self.types.parts(ty) else { return self.plain(ty) };
-        let rule = self.rule(head);
+        let rule = match head {
+            Head::Struct(id) if std::mem::take(&mut self.parent_part) => self.parent_rule(id),
+            _ => self.rule(head),
+        };
         let around = self.inside;
         self.inside |= !matches!(head, Head::Ref | Head::RefMut);
         let found = self.lacks_by(rule, ty, head, parts, env);
@@ -212,6 +217,10 @@ impl Walk<'_> {
                 let types = self.types;
                 // Each type of the program has a Rust text form, which asks for one of its type arguments.
                 let shown = self.derive && self.ask == Ask::Show;
+                let parent = match head {
+                    Head::Struct(id) if types.structs[id].class => types.structs[id].fields.first().filter(|(name, _)| name == crate::checker::classes::BASE).map(|(_, ty)| *ty),
+                    _ => None,
+                };
                 let (params, fields): (&[usize], Vec<Ty>) = match head {
                     Head::Struct(id) if !types.structs[id].native && !shown => (&types.structs[id].params, types.structs[id].fields.iter().map(|(_, field)| *field).collect()),
                     Head::Union(id) if !shown => (&types.unions[id].params, types.unions[id].cases.iter().flat_map(|case| case.fields.iter().map(|(_, field)| *field)).collect()),
@@ -228,7 +237,12 @@ impl Walk<'_> {
                 if ask == Ask::CloneCall && matches!(head, Head::Struct(id) if types.structs[id].class) {
                     self.ask = Ask::Clone;
                 }
-                let found = fields.iter().find_map(|field| self.part(*field, Some(&inside)));
+                let found = fields.iter().find_map(|field| {
+                    self.parent_part = Some(*field) == parent;
+                    let lack = self.part(*field, Some(&inside));
+                    self.parent_part = false;
+                    lack
+                });
                 self.ask = ask;
                 // A thread asks about a type argument that no field holds too, as Rust may (`PhantomData`).
                 let more = matches!(self.ask, Ask::Send | Ask::Sync);
@@ -334,6 +348,19 @@ impl Walk<'_> {
         }
     }
 
+    /// The free `==`, `<` and `clone` of a child look at all its fields. What the parent wrote for its own part is used, and a parent
+    /// that wrote nothing is looked at field by field.
+    fn parent_rule(&self, id: usize) -> Rule {
+        let ops = &self.types.tree.ops[id];
+        let silent = match self.ask {
+            Ask::Eq | Ask::Key => ops.eq_written.is_none(),
+            Ask::Ord => ops.ord_written.is_none(),
+            Ask::Clone => ops.clone_written.is_none() && !ops.deleted.iter().any(|name| name == "clone"),
+            _ => false,
+        };
+        if silent && !self.types.structs[id].native { Rule::Parts } else { self.class_rule(id) }
+    }
+
     /// A `struct` has what its fields have, and a class only what it wrote (section 5).
     fn class_rule(&self, id: usize) -> Rule {
         let info = &self.types.structs[id];
@@ -349,6 +376,7 @@ impl Walk<'_> {
             return Rule::Parts;
         }
         let ops = &self.types.tree.ops[id];
+        let part_of = self.types.tree.part_of.get(id).copied().unwrap_or_default();
         let own = |default: bool, written: bool, block: &[usize]| match (written, default) {
             (true, _) => Rule::Block(block.to_vec()),
             (_, true) => Rule::Parts,
@@ -364,11 +392,11 @@ impl Walk<'_> {
                 }
                 own(ops.clone_default || ops.copy || info.native && !forbidden || self.derive && !info.native, ops.clone_written.is_some(), &ops.clone_generics)
             }
-            Ask::Eq => own(ops.eq_default, ops.eq_written.is_some(), &ops.eq_generics),
-            Ask::Ord => own(ops.ord_default, ops.ord_written.is_some(), &ops.ord_generics),
+            Ask::Eq => own(ops.eq_default || self.derive && part_of[0], ops.eq_written.is_some(), &ops.eq_generics),
+            Ask::Ord => own(ops.ord_default || self.derive && part_of[1], ops.ord_written.is_some(), &ops.ord_generics),
             // A key needs `==` and a hash that agree. Both are free, or the class writes its `hash`.
             Ask::Key if ops.eq_written.is_some() => own(false, ops.hash_written.is_some(), &[&ops.eq_generics[..], &ops.hash_generics[..]].concat()),
-            Ask::Key => own(ops.eq_default, false, &[]),
+            Ask::Key => own(ops.eq_default || self.derive && part_of[0], false, &[]),
             Ask::Show => match self.types.shown_by(id) {
                 Some(_) => Rule::Block(ops.show_generics.clone()),
                 // In the Rust text each class has a text form, for the error that ends `main`.

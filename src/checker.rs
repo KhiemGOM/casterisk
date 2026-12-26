@@ -20,7 +20,7 @@ mod cases;
 mod traits;
 mod stdlib;
 mod generics;
-mod classes;
+pub(crate) mod classes;
 mod errors;
 mod ops;
 mod props;
@@ -320,12 +320,14 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         chain_failed: HashSet::new(),
         copy_version: false,
         letter_ok: false,
+        part_ok: false,
         by_type: HashSet::new(),
         chain_later: Vec::new(),
         scope: Vec::new(),
         cats: HashMap::new(),
         written_in: program.written_in.clone(),
         working_sets: HashSet::new(),
+        plain_gets: HashSet::new(),
         item_pub: HashMap::new(),
         type_aliases: HashMap::new(),
         type_imports: HashMap::new(),
@@ -350,6 +352,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         late_values: Vec::new(),
         parents: Vec::new(),
         prot_items: HashSet::new(),
+        self_methods: HashSet::new(),
         spread_base: false,
         no_body: HashSet::new(),
         down_top: false,
@@ -465,6 +468,8 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     checker.trait_impls();
     checker.over_partners();
     checker.inherited_method_checks(program);
+    checker.unfinished_types(program);
+    checker.property_function_clashes(program);
     checker.operator_checks(program);
     checker.free_header_checks();
     if let Err(error) = checker.path_aliases(&program.aliases, &paths) {
@@ -652,6 +657,8 @@ struct Checker {
     copy_version: bool,
     /// The place is the target of a plain `=`: one letter of an `ascii` can be such a target, and nothing else that needs a place.
     letter_ok: bool,
+    /// `&mut` stands in front, so a part of a list may follow (`&mut arr[1..4]`).
+    part_ok: bool,
     /// The types, with a trait, that take it with two sets of type arguments that can become the same (Plan D8).
     by_type: HashSet<(String, String)>,
     /// The versions of free functions, to be compared with the ones before them: the name, the key, its `over`, the earlier keys.
@@ -664,6 +671,8 @@ struct Checker {
     written_in: HashMap<String, Vec<String>>,
     /// The `set` of each property that does more than keep the value, by its full name (`Person.$set$age`).
     working_sets: HashSet<String>,
+    /// The `get` of a property that gives the stored value itself: its full name.
+    plain_gets: HashSet<String>,
     /// If each function and constant in a `cat` is `pub`, by its full path (section 5, "Privacy").
     item_pub: HashMap<String, bool>,
     /// `(i32, i32) syn Point;`: each type alias by its full path, with the `cat` it is written in.
@@ -693,6 +702,8 @@ struct Checker {
     parents: Vec<Option<usize>>,
     /// The full names of the `prot` fields and functions.
     prot_items: HashSet<String>,
+    /// The full names of the methods that mention `Self`, which a child does not get.
+    self_methods: HashSet<String>,
     /// The expression being checked is the object of a spread, where an unfinished class may be built.
     spread_base: bool,
     /// The keys of the methods without a body that unfinished classes leave (step Ib).
@@ -1083,7 +1094,12 @@ impl Checker {
         if !matches!(self.types.parts(value.ty), Some((Head::Fn { panics: true, .. }, _))) {
             return;
         }
-        match &value.kind {
+        // A kept one is copied, so its name may stand in a `clone` (`shares`).
+        let whole = match &value.kind {
+            ExprKind::Method { target, path, .. } if path.len() == 1 && path[0] == "clone" => target,
+            _ => value,
+        };
+        match &whole.kind {
             ExprKind::Lambda { .. } => {}
             ExprKind::Name(name) if self.lookup(name).is_some_and(|local| self.param_ids.contains(&local.id)) => {
                 let why = format!("it passes on `{name}!`");
@@ -1358,6 +1374,10 @@ impl Checker {
                 };
                 if self.types.params[id].const_ty.is_none() {
                     return Err(Error::new(name.line, "type-mismatch", format!("`{word}` is a type, not a number, so it is not a size")));
+                }
+                if let Some(prim) = self.types.params[id].const_ty.filter(|prim| *prim != Prim::Usize) {
+                    let message = format!("the size of an array is a `usize`, but `{word}` is {}: write `const {word}: usize`", self.types.describe(Ty::Prim(prim)));
+                    return Err(Error::new(name.line, "type-mismatch", message));
                 }
                 let array = self.types.con(Head::Array(crate::types::SIZE_PARAM + id), vec![elem]);
                 return Ok(match (name.borrowed, name.mutable) {
@@ -1712,7 +1732,7 @@ impl Checker {
             generic_map.entry(key).or_insert(value);
         }
         // In a block for `Vec<T>` or `Result<T, E>`, `Self` is that type.
-        if let Some((name, count)) = block {
+        if let Some((name, count)) = block.clone() {
             let args: Vec<Ty> = function.generics.iter().take(count).filter_map(|generic| generic_map.get(&generic.name).copied()).collect();
             let head = self.native_types[&name].0;
             generic_map.entry("Self".to_string()).or_insert(self.types.con(head, args));
@@ -1727,6 +1747,23 @@ impl Checker {
             let args: Vec<Ty> = class_params.iter().map(|param| self.types.con(Head::Param(*param), Vec::new())).collect();
             let own_union = self.types.con(Head::Union(id), args);
             generic_map.entry("Self".to_string()).or_insert(own_union);
+        }
+        // `i32 impl Mk { .. }`: `Self` is the type of the block.
+        if let Some(own) = function.scope.last().filter(|own| class_id.is_none() && union_id.is_none() && block.is_none() && Prim::from_name(own).is_some()) {
+            let own = TypeName { name: own.clone(), borrowed: false, mutable: false, args: Vec::new(), size: None, line: function.line };
+            if let Ok(own) = self.resolve_type(&own) {
+                generic_map.entry("Self".to_string()).or_insert(own);
+            }
+        }
+        // A field and a method may not have the same name (section 3), also when a parent has the field.
+        if let Some(id) = class_id.filter(|id| self.types.structs[*id].name == function.scope.join(".") && !crate::mode::std_line(function.line))
+            // `class_name`, which every type gets, gives way to a field.
+            .filter(|_| !function.params.first().is_some_and(|param| crate::mode::std_line(param.line))) {
+            let short = function.name.rsplit('.').next().unwrap_or(&function.name);
+            if self.find_field(id, short).is_some() {
+                let message = format!("`{}` has a field called `{short}`, so a method cannot have this name", crate::own::plain(self.types.structs[id].name.rsplit('.').next().unwrap_or_default()));
+                return Err(Error::new(function.line, "name-taken", message));
+            }
         }
         // `from .history` needs a field of the class that holds a borrow (step Dc4).
         for name in function.from.iter().filter(|name| !name.starts_with('=')) {
@@ -1800,6 +1837,12 @@ impl Checker {
         })();
         self.type_params.pop();
         let (params, ret) = header?;
+        for (param, ty) in function.params.iter().zip(&params) {
+            if param.name.ends_with('?') && self.kind(self.peel(*ty).0) != K::Bool && !crate::mode::std_line(function.line) {
+                let message = format!("`{}` has a `?`, so it must be a `bool`", param.name);
+                return Err(Error::new(param.line, "question-needs-bool", message));
+            }
+        }
         if function.name.ends_with('?') && ret != BOOL {
             let message = format!("`{}` has a `?`, so it must return `bool`", function.name);
             return Err(Error::new(function.line, "question-needs-bool", message));
@@ -2186,9 +2229,14 @@ impl Checker {
             _ => None,
         };
         let mut fit: Vec<String> = Vec::new();
-        for key in &keys {
-            if wanted.as_ref().is_some_and(|wanted| self.version_takes(key, wanted, line)) {
-                fit.push(key.clone());
+        // A number that nothing decided yet is an `i32` or an `f64` first, as at a call (section 3, "Overloading").
+        if let Some(wanted) = &wanted {
+            let start = self.snapshot();
+            wanted.iter().for_each(|ty| self.types.settle_numbers(*ty));
+            fit = keys.iter().filter(|key| self.version_takes(key, wanted, line)).cloned().collect();
+            if fit.is_empty() {
+                self.restore(start);
+                fit = keys.iter().filter(|key| self.version_takes(key, wanted, line)).cloned().collect();
             }
         }
         // Overloading by bound, as for a call.
@@ -2210,6 +2258,14 @@ impl Checker {
         Err(Error::new(line, "ambiguous", message))
     }
 
+    /// Is everything in this type known, but for the kind of a number?
+    fn only_numbers_open(&self, ty: Ty) -> bool {
+        match self.types.parts(ty) {
+            Some((_, parts)) => parts.iter().all(|part| self.only_numbers_open(*part)),
+            None => !self.types.is_unbound_any(ty),
+        }
+    }
+
     /// Does this version take exactly these types? A generic one takes them when its bounds hold.
     fn version_takes(&mut self, key: &str, wanted: &[Ty], line: usize) -> bool {
         let sig = self.fns[key].clone();
@@ -2217,7 +2273,17 @@ impl Checker {
             return false;
         }
         if sig.generics.is_empty() {
-            return wanted.iter().zip(&sig.params).all(|(a, b)| self.same_type(*a, *b));
+            if wanted.iter().zip(&sig.params).all(|(a, b)| self.same_type(*a, *b)) {
+                return true;
+            }
+            // `Some(1).map(f)` with an `f(i64)` and no `f(i32)`: a number that nothing decided yet can still be an `i64`.
+            if !wanted.iter().all(|ty| self.only_numbers_open(*ty)) {
+                return false;
+            }
+            let start = self.snapshot();
+            let fits = wanted.iter().zip(&sig.params).all(|(a, b)| self.types.unify(*a, *b, line).is_ok());
+            self.restore(start);
+            return fits;
         }
         let snapshot = self.snapshot();
         let before = self.checks.len();
@@ -2307,6 +2373,11 @@ impl Checker {
                     // A class may hold a borrow; a `struct` and a stored function may not (step Db).
                     Ok(ty) if self.holds_borrow(ty) && (!self.types.structs[id].class || self.types.structs[id].data || self.has_fn(ty)) => {
                         self.errors.push(Error::not_supported(field.line, "a `struct` that holds a borrow or a function is"));
+                        self.types.con(Head::Broken, Vec::new())
+                    }
+                    Ok(ty) if field.name.ends_with('?') && self.kind(ty) != K::Bool => {
+                        let message = format!("`{}` has a `?`, so it must be a `bool`", field.name.trim_start_matches('#'));
+                        self.errors.push(Error::new(field.line, "question-needs-bool", message));
                         self.types.con(Head::Broken, Vec::new())
                     }
                     Ok(ty) => ty,
@@ -2434,7 +2505,7 @@ impl Checker {
                 }
                 // A child's free constructor takes its parents' fields first (step I).
                 let flat = self.flat_fields(id);
-                if let Some(field) = flat.iter().find(|field| !self.field_visible(field.owner, field.index)) {
+                if let Some(field) = flat.iter().find(|field| !self.fill_visible(field.owner, field.index)) {
                     let message = format!(
                         "`{}(...)` fills every field, but `{}` cannot be seen here; the class needs a `pub` constructor",
                         self.types.structs[id].name, field.name
@@ -2710,6 +2781,10 @@ impl Checker {
         }
         let ExprKind::Dot(inner, name) = &mut expr.kind else { return Ok(None) };
         if let ExprKind::Name(word) = &inner.kind {
+            if self.lookup(word).is_none() && Prim::from_name(word) == Some(Prim::Ordering) && matches!(name.as_str(), "Less" | "Equal" | "Greater") {
+                expr.kind = ExprKind::Order(name.clone());
+                return Ok(Some(Ty::Prim(Prim::Ordering)));
+            }
             if self.lookup(word).is_none() && Prim::from_name(word).is_some() {
                 return Ok(None);
             }
@@ -2770,6 +2845,10 @@ impl Checker {
         let other = self.inside_other(&inner);
         let inner = self.base_part(inner, own_id, levels);
         expr.kind = ExprKind::Field(inner, STRUCT_FIELD + index);
+        if !place_ok && self.has_drop(own_id) && !self.types.copyable(field) && !self.shares(field) {
+            let message = format!("`{}` has a `drop`, which needs the whole object, so `{name}` cannot be taken out of it; borrow it with `&`, or write `.clone()`", self.types.structs[own_id].name);
+            return Err(Error::new(line, "needs-borrow", message));
+        }
         if other {
             self.moved_out(field, place_ok, line)?;
         }
@@ -2966,7 +3045,7 @@ impl Checker {
         for (index, alias) in aliases.iter().enumerate() {
             let target = match &alias.target {
                 AliasTarget::Type(target) => target.clone(),
-                AliasTarget::Path(path) if path.len() == 1 => {
+                AliasTarget::Path(path) if path.len() == 1 && alias.name.is_some() => {
                     let word = TypeName { name: path[0].clone(), borrowed: false, mutable: false, args: Vec::new(), size: None, line: alias.line };
                     self.scope = alias.scope.clone();
                     let is_type = aliases.iter().any(|other| other.name.as_deref() == Some(path[0].as_str()) && matches!(other.target, AliasTarget::Type(_)))
@@ -3333,6 +3412,19 @@ impl Checker {
         let decl = &self.struct_decls[id];
         let public = decl.fields.iter().find(|field| field.name == self.types.structs[id].fields[index].0).is_none_or(|field| field.public);
         self.visible(&format!("{}.{}", decl.name, self.types.structs[id].fields[index].0), public)
+    }
+
+    /// Can `{ }` or a free constructor fill this field here? A child also fills an inherited property whose `set` is `prot` or wider and
+    /// is plain `=> default`, as there is no check to skip (section 5, "Constructors").
+    fn fill_visible(&self, id: usize, index: usize) -> bool {
+        if self.field_visible(id, index) {
+            return true;
+        }
+        let class = &self.struct_decls[id].name;
+        let Some(name) = self.types.structs[id].fields[index].0.strip_prefix('#') else { return false };
+        let set = format!("{class}.$set${name}");
+        let below = (1..=self.scope.len()).any(|depth| self.struct_ids.get(&self.scope[..depth].join(".")).is_some_and(|here| self.is_ancestor(id, *here)));
+        below && self.versions.contains_key(&set) && !self.working_sets.contains(&set) && self.visible(&set, self.item_pub.get(&set).copied().unwrap_or(false))
     }
 
     /// Follows `root.rest...` through `cat`s. Gives the full path of the function or constant that it reaches,
@@ -4314,6 +4406,9 @@ impl Checker {
             holes |= matches!(expr.kind, ExprKind::Broken);
             !holes
         });
+        if self.errors.len() == errors_before && !holes {
+            self.unfinished_calls(&function.body, &sig)?;
+        }
         if self.errors.len() > errors_before || holes || self.follows {
             self.unknowns.clear();
             self.checks.clear();
@@ -5061,6 +5156,8 @@ impl Checker {
         if kept_want.is_some() {
             self.lazy_owned = true;
         }
+        // A function that is only lent (`v.map(f)`) stays where it is.
+        let lent = self.place_ok || expect.is_some_and(|want| matches!(self.types.parts(want), Some((Head::Fn { owned: false, .. }, _))));
         let found = self.expr_kind(expr, expect);
         self.lazy_owned = outer_owned;
         let mut ty = found.map_err(|error| self.no_dot(expr, error))?;
@@ -5091,6 +5188,12 @@ impl Checker {
                 *expr = Expr::typed(ExprKind::KeepIter(Box::new(inner)), line, want);
                 ty = want;
             }
+        }
+        if !lent && matches!(expr.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Dot(..) | ExprKind::Index(..)) && self.shares(ty) {
+            let line = expr.line;
+            expr.ty = ty;
+            let target = Box::new(std::mem::replace(expr, Expr::new(ExprKind::Unit, line)));
+            expr.kind = ExprKind::Method { target, path: vec!["clone".to_string()], marked: false, args: Vec::new(), opens: false };
         }
         if let (ExprKind::Name(name), Some(_)) = (&expr.kind, self.types.parts(ty)) {
             // For a `T`, the next message says that it needs the bound `impl Clone`.
@@ -5270,6 +5373,7 @@ impl Checker {
         // What is written as one call over two dots is rewritten before the value in front is checked.
         self.desugar_chain(expr)?;
         self.desugar_range(expr)?;
+        self.place_once(expr);
         self.settle_front(expr)?;
         self.struct_rewrite(expr)?;
         // `p.age`, `p.age = 5` and `p.age += 1` on a property are calls (step Pa).
@@ -5385,8 +5489,8 @@ impl Checker {
         }
         // `super.attack()`: the parent's version, with the same object (step Ib).
         if let ExprKind::Method { target, path, .. } = &mut expr.kind {
-            if matches!(&target.kind, ExprKind::Name(name) if name == "super") && path.len() == 1 && self.lookup("super").is_none() {
-                let (full, levels) = self.super_method(&path[0], line)?;
+            if matches!(&target.kind, ExprKind::Name(name) if name == "super") && !path.is_empty() && self.lookup("super").is_none() {
+                let (full, levels) = self.super_method(&path.join("."), line)?;
                 target.kind = ExprKind::Name("self".to_string());
                 self.dot_call(expr, expect, full, levels)?;
                 if let ExprKind::Call { args, .. } = &mut expr.kind {
@@ -5414,17 +5518,17 @@ impl Checker {
                     let name = path.join(".");
                     let mut full = format!("{class}.{name}");
                     let mut levels = 0;
-                    // A method of a parent, given the parent part of the object (step I).
-                    if !self.versions.contains_key(&full) {
-                        if let Some((found, up)) = self.inherited_method(class, &name) {
-                            (full, levels) = (found, up);
-                        }
-                    }
                     // `c.total(3)` where `total` is a catalog of the class: its default member, `c.total.total(3)`.
                     if !self.versions.contains_key(&full) {
                         let default = format!("{full}.{}", path.last().expect("a name"));
                         if self.versions.contains_key(&default) {
                             full = default;
+                        }
+                    }
+                    // A method of a parent, given the parent part of the object (step I).
+                    if !self.versions.contains_key(&full) {
+                        if let Some((found, up)) = self.inherited_method(class, &name) {
+                            (full, levels) = (found, up);
                         }
                     }
                     if self.versions.contains_key(&full) {
@@ -5433,6 +5537,12 @@ impl Checker {
                         if !asked_by_for && !self.visible(&full, self.item_pub.get(&full).copied().unwrap_or(false)) {
                             let message = format!("`{full}` is private, so only the code in the class's `cat` can use it");
                             return Err(Error::new(line, "not-visible", message));
+                        }
+                        let ExprKind::Method { target, .. } = &expr.kind else { unreachable!("matched above") };
+                        let by_value = |key: &String| self.fns[key].params.first().is_some_and(|ty| !matches!(self.types.parts(*ty), Some((Head::Ref | Head::RefMut, _))));
+                        if self.versions[&full].iter().all(by_value) && self.any_target(target) {
+                            let message = format!("`{name}` takes `self` itself, and the real class behind `any` is not known; go down to the class with `cast` first (section 5, \"`any`\")");
+                            return Err(Error::new(line, "no-method", message));
                         }
                         self.dot_call(expr, expect, full, levels)?;
                     } else if name != "clone" && self.view_class(class) {
@@ -5624,7 +5734,17 @@ impl Checker {
                     }
                 }
             }
+            // `fill(&mut Vec[])`: a new value has no name yet, and the borrow keeps it for the call, as in Rust.
+            ExprKind::Unary(UnOp::BorrowMut, inner) if matches!(inner.kind, ExprKind::VecLit(_) | ExprKind::VecFill { .. } | ExprKind::ArrayLit(_) | ExprKind::ArrayFill { .. } | ExprKind::ClassLit { .. } | ExprKind::MapLit { .. } | ExprKind::StructLit { .. } | ExprKind::FStr(_)) => {
+                let want = expect.and_then(|ty| match self.types.parts(ty) {
+                    Some((Head::RefMut, parts)) => Some(parts[0]),
+                    _ => None,
+                });
+                let ty = self.expr(inner, want)?;
+                Ok(self.types.con(Head::RefMut, vec![ty]))
+            }
             ExprKind::Unary(UnOp::BorrowMut, inner) => {
+                self.part_ok = true;
                 let place = self.place(inner, line)?;
                 let (peeled, how) = self.peel(place.ty);
                 // `(&mut it).take(3)`: the same lazy list, and what is not taken stays in `it` (LB4c, Rust's `by_ref`).
@@ -5656,38 +5776,13 @@ impl Checker {
                 let ExprKind::Index(base, index) = &mut inner.kind else { unreachable!("checked above") };
                 self.place_ok = true;
                 let base_ty = self.expr(base, None)?;
-                if self.is_kept_range(index) {
-                    // A range kept in a variable, a field or a parameter (spec issue 95): its numbers are `usize`.
-                    let found = self.expr(index, None)?;
-                    let item = self.types.parts(found).map(|(_, parts)| parts.first().copied()).unwrap_or(None);
-                    if let Some(item) = item {
-                        self.unify(Ty::Prim(Prim::Usize), item, line, "the range of a part of a list")?;
-                    }
-                } else {
-                    self.range_ends(index)?;
-                }
-                let (list, _) = self.peel(base_ty);
-                let result = match self.types.parts(list) {
-                    Some((Head::Vec | Head::Array(_) | Head::Slice, parts)) => {
-                        let slice = self.types.con(Head::Slice, vec![parts[0]]);
-                        inner.ty = slice;
-                        self.types.con(Head::Ref, vec![slice])
-                    }
-                    _ if matches!(self.kind(list), K::Ascii | K::RefAscii) => {
-                        inner.ty = REF_ASCII;
-                        REF_ASCII
-                    }
-                    _ => {
-                        let message = format!("a part with a range on {} is", self.types.describe(base_ty));
-                        return Err(Error::not_supported(line, &message));
-                    }
-                };
-                self.note_panic(line, "a part of a list panics when the range is outside it");
+                let part = self.part_of(base_ty, index, line)?;
+                let result = if part == REF_ASCII { REF_ASCII } else { self.types.con(Head::Ref, vec![part]) };
+                inner.ty = part;
                 Ok(result)
             }
             ExprKind::Index(_, index) if matches!(index.kind, ExprKind::Range { .. } | ExprKind::OpenRange { .. }) => {
-                let message = "a part of a list is a slice, which is always borrowed: write `&list[...]`";
-                Err(Error::new(line, "slice-needs-borrow", message))
+                Err(Self::part_not_borrowed(line))
             }
             // `(1..)` never ends: a lazy list of whole numbers (step D3). It is only for looping, so it cannot be kept.
             ExprKind::OpenRange { from: Some(from), to: None, inclusive: false } if iter_ok => {
@@ -5752,7 +5847,7 @@ impl Checker {
                         K::Con(Head::Range | Head::RangeFrom | Head::RangeTo | Head::RangeFull | Head::Tuple | Head::Optional | Head::Result | Head::Vec | Head::Array(_) | Head::Slice | Head::FixedMap(_) | Head::Struct(_) | Head::Union(_) | Head::Param(_) | Head::Box | Head::AnyClass(_) | Head::AnyTrait(_)) => {
                             Ok(self.types.con(Head::Ref, vec![ty]))
                         }
-                        K::Int | K::Float | K::Bool | K::Char | K::Achar => Ok(self.types.con(Head::Ref, vec![ty])),
+                        K::Int | K::Float | K::Bool | K::Char | K::Achar | K::Ordering | K::StrPos => Ok(self.types.con(Head::Ref, vec![ty])),
                         _ => Err(Error::not_supported(line, "`&` on this is")),
                     },
                     UnOp::BorrowMut | UnOp::Deref => unreachable!("handled above"),
@@ -6201,10 +6296,7 @@ impl Checker {
                     return Err(Error::new(line, "needs-caller", message));
                 }
                 // `f!(x)` on a function without the mark that gives an `Option` or a `Result` opens it.
-                let good = match self.types.parts(sig.ret) {
-                    Some((Head::Optional | Head::Result, parts)) => Some(parts[0]),
-                    _ => None,
-                };
+                let good = self.good_of(sig.ret);
                 if *marked && !sig.panics && good.is_none() {
                     let message = format!("`{name}` cannot panic, so call it as `{name}(...)`");
                     return Err(Error::new(line, "wrong-mark", message));
@@ -6300,10 +6392,7 @@ impl Checker {
                     unreachable!("made only for function values")
                 };
                 let ret = params.pop().expect("a function type has a result");
-                let good = match self.types.parts(ret) {
-                    Some((Head::Optional | Head::Result, parts)) => Some(parts[0]),
-                    _ => None,
-                };
+                let good = self.good_of(ret);
                 if panics && !*marked {
                     let message = format!("`{name}` is a `fn!`, so it can panic: write `{name}!(...)`");
                     return Err(Error::new(line, "missing-mark", message));
@@ -6455,7 +6544,7 @@ impl Checker {
                 // `Boss { ... }` fills every field, so it works only where all of them can be seen (section 5). The
                 // fields that come from a spread are handed over whole, so they need not be seen.
                 let covered = |this: &Self, field: &classes::FlatField| spread_class.is_some_and(|from| this.is_ancestor(field.owner, from));
-                if let Some(field) = flat.iter().find(|field| made.is_none() && !covered(self, field) && !self.field_visible(field.owner, field.index)) {
+                if let Some(field) = flat.iter().find(|field| made.is_none() && !covered(self, field) && !self.fill_visible(field.owner, field.index)) {
                     let message = format!("`{} {{ ... }}` fills every field, but `{}` cannot be seen here", info.name, field.name);
                     return Err(Error::new(line, "not-visible", message));
                 }
@@ -7344,6 +7433,7 @@ impl Checker {
 
     fn place(&mut self, target: &mut Expr, line: usize) -> Result<Place> {
         let letter = std::mem::take(&mut self.letter_ok);
+        let part = std::mem::take(&mut self.part_ok);
         // What a method borrowed (`lend_global`).
         if let ExprKind::Unary(UnOp::Borrow, inner) = &mut target.kind {
             if self.in_global(inner) {
@@ -7455,6 +7545,11 @@ impl Checker {
                 let data_mutable = how.unwrap_or(base.data_mutable);
                 Ok(Place { ty, data_mutable, own_mutable: data_mutable, name: base.name, shared: base.shared || how == Some(false), pointer: false })
             }
+            // `(&mut v).sort()`, `(&mut v[1..4]).sort()`: a borrow that is written out may be changed through.
+            ExprKind::Unary(UnOp::BorrowMut, _) => {
+                let ty = self.expr(target, None)?;
+                Ok(Place { ty, data_mutable: true, own_mutable: false, name: "this".to_string(), shared: false, pointer: false })
+            }
             // `*v.first.&mut!() = 10`: what a method gives is no variable, but its `&mut` can still be changed through.
             ExprKind::Unary(UnOp::Deref, inner) if !matches!(inner.kind, ExprKind::Name(_) | ExprKind::Dot(..) | ExprKind::Field(..) | ExprKind::Index(..) | ExprKind::Index2(..)) => {
                 let ty = self.expr(inner, None)?;
@@ -7496,6 +7591,17 @@ impl Checker {
                 if matches!(self.kind(self.peel(base.ty).0), K::Ascii | K::RefAscii) && !letter {
                     return Err(Error::not_supported(line, "a letter of an `ascii` text is changed with `text[i] = letter;`; anything else with its place, such as `&mut text[i]`, is"));
                 }
+                let (_, how) = self.peel(base.ty);
+                let data_mutable = how.unwrap_or(base.data_mutable);
+                // `&mut arr[1..4]`: a part of a list, to change its items.
+                if matches!(index.kind, ExprKind::Range { .. } | ExprKind::OpenRange { .. }) || self.is_kept_range(index) {
+                    if !part {
+                        return Err(Self::part_not_borrowed(line));
+                    }
+                    let ty = self.part_of(base.ty, index, line)?;
+                    target.ty = ty;
+                    return Ok(Place { ty, data_mutable, own_mutable: data_mutable, name: base.name, shared: base.shared || how == Some(false), pointer: false });
+                }
                 let index_ty = self.expr(index, None)?;
                 let ty = self.index_elem(base.ty, index_ty, line)?;
                 target.ty = ty;
@@ -7505,11 +7611,6 @@ impl Checker {
                         self.note_panic(line, "indexing panics when the position or key is not there");
                     }
                 }
-                let (_, how) = self.peel(base.ty);
-                let data_mutable = match how {
-                    Some(how) => how,
-                    None => base.data_mutable,
-                };
                 Ok(Place { ty, data_mutable, own_mutable: data_mutable, name: base.name, shared: base.shared || how == Some(false), pointer: false })
             }
             ExprKind::Index2(base, row, col) => {
@@ -7547,6 +7648,18 @@ impl Checker {
         Err(Error::new(line, "type-mismatch", message))
     }
 
+    /// What `f!()` gives for a function that returns this type: what the good case holds.
+    pub(super) fn good_of(&mut self, ty: Ty) -> Option<Ty> {
+        match self.types.parts(ty) {
+            Some((Head::Optional | Head::Result, parts)) => Some(parts[0]),
+            Some((Head::Union(id), _)) => {
+                let good = self.types.unions[id].good?;
+                self.types.case_fields(ty, good).first().map(|(_, held)| *held)
+            }
+            _ => None,
+        }
+    }
+
     /// `^` puts an error into the `Box<any Error>` that the function returns (section 5): a `Box` goes up, and another value gets one.
     fn error_up(&mut self, value: &mut Expr) {
         let (Some((Head::Result, have)), Some((Head::Result, want))) = (self.types.parts(value.ty), self.types.parts(self.ret)) else { return };
@@ -7578,7 +7691,7 @@ impl Checker {
             (Some((Head::Optional, parts)), Some((Head::Optional, _))) => Ok(parts[0]),
             (Some((Head::Result, parts)), Some((Head::Result, wanted))) => {
                 // An error class is put in its case of a joined union by `From` in the Rust (step Eb).
-                if self.joined_case(wanted[1], parts[1]).is_some() || self.joined_subset(parts[1], wanted[1]) {
+                if self.joined_case(wanted[1], parts[1]).is_some() || self.joined_subset(parts[1], wanted[1]) || self.joined_boxed(parts[1], wanted[1], line) {
                     return Ok(parts[0]);
                 }
                 self.unify(wanted[1], parts[1], line, "the error that `^` hands up")?;
@@ -7932,10 +8045,19 @@ impl Checker {
         }
     }
 
+    /// A kept `fn` value is copied like a `&` borrow (section 2), also inside a tuple, an array or an `Option`. In Rust that is a `clone`.
+    fn shares(&self, ty: Ty) -> bool {
+        match self.types.parts(ty) {
+            Some((Head::Fn { owned: true, mutable: false, .. }, _)) => true,
+            Some((Head::Tuple | Head::Optional | Head::Array(_), parts)) => parts.iter().any(|part| self.shares(*part)) && parts.iter().all(|part| self.types.copyable(*part) || self.shares(*part)),
+            _ => false,
+        }
+    }
+
     /// An item of a list, or a part of something borrowed, that cannot be copied may only be used in place.
     fn moved_out(&self, ty: Ty, place_ok: bool, line: usize) -> Result<()> {
         // An `&mut` in a field is lent on where a borrow is wanted, as in Rust. `rustc` finds the one that would leave its place.
-        if place_ok || self.types.copyable(ty) || matches!(self.kind(ty), K::Any) || matches!(self.types.parts(ty), Some((Head::RefMut, _))) {
+        if place_ok || self.types.copyable(ty) || self.shares(ty) || matches!(self.kind(ty), K::Any) || matches!(self.types.parts(ty), Some((Head::RefMut, _))) {
             return Ok(());
         }
         let message = format!(
@@ -7979,6 +8101,9 @@ impl Checker {
         let (peeled, _) = self.peel(base_ty);
         match self.types.parts(peeled) {
             Some((Head::Vec | Head::Array(_) | Head::Slice, parts)) => {
+                if self.types.is_unbound_any(index_ty) && !self.errors.is_empty() {
+                    return Err(Error::poisoned(line));
+                }
                 if self.kind(index_ty) != K::Int {
                     let message = format!("a position is a whole number, but this is {}", self.types.describe(index_ty));
                     return Err(Error::new(line, "type-mismatch", message));
@@ -7990,6 +8115,9 @@ impl Checker {
                 Ok(parts[1])
             }
             _ if matches!(self.kind(peeled), K::Ascii | K::RefAscii) => {
+                if self.types.is_unbound_any(index_ty) && !self.errors.is_empty() {
+                    return Err(Error::poisoned(line));
+                }
                 if self.kind(index_ty) != K::Int {
                     let message = format!("a position is a whole number, but this is {}", self.types.describe(index_ty));
                     return Err(Error::new(line, "type-mismatch", message));
@@ -8530,6 +8658,32 @@ impl Checker {
         self.peek_type(expr).is_some_and(|ty| matches!(self.types.parts(self.peel(ty).0), Some((Head::Range | Head::RangeFrom | Head::RangeTo | Head::RangeFull, _))))
     }
 
+    fn part_not_borrowed(line: usize) -> Error {
+        Error::new(line, "slice-needs-borrow", "a part of a list is a slice, which is always borrowed: write `&list[...]`, or `&mut list[...]` to change it")
+    }
+
+    /// What `base[range]` is, which stands behind `&` or `&mut`: a slice, or an `&ascii`.
+    fn part_of(&mut self, base_ty: Ty, index: &mut Expr, line: usize) -> Result<Ty> {
+        if self.is_kept_range(index) {
+            // A range kept in a variable, a field or a parameter (spec issue 95): its numbers are `usize`.
+            let found = self.expr(index, None)?;
+            let item = self.types.parts(found).and_then(|(_, parts)| parts.first().copied());
+            if let Some(item) = item {
+                self.unify(Ty::Prim(Prim::Usize), item, line, "the range of a part of a list")?;
+            }
+        } else {
+            self.range_ends(index)?;
+        }
+        let (list, _) = self.peel(base_ty);
+        let part = match self.types.parts(list) {
+            Some((Head::Vec | Head::Array(_) | Head::Slice, parts)) => self.types.con(Head::Slice, vec![parts[0]]),
+            _ if matches!(self.kind(list), K::Ascii | K::RefAscii) => REF_ASCII,
+            _ => return Err(Error::not_supported(line, &format!("a part with a range on {} is", self.types.describe(base_ty)))),
+        };
+        self.note_panic(line, "a part of a list panics when the range is outside it");
+        Ok(part)
+    }
+
     /// The ends of a range for a part of a list: whole numbers of the same type.
     pub(super) fn range_ends(&mut self, range: &mut Expr) -> Result<()> {
         let line = range.line;
@@ -8748,19 +8902,27 @@ impl Checker {
             return Err(Error::new(scrutinee.line, "type-mismatch", "this has no value to match on"));
         }
         // A list pattern matches a slice, so a plain name next to it would name the slice and not the list.
-        if arms.iter().any(|arm| matches!(arm.pat.kind, PatKind::List { .. }))
+        if arms.iter().any(|arm| matches!(arm.pat.kind, PatKind::List { .. } | PatKind::Repeat { .. }))
             && arms.iter().any(|arm| matches!(arm.pat.kind, PatKind::Bind { .. }))
         {
             return Err(Error::not_supported(line, "a plain name next to list patterns (use `else`) is"));
         }
         let mut result = Ty::Never;
         let mut rows = matching::Rows::default();
+        // The classes that an arm went down to, and whether it takes their children too.
+        let mut downs: Vec<(usize, bool)> = Vec::new();
         for arm in arms.iter_mut() {
             let mut binds = Vec::new();
             self.down_top = true;
             self.pattern(&mut arm.pat, scrut_ty, &mut binds)?;
             // A `match` that goes down is a chain of tests; each arm is a type on a name, or `else` (step Ab).
-            if let PatKind::Down { how, .. } = arm.pat.kind {
+            if let PatKind::Down { how, class, .. } = arm.pat.kind {
+                // An arm for a class above, with its children, takes the objects of this one too.
+                let earlier = &downs;
+                if earlier.iter().any(|(known, children)| *known == class || *children && self.is_ancestor(*known, class)) {
+                    return Err(Error::new(arm.line, "unreachable-arm", "an earlier arm already takes everything this one could"));
+                }
+                downs.push((class, matches!(how, DownHow::RefAny | DownHow::RefMutAny | DownHow::BoxAny)));
                 if matches!(how, DownHow::Box | DownHow::BoxAny) || arm.guard.is_some() {
                     return Err(Error::not_supported(arm.line, "taking a `Box` down, or a condition, in a `match` arm is"));
                 }
@@ -8953,6 +9115,17 @@ impl Checker {
                     binds.push((part.name.clone(), local));
                 }
             }
+            PatKind::Repeat { kind, item, count } => {
+                let known = self.eval_known(count)?;
+                let Value::Int(count) = self.known_as(count, known, Prim::Usize)?.value else {
+                    return Err(Error::new(line, "type-mismatch", "how many items there are is a `usize`"));
+                };
+                if count > 1000 {
+                    return Err(Error::not_supported(line, "a pattern of more than 1000 items is"));
+                }
+                pat.kind = PatKind::List { kind: *kind, items: vec![(**item).clone(); count as usize] };
+                return self.pattern(pat, expected, binds);
+            }
             PatKind::List { kind, items } => {
                 let (list, _) = self.peel(expected);
                 let elem = match (self.types.parts(list), *kind) {
@@ -8966,6 +9139,14 @@ impl Checker {
                 };
                 if items.iter().filter(|item| matches!(item.kind, PatKind::Rest(_))).count() > 1 {
                     return Err(Error::new(line, "bad-pattern", "a list pattern has at most one rest, `name...`"));
+                }
+                if let Some((Head::Array(size), _)) = self.types.parts(list).filter(|(head, _)| matches!(head, Head::Array(size) if *size < crate::types::SIZE_PARAM)) {
+                    let rest = items.iter().any(|item| matches!(item.kind, PatKind::Rest(_)));
+                    let named = items.len() - rest as usize;
+                    if named > size || !rest && named < size {
+                        let message = format!("this pattern takes {}{named} item{}, but {} has {size}, so it can never match", if rest { "at least " } else { "" }, if named == 1 { "" } else { "s" }, self.types.describe(list));
+                        return Err(Error::new(line, "bad-pattern", message));
+                    }
                 }
                 let item_ty = if self.types.copyable(elem) { elem } else { self.ref_to(elem) };
                 for item in items.iter_mut() {
@@ -9000,7 +9181,7 @@ impl Checker {
                         value.kind = ExprKind::Int(number);
                     }
                 }
-                if !matches!(self.kind(ty), K::Int | K::Char | K::Achar | K::Bool) {
+                if !matches!(self.kind(ty), K::Int | K::Char | K::Achar | K::Bool | K::Ordering) {
                     return Err(Error::not_supported(line, "this kind of pattern is"));
                 }
                 self.unify(expected, ty, line, "this pattern")?;
@@ -9013,6 +9194,11 @@ impl Checker {
                 }
                 self.unify(low, high, line, "both ends of the range")?;
                 self.unify(expected, low, line, "this pattern")?;
+            }
+            // `Less` and `Ordering.Less`: the three values of an `Ordering`.
+            PatKind::Same(name) | PatKind::Case { path: name, .. } if self.kind(expected) == K::Ordering && self.lookup(name).is_none() && matches!(name.strip_prefix("Ordering.").unwrap_or(name), "Less" | "Equal" | "Greater") => {
+                pat.kind = PatKind::Lit(Box::new(Expr::new(ExprKind::Order(name.strip_prefix("Ordering.").unwrap_or(name).to_string()), line)));
+                return self.pattern(pat, expected, binds);
             }
             PatKind::Case { path, items, .. } => {
                 // `Boss.MAX_HP`: a constant of a class or a `cat` is compared with, like a plain constant.

@@ -215,6 +215,18 @@ cat conversions_outside_a_class {
     }
 }
 
+// case: decimal_text_too_big
+// A number that is too big for the type is no number of that type, as for whole numbers.
+cat decimal_text_too_big {
+    pub fn run() {
+        print(cast<f64>("1e308"), cast<f64>("1e999"), cast<f64>("-1e999"), cast<f32>("1e39"), cast<f32>("1e38"), cast<f64>("1e-999"));
+        print(cast<i32>("99999999999"), cast<f64>("1.5"));
+        mut r = Reader("1e999 2.5");
+        print(r.read<f64>(), r.read<str>(), r.read<f64>());
+        if var f"{x: f64} m" = "1e999 m" { print("no", x); } else { print("not a number"); }
+    }
+}
+
 fn main!() {
     from_arguments_case!();
     shown_in_text_case();
@@ -227,4 +239,5 @@ fn main!() {
     borrows_as_values_case();
     as_str_and_slices_case!();
     conversions_outside_a_class.run();
+    decimal_text_too_big.run();
 }

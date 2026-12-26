@@ -72,6 +72,10 @@ pub fn parse(tokens: Vec<Token>) -> (Program, Vec<Error>) {
         in_native_class: false,
         property: None,
         property_stored: None,
+        property_used: false,
+        not_stored: Vec::new(),
+        stored_by_view: Vec::new(),
+        prot_rest: false,
         cat_kinds: Vec::new(),
         labels: Vec::new(),
         label_next: false,
@@ -179,6 +183,13 @@ struct Parser {
     property: Option<String>,
     /// While the get or set of a property is read: its own name, which means the stored value there (step Pb).
     property_stored: Option<String>,
+    /// The stored value of a property was used, by its bare name or with `default`.
+    property_used: bool,
+    /// The properties of this class that store nothing, and the ones that a view uses.
+    not_stored: Vec<String>,
+    stored_by_view: Vec<String>,
+    /// `prot;` or `prot { ... }` in a class: what follows without a mark is `prot`.
+    prot_rest: bool,
     /// Each `cat` that was opened: its full path, its kind word and its line (a catalog with the name of a class must be `cat fn`).
     cat_kinds: Vec<(String, Option<&'static str>, usize)>,
 }
@@ -206,6 +217,28 @@ fn shape_names(shape: &[TypeName], found: &mut Vec<Generic>) {
 /// is not a letter of the name, and neither is the mark in front of a `Map` of the program (`own.rs`).
 fn capital(name: &str) -> bool {
     crate::own::plain(name).trim_start_matches('$').starts_with(|letter: char| letter.is_ascii_uppercase())
+}
+
+/// The place in `program.structs` of the class with this path.
+fn current_class(program: &Program, path: &[String]) -> Option<usize> {
+    let full = path.join(".");
+    program.structs.iter().position(|decl| decl.name == full)
+}
+
+/// The parents of a class, the nearest first, found by their names as they are written.
+fn above(program: &Program, mut class: usize) -> Vec<usize> {
+    let mut found = Vec::new();
+    while let Some((parent, _)) = &program.structs[class].parent {
+        let scope = &program.structs[class].scope;
+        let parent = parent.strip_prefix("glob.").unwrap_or(parent);
+        let Some(next) = (0..=scope.len()).rev().find_map(|depth| program.structs.iter().position(|decl| decl.name == crate::own::join(&scope[..depth], parent))) else { break };
+        if found.contains(&next) || next == class {
+            break;
+        }
+        found.push(next);
+        class = next;
+    }
+    found
 }
 
 impl Parser {
@@ -256,8 +289,13 @@ impl Parser {
                 let plain: Vec<usize> = (0..program.functions.len()).filter(|&index| program.functions[index].name == full && program.functions[index].scope == current).collect();
                 // `fn eat.fast` in a type where `eat` is the body that its trait brings (`fill_from_traits` puts that one here).
                 let has_trait = || program.structs.iter().any(|decl| decl.name == current.join(".") && !decl.traits.is_empty()) || program.impls.iter().any(|block| current.last().is_some_and(|last| block.ty.rsplit('.').next() == Some(last)));
+                // `fn go.slow` in a child of the class with `go`: one more variant in the catalog of its parent (section 4, rule 6).
+                let of_parent = current_class(program, &current).is_some_and(|class| above(program, class).into_iter().any(|parent| {
+                    let theirs = format!("{}.{part}", program.structs[parent].name);
+                    program.functions.iter().any(|function| function.name == theirs || function.name.starts_with(&format!("{theirs}{DOT}"))) || program.cats.iter().any(|cat| cat.path == theirs)
+                }));
                 let from_trait = || program.traits.iter().any(|decl| decl.functions.iter().any(|function| function.name == *part && !function.no_body));
-                if plain.is_empty() && !(from_trait() && has_trait()) {
+                if plain.is_empty() && !of_parent && !(from_trait() && has_trait()) {
                     failed = Some(full);
                     break;
                 }
@@ -1117,7 +1155,14 @@ impl Parser {
         let mut rest_public = false;
         let trusted = self.trust_rest;
         let outer_native = std::mem::replace(&mut self.in_native_class, native);
+        let outer_props = (std::mem::take(&mut self.not_stored), std::mem::take(&mut self.stored_by_view), std::mem::replace(&mut self.prot_rest, false));
         let result = self.class_body(program, &mut fields, &mut rest_public, false);
+        for name in std::mem::replace(&mut self.not_stored, outer_props.0) {
+            if !self.stored_by_view.contains(&name) {
+                fields.retain(|field| field.name != name);
+            }
+        }
+        (self.stored_by_view, self.prot_rest) = (outer_props.1, outer_props.2);
         self.in_native_class = outer_native;
         self.trust_rest = trusted;
         self.scope.pop();
@@ -1515,7 +1560,9 @@ impl Parser {
                 return Err(Error::not_supported(self.line(), "a `label` inside a class is"));
             }
             let mut public = *rest_public || group;
-            let marked = ["pub", "prot", "open", "over"].into_iter().any(|word| self.at_word(word)) && !matches!(self.peek_kind(1), TokenKind::Symbol(":"));
+            // `open: i32;`: a word of the language is a normal name before a `:`.
+            let field_next = matches!(self.peek_kind(1), TokenKind::Symbol(":"));
+            let marked = !field_next && ["pub", "prot", "open", "over"].into_iter().any(|word| self.at_word(word));
             if self.in_struct && (marked || self.property_ahead(true)) {
                 return Err(Error::new(self.line(), "wrong-kind", "everybody sees all of a `struct` and it has no children, so nothing in it is marked and it has no properties; that needs a `class`"));
             }
@@ -1525,7 +1572,28 @@ impl Parser {
                 self.trust_rest = true;
                 continue;
             }
-            if self.at_word("pub") {
+            // `trust { ... }`: the same for what is written in it.
+            if self.at_word("trust") && matches!(self.peek_kind(1), TokenKind::Symbol("{")) {
+                self.advance();
+                self.advance();
+                let outer = std::mem::replace(&mut self.trust_rest, true);
+                let read = self.class_body(program, fields, rest_public, group);
+                self.trust_rest = outer;
+                read?;
+                continue;
+            }
+            // A mark in a block of the same kind adds nothing, and `pub;` cannot be switched again.
+            if marked && public && !self.in_struct && (self.at_word("pub") || self.at_word("prot") && matches!(self.peek_kind(1), TokenKind::Symbol(";" | "{"))) {
+                let message = if self.at_word("prot") {
+                    "everything below `pub;` is `pub`, and it cannot be switched again".to_string()
+                } else if group {
+                    "everything in `pub { }` is `pub`, so the second `pub` adds nothing; leave it out".to_string()
+                } else {
+                    "everything below `pub;` is `pub`, so the second `pub` adds nothing; leave it out".to_string()
+                };
+                self.errors.push(Error::new(self.line(), "double-mark", message));
+            }
+            if self.at_word("pub") && !field_next {
                 self.advance();
                 if self.accept(";") {
                     *rest_public = true;
@@ -1538,10 +1606,30 @@ impl Parser {
                 public = true;
             }
             // `prot hp: i32;` and `prot fn power(...)` (section 5, "Privacy").
-            let prot = !public && self.at_word("prot") && matches!(self.peek_kind(1), TokenKind::Name(_)) && !matches!(self.peek_kind(1), TokenKind::Name(word) if word == "prot");
+            if !field_next && self.at_word("prot") && matches!(self.peek_kind(1), TokenKind::Symbol(";" | "{")) {
+                self.advance();
+                let whole = self.accept(";");
+                if !whole {
+                    self.advance();
+                }
+                if public {
+                    // The error is said above.
+                    if whole { continue } else { self.class_body(program, fields, rest_public, group)?; continue }
+                }
+                let outer = std::mem::replace(&mut self.prot_rest, true);
+                if whole {
+                    continue;
+                }
+                let read = self.class_body(program, fields, rest_public, group);
+                self.prot_rest = outer;
+                read?;
+                continue;
+            }
+            let prot = !public && !field_next && self.at_word("prot") && matches!(self.peek_kind(1), TokenKind::Name(_)) && !matches!(self.peek_kind(1), TokenKind::Name(word) if word == "prot");
             if prot {
                 self.advance();
             }
+            let prot = prot || self.prot_rest && !public;
             // `open fn attack` and `over fn attack` (section 5, "Inheritance").
             let open = self.at_word("open") && matches!(self.peek_kind(1), TokenKind::Name(word) if word == "fn");
             let over = self.at_word("over") && matches!(self.peek_kind(1), TokenKind::Name(word) if word == "fn");
@@ -1566,7 +1654,7 @@ impl Parser {
             // `cat celsius.kelvin: i32 { ... }`: a view of a property, in its catalog (step Pb2).
             let property_start = self.property_ahead(true);
             if property_start {
-                if let Err(error) = self.property(program, fields, public, None) {
+                if let Err(error) = self.property(program, fields, public, prot, None) {
                     self.errors.push(error);
                 }
                 continue;
@@ -1608,11 +1696,11 @@ impl Parser {
                 return Err(Error::not_supported(self.line(), "a `prot`, `open` or `over` constant is"));
             }
             for word in ["prot", "open", "over", "cat", "class", "struct"] {
-                if self.at_word(word) {
+                if self.at_word(word) && !field_next {
                     return Err(Error::not_supported(self.line(), &format!("`{word}` inside a class is")));
                 }
             }
-            if self.at_word("fn") || self.at_word("test") {
+            if self.at_word("fn") || self.at_word("test") && !field_next {
                 let start = self.position;
                 let before = program.functions.len();
                 let result = self.item(program, public);
@@ -1692,7 +1780,7 @@ impl Parser {
             TokenKind::Symbol("}") => true,
             TokenKind::Name(_) if matches!(self.peek_kind(2), TokenKind::Symbol(":" | "," | "}" | "...")) => true,
             // `Boss { game.Entity(name, 60)..., phase: 1 }`: a spread that is a longer expression (step I).
-            TokenKind::Name(_) if matches!(self.peek_kind(2), TokenKind::Symbol("." | "(" | "{")) => self.spread_from(1),
+            TokenKind::Name(_) if matches!(self.peek_kind(2), TokenKind::Symbol("." | "(" | "{" | "<")) => self.spread_from(1),
             _ => false,
         }
     }
@@ -1726,7 +1814,11 @@ impl Parser {
             // The object may be any expression: `game.Entity(name, 60)...` (step I).
             if self.spread_from(0) {
                 let base = self.expr()?;
+                let dots = self.line();
                 self.expect("...")?;
+                if spread.is_some() {
+                    self.errors.push(Error::syntax(dots, "one object is spread into a class literal: the second would fill every field again"));
+                }
                 spread = Some(Box::new(base));
                 if !self.accept(",") && !self.at("}") {
                     self.no_struct_lit = saved;
@@ -1977,6 +2069,25 @@ impl Parser {
         }
         let (first, first_line) = self.plain_name("a `cat`")?;
         self.not_built_in(&first, first_line, false)?;
+        // `cat fn Boss { fn Boss(...); fn weak(...); }` in `class Boss`: the catalog of its constructors (section 4, rule 5). It is
+        // the class itself, so `fn weak` is `fn Boss.weak`.
+        if self.at("{") && self.class_name.as_deref().is_some_and(|class| crate::own::plain(class) == crate::own::plain(&first)) && self.scope.last().is_some_and(|last| crate::own::plain(last) == crate::own::plain(&first)) {
+            if kind != Some("fn") {
+                return Err(Error::new(line, "wrong-kind", format!("`{first}` is a class, and the catalog of its constructors holds only functions: write `cat fn {first}`")));
+            }
+            self.advance();
+            self.levels.push(Level { kind, public_rest: false });
+            let trusted = self.trust_rest;
+            while !self.accept("}") {
+                if self.current().kind == TokenKind::End {
+                    return Err(Error::syntax(line, "this `cat` is never closed with `}`"));
+                }
+                self.item_again(program, false);
+            }
+            self.trust_rest = trusted;
+            self.levels.pop();
+            return Ok(());
+        }
         let mut path = vec![first];
         while self.accept(".") {
             path.push(self.plain_name("a `cat`")?.0);
@@ -2094,7 +2205,10 @@ impl Parser {
             let name = format!("{}fn{}", if fn_mut { "mut " } else { "" }, if panics { "!" } else { "" });
             // `action: fn(i32) from .on_end` lets a kept lambda borrow (section 13).
             if self.at_word("from") {
-                return Err(Error::not_supported(line, "`from` after a function type (section 13) is"));
+                self.errors.push(Error::not_supported(line, "`from` after a function type (section 13) is"));
+                self.advance();
+                self.accept(".");
+                self.advance();
             }
             return Ok(TypeName { name, borrowed: false, mutable: false, args, size: None, line });
         }
@@ -2235,7 +2349,7 @@ impl Parser {
 
     /// `cat age: i32 = 0 { fn get => default; fn set(value) => field = max(value, 0); }` in a class (step Pa). The stored
     /// value is the hidden field `#age`; `get` and `set` become the methods `$get$age` and `$set$age`.
-    fn property(&mut self, program: &mut Program, fields: &mut Vec<FieldDecl>, public: bool, parent: Option<String>) -> Result<()> {
+    fn property(&mut self, program: &mut Program, fields: &mut Vec<FieldDecl>, public: bool, prot: bool, parent: Option<String>) -> Result<()> {
         // `var cat age: ...` is the full form of `cat age: ...`.
         if self.at_word("var") {
             self.advance();
@@ -2262,6 +2376,7 @@ impl Parser {
             None => name.clone(),
         };
         let class = self.class_name.clone().expect("a class body");
+        let outer_used = std::mem::replace(&mut self.property_used, init.is_some());
         if view.is_none() {
             fields.push(FieldDecl { name: hidden.clone(), ty: ty.clone(), default: init, line: name_line, public: false, prot: false });
         }
@@ -2277,13 +2392,13 @@ impl Parser {
                     if view.is_some() {
                         return Err(Error::syntax(self.line(), "a view is one level deep: it holds no other view"));
                     }
-                    self.property(program, fields, public, Some(name.clone()))?;
+                    self.property(program, fields, public, prot, Some(name.clone()))?;
                     continue;
                 }
                 let mut member_public = public;
-                let mut member_prot = false;
+                let mut member_prot = prot;
                 if self.accept_word("pub") {
-                    member_public = true;
+                    (member_public, member_prot) = (true, false);
                 } else if self.at_word("prot") {
                     self.advance();
                     member_prot = true;
@@ -2291,6 +2406,22 @@ impl Parser {
                 }
                 if !self.at_word("fn") {
                     return Err(self.unexpected("`fn get` or `fn set`"));
+                }
+                // `fn in_months(&self) -> i32`: a function in the scope of the property, used as `person.age.in_months()`.
+                if !matches!(self.peek_kind(1), TokenKind::Name(which) if matches!(which.trim_end_matches('!'), "get" | "set")) {
+                    self.property_stored = Some(name.clone());
+                    let mut function = self.function()?;
+                    self.property_stored = None;
+                    if function.params.first().is_none_or(|param| param.name != "self") {
+                        return Err(Error::syntax(function.line, "a function in a property works on the object, so its first argument is `&self` or `&mut self`"));
+                    }
+                    function.name = self.full_name(&format!("$in${suffix}${}", function.name));
+                    function.key = function.name.clone();
+                    function.scope = self.scope.clone();
+                    function.public = member_public;
+                    function.prot = member_prot;
+                    program.functions.push(function);
+                    continue;
                 }
                 let fn_line = self.advance().line;
                 // `fn get!` and `fn set!` can panic, and so mark the function that reads or writes the property (step Pc).
@@ -2358,6 +2489,7 @@ impl Parser {
                 let (params, ret, body) = if is_get {
                     let (value, ret) = if self.accept("=>") {
                         if self.at_word("default") && matches!(self.peek_kind(1), TokenKind::Symbol(";")) {
+                            self.property_used = true;
                             self.advance();
                             self.expect_semicolon()?;
                             let borrow = Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(field.clone())), fn_line);
@@ -2389,6 +2521,7 @@ impl Parser {
                     let body = if self.accept("=>") {
                         let expr = if self.at_word("default") && matches!(self.peek_kind(1), TokenKind::Symbol(";")) {
                             self.advance();
+                            self.property_used = true;
                             let value = Expr::new(ExprKind::Name(arg.clone()), fn_line);
                             Expr::new(ExprKind::Assign { op: None, target: Box::new(field), value: Box::new(value) }, fn_line)
                         } else {
@@ -2428,6 +2561,17 @@ impl Parser {
         })();
         self.property = outer;
         self.property_stored = None;
+        let used = std::mem::replace(&mut self.property_used, outer_used);
+        if view.is_some() {
+            // The view works on the stored value of the property, which so has one.
+            self.property_used |= used;
+            if used && parent.is_none() {
+                self.stored_by_view.push(hidden);
+            }
+        } else if !used {
+            // "A property that uses neither stores nothing" (section 5). A view written later may still use it.
+            self.not_stored.push(hidden);
+        }
         result
     }
 
@@ -2954,6 +3098,8 @@ impl Parser {
             }
             if (self.at_word("var") || self.at_word("mut")) && !var_const {
                 stmts.push(self.let_statement()?);
+            } else if self.at("(") && self.new_names_ahead() {
+                self.assign_with_names(stmts)?;
             } else if self.at_word("const") || var_const {
                 // `var const X` is the long form of `const X` (section 2).
                 if var_const {
@@ -2965,6 +3111,12 @@ impl Parser {
                 let changes = matches!(self.peek_kind(1), TokenKind::Name(next) if next == "mut");
                 let message = format!("there is no `let` in C*; write `{} x = ...`", if changes { "mut" } else { "var" });
                 return Err(Error::syntax(self.line(), message));
+            } else if !self.at_word("syn") && self.syn_ahead() {
+                let line = self.line();
+                self.errors.push(Error::not_supported(line, "a `syn` inside a function, and not next to it, is"));
+                while !self.accept(";") {
+                    self.advance();
+                }
             } else if self.item_ahead() {
                 let what = self.describe_current();
                 return Err(Error::syntax(self.line(), format!("{what} cannot stand inside a function; write it outside, beside the function")));
@@ -2995,6 +3147,56 @@ impl Parser {
         let TokenKind::Name(word) = &self.current().kind else { return false };
         let named = matches!(self.peek_kind(1), TokenKind::Name(next) if !KEYWORDS.contains(&next.as_str()));
         named && matches!(word.as_str(), "struct" | "class" | "union" | "enum" | "trait" | "fn" | "cat" | "label") && matches!(self.peek_kind(2), TokenKind::Symbol("{" | "(" | "<") | TokenKind::Name(_))
+    }
+
+    /// `(best, var index) = ...` and `(_, b) = ...`: a tuple before a `=`, with a new name or a `_` in it.
+    fn new_names_ahead(&self) -> bool {
+        let (mut depth, mut at, mut new) = (0, 0, false);
+        loop {
+            match self.peek_kind(at) {
+                TokenKind::Symbol("(" | "[" | "{") => depth += 1,
+                TokenKind::Symbol(")" | "]" | "}") => depth -= 1,
+                TokenKind::Symbol(";") | TokenKind::End => return false,
+                TokenKind::Name(word) if depth == 1 && matches!(self.peek_kind(at - 1), TokenKind::Symbol("(" | ",")) => {
+                    new |= matches!(word.as_str(), "var" | "mut") || word == "_" && matches!(self.peek_kind(at + 1), TokenKind::Symbol("," | ")"));
+                }
+                _ => {}
+            }
+            at += 1;
+            if depth == 0 {
+                return new && matches!(self.peek_kind(at), TokenKind::Symbol("="));
+            }
+        }
+    }
+
+    /// `(best, var index) = find_best();` is `var ($set0, index) = find_best(); best = $set0;` (section 7).
+    fn assign_with_names(&mut self, stmts: &mut Vec<Stmt>) -> Result<()> {
+        let line = self.line();
+        self.expect("(")?;
+        let (mut items, mut places) = (Vec::new(), Vec::new());
+        while !self.accept(")") {
+            let make = |kind| Pattern { kind, line, ty: Ty::Prim(Prim::Void) };
+            if self.at_word("var") || self.at_word("mut") || self.at_word("_") {
+                items.push(self.pattern_top(Names::Same)?);
+            } else {
+                let name = format!("{SET_PART}{line}_{}", places.len());
+                places.push((self.expr()?, name.clone()));
+                items.push(make(PatKind::Bind { name, mutable: false }));
+            }
+            if !self.accept(",") && !self.at(")") {
+                return Err(self.unexpected("`,` or `)`"));
+            }
+        }
+        self.expect("=")?;
+        let init = self.expr()?;
+        self.expect_semicolon()?;
+        stmts.push(Stmt::LetPat { pat: Pattern { kind: PatKind::Tuple(items), line, ty: Ty::Prim(Prim::Void) }, init, otherwise: None, line });
+        for (target, name) in places {
+            let value = Box::new(Expr::new(ExprKind::Name(name), line));
+            let expr = Expr::new(ExprKind::Assign { op: None, target: Box::new(target), value }, line);
+            stmts.push(Stmt::Expr { expr, must_be_void: false });
+        }
+        Ok(())
     }
 
     fn let_statement(&mut self) -> Result<Stmt> {
@@ -3765,6 +3967,7 @@ impl Parser {
             // The name of a property inside its own `get` and `set`: the stored value (step Pb).
             stored if self.property_stored.as_deref() == Some(stored) && !matches!(self.peek_kind(1), TokenKind::Symbol("(")) => {
                 self.advance();
+                self.property_used = true;
                 let hidden = self.property.clone().expect("checked");
                 let this = Expr::new(ExprKind::Name("self".to_string()), line);
                 Ok(Expr::new(ExprKind::Dot(Box::new(this), hidden), line))
@@ -4354,6 +4557,13 @@ impl Parser {
             let mut items = Vec::new();
             while !self.accept("]") {
                 items.push(self.pattern_top(names)?);
+                // `Vec[0; 3]` is short for `Vec[0, 0, 0]` (section 7).
+                if items.len() == 1 && self.accept(";") {
+                    let count = Box::new(self.expr()?);
+                    self.expect("]")?;
+                    let item = Box::new(items.remove(0));
+                    return Ok(make(PatKind::Repeat { kind, item, count }));
+                }
                 if !self.accept(",") && !self.at("]") {
                     return Err(self.unexpected("`,` or `]`"));
                 }

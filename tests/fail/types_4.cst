@@ -382,4 +382,42 @@ fn case_type_decided() {
     print(takes_usize(n));    //~ type-decided
 }
 
+// case: part_of_a_list_to_change_wrong
+// `&mut list[a..b]` needs a list that may change, and a part stands only behind `&` or `&mut`.
+fn part_wants(part: &mut [i32]) { part.reverse(); }
+
+fn part_of_a_fixed_list() {
+    var v = Vec[1, 2, 3];
+    part_wants(&mut v[1..]);    //~ not-mutable
+    print(v.get.&mut(1..).some?());    //~ not-mutable
+}
+
+fn part_of_a_looked_at_list(v: &Vec<i32>) {
+    part_wants(&mut v[..2]);    //~ not-mutable
+}
+
+fn part_without_a_borrow() {
+    mut v = Vec[1, 2, 3];
+    part_wants(v[1..]);    //~ slice-needs-borrow
+    v[1..].reverse();    //~ slice-needs-borrow
+    v[0..2] = [7, 7];    //~ slice-needs-borrow
+}
+
+fn part_with_a_wrong_range() {
+    mut v = Vec[1, 2, 3];
+    part_wants(&mut v[0.5..2.0]);    //~ type-mismatch
+    part_wants(&mut v["a"]);    //~ type-mismatch
+    print(v.get.&mut("a").none?());    //~ type-mismatch
+}
+
+fn part_that_only_looks() {
+    mut v = Vec[1, 2, 3];
+    part_wants(&v[1..]);    //~ type-mismatch
+}
+
+fn part_of_something_else() {
+    mut m = [1: 2];
+    print(&mut m[1..2]);    //~ not-supported
+}
+
 fn main() { }

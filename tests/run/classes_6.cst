@@ -1,0 +1,151 @@
+// Classes: constructor catalogs, privacy, properties and catalogs of a parent.
+
+// case: constructor_catalog
+// `cat fn Age { fn Age(...); fn weak(...); }` in the class is the same as `fn Age(...)` and `fn Age.weak(...)` (section 4).
+class Age {
+    v: i32;
+    pub cat fn Age { pub fn Age(v: i32) => Age { v: max(v, 0) }; pub fn weak() => Age { v: 1 }; }
+}
+fn constructor_catalog_case() { print(Age(-5).v, Age(7).v, Age.weak().v); }
+
+// case: fields_with_words_of_the_language
+class Door { open: i32; over: i32; cat: bool; prot: i32; pub: i32; test: i32; struct: i32; enum: i32; }
+fn fields_with_words_case() {
+    mut door = Door { open: 1, over: 2, cat: true, prot: 3, pub: 4, test: 5, struct: 6, enum: 7 };
+    door.open += 1;
+    print(door.open, door.over, door.cat, door.prot, door.pub, door.test, door.struct, door.enum);
+}
+
+// case: a_method_of_a_trait_is_seen
+// A method that a trait asks for is visible wherever the trait is, and an `over fn` is as visible as what it replaces.
+trait Loud { fn sound(&self) -> str; }
+cat farm {
+    pub open class Cow impl Loud {
+        pub fn Cow() => Cow { };
+        fn sound(&self) -> str => "moo";
+        pub open fn legs(&self) -> i32 => 4;
+        prot open fn tail(&self) -> i32 => 1;
+    }
+}
+cat lab {
+    pub class Robot inher farm.Cow {
+        pub fn Robot() => Robot { farm.Cow()... };
+        over fn legs(&self) -> i32 => 6;
+        pub over fn tail(&self) -> i32 => 0;
+    }
+}
+fn a_method_of_a_trait_case() { print(farm.Cow().sound(), farm.Cow().legs(), lab.Robot().legs(), lab.Robot().tail()); }
+
+// case: a_child_fills_a_property
+// A child may fill an inherited property when its `set` is `prot` or wider and is plain `=> default` (section 5).
+cat army { pub open class Unit { pub cat hp: i32 { fn get => default; prot fn set => default; } pub fn Unit(hp: i32) => default; } }
+cat boss { pub class King inher army.Unit { phase: i32; pub fn King() => King { hp: 60, phase: 1 }; pub fn at(&self) -> i32 => .phase; } }
+fn a_child_fills_case() { var king = boss.King(); print(king.hp, king.at()); }
+
+// case: a_property_that_stores_nothing
+class Shifted { x: i32; cat v: i32 { fn get => .x + 4; } }
+class Range2 { low: i32; high: i32; cat size: i32 { fn get => .high - .low; fn set(value) { .high = .low + value; } } }
+fn a_property_that_stores_nothing_case() {
+    mut range = Range2(2, 9);
+    range.size = 3;
+    print(Shifted(3).v, Shifted { x: 1 }.v, range.size, range.high);
+}
+
+// case: change_the_stored_value_in_the_class
+class Bag2 {
+    cat items: Vec<i32> { fn get => default; fn set => default; }
+    fn Bag2() => default;
+    fn add(&mut self, x: i32) { .items.push(x); }
+    fn first!(&mut self, x: i32) { .items[0] = x; .items[0] += 1; }
+    fn grow(&mut self) { for x in &mut .items { *x *= 2; } var all = &mut .items; all.push(9); }
+}
+fn change_the_stored_value_case!() {
+    mut bag = Bag2();
+    bag.add(1);
+    bag.add(2);
+    bag.first!(5);
+    bag.grow();
+    print(bag.items, bag.items.len());
+}
+
+// case: more_functions_in_a_property
+class Man {
+    name: str;
+    cat age: i32 = 24 {
+        fn get => default;
+        fn set => default;
+        fn in_months(&self) -> i32 => age * 12;
+        pub fn grow(&mut self, by: i32) { .age += by; }
+    }
+    fn Man(name: str) => Man { name };
+}
+fn more_functions_case() {
+    mut man = Man("Al");
+    man.age.grow(1);
+    print(man.age, man.age.in_months(), man.name);
+}
+
+// case: catalogs_of_a_parent
+open class Racer {
+    open fn go(&self) -> i32 => 1;
+    fn go.fast(&self) -> i32 => 2;
+    open fn go.back(&self) -> i32 => 3;
+    cat fn stop { pub fn stop(&self) -> i32 => 10; pub fn hard(&self) -> i32 => 20; }
+}
+class Kart inher Racer {
+    fn go.slow(&self) -> i32 => 4;
+    over fn go.back(&self) -> i32 => super.go.back() + super.go.fast();
+}
+fn drive(racer: &any Racer) -> i32 => racer.go.back();
+fn catalogs_of_a_parent_case() {
+    var kart = Kart();
+    print(kart.go(), kart.go.fast(), kart.go.slow(), kart.go.back(), kart.stop(), kart.stop.hard());
+    print(drive(&kart), drive(&Racer()));
+}
+
+// case: over_promises_more
+// `-> i32` fits the `-> Option<i32>` of the parent, as for a trait (section 6).
+open class Source { open fn get(&self) -> Option<i32> => None; }
+class Fixed inher Source { over fn get(&self) -> i32 => 5; }
+fn read_source(source: &any Source) -> i32 => source.get().unwrap.or(-1);
+fn over_promises_more_case() { print(Fixed().get() + 1, read_source(&Fixed()), read_source(&Source())); }
+
+// case: default_operators_of_a_child
+// The `==` of a child looks at all the fields, also when the parent has no `==`.
+open class Named { name: str; }
+class Tagged inher Named { tag: i32; fn == => default; }
+fn default_operators_case() { print(Tagged("a", 1) == Tagged("a", 1), Tagged("a", 1) == Tagged("b", 1), Tagged("a", 1) == Tagged("a", 2)); }
+
+// case: default_arguments_of_an_over
+// An `over fn` has the defaults of the method it replaces.
+open class Step { open fn by(&self, x: i32 = 1) -> i32 => x; }
+class Jump inher Step { over fn by(&self, x: i32) -> i32 => x * 10; }
+fn default_arguments_case() { var jump = Jump(); var step: &any Step = &jump; print(jump.by(), step.by(), jump.by(3)); }
+
+// case: borrow_a_new_value
+fn fill(s: &mut Vec<i32>) -> usize { s.push(1); s.len() }
+fn borrow_a_new_value_case() { print(fill(&mut Vec[]), fill(&mut Vec[5, 6]), fill(&mut Vec[0; 3])); }
+
+// case: a_trait_that_names_self
+// Behind `any` a trait has the methods that do not name `Self`.
+trait Twin { fn twin(&self) -> Self; fn same?(&self, other: &Self) -> bool; fn size(&self) -> i32; }
+class Cell impl Twin { n: i32; fn twin(&self) -> Cell => Cell { n: .n }; fn same?(&self, other: &Cell) -> bool => .n == other.n; fn size(&self) -> i32 => .n; }
+fn size_of(it: &any Twin) -> i32 => it.size();
+fn alike<T impl Twin>(it: &T) -> bool => it.twin().same?(it);
+fn a_trait_that_names_self_case() { print(size_of(&Cell(3)), alike(&Cell(4))); }
+
+fn main!() {
+    constructor_catalog_case();
+    fields_with_words_case();
+    a_method_of_a_trait_case();
+    a_child_fills_case();
+    a_property_that_stores_nothing_case();
+    change_the_stored_value_case!();
+    more_functions_case();
+    catalogs_of_a_parent_case();
+    over_promises_more_case();
+    default_operators_case();
+    default_arguments_case();
+    borrow_a_new_value_case();
+    a_trait_that_names_self_case();
+}

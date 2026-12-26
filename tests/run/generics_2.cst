@@ -121,7 +121,7 @@ cat game {
     class Boss {
         hp: i32 = 10;
         pub fn Boss() => default;
-        pub fn hp(&self) -> i32 => .hp;
+        pub fn health(&self) -> i32 => .hp;
     }
     union Mood {
         Calm,
@@ -133,7 +133,7 @@ cat game {
     pub fn mood(angry: bool) -> Mood => if angry { Mood.Angry(3) } else { Mood.Calm };
 }
 
-fn show2(b: &game.Boss) { print(b.hp()); }
+fn show2(b: &game.Boss) { print(b.health()); }
 
 fn types_always_visible_case() {
     var b = game.make();

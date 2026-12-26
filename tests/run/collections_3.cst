@@ -349,6 +349,24 @@ fn sorted_bag_use_case!() {
     print(r.pop(), r.pop(), r.pop(), r.pop());
 }
 
+// case: grid_place_runs_once
+// `g[row(), col()] += x` works out both positions once.
+cat grid_place_runs_once {
+    class C impl Copy { n: i32; fn +(&self, o: &C) -> C => C(.n + o.n); }
+    fn next(n: &mut usize) -> usize { *n += 1; *n - 1 }
+    pub fn run!() {
+        mut g = Grid[C(1); 2; 3];
+        mut n = 0usize;
+        g[next(&mut n), next(&mut n)] += C(4);
+        print(g[0, 1].n, g[1, 0].n, n);
+        mut h = Grid[9; 2; 3];
+        n = 0;
+        h[next(&mut n), next(&mut n)] /= 2;
+        h[1, next(&mut n)] += 1;
+        print(h[0, 1], h[1, 2], h[1, 0], n);
+    }
+}
+
 fn main!() {
     map_set_case!();
     map_places_case!();
@@ -363,4 +381,5 @@ fn main!() {
     map_lookup_borrowed_case();
     class_key_case();
     sorted_bag_use_case!();
+    grid_place_runs_once.run!();
 }

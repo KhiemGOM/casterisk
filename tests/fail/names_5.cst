@@ -219,4 +219,10 @@ class Strict { pub cat n: i32 { fn get => default; fn set!(value) { if value < 0
 class Light { pub cat on: bool { fn get => default; fn set(value) => on = value && true; } pub fn Light(on: bool) => default; }    //~ missing-field
 class LightPlain { pub cat on: bool { fn get => default; fn set => default; } pub fn LightPlain(on: bool) => default; }
 
+// case: a field and a method may not have the same name (section 3)
+class Lamp { pub on: i32; pub fn Lamp => default; pub fn on(&self) -> i32 => 5; }    //~ name-taken
+open class Plug { pub volts: i32; pub fn Plug => default; }
+class Socket inher Plug { pub fn Socket => default; pub fn volts(&self) -> i32 => 5; }    //~ name-taken
+struct Wire { len: i32; fn len(&self) -> i32 => 1; }    //~ name-taken
+
 fn main() { }

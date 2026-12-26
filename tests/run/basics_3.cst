@@ -379,6 +379,24 @@ cat thrown_after_every_mark {
     }
 }
 
+// case: deep_recursion
+// `main` has a stack of 1 GB, so a deep recursion works (section 14).
+fn depth_of(n: i64) -> i64 => if n == 0 { 0 } else { 1 + depth_of(n - 1) };
+fn walk_path(next: &Vec<Vec<usize>>, at: usize, seen: &mut Vec<bool>) -> usize {
+    trust;
+    seen[at] = true;
+    mut count = 1;
+    for to in &next[at] { if !seen[to] { count += walk_path(next, to, &mut seen); } }
+    return count;
+}
+fn deep_recursion_case() {
+    var n = 200_000;
+    mut next: Vec<Vec<usize>> = Vec[Vec[]; n];
+    for i in 1..n { trust; next[i - 1].push(i); next[i].push(i - 1); }
+    mut seen = Vec[false; n];
+    print(walk_path(&next, 0, &mut seen), depth_of(1_000_000));
+}
+
 fn main!() {
     thrown_after_every_mark.run!();
     for_each_case();
@@ -393,4 +411,5 @@ fn main!() {
     decisions_case!();
     draft_27_case();
     range_ends_changed_case();
+    deep_recursion_case();
 }

@@ -1,0 +1,22 @@
+// A byte in the input that is not text is an error, and not the end of the input. The file has the lines `7 ab`, `c<FF> d`,
+// `8 <U+FFFD>` (a real one, so it is good) and `last`.
+import std.files.*;
+
+const PATH = "tests/run/input_bad_bytes.bin";
+
+fn open!() -> Reader => Reader(File.open!(PATH));
+
+fn main!() {
+    // Line by line: the bad line is taken, so the next call goes on after it.
+    mut r = open!();
+    for _ in 0..5 { print(r.read.line()); }
+    // Values: a bad word is not taken, a good one is.
+    mut words = open!();
+    print(words.read<i32>(), words.read<str>(), words.read<str>(), words.read<i32>());
+    print(words.read.line(), words.read<i32>(), words.read<str>(), words.read<str>(), words.read<str>());
+    // Everything: nothing is taken, so the lines can still be read.
+    mut all = open!();
+    print(all.read.all(), all.read.line());
+    print(all.read.line(), all.read.all());
+    print(all.read.all());
+}

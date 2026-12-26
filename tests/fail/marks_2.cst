@@ -1,10 +1,26 @@
 // Mistakes of the kind "marks". Every marked line is an error, and no other line is.
 import std.files.*;
 
-// case: lib_sorted_float_key
-fn case_lib_sorted_float_key() {
-    var m: SortedMap<f64, i32> = SortedMap();    //~ bad-key
+// case: lib_sorted_key_without_order
+// A sorted key needs an order: `==` alone is not one.
+class OnlySame { pub x: i32; fn == => default; }
+class OnlyLess { pub x: i32; fn <(&self, o: &OnlyLess) -> bool => .x < o.x; }
+fn case_lib_sorted_key_without_order() {
+    var m: SortedMap<OnlySame, i32> = SortedMap();    //~ missing-trait
 }
+fn case_lib_sorted_key_without_equals() {
+    var n: SortedMap<OnlyLess, i32> = SortedMap();    //~ missing-trait
+}
+fn case_cmp_without_order() {
+    print(OnlySame { x: 1 }.cmp(&OnlySame { x: 2 }));    //~ no-method
+    print(1.5.cmp("a"), 2);    //~ type-mismatch
+    print((1, 2).cmp((1, "a")));    //~ type-mismatch
+    var pair = (1, OnlySame { x: 1 });
+    print(pair.cmp(&pair));    //~ no-method
+    print((1, 2).cmp(), 2);    //~ wrong-argument-count
+    print((1, 2).cmp!((1, 3)));    //~ wrong-mark
+}
+fn no_order<T impl Equatable>(a: &T, b: &T) { print(a.cmp(b)); }    //~ no-method
 
 // case: lib_next_multiple_needs_mark
 fn up(a: i32) -> i32 => a.next_multiple_of!(2);    //~ can-panic

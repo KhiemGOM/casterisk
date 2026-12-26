@@ -1,6 +1,6 @@
 // The native sorted tree of the runtime crate (cstar_rt::Tree), for the sorted collections of std (native plan, N2d).
 // The class has no bound on the key: a tree made with `with_rule` orders by a rule of your own. `btree_new` makes one that
-// orders by `<`, so it wants a key that has one.
+// orders as `cmp` does, so it wants a key that has it.
 const native fn vec_into_iter<T>(v: Vec<T>) -> impl $Iter<T>;
 const native fn btree_new<K impl Comparable, V>() -> BTree<K, V>;
 

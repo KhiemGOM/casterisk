@@ -20,6 +20,12 @@ impl Checker {
             // `fn set => default;` only keeps the value.
             let keeps = matches!(function.body.stmts.as_slice(), [Stmt::Expr { expr: Expr { kind: ExprKind::Assign { op: None, target, value }, .. }, .. }]
                 if matches!(&target.kind, ExprKind::Dot(_, field) if *field == format!("#{name}")) && matches!(&value.kind, ExprKind::Name(arg) if function.params.last().is_some_and(|param| param.name == *arg)));
+            // `fn get => default;` or `fn get => age;`: the stored value itself.
+            let gives = |expr: &Expr| matches!(&expr.kind, ExprKind::Dot(_, field) if *field == format!("#{name}"));
+            let plain = function.body.stmts.is_empty() && function.body.tail.as_ref().is_some_and(|tail| gives(tail) || matches!(&tail.kind, ExprKind::Unary(UnOp::Borrow, inner) if gives(inner)));
+            if get && plain {
+                self.plain_gets.insert(function.name.clone());
+            }
             if !get && !keeps {
                 self.working_sets.insert(function.name.clone());
             }
@@ -78,6 +84,17 @@ impl Checker {
                     }
                     continue;
                 }
+                // A property that stores nothing has no field of its own, so `inherited_field_checks` does not see it.
+                let stores = decl.fields.iter().any(|field| field.name.strip_prefix('#') == Some(name.as_str()));
+                let mut above = self.parent_of(id).filter(|_| !stores);
+                while let Some(parent) = above {
+                    if self.types.structs[parent].fields.iter().any(|(field, _)| field.trim_start_matches('#') == name) || self.types.tree.ops[parent].props.iter().any(|(known, _, _)| *known == name) {
+                        let line = program.functions.iter().find(|function| function.scope.join(".") == decl.name && function.name.rsplit('.').next().is_some_and(|short| short == format!("$get${name}") || short == format!("$set${name}"))).map_or(decl.line, |function| function.line);
+                        self.errors.push(Error::new(line, "name-taken", format!("`{}` already has `{name}` from its parent", decl.name)));
+                        break;
+                    }
+                    above = self.parent_of(parent);
+                }
                 let field_clash = decl.fields.iter().any(|field| field.name == name);
                 let method_clash = program.functions.iter().any(|function| function.scope.join(".") == decl.name && function.name.rsplit('.').next() == Some(name.as_str()));
                 if field_clash || method_clash {
@@ -115,8 +132,47 @@ impl Checker {
         }
     }
 
+    /// `fn in_months` in the property `age`: `person.age.in_months()` must mean one thing, so the type of `age` has no such method.
+    pub(super) fn property_function_clashes(&mut self, program: &Program) {
+        for function in program.functions.iter() {
+            let short = function.name.rsplit('.').next().unwrap_or_default();
+            let Some((name, own)) = short.strip_prefix("$in$").and_then(|rest| rest.rsplit_once('$')) else { continue };
+            let class = function.scope.join(".");
+            let Some(sig) = self.fns.get(&format!("{class}.$get${name}")) else { continue };
+            let ty = self.peel(sig.ret).0;
+            let user = match self.types.parts(ty) {
+                Some((Head::Struct(id), _)) => self.method_with_self(&format!("{}.{own}", self.types.structs[id].name)),
+                _ => false,
+            };
+            if user || self.has_built_in(ty, own) {
+                let message = format!("{} has a `{own}` already, so `{}.{own}` would mean two things", self.types.describe(ty), name.replace('$', "."));
+                self.errors.push(Error::new(function.line, "name-taken", message));
+            }
+        }
+    }
+
+    /// Is this property of `class` only its stored value, and is the code here in the class? Then a change of the value skips no check,
+    /// so `.items.push(x)` and `&mut .items` work there (section 5, "Properties").
+    fn stored_here(&self, class: &str, name: &str) -> bool {
+        let set = format!("{class}.$set${name}");
+        self.scope.join(".").split_at_checked(class.len()).is_some_and(|(front, rest)| front == class && (rest.is_empty() || rest.starts_with('.')))
+            && self.versions.contains_key(&set) && !self.working_sets.contains(&set) && self.plain_gets.contains(&format!("{class}.$get${name}"))
+    }
+
+    /// In `.items[0].x = 5`, the `.items` is the stored value itself. Looks behind the place that is assigned to.
+    fn stored_behind(&mut self, target: &mut Expr) {
+        let (ExprKind::Index(inner, _) | ExprKind::Index2(inner, ..) | ExprKind::Dot(inner, _)) = &mut target.kind else { return };
+        if let Some((base, name)) = self.property_target(inner) {
+            if self.property_of(&base, &name).is_some_and(|(class, _, _)| self.stored_here(&class, &name)) {
+                inner.kind = ExprKind::Dot(Box::new(base), format!("#{name}"));
+                return;
+            }
+        }
+        self.stored_behind(inner);
+    }
+
     /// What a place names as a property: `p.age` is (p, "age"), and the view `p.celsius.kelvin` is (p, "celsius$kelvin") (step Pb2).
-    fn property_target(&mut self, place: &Expr) -> Option<(Expr, String)> {
+    pub(super) fn property_target(&mut self, place: &Expr) -> Option<(Expr, String)> {
         let ExprKind::Dot(base, name) = &place.kind else { return None };
         if let ExprKind::Dot(root, outer) = &base.kind {
             let view = format!("{outer}${name}");
@@ -125,6 +181,15 @@ impl Checker {
             }
         }
         self.property_of(base, name).map(|_| ((**base).clone(), name.clone()))
+    }
+
+    /// The method behind `p.age.in_months()`, or behind `p.temperature.fahrenheit.shown()` for one in a view.
+    fn function_in_property(&mut self, target: &Expr, path: &[String]) -> Option<String> {
+        let (last, front) = path.split_last()?;
+        let name = front.join("$");
+        let (class, _, _) = self.property_of(target, &name)?;
+        let full = format!("$in${name}${last}");
+        self.versions.contains_key(&format!("{class}.{full}")).then_some(full)
     }
 
     /// If the `get` or `set` of a property of `class` has the mark `!` (step Pc). The call that reads or writes the property is
@@ -143,6 +208,10 @@ impl Checker {
         };
         match &mut expr.kind {
             ExprKind::Assign { op, target, value } => {
+                if self.property_target(target).is_none() {
+                    self.stored_behind(target);
+                    return Ok(());
+                }
                 let target = (**target).clone();
                 let Some((base, name)) = self.property_target(&target) else { return Ok(()) };
                 let Some((class, get, set)) = self.property_of(&base, &name) else { return Ok(()) };
@@ -177,12 +246,24 @@ impl Checker {
                 }
             }
             ExprKind::Unary(UnOp::BorrowMut, inner) => {
-                let inner = (**inner).clone();
-                if let Some((_, name)) = self.property_target(&inner) {
+                if self.property_target(inner).is_none() {
+                    self.stored_behind(inner);
+                    return Ok(());
+                }
+                let place = (**inner).clone();
+                if let Some((base, name)) = self.property_target(&place) {
+                    if self.property_of(&base, &name).is_some_and(|(class, _, _)| self.stored_here(&class, &name)) {
+                        inner.kind = ExprKind::Dot(Box::new(base), format!("#{name}"));
+                        return Ok(());
+                    }
                     let name = name.replace("$", ".");
                     let message = format!("`&mut` of the property `{name}` is not allowed, because a change would skip its `set`");
                     return Err(Error::new(line, "no-borrow", message));
                 }
+            }
+            // `p.age.in_months()`: a function that stands in the property.
+            ExprKind::Method { target, path, .. } if path.len() >= 2 && self.function_in_property(target, path).is_some() => {
+                *path = vec![self.function_in_property(target, path).expect("just asked")];
             }
             // `p.age.get()` and `p.age.set(5)`: the property called by name, as `p.age` and `p.age = 5` are its short way (spec
             // section 5, "Properties"). The call then goes on as a call of the method the parser made.
@@ -223,6 +304,11 @@ impl Checker {
                     let shown = name.replace("$", ".");
                     let message = format!("`{shown}` of `{short}` has no `get`, so it cannot be read (section 5, \"Properties\")");
                     return Err(Error::new(line, "write-only", message));
+                }
+                if used == 1 && self.stored_here(&class, &name) {
+                    **target = Expr::new(ExprKind::Dot(Box::new(base), format!("#{name}")), line);
+                    path.drain(..used);
+                    return Ok(());
                 }
                 let marked = self.accessor_panics(&class, "get", &name);
                 **target = call(base, format!("$get${name}"), Vec::new(), marked);

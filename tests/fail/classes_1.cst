@@ -1,0 +1,70 @@
+// Classes: what is an error. Each error stands on the line that it is about.
+
+// case: an unfinished class is not built, and there is no such object to borrow
+trait At { fn at(&self) -> i32; }
+open class Ghost impl At { hp: i32; pub fn Ghost(x: i32) => Ghost { hp: x }; pub fn Ghost.weak() => Ghost(1); }
+class Solid inher Ghost { pub fn Solid() => Solid { Ghost(5)... }; pub fn Solid.weak() => Solid { Ghost.weak()... }; pub fn at(&self) -> i32 => 1; }
+fn case_unfinished() { var a = Ghost(3); }    //~ unfinished-class
+fn case_unfinished_variant() { var a = Ghost.weak(); }    //~ unfinished-class
+fn case_unfinished_spread() { print(Solid().at(), Solid.weak().at()); }
+fn case_unfinished_borrow(ghost: &Ghost) -> i32 => ghost.at();    //~ unfinished-class
+fn case_unfinished_any(ghost: &any Ghost) -> i32 => ghost.at();
+class Holder { ghosts: Vec<Ghost>; }    //~ unfinished-class
+
+// case: a method with its own type argument, or that takes `self` itself, cannot be `open`
+open class Wide { open fn f<T>(&self, x: T) { } }    //~ wrong-kind
+open class Eaten { name: str; open fn take(self) -> str => .name; fn give(self) -> str => .name; }    //~ wrong-kind
+fn case_self_through_any(a: Box<any Eaten>) -> str => a.give();    //~ no-method
+
+// case: a field cannot be moved out of a class with a `drop`
+class Dropper impl Drop { name: str; pub fn Dropper => default; fn drop(&mut self) { } }
+fn case_move_out() { var a = Dropper("x"); var n = a.name; print(&n); }    //~ needs-borrow
+
+// case: an `over fn` does not change a default and is not less visible
+open class Step { pub open fn by(&self, x: i32 = 1) -> i32 => x; pub open fn up(&self) -> i32 => 1; }
+class Jump inher Step { over fn by(&self, x: i32 = 2) -> i32 => x; }    //~ over-default
+class Hide inher Step { prot over fn up(&self) -> i32 => 2; }    //~ less-visible
+
+// case: a property and an inherited field of one name
+open class Volt { v: i32; }
+class Watt inher Volt { cat v: i32 { fn get => 3; } }    //~ name-taken
+
+// case: a name with `?` is a `bool`
+class Asked { ok?: i32; }    //~ question-needs-bool
+fn case_question(ready?: i32) { }    //~ question-needs-bool
+
+// case: a mark inside a block of the same kind, or after `pub;`
+class Twice { pub { pub x: i32; } }    //~ double-mark
+class Again { x: i32; pub; pub fn f(&self) -> i32 => .x; }    //~ double-mark
+class Back { x: i32; pub; prot; fn f(&self) -> i32 => .x; }    //~ double-mark
+
+// case: a method that mentions `Self` is not inherited
+open class Copyer { n: i32; fn with(&self, n: i32) -> Self => Copyer { n }; }
+class SubCopyer inher Copyer { }
+fn case_self_method() { print(SubCopyer(1).with(4).n); }    //~ no-method
+
+// case: no `fn as` between a class and its parent
+open class Up { }
+class Down inher Up { fn as<Up>(&self) -> Up => Up(); }    //~ wrong-kind
+
+// case: one spread in a class literal
+open class Left { a: i32; }
+class Right inher Left { b: i32; }
+fn case_two_spreads() { var right = Right { Left(1)..., Left(2)..., b: 1 }; print(right.a); }    //~ syntax
+
+// case: a class arm that can never run
+class Lower inher Up { }
+fn case_dead_arm(up: &any Up) -> i32 => match up { var a: &any Up => 1, var b: &Lower => 2, else => 3 };    //~ unreachable-arm
+
+// case: going down needs a `cast`
+fn case_down() { var x: Box<any Up> = Box(Lower()); var low = &x as Lower; }    //~ no-method
+
+fn main() { }
+
+// case: behind `any` there is no `Self`
+trait Twin { fn twin(&self) -> Self; }
+class Cell impl Twin { n: i32; fn twin(&self) -> Cell => Cell { n: .n }; }
+fn copy_it(it: &any Twin) { var other = it.twin(); }    //~ no-method
+
+// case: `-x` gives the same type
+class Minus { x: i32; fn -(&self) -> i32 => 1; }    //~ type-mismatch

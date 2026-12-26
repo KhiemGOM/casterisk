@@ -31,8 +31,10 @@ pub(super) fn open(name: &str, decimal: bool) -> bool {
     picks || !decimal && matches!(word, "sign" | "positive?" | "negative?" | "midpoint" | "equals" | "power" | "multiple_of?" | "power_of_two?" | "bit.and" | "bit.or" | "bit.xor")
 }
 
-// The same Rust text that every program gets. `CShow` is printing, which no constant does.
+// The same Rust text that every program gets. `CShow` is printing, which no constant does, and `COrd` is the order of `cmp`.
 trait CShow {}
+trait COrd {}
+impl<T: PartialOrd> COrd for T {}
 include!("../numbers_rust.rs");
 // A literal without a type is counted with the widest number.
 macro_rules! widest {

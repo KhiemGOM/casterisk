@@ -76,8 +76,8 @@ const BODIES: &[(&str, &str)] = &[
     ("htable_hash", "{ use std::hash::{Hash, Hasher}; let mut hasher = std::collections::hash_map::DefaultHasher::new(); v_k.hash(&mut hasher); hasher.finish() }"),
     ("hash_key", "{ use std::hash::{Hash, Hasher}; let mut hasher = std::collections::hash_map::DefaultHasher::new(); v_k.hash(&mut hasher); hasher.finish() }"),
     // The methods of `native class BTree<K, V>` (the sorted tree of the runtime crate). `Class.method` is the C* name.
-    ("BTree.new", "{ cstar_rt::Tree::partial() }"),
-    ("btree_new", "{ cstar_rt::Tree::partial() }"),
+    ("BTree.new", "{ struct Order; impl<T: COrd> cstar_rt::Before<T> for Order { fn before(a: &T, b: &T) -> bool { c_before(a, b) } } cstar_rt::Tree::ordered_by::<Order>() }"),
+    ("btree_new", "{ struct Order; impl<T: COrd> cstar_rt::Before<T> for Order { fn before(a: &T, b: &T) -> bool { c_before(a, b) } } cstar_rt::Tree::ordered_by::<Order>() }"),
     ("BTree.with_rule", "{ cstar_rt::Tree::with_rule(v_before) }"),
     ("BTree.len", "{ v_self.len() }"),
     ("BTree.insert", "{ v_self.insert(v_key, v_value) }"),
@@ -224,9 +224,12 @@ const BODIES: &[(&str, &str)] = &[
     ("[.join<&ascii>", "cown((v_self).iter().map(|__a| __a.s()).collect::<Vec<&str>>().join(v_sep.s()))"),
     ("Vec.insert", "{ let (__i, __x) = (v_i, v_x); cinsert(v_mut, __i, __x) }"),
     ("Vec.push.all", "v_place.extend(own_items)"),
+    ("$order", "{ c_order(v_a, v_b) }"),
+    ("$before", "{ c_before(v_a, v_b) }"),
     ("$vec_room", "{ Vec::with_capacity(v_n) }"),
     ("[.get<Span>", "{ let __l = &(v_self)[..]; cbounds(v_r, __l.len()).map(|(__a, __b)| &__l[__a..__b]) }"),
     ("[.get", "(v_self)[..].get(v_i).map(|__x| look!(__x))"),
+    ("[.get.&mut<Span>", "{ let __l = &mut (v_mut)[..]; cbounds(v_r, __l.len()).map(|(__a, __b)| &mut __l[__a..__b]) }"),
     ("[.get.&mut", "{ let __i = v_i; (v_mut)[..].get_mut(__i) }"),
     ("Vec.remove", "v_place.cremove(v_i)"),
     // Any whole number is a position here: one before the start goes around, or stops at the first item.
@@ -314,8 +317,8 @@ const BODIES: &[(&str, &str)] = &[
     ("$Iter.find.last~back", "v_it.rfind(a_f)"),
     ("$Iter.find.last_index", "clast_index(v_it, v_f)"),
     ("$Iter.find.last_index~exact", "v_it.rposition(v_f)"),
-    ("$Iter.sorted?", "v_it.is_sorted()"),
-    ("$Iter.sorted?.by_key", "v_it.is_sorted_by_key(v_f)"),
+    ("$Iter.sorted?", "v_it.is_sorted_by(|__a, __b| c_order(__a, __b).is_le())"),
+    ("$Iter.sorted?.by_key", "v_it.map(v_f).is_sorted_by(|__a, __b| c_order(__a, __b).is_le())"),
     ("$Iter.sorted?.by", "csorted_by(v_it, a_before)"),
     ("$Iter.min.by_key", "cmin_key(v_it, k_f)"),
     ("$Iter.max.by_key", "cmax_key(v_it, k_f)"),
@@ -438,6 +441,8 @@ const BODIES: &[(&str, &str)] = &[
     ("Weak.open", "{ v_self.0.upgrade().map(CShared) }"),
     ("$range_reach", "{ v_range.start.c_reach(v_range.end, v_range.inclusive) }"),
     ("$range_at", "{ v_range.start.c_far(v_far) }"),
+    ("$same_object", "{ std::ptr::eq(v_a, v_b) }"),
+    ("$same_text", "{ std::ptr::eq(v_a, v_b) }"),
     ("replace", "{ std::mem::replace(v_place, v_value) }"),
     ("todo", "{ if v_why.is_empty() { todo!() } else { todo!(\"{}\", v_why) } }"),
     ("panic", "{ panic!(\"{}\", v_why) }"),
@@ -560,7 +565,7 @@ const BODIES: &[(&str, &str)] = &[
     ("$Num.neg.wrapping", "(v_self).wrapping_neg()"),
     ("$Num.neg.capped", "CWhole::c_neg_capped(v_self)"),
     ("$Num.cmp", "CWhole::c_cmp(v_self, v_b)"),
-    ("$Num.cmp<Float>", "(v_self).partial_cmp(&(v_b))"),
+    ("$Num.cmp<Float>", "c_order(&(v_self), &(v_b))"),
     ("$Num.cmp.total", "(v_self).total_cmp(&(v_b))"),
     ("$Num.sqrt", "(v_self).sqrt()"),
     ("$Num.cbrt", "(v_self).cbrt()"),
@@ -771,7 +776,7 @@ pub fn guard(name: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// `(name of a `native trait` of std, what a type argument with that bound can do)`. The declarations are in
-/// `src/std/core_traits.cst`. The writer turns each of these into its Rust bound (`ord` is `PartialOrd`).
+/// `src/std/core_traits.cst`. The writer turns each of these into its Rust bound (`ord` is `COrd`).
 /// A name with `#` is the key under which the checker keeps the type argument of the trait: the calls `x^`, `x as T` and
 /// `cast<T>(x)` ask for it.
 const TRAITS: &[(&str, &str)] =

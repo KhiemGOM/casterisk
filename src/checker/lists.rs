@@ -238,11 +238,12 @@ impl Checker {
         if !marked {
             return Ok(result);
         }
-        match self.types.parts(result) {
-            Some((Head::Optional | Head::Result, parts)) => {
+        match self.good_of(result) {
+            // `!` opens an `Option`, a `Result` or a union with a good case (section 3).
+            Some(good) => {
                 *opens = true;
                 self.note_panic(line, &format!("`{full}!` panics when it cannot do its work"));
-                Ok(parts[0])
+                Ok(good)
             }
             _ => {
                 let message = format!("`{full}` cannot panic, so call it as `{full}(...)`");

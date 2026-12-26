@@ -329,6 +329,8 @@ pub struct Types {
     pub params: Shared<Vec<ParamInfo>>,
     /// Each time a class with `const` arguments is made with numbers: its id, the line and the numbers (for `const assert`).
     pub const_combos: Vec<(usize, usize, Vec<i64>)>,
+    /// Joined errors that `^` puts in a `Box<any ..>`: the union, the type of the `Box`, and what each case (named `v`) becomes.
+    pub joined_ups: Vec<(usize, Ty, Vec<crate::ast::Expr>)>,
     /// The size that a call gave to a `const n` of the function: `[T; const n]` met an array of that size.
     pub size_binds: Shared<std::collections::HashMap<usize, Ty>>,
     pub traits: Shared<Vec<TraitRust>>,
@@ -366,6 +368,10 @@ pub struct ClassTree {
     pub unfinished: Vec<bool>,
     /// Each method that a child can replace, by its function key: the class whose Rust trait has it.
     pub virtuals: std::collections::HashMap<String, usize>,
+    /// An `over fn` that promises more than what it replaces (`-> i32` for `-> Option<i32>`), and the good case its value goes in.
+    pub wraps: std::collections::HashMap<String, &'static str>,
+    /// The classes whose parts are compared, ordered or copied by the `=> default` of a class below: `==`, `<`, `clone`.
+    pub part_of: Vec<[bool; 3]>,
     /// Each method of a class that takes `self`, by its function key: the class and its short name.
     pub methods: std::collections::HashMap<String, (usize, String)>,
     /// What each class has of `==`, the orderings, `clone`, its text and copying (step Oa).
@@ -843,6 +849,7 @@ impl Types {
             unions: self.unions.clone(),
             params: self.params.clone(),
             const_combos: self.const_combos.clone(),
+            joined_ups: self.joined_ups.clone(),
             size_binds: self.size_binds.clone(),
             traits: self.traits.clone(),
             impls: self.impls.clone(),

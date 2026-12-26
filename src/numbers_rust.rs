@@ -160,7 +160,7 @@ trait CWhole: CNumber + CBits + std::ops::Not<Output = Self> {
     fn c_cmp(self, other: Self) -> std::cmp::Ordering;
     /// The lowest bits, for a rotation.
     fn c_low(self) -> u32;
-    type Unsigned: CWhole<Unsigned = Self::Unsigned> + CAtom + CShow + Eq + std::hash::Hash;
+    type Unsigned: CWhole<Unsigned = Self::Unsigned> + CAtom + CShow + COrd + Eq + std::hash::Hash;
     fn c_i128(self) -> i128;
     fn c_abs_diff(self, other: Self) -> Self::Unsigned;
     fn c_div_floor(self, other: Self) -> Option<Self>;

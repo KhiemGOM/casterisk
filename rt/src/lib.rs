@@ -1,7 +1,7 @@
 //! Sorted tree for C*: a B-tree with its nodes in a Vec (an arena). Safe Rust, no `unsafe`.
 //!
 //! One tree gives `SortedSet` (value `()`), `SortedBag` (value is a count) and `SortedMap`.
-//! The order is `<` of the key, or a rule that the owner gives (`with_rule`). The rule is called
+//! The order is `<` of the key, an order with a type (`ordered_by`), or a rule that the owner gives (`with_rule`). The rule is called
 //! only to compare, and the tree is valid between any two calls of it. So a rule that panics, or
 //! one that is not a real order, can lose nothing and cannot damage the tree.
 //!
@@ -69,14 +69,18 @@ fn own_upper<K: Ord>(keys: &[K], k: &K) -> usize {
     upper_by(keys, k, |a, b| a < b)
 }
 
-fn partial_less<K: PartialOrd>(a: &K, b: &K) -> bool {
-    a < b
+/// An order that is known when the program is built, so that the compare is inline (`Tree::ordered_by`).
+pub trait Before<K> {
+    fn before(a: &K, b: &K) -> bool;
 }
-fn partial_lower<K: PartialOrd>(keys: &[K], k: &K) -> (usize, bool) {
-    lower_by(keys, k, |a, b| a < b)
+fn typed_less<K, O: Before<K>>(a: &K, b: &K) -> bool {
+    O::before(a, b)
 }
-fn partial_upper<K: PartialOrd>(keys: &[K], k: &K) -> usize {
-    upper_by(keys, k, |a, b| a < b)
+fn typed_lower<K, O: Before<K>>(keys: &[K], k: &K) -> (usize, bool) {
+    lower_by(keys, k, O::before)
+}
+fn typed_upper<K, O: Before<K>>(keys: &[K], k: &K) -> usize {
+    upper_by(keys, k, O::before)
 }
 
 #[derive(Clone)]
@@ -106,11 +110,10 @@ impl<K: Ord, V> Tree<K, V> {
         Tree { nodes: Vec::new(), free: Vec::new(), root: NONE, len: 0, rule: Rule::Own { less: own_less::<K>, lower: own_lower::<K>, upper: own_upper::<K> } }
     }
 }
-impl<K: PartialOrd, V> Tree<K, V> {
-    /// A tree ordered by the key's `<` when the key is only `PartialOrd` (what the C* bound `Comparable` gives). A pair
-    /// that `<` cannot order counts as equal, so such a key cannot be lost or damage the tree.
-    pub fn partial() -> Self {
-        Tree { nodes: Vec::new(), free: Vec::new(), root: NONE, len: 0, rule: Rule::Own { less: partial_less::<K>, lower: partial_lower::<K>, upper: partial_upper::<K> } }
+impl<K, V> Tree<K, V> {
+    /// A tree ordered by `O` (what the C* bound `Comparable` gives, the order of `cmp`).
+    pub fn ordered_by<O: Before<K>>() -> Self {
+        Tree { nodes: Vec::new(), free: Vec::new(), root: NONE, len: 0, rule: Rule::Own { less: typed_less::<K, O>, lower: typed_lower::<K, O>, upper: typed_upper::<K, O> } }
     }
 }
 impl<K: Ord, V> Default for Tree<K, V> {

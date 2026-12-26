@@ -7,7 +7,7 @@
 use super::*;
 
 /// The name of the hidden field that holds the parent. It cannot be written in C\*.
-pub(super) const BASE: &str = "#base";
+pub(crate) const BASE: &str = "#base";
 
 /// One field of a class, its parents' included: the name, the type, the class that declares it and its place
 /// there.
@@ -246,10 +246,11 @@ impl Checker {
     pub(super) fn inherited_field_checks(&mut self) {
         for id in 0..self.types.structs.len() {
             let Some(parent) = self.parent_of(id) else { continue };
-            let above: Vec<String> = self.flat_fields(parent).into_iter().map(|field| field.name).collect();
+            let above: Vec<String> = self.flat_fields(parent).into_iter().map(|field| field.name.trim_start_matches('#').to_string()).collect();
             for field in self.struct_decls[id].fields.clone() {
-                if above.contains(&field.name) {
-                    let message = format!("`{}` already has the field `{}` from its parent", self.types.structs[id].name, field.name);
+                let name = field.name.trim_start_matches('#').to_string();
+                if above.contains(&name) {
+                    let message = format!("`{}` already has the field `{name}` from its parent", self.types.structs[id].name);
                     self.errors.push(Error::new(field.line, "name-taken", message));
                 }
             }
@@ -435,8 +436,32 @@ impl Checker {
 
     /// After all functions are declared: `over` and `open` (step Ib), a method with the name of a parent's one,
     /// unfinished classes, the `prot` members, and what the writer needs to know of the tree.
-    pub(super) fn inherited_method_checks(&mut self, program: &Program) {
+    pub(super) fn inherited_method_checks(&mut self, program: &mut Program) {
         self.types.tree.parents = self.parents.clone();
+        self.trait_methods_visible();
+        // What the parents compare or copy for the `=> default` of a class below.
+        self.types.tree.part_of = vec![[false; 3]; self.types.structs.len()];
+        for id in 0..self.types.structs.len() {
+            let ops = &self.types.tree.ops[id];
+            let mut wants = [ops.eq_default, ops.ord_default, ops.clone_default];
+            let mut at = self.parent_of(id);
+            while let Some(parent) = at {
+                // What a parent wrote itself is used, and it looks at its own parents.
+                let ops = &self.types.tree.ops[parent];
+                wants = [wants[0] && ops.eq_written.is_none(), wants[1] && ops.ord_written.is_none(), wants[2] && ops.clone_written.is_none()];
+                self.types.tree.part_of[parent] = std::array::from_fn(|which| self.types.tree.part_of[parent][which] || wants[which]);
+                at = self.parent_of(parent);
+            }
+        }
+        // The methods that mention `Self` are not inherited, as the version of the parent would leave out the fields of the child.
+        for function in program.functions.iter().filter(|function| !crate::mode::std_line(function.line)) {
+            let own = function.params.iter().skip(1).any(|param| names_self(&param.ty)) || function.ret.as_ref().is_some_and(names_self);
+            if own && function.params.first().is_some_and(|param| param.name == "self") {
+                self.self_methods.insert(function.name.clone());
+            }
+        }
+        // The defaults that an `over fn` takes from the method it replaces.
+        let mut defaults: Vec<(String, String)> = Vec::new();
         // The type arguments that a child gives to its parent must have the traits the parent asks for (step C6).
         for id in 0..self.parent_tys.len() {
             let Some((Head::Struct(parent), args)) = self.parent_tys[id].and_then(|ty| self.types.parts(ty)) else { continue };
@@ -475,9 +500,11 @@ impl Checker {
         // The methods of each class, the parents first, so a child finds its parents' methods already sorted.
         let mut order: Vec<usize> = (0..self.types.structs.len()).collect();
         order.sort_by_key(|id| self.depth(*id));
+        // A function in a catalog of the class (`fn go.fast`, `cat fn go { ... }`) is a method of it too.
+        let owners: Vec<Option<usize>> = program.functions.iter().map(|function| (1..=function.scope.len()).rev().find_map(|depth| self.struct_ids.get(&function.scope[..depth].join(".")).copied())).collect();
         for id in order {
             let class = self.types.structs[id].name.clone();
-            for function in program.functions.iter().filter(|function| function.scope.join(".") == class) {
+            for function in program.functions.iter().zip(&owners).filter(|(_, owner)| **owner == Some(id)).map(|(function, _)| function) {
                 if function.params.first().is_none_or(|param| param.name != "self") {
                     if function.open || function.over && !self.over_known(&function.key) {
                         let message = format!("`{}` has no `self`, so there is nothing to replace", function.name);
@@ -485,7 +512,23 @@ impl Checker {
                     }
                     continue;
                 }
-                let short = function.name.rsplit('.').next().unwrap_or_default().to_string();
+                // `attack`, or `go.fast` in a catalog.
+                let short = function.name.strip_prefix(&format!("{class}.")).unwrap_or(&function.name).to_string();
+                if function.open {
+                    let by_value = self.fns.get(&function.key).is_some_and(|sig| !matches!(self.types.parts(sig.params[0]), Some((Head::Ref | Head::RefMut, _))));
+                    let why = if !function.generics.is_empty() {
+                        Some("has its own type arguments")
+                    } else if by_value {
+                        Some("takes `self` itself")
+                    } else {
+                        None
+                    };
+                    if let Some(why) = why {
+                        let message = format!("`{short}` {why}, so it cannot be `open`: the real object is found while the program runs (section 5, \"`any`\")");
+                        self.errors.push(Error::new(function.line, "wrong-kind", message));
+                        continue;
+                    }
+                }
                 // Two versions of an `open fn` each have their own place in the Rust trait: the key of the first `open` one.
                 self.types.tree.methods.insert(function.key.clone(), (id, function.key.clone()));
                 // What it takes is wrong already.
@@ -500,8 +543,7 @@ impl Checker {
                 let mut above = None;
                 let mut at = self.parent_of(id).filter(|_| !COMPARING.contains(&short.as_str()));
                 while let Some(parent) = at {
-                    let theirs = format!("{}.{short}", self.types.structs[parent].name);
-                    if self.method_with_self(&theirs) {
+                    if let Some(theirs) = self.catalog_method(&self.types.structs[parent].name, &short) {
                         above = Some((parent, theirs));
                         break;
                     }
@@ -588,6 +630,12 @@ impl Checker {
                         if let Err(error) = self.same_header(&function.key, &key, &map, function.line) {
                             self.errors.push(error);
                         }
+                        if function.over {
+                            if let Err(error) = self.over_visibility(function, &theirs, &parent_name) {
+                                self.errors.push(error);
+                            }
+                            defaults.push((function.key.clone(), key.clone()));
+                        }
                         if let Some(root) = root {
                             self.types.tree.virtuals.insert(function.key.clone(), root);
                             let place = self.types.tree.methods[&key].1.clone();
@@ -597,6 +645,7 @@ impl Checker {
                 }
             }
         }
+        self.over_defaults(program, defaults);
         // A class is unfinished while a method that a trait asks for has no body in it or its parents. A class
         // that is not `open` must write them, as nobody could finish it (section 5).
         self.types.tree.unfinished = vec![false; self.types.structs.len()];
@@ -619,6 +668,75 @@ impl Checker {
                 }
             }
         }
+    }
+
+    /// A method that a trait asks for is visible wherever the trait is (section 5, "Privacy").
+    fn trait_methods_visible(&mut self) {
+        for (owner, traits) in self.owner_traits.clone() {
+            for (name, _) in traits {
+                for member in self.trait_family(&name, 0).unwrap_or_default() {
+                    for method in self.trait_decls[&member].functions.iter().map(|function| function.name.rsplit('.').next().unwrap_or(&function.name).to_string()).collect::<Vec<_>>() {
+                        let full = format!("{owner}.{method}");
+                        if self.versions.contains_key(&full) {
+                            self.item_pub.insert(full, true);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// An `over fn` is as visible as the method it replaces, or more (section 5, "Inheritance").
+    fn over_visibility(&mut self, function: &Function, theirs: &str, parent: &str) -> Result<()> {
+        let public = self.item_pub.get(theirs).copied().unwrap_or(false);
+        let prot = self.prot_items.contains(theirs);
+        if public && function.prot {
+            let short = theirs.rsplit('.').next().unwrap_or(theirs);
+            let message = format!("`{parent}.{}` is `pub`, and an `over fn` is never less visible; leave out the `prot`", shown_name(short));
+            return Err(Error::new(function.line, "less-visible", message));
+        }
+        if public {
+            self.item_pub.insert(function.name.clone(), true);
+        } else if prot && !function.public {
+            self.prot_items.insert(function.name.clone());
+        }
+        Ok(())
+    }
+
+    /// An `over fn` cannot change defaults (section 3), so it has the ones of the method it replaces. The parents come first.
+    fn over_defaults(&mut self, program: &mut Program, pairs: Vec<(String, String)>) {
+        // The text of a value without its lines.
+        let shape = |value: &Expr| format!("{value:?}").split("line: ").map(|part| part.trim_start_matches(|digit: char| digit.is_ascii_digit())).collect::<String>();
+        for (mine, theirs) in pairs {
+            let place = |key: &str| program.functions.iter().position(|function| function.key == *key);
+            let (Some(mine_at), Some(theirs_at)) = (place(&mine), place(&theirs)) else { continue };
+            for at in 1..program.functions[mine_at].params.len().min(program.functions[theirs_at].params.len()) {
+                let theirs = program.functions[theirs_at].params[at].default.clone();
+                let line = program.functions[mine_at].line;
+                let param = &mut program.functions[mine_at].params[at];
+                match (&param.default, theirs) {
+                    (Some(own), other) if other.as_ref().is_none_or(|other| shape(own) != shape(other)) => {
+                        let message = format!("an `over fn` cannot change the default of `{}`, so that every call on the same object gives the same answer; leave the default out", param.name);
+                        self.errors.push(Error::new(line, "over-default", message));
+                    }
+                    (None, Some(other)) => {
+                        param.default = Some(other);
+                        if let Some(sig) = self.fns.get_mut(&mine) {
+                            sig.defaults[at] = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// The method `attack` or `go.fast` of this class itself. `go` may also be the default of a catalog, `go.go`, and the other way round.
+    fn catalog_method(&self, class: &str, method: &str) -> Option<String> {
+        let full = format!("{class}.{method}");
+        let last = method.rsplit('.').next().unwrap_or(method);
+        let ways = [Some(full.clone()), Some(format!("{full}.{last}")), full.strip_suffix(&format!(".{last}.{last}")).map(|front| format!("{front}.{last}"))];
+        ways.into_iter().flatten().find(|way| self.method_with_self(way))
     }
 
     /// The classes above a class with their type arguments, as this class gives them, the nearest first.
@@ -755,17 +873,33 @@ impl Checker {
             let rest: Vec<String> = sig.params[1..].iter().map(|ty| self.types.describe(*ty)).collect();
             (self_kind.to_string(), rest, self.types.describe(sig.ret))
         };
-        if text(mine) != text(theirs) {
+        // `-> i32` fits an `-> Option<i32>`, as for a method of a trait (section 6). The Rust trait then gives the good case.
+        let (own, asked) = (text(mine), text(theirs));
+        let known = self.types.tree.wraps.get(&theirs.key).copied();
+        let more = match self.types.parts(theirs.ret) {
+            Some((Head::Optional, parts)) => Some(("Some", parts[0])),
+            Some((Head::Result, parts)) => Some(("Ok", parts[0])),
+            _ => None,
+        }
+        .filter(|(_, good)| (&own.0, &own.1) == (&asked.0, &asked.1) && own.2 != asked.2 && self.types.describe(*good) == own.2);
+        let wrap = match (more, known) {
+            (Some(_), Some(_)) => return Err(Error::not_supported(line, "a method that promises more than one that promises more already is")),
+            (Some((good, _)), None) => Some(good),
+            (None, known) => known,
+        };
+        if let Some(good) = wrap {
+            self.types.tree.wraps.insert(mine.key.clone(), good);
+        }
+        if more.is_none() && own != asked {
             let parent = theirs_key.split('#').next().unwrap_or(theirs_key);
             let short = parent.rsplit('.').next().unwrap_or(parent);
             let short = shown_name(short);
-            let (own, asked) = (text(mine), text(theirs));
             // Only the result is another one: say both.
             let results = if (&own.0, &own.1) == (&asked.0, &asked.1) { format!(": that gives {}, and this gives {}", asked.2, own.2) } else { String::new() };
             let message = format!("`{short}` must take and give the same as `{}{short}`, which it replaces{results}", parent.strip_suffix(parent.rsplit('.').next().unwrap_or(parent)).unwrap_or_default());
             return Err(Error::new(line, "type-mismatch", message));
         }
-        if text(theirs).0 == "self" {
+        if asked.0 == "self" {
             return Err(Error::not_supported(line, "a method that a child replaces and that takes `self` by value is"));
         }
         Ok(())
@@ -780,8 +914,7 @@ impl Checker {
         let mut at = self.parent_of(class);
         let mut levels = 1;
         while let Some(parent) = at {
-            let full = format!("{}.{method}", self.types.structs[parent].name);
-            if self.method_with_self(&full) && !self.no_body_fn(&full) {
+            if let Some(full) = self.catalog_method(&self.types.structs[parent].name, method).filter(|full| !self.no_body_fn(full)) {
                 return Ok((full, levels));
             }
             at = self.parent_of(parent);
@@ -794,6 +927,59 @@ impl Checker {
     /// A method that a trait asks for and that an unfinished class leaves to its children.
     fn no_body_fn(&self, full: &str) -> bool {
         self.versions.get(full).is_some_and(|keys| keys.iter().all(|key| self.types.tree.methods.contains_key(key) && self.no_body.contains(key)))
+    }
+
+    /// There is no object that is only of an unfinished class, so nothing holds or borrows one: `&any Entity` is what is meant.
+    pub(super) fn unfinished_types(&mut self, program: &Program) {
+        let mut found: Vec<(usize, Ty, Vec<String>)> = Vec::new();
+        for function in program.functions.iter().filter(|function| !crate::mode::std_line(function.line)) {
+            let Some(sig) = self.fns.get(&function.key) else { continue };
+            let method = function.params.first().is_some_and(|param| param.name == "self") as usize;
+            found.extend(sig.params.iter().skip(method).chain([&sig.ret]).map(|ty| (function.line, *ty, function.scope.clone())));
+        }
+        for (id, decl) in self.struct_decls.iter().enumerate().filter(|(_, decl)| !crate::mode::std_line(decl.line)) {
+            for (name, ty) in self.types.structs[id].fields.iter().filter(|(name, _)| name != BASE) {
+                let line = decl.fields.iter().find(|field| field.name == *name).map_or(decl.line, |field| field.line);
+                found.push((line, *ty, decl.name.split('.').map(str::to_string).collect()));
+            }
+        }
+        for (line, ty, scope) in found {
+            let mut open = vec![ty];
+            while let Some(ty) = open.pop() {
+                let Some((head, parts)) = self.types.parts(ty) else { continue };
+                if let Head::Struct(id) = head {
+                    let class = self.types.structs[id].name.clone();
+                    if self.types.tree.unfinished.get(id).copied().unwrap_or(false) && !scope.join(".").starts_with(&class) {
+                        let short = class.rsplit('.').next().unwrap_or(&class);
+                        let message = format!("`{short}` is unfinished, so no object is only a `{short}`; write `any {short}`, such as `&any {short}` or `Box<any {short}>`");
+                        self.errors.push(Error::new(line, "unfinished-class", message));
+                        break;
+                    }
+                }
+                open.extend(parts);
+            }
+        }
+    }
+
+    /// `Entity(60)` of an unfinished class gives an object only to spread it into a child.
+    pub(super) fn unfinished_calls(&self, body: &Block, sig: &Sig) -> Result<()> {
+        if crate::mode::std_line(sig.line) || !self.types.tree.unfinished.contains(&true) {
+            return Ok(());
+        }
+        let mut spread: HashSet<*const Expr> = HashSet::new();
+        let mut found = Ok(());
+        body.walk(&mut |expr| {
+            if let ExprKind::StructLit { spread: Some(base), .. } = &expr.kind {
+                spread.insert(&**base);
+            }
+            if let (ExprKind::Call { .. }, Some((Head::Struct(id), _))) = (&expr.kind, self.types.parts(expr.ty)) {
+                if found.is_ok() && !spread.contains(&(expr as *const Expr)) {
+                    found = self.unfinished_check(id, expr.line);
+                }
+            }
+            true
+        });
+        found
     }
 
     /// Building an unfinished class outside a spread (section 5, "Unfinished classes").
@@ -836,14 +1022,27 @@ impl Checker {
         let mut at = self.parent_of(id);
         let mut levels = 1;
         while let Some(parent) = at {
-            let full = format!("{}.{method}", self.types.structs[parent].name);
-            if self.method_with_self(&full) {
-                return Some((full, levels));
+            if let Some(full) = self.catalog_method(&self.types.structs[parent].name, method) {
+                return Some((full, levels)).filter(|(full, _)| !self.self_methods.contains(full));
             }
             at = self.parent_of(parent);
             levels += 1;
         }
         None
+    }
+
+    /// Says why a child does not have this method of its parent.
+    pub(super) fn self_method_hint(&self, ty: Ty, method: &str) -> String {
+        let Some((Head::Struct(id) | Head::AnyClass(id), _)) = self.types.parts(self.peel(ty).0) else { return String::new() };
+        let mut at = self.parent_of(id);
+        while let Some(parent) = at {
+            let name = &self.types.structs[parent].name;
+            if self.self_methods.contains(&format!("{name}.{method}")) {
+                return format!(": the one of `{name}` mentions `Self`, so it is not inherited; write one for `{}`", self.types.structs[id].name);
+            }
+            at = self.parent_of(parent);
+        }
+        String::new()
     }
 
     /// A `prot` member is also seen inside a child of its class, anywhere (section 5, "Privacy").
@@ -1413,4 +1612,9 @@ fn shown_name(short: &str) -> String {
         "?" => short.to_string(),
         sign => sign.to_string(),
     }
+}
+
+/// Does this type, as it is written, name `Self`?
+fn names_self(ty: &TypeName) -> bool {
+    ty.name == "Self" || ty.args.iter().any(names_self)
 }

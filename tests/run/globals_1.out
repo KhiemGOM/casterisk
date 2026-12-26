@@ -15,3 +15,4 @@ mine
 10
 10 ["ape", "bee"] true
 yes
+3 Some(4)

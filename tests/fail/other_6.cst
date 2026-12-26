@@ -79,15 +79,10 @@ fn case_sort_by_mut_fn() {
 }
 
 
-// case: sorted_bag_decimal
-fn case_sorted_bag_decimal() {
-    mut bag: SortedBag<f64> = SortedBag();    //~ bad-key
-    bag.insert(1.5);
-}
-
-// case: sorted_set_decimal
-fn case_sorted_set_decimal!() {
-    mut s: SortedSet<f64> = SortedSet(); //~ bad-key
+// case: set_decimal
+fn case_set_decimal() {
+    mut s: Set<f64> = Set();
+    s.insert(1.5);    //~ missing-trait
 }
 
 // case: sorted_bag_count_args

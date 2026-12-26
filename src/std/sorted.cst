@@ -17,7 +17,7 @@ class SortedSet<T> impl Has<T> {
         return SortedSet { tree: BTree.with_rule(before) };
     }
     pub const fn SortedSet.by_key<K impl Comparable>(key: fn(&T) -> K) -> SortedSet<T> {
-        return SortedSet { tree: BTree.with_rule(fn(a, b; key) => key(a) < key(b)) };
+        return SortedSet { tree: BTree.with_rule(fn(a, b; key) => $before(&key(a), &key(b))) };
     }
     cat fn len {
         pub const fn len(&self) -> usize { return self.tree.len(); }
@@ -147,7 +147,7 @@ class SortedSet<T> impl Has<T> {
     pub const fn symmetric_difference(&self, o: &SortedSet<T>) -> impl $Iter<&T> from self | o => .merged(o, true, true, false);
 }
 
-SortedSet<T impl Key impl Comparable> impl Default {
+SortedSet<T impl Comparable> impl Default {
     pub const fn default() -> Self { return SortedSet(); }
     pub const fn SortedSet() -> SortedSet<T> { return SortedSet { tree: btree_new() }; }
     pub const fn [,](items: impl $Iter<T>) -> SortedSet<T> {
@@ -323,7 +323,7 @@ class SortedMap<K, V> impl Has<K> {
     }
 }
 
-SortedMap<K impl Key impl Comparable, V> impl Default {
+SortedMap<K impl Comparable, V> impl Default {
     pub const fn default() -> Self { return SortedMap(); }
     pub const fn SortedMap() -> SortedMap<K, V> { return SortedMap { tree: btree_new() }; }
     // A key that is written twice keeps the last value.

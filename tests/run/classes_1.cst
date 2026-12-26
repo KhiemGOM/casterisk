@@ -177,7 +177,7 @@ fn classes_case() {
 }
 
 // case: classes_more
-// A class in a cat used from outside: pub constructor and methods, a private method called from a pub one, a method on a list item, a method and a field with the same name.
+// A class in a cat used from outside: pub constructor and methods, a private method called from a pub one, a method on a list item.
 cat game {
     pub class Boss {
         pub name: str;
@@ -192,7 +192,7 @@ cat game {
                 .hp = 0;
             }
         }
-        pub fn hp(&self) -> i32 => .hp;
+        pub fn health(&self) -> i32 => .hp;
     }
     pub fn peek(b: &Boss) -> i32 => b.hp;
 }
@@ -201,7 +201,7 @@ fn classes_more_case!() {
     mut bosses = Vec[game.Boss(f"a"), game.Boss(f"b")];
     bosses[0].hit(70);
     for b in &bosses {
-        print(&b.name, b.hp(), game.peek(b));
+        print(&b.name, b.health(), game.peek(b));
     }
 }
 

@@ -177,11 +177,66 @@ fn var_before_a_list() {
     match Vec[1, 2] { mut Vec[a, b] => { a += b; print(a); }, _ => print("no") }
 }
 
-fn main() {
+// case: list_pattern_counts
+// `Vec[0; 3]` is short for `Vec[0, 0, 0]`, and `Vec[_; 3]` takes any three items (section 7).
+const THREE = 3;
+fn row(v: &Vec<i32>) -> &str {
+    match v {
+        Vec[] => "none",
+        Vec[0; THREE] => "three zeros",
+        Vec[_; 2] => "two",
+        else => "other",
+    }
+}
+fn list_pattern_counts_case() {
+    for v in [Vec[], Vec[0, 0, 0], Vec[0, 0], Vec[0, 0, 1]] { print(row(&v)); }
+    match [4, 4] { [4; 2] => print("fours"), else => print("no") }
+    match &Vec["a", "b"] { Vec[_; 1] => print("one"), Vec[_; 2] => print("two"), else => print("no") }
+}
+
+// case: array_patterns_need_no_else
+// An array has as many items as its type says, so patterns can cover it without an `else`.
+fn first_of(a: &[i32; 3]) -> i32 => match a { var [p, rest...] => p + rest.len() as i32 };
+fn array_patterns_need_no_else_case() {
+    print(first_of(&[7, 8, 9]));
+    match [true, false] { [true, _] => print("a"), [false, true] => print("b"), [false, false] => print("c") }
+}
+
+// case: old_and_new_names_in_one_assignment
+// `(best, var index) = ..`: `best` is updated and `index` is new (section 7). `_` throws a part away.
+fn find_best(n: i64) -> (i64, str) => (n, f"at {n}");
+fn old_and_new_names_in_one_assignment_case!() {
+    mut best = 1;
+    (best, var index) = find_best(8);
+    print(best, &index);
+    (_, mut word) = find_best(9);
+    word.push('!');
+    print(best, &word);
+    mut v = [1, 2, 3];
+    (v[0], _, var last) = (v[2], 5, v[0]);
+    print(v, last);
+    for i in 0..2 { (best, var twice) = (i, i * 2); print(best, twice); }
+    print(&index);
+}
+
+// case: match_on_an_order
+fn order_word(a: i32, b: i32) -> str => match a.cmp(b) { Less => "less", Equal => "same", Ordering.Greater => "more" };
+fn match_on_an_order_case() {
+    print(order_word(1, 2), order_word(2, 2), order_word(3, 2));
+    match ("a".cmp("b"), 1.cmp(1)) { (Less, Equal) => print("both"), else => print("no") }
+    var first: Ordering = Ordering.Less;
+    print(first == Less, first);
+}
+
+fn main!() {
     var_before_a_list();
     patterns_in_a_row.run();
     for_skips.run();
     functions_in_a_literal.run();
     case_ft_leaf_refutable();
     patterns_in_arm_conditions.run();
+    list_pattern_counts_case();
+    array_patterns_need_no_else_case();
+    old_and_new_names_in_one_assignment_case!();
+    match_on_an_order_case();
 }

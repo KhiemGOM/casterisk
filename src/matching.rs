@@ -9,11 +9,15 @@ use crate::types::{Head, Types};
 #[derive(Debug, Clone, PartialEq)]
 enum Ctor {
     Bool(bool),
+    /// `Less`, `Equal` or `Greater`.
+    Order(&'static str),
     Some,
     None,
     Ok,
     Err,
     Tuple(usize),
+    /// An array: its length is known, so it is like a tuple.
+    Array(usize),
     /// A whole number or a letter (as its number), from and to, both included.
     Range(i128, i128),
     /// A fixed text. There are too many texts to ever name them all.
@@ -30,7 +34,7 @@ impl Ctor {
     fn arity(&self) -> usize {
         match self {
             Ctor::Some | Ctor::Ok | Ctor::Err => 1,
-            Ctor::Tuple(n) | Ctor::Slice(n) => *n,
+            Ctor::Tuple(n) | Ctor::Array(n) | Ctor::Slice(n) => *n,
             Ctor::Rest(a, b) => a + b,
             Ctor::Case(_, case, arities) => arities[*case],
             _ => 0,
@@ -54,11 +58,14 @@ enum Sp {
     Or(Vec<Sp>),
 }
 
+const ORDERS: [&str; 3] = ["Less", "Equal", "Greater"];
+
 fn literal(expr: &Expr) -> Ctor {
     match &expr.kind {
         ExprKind::Int(v) => Ctor::Range(*v, *v),
         ExprKind::Char(c) | ExprKind::AsciiChar(c) => Ctor::Range(*c as i128, *c as i128),
         ExprKind::Bool(b) => Ctor::Bool(*b),
+        ExprKind::Order(name) => Ctor::Order(ORDERS.into_iter().find(|order| order == name).expect("one of the three")),
         ExprKind::Str(text) | ExprKind::AsciiStr(text) => Ctor::Text(text.clone()),
         _ => Ctor::Range(0, -1),
     }
@@ -95,13 +102,24 @@ fn convert(pat: &Pattern, types: &Types) -> Sp {
         PatKind::FStr { .. } => Sp::Any,
         PatKind::List { items, .. } => {
             let rest = items.iter().position(|item| matches!(item.kind, PatKind::Rest(_)));
-            let subs: Vec<Sp> = items.iter().filter(|item| !matches!(item.kind, PatKind::Rest(_))).map(|item| convert(item, types)).collect();
+            let mut subs: Vec<Sp> = items.iter().filter(|item| !matches!(item.kind, PatKind::Rest(_))).map(|item| convert(item, types)).collect();
+            let mut ty = pat.ty;
+            while let Some((Head::Ref | Head::RefMut, parts)) = types.parts(ty) {
+                ty = parts[0];
+            }
+            if let Some((Head::Array(length), _)) = types.parts(ty).filter(|(head, _)| matches!(head, Head::Array(length) if *length <= 1000 && subs.len() <= *length)) {
+                let at = rest.unwrap_or(0);
+                let missing = length - subs.len();
+                subs.splice(at..at, anys(missing));
+                return Sp::Ctor(Ctor::Array(length), subs);
+            }
             match rest {
                 Some(at) => Sp::Ctor(Ctor::Rest(at, items.len() - at - 1), subs),
                 None => Sp::Ctor(Ctor::Slice(items.len()), subs),
             }
         }
-        PatKind::Rest(_) => Sp::Any,
+        // The checker made a `List` of it.
+        PatKind::Rest(_) | PatKind::Repeat { .. } => Sp::Any,
         PatKind::Case { items, union, case, .. } => {
             let arities = types.unions[*union].cases.iter().map(|case| case.fields.len()).collect();
             Sp::Ctor(Ctor::Case(*union, *case, arities), items.iter().map(|item| convert(item, types)).collect())
@@ -193,11 +211,13 @@ fn gaps(rows: &[Vec<Sp>], width: usize, types: &Types) -> Vec<Vec<String>> {
             let inside = row.join(", ");
             let text = match ctor {
                 Ctor::Bool(value) => value.to_string(),
+                Ctor::Order(name) => name.to_string(),
                 Ctor::Some => format!("Some({inside})"),
                 Ctor::None => "None".to_string(),
                 Ctor::Ok => format!("Ok({inside})"),
                 Ctor::Err => format!("Err({inside})"),
                 Ctor::Tuple(_) => format!("({inside})"),
+                Ctor::Array(_) => format!("[{inside}]"),
                 // The longest one stands for all the longer ones.
                 Ctor::Slice(length) if Some(*length) == longest => format!("[{inside}, _...]"),
                 Ctor::Slice(_) => format!("[{inside}]"),
@@ -321,6 +341,9 @@ fn complete_signature(heads: &[&Ctor]) -> Option<Vec<Ctor>> {
     if has(&Ctor::Bool(true)) || has(&Ctor::Bool(false)) {
         return Some(vec![Ctor::Bool(true), Ctor::Bool(false)]);
     }
+    if heads.iter().any(|head| matches!(head, Ctor::Order(_))) {
+        return Some(ORDERS.map(Ctor::Order).to_vec());
+    }
     if has(&Ctor::Some) || has(&Ctor::None) {
         return Some(vec![Ctor::Some, Ctor::None]);
     }
@@ -346,6 +369,7 @@ fn complete_signature(heads: &[&Ctor]) -> Option<Vec<Ctor>> {
     }
     heads.iter().find_map(|head| match head {
         Ctor::Tuple(n) => Some(vec![Ctor::Tuple(*n)]),
+        Ctor::Array(n) => Some(vec![Ctor::Array(*n)]),
         _ => None,
     })
 }

@@ -260,6 +260,54 @@ fn grid_without_cells_case() {
     print(one.neighbors(0, 0), one.neighbors(1, 0), one.neighbors(1, 1), one.neighbors.diagonal(1, 1));
 }
 
+// case: decimals_as_sorted_keys
+// A sorted collection needs an order and no hash. `NaN` is one key and the biggest, and `0.0` and `-0.0` are one key (section 9).
+class City {
+    pub name: str;
+    pub people: i32;
+    fn ==(&self, o: &City) -> bool => .people == o.people && .name == o.name;
+    fn <(&self, o: &City) -> bool => (.people, &.name) < (o.people, &o.name);
+}
+fn distinct<T impl Comparable>(items: Vec<T>) -> usize {
+    mut seen: SortedSet<T> = SortedSet();
+    for x in items { seen.insert(x); }
+    return seen.len();
+}
+fn decimals_as_sorted_keys() {
+    var nan = 0.0 / 0.0;
+    mut m: SortedMap<f64, str> = [2.5: "b", nan: "last", 0.5: "a", 0.0: "zero"];
+    m.insert(-0.0, "same");
+    m.insert(-nan, "again");
+    print(&m, m.len(), m.get(&2.5), m.get(&nan), m.first(), m.last());
+    m.remove(&nan);
+    print(&m, m.range(0.1..2.5).count());
+    mut s: SortedSet<f64> = SortedSet[3.0, nan, 1.0, nan, 2.0, 1.0];
+    print(&s, s.len(), s.has?(&nan), s.first.from(&2.5));
+    print(s.pop());
+    mut bag: SortedBag<f32> = SortedBag[1.5, 0.5, 1.5];
+    print(&bag, bag.count(&1.5));
+    // Tuples and lists of decimals, with a `NaN` in the first place.
+    var pairs: SortedSet<(f64, i32)> = SortedSet[(nan, 2), (1.0, 9), (nan, 1), (nan, 2)];
+    var lists: SortedSet<Vec<f64>> = SortedSet[Vec[nan, 1.0], Vec[nan], Vec[1.0, nan], Vec[nan, 1.0]];
+    print(&pairs, &lists, distinct(Vec[nan, 1.0, nan, 0.0, -0.0]));
+    // A class with its own order.
+    mut cities: SortedMap<City, i32> = SortedMap();
+    cities.insert(City { name: "Hue", people: 650 }, 1);
+    cities.insert(City { name: "Dalat", people: 400 }, 2);
+    cities.insert(City { name: "Hue", people: 650 }, 3);
+    for (city, n) in &cities { print(&city.name, n); }
+    // An order by a key, and a heap.
+    mut by: SortedSet<f64> = SortedSet.by_key(fn(x) => *x);
+    mut down: SortedSet<f64> = SortedSet.by_key(fn(x) => Reverse(*x));
+    for x in [2.0, nan, 1.0, 3.0] { by.insert(x); down.insert(x); }
+    print(&by, &down, Heap[2.0, nan, 1.0, 3.0, 0.5].sorted());
+    mut heap: Heap<f64> = Heap.by_key(fn(x) => *x);
+    for x in [2.0, nan, 1.0, 3.0, 0.5] { heap.push(x); }
+    print(heap.sorted());
+    // Whole numbers and texts, as before.
+    print(SortedSet[3, 1, 2], SortedMap["b": 1, "a": 2], SortedSet[Some(2), None, Some(1)]);
+}
+
 fn main!() {
     has_takes_a_borrow();
     borrowed_pairs_are_copied();
@@ -278,4 +326,5 @@ fn main!() {
     both_of_a_field!();
     literals_in_branches();
     grid_without_cells_case();
+    decimals_as_sorted_keys();
 }

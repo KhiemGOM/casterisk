@@ -36,6 +36,12 @@ pub const native fn todo!(why: &str = "") -> $never;
 // Stops the program with this message.
 pub const native fn panic!(why: &str) -> $never;
 
+// Do two borrows point to the same object? Two equal values in two places are two objects.
+pub const fn same_object?<T>(a: &T, b: &T) -> bool => $same_object(a, b);
+pub over const fn same_object?(a: &str, b: &str) -> bool => $same_text(a, b);
+const native fn $same_object<T>(a: &T, b: &T) -> bool;
+const native fn $same_text(a: &str, b: &str) -> bool;
+
 // How many bytes a value of this type takes.
 pub const native fn size_of<T>() -> usize;
 

@@ -315,7 +315,81 @@ impl Checker {
         iter.line = line;
     }
 
-    /// `a.add(b)`, `a.neg()`, `a.equals(b)` and `a.cmp(b)` on a class that wrote the operator (section 5, "Every operator has a
+    /// `a.cmp(b)` (section 5): every type with `Comparable` has it, a type argument too. It is a call of `$order` in std text. A type
+    /// with a `cmp` of its own keeps that one, and std has lines for numbers and for what can be looped over.
+    fn order_call(&mut self, expr: &mut Expr) -> Result<()> {
+        let line = expr.line;
+        let ExprKind::Method { target, marked, args, .. } = &mut expr.kind else { return Ok(()) };
+        if let Some(class) = self.method_class(target) {
+            if self.op_method(&class, "cmp").is_some() {
+                return Ok(());
+            }
+        }
+        let left = self.on_a_copy(target, |this, ty| Ok(this.ordered(this.peel(ty).0, line)?.then(|| this.borrows(ty))));
+        let Some(left) = left.transpose()?.flatten() else { return Ok(()) };
+        if *marked {
+            return Err(Error::new(line, "wrong-mark", "`cmp` cannot panic, so call it as `cmp(...)`".to_string()));
+        }
+        if args.len() != 1 {
+            return Err(Error::new(line, "wrong-argument-count", format!("`cmp` takes 1, but got {}", args.len())));
+        }
+        if let Some(name) = args[0].name.take().filter(|name| name != "b") {
+            return Err(Error::new(line, "unknown-name", format!("`cmp` has no argument called `{name}`; it has b")));
+        }
+        let right = self.on_a_copy(&args[0].value, |this, ty| this.borrows(ty)).unwrap_or_default();
+        let ExprKind::Method { target, mut args, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
+        let mut value = args.pop().expect("one argument");
+        value.value = one_borrow(value.value, &right);
+        let first = crate::ast::Arg { value: one_borrow(*target, &left), ..value.clone() };
+        expr.kind = ExprKind::Call { name: "$order".to_string(), marked: false, args: vec![first, value], opens: false, fills: Vec::new() };
+        Ok(())
+    }
+
+    /// Does `cmp` of this type come from its order, and not from a line of std or a trait of its own?
+    fn ordered(&mut self, ty: Ty, line: usize) -> Result<bool> {
+        let own_line = self.lazy_items(ty).is_some() || match self.types.parts(ty) {
+            Some((Head::Vec | Head::Array(_) | Head::Slice | Head::Iter | Head::DynIter, _)) => true,
+            Some((Head::Param(id), _)) => {
+                let info = self.types.params[id].clone();
+                !info.ord || info.int || info.float || self.bound_has(&info, "cmp", line)?
+            }
+            Some(_) => false,
+            None => matches!(self.kind(ty), K::Int | K::Float | K::Str | K::RefStr | K::Ascii | K::RefAscii | K::Any),
+        };
+        let lack = if own_line { None } else { self.lacks(ty, Ask::Ord) };
+        if let Some(lack) = lack {
+            let shown = self.types.describe(ty);
+            let why = self.lack_name(&lack).filter(|name| format!("`{name}`") != shown).map_or(String::new(), |name| format!(", because `{name}` has none"));
+            return Err(Error::new(line, "no-method", format!("{shown} has no method `cmp`: it has no order (a `<`){why}")));
+        }
+        Ok(!own_line)
+    }
+
+    /// What `read` says about the type of a value that is not checked yet. What is no plain place is looked at on a copy, and
+    /// its type is gone after that.
+    fn on_a_copy<R>(&mut self, value: &Expr, read: impl FnOnce(&mut Self, Ty) -> R) -> Option<R> {
+        if let Some(ty) = self.peek_type(value) {
+            return Some(read(self, ty));
+        }
+        let snapshot = self.snapshot();
+        self.place_ok = true;
+        let ty = self.expr(&mut value.clone(), None).ok();
+        let found = ty.map(|ty| read(self, ty));
+        self.restore(snapshot);
+        found
+    }
+
+    /// The borrows around a value, from the outside in.
+    fn borrows(&self, ty: Ty) -> Vec<Head> {
+        let (mut all, mut at) = (Vec::new(), ty);
+        while let Some((head @ (Head::Ref | Head::RefMut), parts)) = self.types.parts(at) {
+            all.push(head);
+            at = parts[0];
+        }
+        all
+    }
+
+    /// `a.add(b)`, `a.neg()` and `a.equals(b)` on a class that wrote the operator (section 5, "Every operator has a
     /// function"): a call of the operator. A function the class wrote itself is used as it is. (the name is `cmp`.)
     fn named_op_calls(&mut self, expr: &mut Expr) -> Result<()> {
         let line = expr.line;
@@ -325,7 +399,10 @@ impl Checker {
         }
         let name = path[0].clone();
         // The function of `op_add` is `add`.
-        let known = name == "equals" || name == "cmp" || ARITHMETIC.contains(&format!("op_{name}").as_str());
+        if name == "cmp" {
+            return self.order_call(expr);
+        }
+        let known = name == "equals" || ARITHMETIC.contains(&format!("op_{name}").as_str());
         if !known || args.len() != usize::from(name != "neg") {
             return Ok(());
         }
@@ -335,36 +412,16 @@ impl Checker {
             return Ok(());
         }
         let op = match name.as_str() {
-            "cmp" => "op_lt".to_string(),
             "equals" => "op_eq".to_string(),
             other => format!("op_{other}"),
         };
         let ops = self.types.tree.ops[id].clone();
-        let known = if name == "cmp" { ops.ord_written.is_some() || ops.ord_default } else if name == "equals" && ops.eq_default { true } else { self.op_method(&class, &op).is_some() };
+        let known = if name == "equals" && ops.eq_default { true } else { self.op_method(&class, &op).is_some() };
         if !known {
             return Ok(());
         }
         let ExprKind::Method { target, mut args, .. } = std::mem::replace(&mut expr.kind, ExprKind::Unit) else { unreachable!() };
         let value = args.pop().map(|arg| arg.value);
-        if name == "cmp" {
-            // `{ var l = &a; var r = &b; if l < r { Less } else if r < l { Greater } else { Equal } }`: each side is worked out once.
-            let right = value.expect("one argument");
-            let right = if self.is_borrow_value(&right) { right } else { Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(right)), line) };
-            let first = if self.is_borrow_value(&target) { *target } else { Expr::new(ExprKind::Unary(UnOp::Borrow, target), line) };
-            let keep = |name: &str, init: Expr| Stmt::Let { mutable: false, constant: false, name: name.to_string(), ty: None, init, line, var_ty: Ty::Prim(Prim::Void) };
-            let stmts = vec![keep("$left", first), keep("$right", right)];
-            let name_of = |word: &str| Expr::new(ExprKind::Name(word.to_string()), line);
-            let side = |word: &str| Box::new(Expr::new(ExprKind::Unary(UnOp::Deref, Box::new(name_of(word))), line));
-            let (left, right) = (side("$left"), side("$right"));
-            let block = |value: Expr| Block { stmts: Vec::new(), tail: Some(Box::new(value)), line };
-            let less = Expr::new(ExprKind::Binary(BinOp::Lt, left.clone(), right.clone()), line);
-            let greater = Expr::new(ExprKind::Binary(BinOp::Lt, right, left), line);
-            let tail = Expr::new(ExprKind::Block(block(name_of("Equal"))), line);
-            let second = Expr::new(ExprKind::If { cond: Box::new(greater), then: block(name_of("Greater")), otherwise: Some(Box::new(tail)) }, line);
-            let choice = Expr::new(ExprKind::If { cond: Box::new(less), then: block(name_of("Less")), otherwise: Some(Box::new(second)) }, line);
-            expr.kind = ExprKind::Block(Block { stmts, tail: Some(Box::new(choice)), line });
-            return Ok(());
-        }
         let Some((full, _)) = self.op_method(&class, &op) else {
             // `fn == => default;`: the operator itself.
             let right = value.expect("one argument");
@@ -503,6 +560,17 @@ impl Checker {
         }
         let Some((full, _)) = self.op_method(&class, &name) else {
             let what = if op == "op_as_" { "as" } else { "cast" };
+            // `enemy as Boss` on an `any Enemy`: going down can fail.
+            let behind = if let ExprKind::Unary(UnOp::Borrow | UnOp::BorrowMut, inner) = &value.kind { &**inner } else { &*value };
+            let above = self.peek_type(behind).and_then(|ty| {
+                let inner = self.peel(ty).0;
+                let inner = match self.types.parts(inner) { Some((Head::Box, parts)) => self.peel(parts[0]).0, _ => inner };
+                match self.types.parts(inner) { Some((Head::AnyClass(above), _)) if self.is_ancestor(above, id) => Some(above), _ => None }
+            });
+            if above.is_some() && op == "op_as_" {
+                let message = format!("the object may be of another class, and `as` never fails; go down with `cast<&{short}>(...)`, which gives an `Option`");
+                return Err(Error::new(line, "no-method", message));
+            }
             let message = format!("`{short}` has no `fn {what}<{short}>`; a conversion is only what is written (section 5, \"Conversions\")");
             return Err(Error::new(line, "no-method", message));
         };
@@ -999,6 +1067,13 @@ impl Checker {
             let message = format!("`@` on the other value lets it stand first, and `{symbol}` would then give a wrong answer; only `+` and `*` can have it (section 5, \"Operators\")");
             return Err(Error::new(sig.line, "wrong-place", message));
         }
+        // `x as Parent` is built in, and so is the way down with `cast` (section 5, "Conversions").
+        if let (true, Some((Head::Struct(to), _))) = (short.starts_with("op_as_") || short.starts_with("op_cast_"), self.types.parts(sig.ret)) {
+            if to != id && (self.is_ancestor(to, id) || self.is_ancestor(id, to)) {
+                let message = format!("a conversion between a class and its parent or child is built in, so it is not written");
+                return Err(Error::new(sig.line, "wrong-kind", message));
+            }
+        }
         match short {
             "op_eq" | "op_lt" | "op_gt" | "op_le" | "op_ge" => {
                 if sig.params.len() != 2 || !other_is_class || self.types.describe(sig.ret) != self.types.describe(BOOL) {
@@ -1017,6 +1092,9 @@ impl Checker {
             "op_neg" => {
                 if sig.params.len() != 1 {
                     return wrong(format!("`-` with one side takes nothing else"));
+                }
+                if self.types.describe(sig.ret) != class_name {
+                    return wrong(format!("`-x` gives the same type, so here {class_name} (section 5, \"Operators\")"));
                 }
             }
             "op_as_str" => {
@@ -1264,6 +1342,44 @@ impl Checker {
             _ => {}
         }
         Ok(())
+    }
+
+    /// `v[next()] += x`: the place in front of `+=` and the like is worked out once, also where `x += y` is written as `x = x + y`
+    /// (a `+` of a class or of a `T`, a property, a checked `/`). So a position that runs something gets a name first, and the rest is
+    /// checked again with that name.
+    pub(super) fn place_once(&mut self, expr: &mut Expr) {
+        let line = expr.line;
+        let ExprKind::Assign { op: Some(op), target, value } = &mut expr.kind else { return };
+        let named = |name: &str, init: Expr, mutable: bool| Stmt::Let { mutable, constant: false, name: name.to_string(), ty: None, init, line, var_ty: Ty::Prim(Prim::Void) };
+        let mut first = Vec::new();
+        name_positions(target, &mut first);
+        // `h.it().p += 1`: what stands in front of the place is a call. A number that is changed where it stands needs no name.
+        if first.is_empty() && place_root(target).is_some() {
+            let twice = matches!(op, BinOp::Div | BinOp::Rem) || self.property_target(target).is_some() || self.is_type_argument(target) || self.adds_by_copy(target, *op);
+            if !twice {
+                return;
+            }
+            // The value comes first here, because it may look at what the call borrows.
+            let moves = !matches!(value.kind, ExprKind::Call { .. } | ExprKind::Method { .. } | ExprKind::ClassLit { .. } | ExprKind::Binary(..));
+            if !written_number(value) && !(moves && !self.peek_type(value).is_some_and(|ty| self.types.copyable(ty))) {
+                let name = Expr::new(ExprKind::Name("__value".to_string()), line);
+                first.push(named("__value", std::mem::replace(&mut **value, name), false));
+            }
+            let root = place_root(target).expect("looked at above");
+            let name = Expr::new(ExprKind::Name("__place".to_string()), line);
+            first.push(named("__place", std::mem::replace(root, name), true));
+        }
+        if first.is_empty() {
+            return;
+        }
+        let change = std::mem::replace(expr, Expr::new(ExprKind::Unit, line));
+        *expr = Expr::new(ExprKind::Block(Block { stmts: first, tail: Some(Box::new(change)), line }), line);
+    }
+
+    /// Is `x += y` written as `x = x + y` for this one, because its class has a `+` and no `+=`?
+    fn adds_by_copy(&mut self, target: &Expr, op: BinOp) -> bool {
+        let Some(class) = self.method_class(target) else { return false };
+        self.struct_ids.get(&class).is_some_and(|id| self.types.structs[*id].class) && self.op_method(&class, &format!("{}_assign", arith_name(op))).is_none()
     }
 
     /// `2.0 * velocity` with `fn *(&self, @scale: f64)`: the `@` lets the other value stand first (section 5, "Operators"). The left
@@ -1545,4 +1661,71 @@ pub(super) fn op_symbol(name: &str) -> &'static str {
 /// `fn as<Vec<i32>>` (step U5).
 fn mangle_type(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).map(|c| if c.is_alphanumeric() { c } else { '_' }).collect()
+}
+
+/// `&x`, `x` or a borrow of a borrow as one `&T`. `borrows` are those that the value has.
+fn one_borrow(value: Expr, borrows: &[Head]) -> Expr {
+    if borrows == [Head::Ref] {
+        return value;
+    }
+    let line = value.line;
+    let open = borrows.iter().fold(value, |value, _| Expr::new(ExprKind::Unary(UnOp::Deref, Box::new(value)), line));
+    Expr::new(ExprKind::Unary(UnOp::Borrow, Box::new(open)), line)
+}
+
+/// `5` or `-2.5`: it takes its type from the place where it stands.
+fn written_number(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Unary(UnOp::Neg, inner) => written_number(inner),
+        _ => matches!(expr.kind, ExprKind::Int(_) | ExprKind::Float(_)),
+    }
+}
+
+/// Does this only look at names and numbers? Then it may be written twice.
+fn still(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Name(_) | ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Char(_) | ExprKind::Str(_) | ExprKind::AsciiStr(_) | ExprKind::ConstParam { .. } => true,
+        ExprKind::Dot(inner, _) | ExprKind::Field(inner, _) | ExprKind::Unary(_, inner) | ExprKind::Cast(inner, _) | ExprKind::Suffixed(inner, _) => still(inner),
+        ExprKind::Binary(_, left, right) | ExprKind::Index(left, right) => still(left) && still(right),
+        _ => false,
+    }
+}
+
+/// The positions in a place that run something get the names `__at0`, `__at1` and so on, in the order in which they are written.
+fn name_positions(place: &mut Expr, first: &mut Vec<Stmt>) {
+    match &mut place.kind {
+        ExprKind::Dot(inner, _) | ExprKind::Field(inner, _) | ExprKind::Unary(UnOp::Deref, inner) => name_positions(inner, first),
+        ExprKind::Index(base, index) => {
+            name_positions(base, first);
+            name_position(index, first);
+        }
+        ExprKind::Index2(base, row, col) => {
+            name_positions(base, first);
+            name_position(row, first);
+            name_position(col, first);
+        }
+        _ => {}
+    }
+}
+
+fn name_position(index: &mut Expr, first: &mut Vec<Stmt>) {
+    if still(index) || matches!(index.kind, ExprKind::Range { .. } | ExprKind::OpenRange { .. }) {
+        return;
+    }
+    let line = index.line;
+    let name = format!("__at{}", first.len());
+    let init = std::mem::replace(index, Expr::new(ExprKind::Name(name.clone()), line));
+    first.push(Stmt::Let { mutable: false, constant: false, name, ty: None, init, line, var_ty: Ty::Prim(Prim::Void) });
+}
+
+/// The value at the start of a place, when it is a call and not a variable.
+fn place_root(place: &mut Expr) -> Option<&mut Expr> {
+    let further = matches!(place.kind, ExprKind::Dot(..) | ExprKind::Field(..) | ExprKind::Unary(UnOp::Deref, _) | ExprKind::Index(..) | ExprKind::Index2(..));
+    if !further {
+        return (!matches!(place.kind, ExprKind::Name(_))).then_some(place);
+    }
+    match &mut place.kind {
+        ExprKind::Dot(inner, _) | ExprKind::Field(inner, _) | ExprKind::Unary(UnOp::Deref, inner) | ExprKind::Index(inner, _) | ExprKind::Index2(inner, _, _) => place_root(inner),
+        _ => unreachable!("looked at above"),
+    }
 }

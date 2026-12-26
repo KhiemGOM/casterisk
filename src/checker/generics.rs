@@ -1323,12 +1323,6 @@ impl Checker {
                 return Err(Error::new(line, "missing-trait", message));
             }
         }
-        // A sorted collection asks for `Key impl Comparable`: a key without a decimal, ordered as Rust orders it, so a
-        // list or an `Option` of keys is fine there (the same as the old built-in `SortedSet`).
-        if info.ord && info.key && !self.can(ty, Ask::Key) {
-            let message = format!("{describe} cannot be a key, because it holds a decimal or something else without `==`; use `.by` or `.by_key` to give an order");
-            return Err(Error::new(line, "bad-key", message));
-        }
         for (ask, name) in bound_asks(&info) {
             if !(ask == Ask::Clone && self.fill_values.contains(&ty)) && !self.can(ty, ask) {
                 let mut error = missing(name).expect_err("it is an error");
@@ -2271,6 +2265,15 @@ impl Checker {
         };
         if method.self_kind.is_none() {
             return Err(Error::not_supported(line, "calling a method without `self` on a type argument is"));
+        }
+        // Behind `any` the real class is not known, so there is no `Self` to take or to give.
+        if matches!(self.types.parts(param_ty), Some((Head::AnyTrait(_), _))) {
+            let names_self = method.params.iter().chain([&method.ret]).any(|ty| self.types.describe(*ty).split(|letter: char| !letter.is_alphanumeric() && letter != '_').any(|word| word == "Self"));
+            let why = if names_self { "mentions `Self`" } else { "takes `self` itself" };
+            if names_self || matches!(method.self_kind, Some((false, _))) {
+                let message = format!("`{name}` {why}, and the real class behind `any` is not known; use a type argument, `T impl {}` (section 5, \"`any`\")", trait_name.rsplit('.').next().unwrap_or(&trait_name));
+                return Err(Error::new(line, "no-method", message));
+            }
         }
         match (method.panics, marked_bound, *marked) {
             (true, true, false) => {

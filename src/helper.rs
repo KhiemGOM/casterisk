@@ -489,9 +489,9 @@ fn cdump_main() {
 
 /// Puts our `main` in the place of the one that the writer made, on the same line, so every line keeps its number.
 fn add_main(code: &mut RustCode, wanted: &[Wanted], types: &Types) {
-    let start = code.text.find("\nfn main() {").map_or(0, |at| at + 1);
+    let start = code.text.find("\nfn cmain() {").map_or(0, |at| at + 1);
     let end = code.text[start..].find('\n').map_or(code.text.len(), |at| start + at);
-    code.text.replace_range(start..end, "fn main() { cdump_main(); }");
+    code.text.replace_range(start..end, "fn cmain() { cdump_main(); }");
     code.text.push_str(DUMP);
     for (_, info) in types.unions.iter().enumerate().filter(|(id, info)| info.params.is_empty() && !info.cases.is_empty() && union_holdable(types, *id, 0).is_ok()) {
         let mut arms = String::new();

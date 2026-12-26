@@ -59,8 +59,8 @@ true
 3.75 -1.25 3.125 -1.25
 false true Less Greater Equal
 Some(8) None Some(-4) Some(8) Some(1) Some(-5)
-3.5 true Greater Some(Less)
-Less Some(Greater)
+3.5 true Greater Less
+Less Greater
 49
 343
 343

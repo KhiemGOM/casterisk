@@ -63,6 +63,31 @@ impl Checker {
         self.types.joined_place(small, big).is_some()
     }
 
+    /// `A | B` handed up into a `Box<any Error>`: every case goes in a `Box` that goes up (the Rust has a `From`).
+    pub(super) fn joined_boxed(&mut self, joined: Ty, boxed: Ty, line: usize) -> bool {
+        let Some((Head::Union(id), _)) = self.types.parts(joined) else { return false };
+        if !self.types.unions[id].joined || self.types.hidden_lifetimes(&Head::Union(id)) > 0 {
+            return false;
+        }
+        let wanted = self.types.describe(boxed);
+        if self.types.joined_ups.iter().any(|(other, ty, _)| *other == id && self.types.describe(*ty) == wanted) {
+            return true;
+        }
+        let mut ups = Vec::new();
+        for class in self.types.unions[id].cases.iter().map(|case| case.fields[0].1).collect::<Vec<_>>() {
+            let value = Expr::typed(ExprKind::Name("\u{1}v".to_string()), line, class);
+            let call = ExprKind::Call { name: "Box".to_string(), marked: false, args: vec![Arg { name: None, value }], opens: false, fills: Vec::new() };
+            let ty = self.types.con(Head::Box, vec![class]);
+            let mut up = Expr::typed(call, line, ty);
+            if !self.any_up(&mut up, boxed) {
+                return false;
+            }
+            ups.push(up);
+        }
+        self.types.joined_ups.push((id, boxed, ups));
+        true
+    }
+
     /// `Err(Missing(..))` where the error type is a joined union: the value goes into its case. True when it did.
     pub(super) fn into_joined(&mut self, inner: &mut Expr, target: Ty) -> bool {
         let Some((union, case)) = self.joined_case(target, inner.ty) else { return false };

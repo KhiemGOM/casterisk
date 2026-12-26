@@ -227,8 +227,7 @@ fn index_operator_case!() {
 }
 
 // case: cmp
-// `a.cmp(b)` is the function of `<` and the others (Rust's name). A whole number always has an order, a decimal not
-// when one side is NaN, so it gives an Option.
+// `a.cmp(b)` is the function of `<` and the others (Rust's name). Every type with an order has it.
 fn cmp_case() {
     print(1.cmp(2), 2.cmp(2), 3.cmp(2));
     print(1.cmp(2) == Less, 3.cmp(2) == Greater);
@@ -341,6 +340,177 @@ fn bits_change_case!() {
     print(&sorted, &nums, &Vec["b", "a"].sorted());
 }
 
+// case: cmp_is_a_full_order
+// `cmp` has the order of `sort()`: `NaN` is the biggest and equal to itself, `0.0` is equal to `-0.0`. `<` and `==` do not change.
+class Mark {
+    pub name: str;
+    pub score: f64;
+    fn == => default;
+    fn < => default;
+}
+// Its own order: the biggest first.
+class Rank {
+    pub n: i32;
+    fn <(&self, o: &Rank) -> bool => .n > o.n;
+    fn ==(&self, o: &Rank) -> bool => .n == o.n;
+}
+class Named {
+    pub n: i32;
+    fn cmp(&self, o: &Named) -> str => "mine";
+    fn == => default;
+    fn < => default;
+}
+class Couple<A, B> {
+    pub a: A;
+    pub b: B;
+    fn == => default;
+    fn < => default;
+}
+class Held {
+    pub text: &str;
+    pub at: f64;
+    fn == => default;
+    fn < => default;
+}
+class Tagged<T> {
+    pub n: f64;
+    fn == => default;
+    fn < => default;
+}
+fn tag(n: f64) -> Tagged<str> => Tagged { n };
+union Blot { Dot, Round(f64), Flat(f64, f64) }
+fn order<T impl Comparable>(a: &T, b: &T) -> Ordering => a.cmp(&b);
+fn bigger<T impl Comparable>(a: T, b: T) -> T => if a.cmp(&b) == Greater { a } else { b };
+fn both<T impl Comparable impl Copy>(a: T, b: T, c: T) -> Ordering => (a, 1).cmp(&(b, 1)).then(b.cmp(&c));
+
+fn cmp_is_a_full_order_case() {
+    var nan = 0.0 / 0.0;
+    print(nan.cmp(nan), nan.cmp(-nan), nan.cmp(1.0), 1.0.cmp(nan), nan.cmp(1.0 / 0.0), 0.0.cmp(-0.0));
+    print(nan < 1.0, nan > 1.0, nan == nan, 0.0 == -0.0);
+    var small: f32 = 1.5;
+    print(small.cmp(2.5), small.cmp(small));
+    // Every type with an order.
+    print('a'.cmp('b'), true.cmp(false), "b".cmp("a"), Some(1).cmp(None), Less.cmp(Greater), (1, "b").cmp((1, "a")));
+    print(Vec[1, 2].cmp(&Vec[1, 3]), [2, 1].cmp([1, 9]), (2, 1).cmp(&(2, 1)));
+    // Part by part.
+    print((nan, 1).cmp((nan, 2)), (1.0, nan).cmp((nan, 1.0)), Some(nan).cmp(Some(1.0)), Vec[nan, 1.0].cmp(&Vec[nan, 0.5]));
+    print(Mark { name: "a", score: nan }.cmp(&Mark { name: "a", score: 1.0 }), Mark { name: "a", score: nan }.cmp(&Mark { name: "b", score: 1.0 }));
+    print(Blot.Dot.cmp(&Blot.Round(nan)), Blot.Round(nan).cmp(&Blot.Round(2.0)), Blot.Flat(nan, 1.0).cmp(&Blot.Flat(nan, 2.0)));
+    // A class with its own order, also inside something else, and one with a `cmp` of its own.
+    print(Rank { n: 1 }.cmp(&Rank { n: 2 }), (1, Rank { n: 1 }).cmp(&(1, Rank { n: 2 })), Named { n: 1 }.cmp(&Named { n: 2 }));
+    print(Couple { a: nan, b: Rank { n: 1 } }.cmp(&Couple { a: nan, b: Rank { n: 2 } }), Held { text: "a", at: nan }.cmp(&Held { text: "a", at: 0.0 }));
+    print(tag(nan).cmp(&tag(1.0)), Reverse(nan).cmp(&Reverse(1.0)), Reverse(1).cmp(&Reverse(2)));
+    // In generic code.
+    print(order(&1, &2), order(&nan, &1.0), order(&"b", &"a"), order(&(nan, 1), &(nan, 2)), order(&Rank { n: 1 }, &Rank { n: 2 }));
+    print(bigger(1.0, nan), bigger("a", "b"), both(nan, nan, 1.0));
+    // The sorts agree with it.
+    print(Vec[(nan, 2), (1.0, 5), (nan, 1)].sorted(), Vec[Vec[nan, 1.0], Vec[1.0, nan], Vec[1.0, 2.0]].sorted());
+    print(Vec[2.0, nan, 1.0].sorted.by_key(fn(x) => Reverse(x)), Vec[(nan, 2), (nan, 1)].min());
+    print(Vec[1.0, nan, nan].iter().sorted?(), Vec[nan, 1.0].iter().sorted?(), [(nan, 2), (nan, 1)].iter().sorted?(), [1, 2].iter().sorted?.by_key(fn(x) => Reverse(nan)));
+}
+
+// case: place_of_plus_equals_runs_once
+// The place in front of `+=` and the like is worked out once, whatever the type of the item is.
+cat place_of_plus_equals_runs_once {
+    class C impl Copy { n: i32; fn +(&self, o: &C) -> C => C(.n + o.n); fn *(&self, o: &C) -> C => C(.n * o.n); }
+    class Text { t: str; fn +(&self, o: &Text) -> Text => Text(f"{.t}{o.t}"); }
+    class Own { n: i32; fn +=(&mut self, o: i32) { .n += o; } }
+    class P {
+        cat n: i32 = 1 { fn get => default; fn set(v) => n = v; }
+        fn P(n: i32) => default;
+    }
+    class Holder { p: P; calls: i32; c: C; fn it(&mut self) -> &mut Holder { .calls += 1; self } }
+    // The value looks at the object that the call in the place borrows.
+    class Tree {
+        all: Vec<Holder>;
+        step: i32;
+        big: C;
+        fn at!(&mut self, i: usize) -> &mut Holder => &mut .all[i];
+        fn go!(&mut self) {
+            .at!(0).calls += .step;
+            .at!(0).calls /= .step;
+            .at!(0).c += .big;
+            .at!(0).c += C(.step);
+            .at!(0).p.n += .step;
+            .all[.all.len() - 1].c += .big;
+        }
+    }
+    fn next(n: &mut usize) -> usize { *n += 1; *n - 1 }
+    fn pick(n: usize) -> usize => n;
+    fn say(s: &str, n: i32) -> i32 { print(s); n }
+    fn list(s: &str) -> Vec<i32> { print(s); Vec[1, 2, 3, 4] }
+    fn add!<T impl Add impl Copy>(v: &mut Vec<T>, i: &mut Vec<usize>, x: T) { v[i.pop().unwrap!()] += x; }
+    pub fn run!() {
+        // The basics: no call in the place.
+        mut plain = Vec[C(1), C(10)];
+        plain[0] += C(5);
+        plain[1] *= C(2);
+        print(plain[0].n, plain[1].n);
+        // A call in the place, for a class, a `T`, and plain numbers.
+        mut n = 0usize;
+        mut v = Vec[C(1), C(10), C(100)];
+        v[next(&mut n)] += C(5);
+        print(v[0].n, v[1].n, v[2].n, n);
+        mut nums = Vec[8, 80, 800];
+        n = 0;
+        nums[next(&mut n)] /= 2;
+        nums[next(&mut n)] %= 7;
+        nums[next(&mut n)] += 1;
+        print(&nums, n);
+        mut at: Vec<usize> = Vec[0, 1];
+        mut few = Vec[1, 10];
+        add!(&mut few, &mut at, 5);
+        print(&few, at.len());
+        // The value may look at the same list, also at the place itself.
+        nums[pick(1)] /= nums[0];
+        v[pick(1)] += v[pick(1)];
+        nums[pick(2)] %= nums[pick(2)] - 1;
+        print(&nums, v[1].n);
+        // Two places inside each other, a grid, a list in a list, a part of an item.
+        mut lists = Vec[Vec[C(1), C(2)], Vec[C(3), C(4)]];
+        n = 0;
+        lists[next(&mut n)][next(&mut n)] += C(10);
+        print(lists[0][1].n, lists[1][0].n, n);
+        mut hs = Vec[Holder { p: P(1), calls: 0, c: C(1) }, Holder { p: P(2), calls: 0, c: C(2) }];
+        n = 0;
+        hs[next(&mut n)].c += C(7);
+        hs[next(&mut n)].p.n += 7;
+        print(hs[0].c.n, hs[0].p.n, hs[1].c.n, hs[1].p.n, n);
+        // What gives the place is a call itself.
+        hs[0].it().p.n += 1;
+        hs[0].it().c += C(1);
+        print(hs[0].p.n, hs[0].c.n, hs[0].calls);
+        mut a = P(1);
+        mut b = P(10);
+        { mut both = Vec[&mut a, &mut b]; both.pop().unwrap!().n += 100; print(both.len()); }
+        print(a.n, b.n);
+        mut tree = Tree { all: Vec[Holder { p: P(1), calls: 9, c: C(1) }], step: 3, big: C(100) };
+        tree.go!();
+        print(tree.all[0].calls, tree.all[0].c.n, tree.all[0].p.n);
+        // A key of a map that is a text, and an item that cannot be copied.
+        mut m = Map["ab": C(1)];
+        m["AB".to.lower()] += C(1);
+        print(m["ab"].n);
+        mut words = Vec[Text("a"), Text("b")];
+        n = 0;
+        words[next(&mut n)] += Text("c");
+        print(&words[0].t, &words[1].t);
+        // A `+=` of its own ran the place once before too.
+        mut own = Vec[Own(1), Own(2)];
+        n = 0;
+        own[next(&mut n)] += say("value", 5);
+        print(own[0].n, own[1].n);
+        // The proof that a position or a divisor is fine still holds.
+        mut last = [6, 7];
+        for i in 0..last.len() { last[i] /= 2; }
+        print(last);
+        // A kept range on what a call gives.
+        var r = 1..3;
+        print(&list("once")[r]);
+        print(&list("once")[1..]);
+    }
+}
+
 fn main!() {
     bits_case();
     precedence_case();
@@ -356,4 +526,6 @@ fn main!() {
     capital_comparison_case();
     operator_functions_case();
     bits_change_case!();
+    cmp_is_a_full_order_case();
+    place_of_plus_equals_runs_once.run!();
 }

@@ -354,6 +354,18 @@ cat l29_mapnest {
     }
 }
 
+// case: same_object
+// `same_object?(a, b)`: do two borrows point to the same object? Equal values in two places are two objects (section 2).
+class Coin { pub n: i32; pub fn Coin => default; }
+fn same_object_case!() {
+    var a = Coin(1);
+    var b = Coin(1);
+    var also = &a;
+    print(same_object?(&a, &a), same_object?(&a, &b), same_object?(also, &a));
+    var words = Vec["x", "x"];
+    print(same_object?(&words[0], &words[1]), same_object?(&words[1], &words[1]));
+}
+
 fn main!() {
     l7_walk.run();
     l7_amp.run();
@@ -385,4 +397,5 @@ fn main!() {
     l29_call2.run!();
     l29_mapvec.run();
     l29_mapnest.run();
+    same_object_case!();
 }

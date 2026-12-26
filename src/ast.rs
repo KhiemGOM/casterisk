@@ -532,7 +532,7 @@ impl Pattern {
     pub fn names(&self, names: &mut Vec<String>) {
         match &self.kind {
             PatKind::Bind { name, .. } | PatKind::Down { name, .. } => names.push(name.clone()),
-            PatKind::Some(inner) | PatKind::Ok(inner) | PatKind::Err(inner) => inner.names(names),
+            PatKind::Some(inner) | PatKind::Ok(inner) | PatKind::Err(inner) | PatKind::Repeat { item: inner, .. } => inner.names(names),
             PatKind::Tuple(items) | PatKind::Or(items) | PatKind::List { items, .. } | PatKind::Case { items, .. } => {
                 for item in items {
                     item.names(names);
@@ -569,6 +569,8 @@ pub enum PatKind {
     FStr { texts: Vec<String>, parts: Vec<FPatPart>, ascii: bool },
     /// `Vec[a, b]`, `[a, rest...]` or `&[a, rest..., z]`. At most one item is a `Rest`.
     List { kind: ListPat, items: Vec<Pattern> },
+    /// `Vec[0; N]`: this many times the same item. The checker makes it a `List` when it knows the count.
+    Repeat { kind: ListPat, item: Box<Pattern>, count: Box<Expr> },
     /// `rest...` inside a list pattern: everything that is left, as a slice. `None` for `_...`.
     Rest(Option<String>),
     /// `Hit(target, var damage)` or `Command.Enrage`: a case of a union (section 7). The checker fills in
@@ -664,6 +666,8 @@ pub enum UnOp {
 
 /// The start of the name that an argument has when it is a pattern: `fn((a, b)) => a` is `fn($arg1) { var (a, b) = $arg1; a }`.
 pub const PATTERN_ARG: &str = "$arg";
+/// The hidden names of the values that go to places that are there already: `(best, var index) = f();`.
+pub const SET_PART: &str = "$set";
 /// The hidden names of the parts of what a call spreads, `f(pair...)`.
 pub const SPREAD_PART: &str = "$part";
 

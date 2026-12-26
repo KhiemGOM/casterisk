@@ -61,4 +61,34 @@ fn case_number_for_a_const_argument() {
     var e = zeros<1, 2>();    //~ wrong-argument-count
 }
 
+// case: a list pattern of another length than the array can never match (section 17)
+fn case_array_pattern_length() {
+    var a = [1, 2, 3];
+    match a { var [x, y] => print(x), else => print(2) }    //~ bad-pattern
+    match a { [1, 2, 3, 4] => print(1), else => print(2) }    //~ bad-pattern
+    match a { [_; 2] => print(1), else => print(2) }    //~ bad-pattern
+    match a { var [p, q, r, s, rest...] => print(p), else => print(2) }    //~ bad-pattern
+    match a { var [p, rest...] => print(p) }
+    match a { var [p, q, r, rest...] => print(rest.len()) }
+    match a { [1, _, _] => print(1), [_, 2, _...] => print(2) }    //~ not-covered
+}
+fn case_name_in_function() {
+    Vec<i32> syn Nums;    //~ not-supported
+    var x = 1;
+    print(x + "a");    //~ type-mismatch
+}
+fn case_pattern_count(n: usize) {
+    match Vec[1, 2] { Vec[1; n] => print(1), else => print(2) }    //~ not-const
+    match Vec[1, 2] { Vec[var x; 2] => print(x), else => print(2) }    //~ name-taken
+}
+
+// case: the size of an array is a `usize`
+fn case_size_type<const n: i32>(a: [i32; n]) -> i32 => 1;    //~ type-mismatch
+class SizedBy<const n: u8> { a: [i32; n]; }    //~ type-mismatch
+fn case_size_right<const n: usize>(a: [i32; n]) -> usize => n;
+
+// case: a `match` on an `Ordering` names all three, and an import of its values is an error and no crash
+import Ordering.*;    //~ unknown-name
+fn case_order_match() { match 1.cmp(2) { Less => print(1), Equal => print(2) } }    //~ not-covered
+
 fn main() { }

@@ -10,7 +10,7 @@ class Heap<T> {
         return Heap { items: Vec[], before: before };
     }
     pub const fn Heap.by_key<K impl Comparable>(key: fn(&T) -> K) -> Heap<T> {
-        return Heap { items: Vec[], before: fn(a, b; key) => key(a) < key(b) };
+        return Heap { items: Vec[], before: fn(a, b; key) => $before(&key(a), &key(b)) };
     }
     const fn first_of(&self, a: usize, b: usize) -> bool {
         trust { return (self.before)(&self.items[a], &self.items[b]) && !(self.before)(&self.items[b], &self.items[a]); }
@@ -132,7 +132,7 @@ class Heap<T> {
 
 Heap<T impl Comparable> {
     pub const fn Heap() -> Heap<T> {
-        return Heap { items: Vec[], before: fn(a, b) => a < b };
+        return Heap { items: Vec[], before: fn(a, b) => $before(a, b) };
     }
     pub const fn [,](items: impl $Iter<T>) -> Heap<T> {
         mut out: Heap<T> = Heap();

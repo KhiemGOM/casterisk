@@ -237,7 +237,7 @@ impl Checker {
             let message = format!("`{full}` is for a list, and this is {}; end it with `collect()` first", self.types.describe(receiver_ty));
             return Err(Error::new(line, "no-method", message));
         }
-        let message = format!("{} has no method `{full}`", self.types.describe(receiver_ty));
+        let message = format!("{} has no method `{full}`{}", self.types.describe(receiver_ty), self.self_method_hint(receiver_ty, &full));
         // A line of std has the name, and it is for another type.
         if let Some(other) = self.only_for(receiver_ty, &full) {
             return Err(Error::new(line, "no-method", format!("{message}, it is for {other}")));
@@ -353,7 +353,7 @@ impl Checker {
                 // With more than two parts, what stands in the middle is a value of its own (`entry(key)`, section 9).
                 return Err(if long { Error::not_supported(line, &format!("{message}; alone, or with something else after it, it is")) } else { Error::new(line, "no-method", format!("{message}, it gives nothing by itself")) });
             }
-            return Err(Error::new(line, "no-method", format!("{} has no method `{name}`", self.types.describe(peeled))));
+            return Err(Error::new(line, "no-method", format!("{} has no method `{name}`{}", self.types.describe(peeled), self.self_method_hint(ty, &name))));
         }
         // A line of std has the name, and it is for another type.
         if let Some(other) = self.only_for(ty, name) {
@@ -364,7 +364,7 @@ impl Checker {
             let message = format!("the method `{name}` on {} is", self.types.describe(ty));
             return Err(Error::not_supported(line, &message));
         }
-        let message = format!("{} has no method `{name}`", self.types.describe(ty));
+        let message = format!("{} has no method `{name}`{}", self.types.describe(ty), self.self_method_hint(ty, &name));
         Err(Error::new(line, "no-method", message))
     }
 

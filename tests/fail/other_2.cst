@@ -162,7 +162,7 @@ class P {
     pub x: i32;
 }
 fn case_sb_bad_key() {
-    mut bag: SortedBag<P> = SortedBag();    //~ bad-key
+    mut bag: SortedBag<P> = SortedBag();    //~ missing-trait
 }
 
 // case: list_pattern_two_rests

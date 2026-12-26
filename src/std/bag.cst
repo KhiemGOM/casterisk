@@ -136,8 +136,7 @@ SortedBag<T impl As<str>> {
     }
 }
 
-// A bag is made for a key: a type with `==` and no decimal in it, as for a `SortedSet` (spec section 9).
-SortedBag<T impl Key impl Comparable> impl Default {
+SortedBag<T impl Comparable> impl Default {
     pub const fn default() -> Self { return SortedBag(); }
     pub const fn SortedBag() -> SortedBag<T> {
         return SortedBag { tree: btree_new(), total: 0 };

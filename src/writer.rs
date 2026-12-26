@@ -102,12 +102,20 @@ impl std::fmt::Display for CUtf8Error {
 impl CShow for CUtf8Error {
     fn show(&self, out: &mut String, _top: bool) { out.push_str(&format!("Utf8Error({})", self.0)); }
 }
+/// What a text can be read as. `1e999` is too big for a decimal, and Rust reads it as `inf`.
+trait CParse: std::str::FromStr {
+    fn c_fits(&self) -> bool { true }
+}
+impl CParse for f32 { fn c_fits(&self) -> bool { self.is_finite() } }
+impl CParse for f64 { fn c_fits(&self) -> bool { self.is_finite() } }
+macro_rules! cparse_plain { ($($t:ty),*) => {$( impl CParse for $t {} )*}; }
+cparse_plain!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize, bool, char, String);
 /// Text to number (section 5): Rust's reading of numbers.
-fn cparse<T: std::str::FromStr>(text: &str) -> Result<T, CNotANumber> {
+fn cparse<T: CParse>(text: &str) -> Result<T, CNotANumber> {
     // `inf` and `NaN` are not numbers that a person types (spec issue 32).
     // Only `inf`, `infinity` and `nan` have these letters, so there is no need to look further.
     if text.bytes().any(|b| matches!(b, b'i' | b'I' | b'n' | b'N')) { return Err(CNotANumber); }
-    text.parse::<T>().map_err(|_| CNotANumber)
+    text.parse::<T>().ok().filter(T::c_fits).ok_or(CNotANumber)
 }
 impl CShow for COutOfRange {
     fn show(&self, out: &mut String, _top: bool) { out.push_str("OutOfRange"); }
@@ -696,6 +704,12 @@ impl CSpan for CRangeTo<usize> {
 impl CSpan for CRangeFull {
     fn c_span(self, len: usize) -> std::ops::Range<usize> { 0..len }
 }
+/// `&arr[r]` for a range that is kept: the list is worked out once.
+#[track_caller]
+fn cpart<T>(items: &[T], r: impl CSpan) -> &[T] { &items[r.c_span(items.len())] }
+/// `&mut arr[r]` for a range that is kept: the length is read before the list is borrowed to change it.
+#[track_caller]
+fn cpart_mut<T>(items: &mut [T], r: impl CSpan) -> &mut [T] { let len = items.len(); &mut items[r.c_span(len)] }
 /// `&ascii`: text of one byte per letter. A letter is a `char`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct CARef<'a>(&'a [u8]);
@@ -781,20 +795,69 @@ impl std::fmt::Display for CAscii {
 impl CShow for CAscii {
     fn show(&self, out: &mut String, top: bool) { self.r().show(out, top); }
 }
-/// The order of `sort()`: what `<` says, and a value that is not equal to itself (`NaN`) goes last.
-fn c_order<T: PartialOrd>(a: &T, b: &T) -> std::cmp::Ordering {
-    #[allow(clippy::eq_op)]
-    match a.partial_cmp(b) { Some(order) => order, None => (a != a).cmp(&(b != b)) }
+/// `Comparable`: the order of `cmp` and `sort()`. It is what `<` says, and `NaN` is the biggest and equal to itself, also in a part of
+/// a tuple, a list or a class.
+trait COrd: PartialOrd { fn c_ord(&self, other: &Self) -> std::cmp::Ordering; }
+macro_rules! cord_whole { ($($t:ty),*) => {$( impl COrd for $t { #[inline] fn c_ord(&self, other: &Self) -> std::cmp::Ordering { self.cmp(other) } } )*}; }
+cord_whole!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize, bool, char, str, String, (), std::cmp::Ordering, CStrPos, CAscii, CARef<'_>);
+macro_rules! cord_float { ($($t:ty),*) => {$( impl COrd for $t {
+    #[inline]
+    fn c_ord(&self, other: &Self) -> std::cmp::Ordering { self.partial_cmp(other).unwrap_or_else(|| self.is_nan().cmp(&other.is_nan())) }
+} )*}; }
+cord_float!(f32, f64);
+macro_rules! cord_inner { ($($t:ty),*) => {$( impl<T: COrd + ?Sized> COrd for $t { #[inline] fn c_ord(&self, other: &Self) -> std::cmp::Ordering { T::c_ord(self, other) } } )*}; }
+cord_inner!(&T, &mut T, Box<T>);
+impl<T: COrd> COrd for [T] {
+    fn c_ord(&self, other: &Self) -> std::cmp::Ordering {
+        for (a, b) in self.iter().zip(other) {
+            let order = a.c_ord(b);
+            if order.is_ne() { return order; }
+        }
+        self.len().cmp(&other.len())
+    }
 }
-fn c_before<T: PartialOrd>(a: &T, b: &T) -> bool { c_order(a, b).is_lt() }
+impl<T: COrd> COrd for Vec<T> { fn c_ord(&self, other: &Self) -> std::cmp::Ordering { self[..].c_ord(&other[..]) } }
+impl<T: COrd, const N: usize> COrd for [T; N] { fn c_ord(&self, other: &Self) -> std::cmp::Ordering { self[..].c_ord(&other[..]) } }
+impl<T: COrd> COrd for Option<T> {
+    fn c_ord(&self, other: &Self) -> std::cmp::Ordering {
+        match (self, other) { (Some(a), Some(b)) => a.c_ord(b), _ => self.is_some().cmp(&other.is_some()) }
+    }
+}
+impl<T: COrd, E: COrd> COrd for Result<T, E> {
+    fn c_ord(&self, other: &Self) -> std::cmp::Ordering {
+        match (self, other) { (Ok(a), Ok(b)) => a.c_ord(b), (Err(a), Err(b)) => a.c_ord(b), _ => self.is_err().cmp(&other.is_err()) }
+    }
+}
+macro_rules! cord_tuple { ($($t:ident $n:tt),*) => {
+    impl<$($t: COrd),*> COrd for ($($t,)*) {
+        fn c_ord(&self, other: &Self) -> std::cmp::Ordering {
+            $( let order = self.$n.c_ord(&other.$n); if order.is_ne() { return order; } )*
+            std::cmp::Ordering::Equal
+        }
+    }
+}; }
+cord_tuple!(A 0);
+cord_tuple!(A 0, B 1);
+cord_tuple!(A 0, B 1, C 2);
+cord_tuple!(A 0, B 1, C 2, D 3);
+cord_tuple!(A 0, B 1, C 2, D 3, E 4);
+cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5);
+cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6);
+cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7);
+cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8);
+cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
+cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
+cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
+fn c_order<T: COrd + ?Sized>(a: &T, b: &T) -> std::cmp::Ordering { a.c_ord(b) }
+fn c_before<T: COrd>(a: &T, b: &T) -> bool { c_order(a, b).is_lt() }
 /// `sort()`: Rust's sort, with the order of `c_order`. With an item that is not equal to itself (a `NaN` inside), that
 /// order may make no sense for Rust's sort, so our own sort does it.
-fn c_sort<T: PartialOrd>(items: &mut [T]) {
+fn c_sort<T: COrd>(items: &mut [T]) {
     #[allow(clippy::eq_op)]
     if items.iter().any(|item| item != item) { items.csort_by(c_before) } else { items.sort_by(c_order) }
 }
 /// `sort.nth(k)`: item `k` in its place, with the smaller ones before it.
-fn c_nth<T: PartialOrd>(items: &mut [T], k: usize) {
+fn c_nth<T: COrd>(items: &mut [T], k: usize) {
     if k >= items.len() { return; }
     #[allow(clippy::eq_op)]
     if items.iter().any(|item| item != item) { items.csort_by(c_before) } else { items.select_nth_unstable_by(k, c_order); }
@@ -887,10 +950,10 @@ fn cside<T>(before: &mut impl FnMut(&T, &T) -> bool, a: &T, b: &T) -> std::cmp::
 fn cmin_by<T>(items: impl Iterator<Item = T>, mut before: impl FnMut(&T, &T) -> bool) -> Option<T> { items.min_by(|a, b| cside(&mut before, a, b)) }
 fn cmax_by<T>(items: impl Iterator<Item = T>, mut before: impl FnMut(&T, &T) -> bool) -> Option<T> { items.max_by(|a, b| cside(&mut before, a, b)) }
 /// The key of each item is worked out once, as in Rust.
-fn cmin_key<T, K: PartialOrd>(items: impl Iterator<Item = T>, mut key: impl FnMut(&T) -> K) -> Option<T> {
+fn cmin_key<T, K: COrd>(items: impl Iterator<Item = T>, mut key: impl FnMut(&T) -> K) -> Option<T> {
     items.map(|item| (key(&item), item)).min_by(|a, b| c_order(&a.0, &b.0)).map(|pair| pair.1)
 }
-fn cmax_key<T, K: PartialOrd>(items: impl Iterator<Item = T>, mut key: impl FnMut(&T) -> K) -> Option<T> {
+fn cmax_key<T, K: COrd>(items: impl Iterator<Item = T>, mut key: impl FnMut(&T) -> K) -> Option<T> {
     items.map(|item| (key(&item), item)).max_by(|a, b| c_order(&a.0, &b.0)).map(|pair| pair.1)
 }
 /// `group.by_key`: the key looks at the item, which then goes into its group.
@@ -900,7 +963,7 @@ fn cgroup<T, K: std::hash::Hash + Eq, V>(items: impl Iterator<Item = T>, mut key
     groups
 }
 fn csorted_by<T>(items: impl Iterator<Item = T>, mut before: impl FnMut(&T, &T) -> bool) -> bool { items.is_sorted_by(|a, b| !(before(b, a) && !before(a, b))) }
-fn corder_of<T: PartialOrd>(a: impl Iterator<Item = T>, b: impl Iterator<Item = T>) -> std::cmp::Ordering {
+fn corder_of<T: COrd>(a: impl Iterator<Item = T>, b: impl Iterator<Item = T>) -> std::cmp::Ordering {
     let (mut a, mut b) = (a, b);
     loop {
         match (a.next(), b.next()) {
@@ -977,29 +1040,45 @@ fn cflush() {
 /// Why nothing was read: the input ended (`None`), or this text does not fit. `src/std/read.cst` makes a `ReadError` of it.
 type CReadError = Option<String>;
 /// The input, read line by line. A value that does not fit is not taken. A `Reader` is one too (LB13b): over a
-/// text, which is all there from the start, or over a file (`src`).
-struct CIn { text: String, at: usize, done: bool, src: Option<Box<dyn std::io::BufRead>> }
-thread_local! { static C_IN: std::cell::RefCell<CIn> = const { std::cell::RefCell::new(CIn { text: String::new(), at: 0, done: false, src: None }) }; }
+/// text, which is all there from the start, or over a file (`src`). A line with a byte that is no text stands in `text` with `U+FFFD`
+/// for that byte, and in `bad` with its place, so that whoever reads it gets an error and not the end of the input.
+struct CIn { text: String, at: usize, done: bool, src: Option<Box<dyn std::io::BufRead>>, bad: Vec<(usize, usize)> }
+thread_local! { static C_IN: std::cell::RefCell<CIn> = const { std::cell::RefCell::new(CIn { text: String::new(), at: 0, done: false, src: None, bad: Vec::new() }) }; }
 /// What `print(..., to: &mut x)` writes to (LB13b).
 impl CIn {
-    fn text(text: &str) -> CIn { CIn { text: text.to_string(), at: 0, done: true, src: None } }
+    fn text(text: &str) -> CIn { CIn { text: text.to_string(), at: 0, done: true, src: None, bad: Vec::new() } }
     /// Reads one more line. The output is written out first, so a question shows before the wait.
     fn fill(&mut self) -> bool {
         use std::io::BufRead;
         if self.done { return false; }
-        let mut line = String::new();
+        let mut line = Vec::new();
         let read = match &mut self.src {
-            Some(src) => src.read_line(&mut line),
-            None => { cflush(); std::io::stdin().lock().read_line(&mut line) }
+            Some(src) => src.read_until(b'\n', &mut line),
+            None => { cflush(); std::io::stdin().lock().read_until(b'\n', &mut line) }
         };
-        match read {
-            Ok(0) | Err(_) => { self.done = true; false }
-            Ok(_) => { self.text.push_str(&line); true }
+        if read.is_err() || line.is_empty() { self.done = true; return false; }
+        let start = self.text.len();
+        match String::from_utf8(line) {
+            Ok(line) => self.text.push_str(&line),
+            Err(error) => {
+                self.text.push_str(&String::from_utf8_lossy(error.as_bytes()));
+                self.bad.push((start, self.text.len()));
+            }
         }
+        true
+    }
+    /// Is this piece of the text from a line with a bad byte, and is that byte in it?
+    fn broken(&self, start: usize, end: usize) -> bool {
+        self.bad.iter().any(|(from, to)| start < *to && end > *from) && self.text[start..end].contains('\u{FFFD}')
     }
     /// Drops what was read, but only when it is most of the text, so that reading a long line stays fast.
     fn compact(&mut self) {
-        if self.at > 4096 && self.at * 2 > self.text.len() { self.text.drain(..self.at); self.at = 0; }
+        if self.at > 4096 && self.at * 2 > self.text.len() {
+            self.text.drain(..self.at);
+            self.bad.retain(|(_, to)| *to > self.at);
+            for (from, to) in &mut self.bad { *from = from.saturating_sub(self.at); *to -= self.at; }
+            self.at = 0;
+        }
     }
     /// The next word, after spaces and new lines.
     fn word(&mut self) -> Option<(usize, usize)> {
@@ -1029,8 +1108,9 @@ impl CIn {
         let rest = &self.text[self.at..];
         let end = rest.find('\n').unwrap_or(rest.len());
         let line = rest[..end].trim_end_matches('\r').to_string();
+        let broken = self.broken(self.at, self.at + end);
         self.at += (end + 1).min(rest.len());
-        Ok(line)
+        if broken { Err(Some(line)) } else { Ok(line) }
     }
 }
 trait CRead: Sized {
@@ -1039,8 +1119,8 @@ trait CRead: Sized {
 fn cread_word<T>(input: &mut CIn, make: impl Fn(&str) -> Option<T>) -> Result<T, CReadError> {
     let Some((start, end)) = input.word() else { return Err(None) };
     match make(&input.text[start..end]) {
-        Some(value) => { input.at = end; input.after_value(); Ok(value) }
-        None => Err(Some(input.text[start..end].to_string())),
+        Some(value) if !input.broken(start, end) => { input.at = end; input.after_value(); Ok(value) }
+        _ => Err(Some(input.text[start..end].to_string())),
     }
 }
 macro_rules! cread_parse {
@@ -1053,7 +1133,7 @@ macro_rules! cread_parse {
 cread_parse!(bool);
 /// A number takes as much of the word as is a number, and leaves the rest, as in C++ (spec issue 49). When the
 /// word does not start with a number, or the number does not fit, nothing is taken.
-fn cread_number<T: std::str::FromStr>(input: &mut CIn, whole: bool) -> Result<T, CReadError> {
+fn cread_number<T: CParse>(input: &mut CIn, whole: bool) -> Result<T, CReadError> {
     let Some((start, end)) = input.word() else { return Err(None) };
     let word = &input.text[start..end];
     let b = word.as_bytes();
@@ -1074,7 +1154,7 @@ fn cread_number<T: std::str::FromStr>(input: &mut CIn, whole: bool) -> Result<T,
     }
     let wrong = || Some(word.to_string());
     if !any { return Err(wrong()); }
-    let value = word[..i].parse::<T>().map_err(|_| wrong())?;
+    let value = word[..i].parse::<T>().ok().filter(T::c_fits).ok_or_else(wrong)?;
     input.at = start + i;
     input.after_value();
     Ok(value)
@@ -1100,8 +1180,9 @@ impl CRead for CAscii {
 /// The next letter that is not a space; the rest of the word stays (spec issue 41).
 impl CRead for char {
     fn cread(input: &mut CIn) -> Result<Self, CReadError> {
-        let Some((start, _)) = input.word() else { return Err(None) };
+        let Some((start, end)) = input.word() else { return Err(None) };
         let letter = input.text[start..].chars().next().ok_or(None)?;
+        if input.broken(start, start + letter.len_utf8()) { return Err(Some(input.text[start..end].to_string())); }
         input.at = start + letter.len_utf8();
         input.after_value();
         Ok(letter)
@@ -1140,6 +1221,8 @@ fn cread_line() -> Result<String, CReadError> { C_IN.with(|input| cread_line_in(
 fn cread_lines_in(input: &mut CIn) -> impl Iterator<Item = String> + '_ { std::iter::from_fn(move || cread_line_in(input).ok()) }
 fn cread_all_in(input: &mut CIn) -> Result<String, CReadError> {
     while input.fill() {}
+    let broken = input.bad.iter().map(|(from, to)| (input.at.max(*from), *to)).find(|(from, to)| from < to && input.broken(*from, *to));
+    if let Some((from, to)) = broken { return Err(Some(input.text[from..to].trim_end_matches(['\r', '\n']).to_string())); }
     let rest = input.text[input.at..].to_string();
     input.at = input.text.len();
     Ok(rest)
@@ -1181,6 +1264,14 @@ fn cout_of_memory() -> ! {
     cflush();
     eprintln!("the program ran out of memory");
     std::process::abort()
+}
+/// The program runs in a thread with a stack of 1 GB, so that deep recursion works (spec section 14). Only what is used takes memory.
+fn main() {
+    match std::thread::Builder::new().stack_size(1 << 30).spawn(cmain) {
+        Ok(thread) => if thread.join().is_err() { std::process::exit(101) },
+        // A computer that gives no such stack runs it in the small one.
+        Err(_) => cmain(),
+    }
 }
 /// `Vec[value; count]`. A count that no memory can hold stops the program, where Rust would panic.
 fn cvec<T: Clone>(value: T, count: usize) -> Vec<T> {
@@ -1267,9 +1358,9 @@ pub fn write(program: &Program, types: &Types, tests: bool) -> RustCode {
         // An error that reaches the end is printed, and the program ends with 1 (section 5, "`^`").
         let gives_result = program.functions.iter().any(|function| function.name == "main" && matches!(types.parts(function.ret_ty), Some((Head::Result, _))));
         raw.push_str(if gives_result {
-            "fn main() { cstart(); let _flush = CFlush; if let Err(error) = f_main() { cflush(); eprintln!(\"error: {}\", cshow(&error)); std::process::exit(1); } }\n"
+            "fn cmain() { cstart(); let _flush = CFlush; if let Err(error) = f_main() { cflush(); eprintln!(\"error: {}\", cshow(&error)); std::process::exit(1); } }\n"
         } else {
-            "fn main() { cstart(); let _flush = CFlush; f_main(); }\n"
+            "fn cmain() { cstart(); let _flush = CFlush; f_main(); }\n"
         });
     }
     for id in 0..types.structs.len() {
@@ -1531,7 +1622,7 @@ const FILES_PRELUDE: &str = r##"
 impl CIn {
     fn file(f: cstar_rt::FileOut) -> CIn {
         let src = f.into_reader();
-        CIn { text: String::new(), at: 0, done: src.is_none(), src }
+        CIn { text: String::new(), at: 0, done: src.is_none(), src, bad: Vec::new() }
     }
 }
 "##;
@@ -1540,7 +1631,7 @@ impl CIn {
 const ARBITRARY_PRELUDE: &str = r#"thread_local! {
     static C_SEED: std::cell::Cell<u64> = std::cell::Cell::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1);
     static C_REC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static C_MADE: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    static C_DRAWN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 fn cnext(s: &mut u64) -> u64 { *s ^= *s << 13; *s ^= *s >> 7; *s ^= *s << 17; *s }
 const CGEN_CHARS: &[char] = &['a', 'b', 'c', 'x', 'z', 'A', '0', '9', ' ', '_', 'é', 'あ'];
@@ -1620,7 +1711,7 @@ fn carbitrary<T: CGen>() -> T {
         all[(cnext(&mut seed) % all.len() as u64) as usize].clone()
     } else { T::random(&mut seed) };
     C_SEED.with(|cell| cell.set(seed));
-    if C_REC.with(|cell| cell.get()) { C_MADE.with(|made| made.borrow_mut().push(value.shown())); }
+    if C_REC.with(|cell| cell.get()) { C_DRAWN.with(|made| made.borrow_mut().push(value.shown())); }
     value
 }
 "#;
@@ -1654,12 +1745,12 @@ fn ctest(name: &str, test: &dyn Fn() -> Result<(), String>, failed: &mut usize) 
     for byte in name.bytes() { seed = seed.wrapping_mul(31).wrapping_add(byte as u64) ^ 0x5555; }
     C_SEED.with(|cell| cell.set(if seed == 0 { 1 } else { seed }));
     C_REC.with(|cell| cell.set(true));
-    C_MADE.with(|made| made.borrow_mut().clear());
+    C_DRAWN.with(|made| made.borrow_mut().clear());
     match ctry(test) {
         None => cout(format_args!("ok   {name}\n")),
         Some(problem) => {
             *failed += 1;
-            let made = C_MADE.with(|made| made.borrow().join(", "));
+            let made = C_DRAWN.with(|made| made.borrow().join(", "));
             if made.is_empty() { cout(format_args!("FAIL {name}: {problem}\n")); } else { cout(format_args!("FAIL {name}(made {made}): {problem}\n")); }
         }
     }
@@ -1742,6 +1833,17 @@ impl Compares {
     }
 }
 
+/// The order of `cmp` for a type of the program (`COrd` in the output).
+fn order_impl(head: &str, whole: &str, body: &str) -> String {
+    format!("impl{head} COrd for {whole} {{ fn c_ord(&self, other: &Self) -> std::cmp::Ordering {{ {body} }} }}\n")
+}
+
+/// The first pair of parts that is not equal decides.
+fn order_steps(parts: &[(String, String)]) -> String {
+    let steps: String = parts.iter().map(|(a, b)| format!("let order = c_order({a}, {b}); if order.is_ne() {{ return order; }} ")).collect();
+    steps + "std::cmp::Ordering::Equal"
+}
+
 struct Writer<'a> {
     types: &'a Types,
     /// Counts the temporary names for `match` arms that compare with a variable.
@@ -1811,7 +1913,7 @@ impl Writer<'_> {
         let all = program.functions.iter().filter(|function| function.test);
         let (slow, tests): (Vec<&Function>, Vec<&Function>) = all.partition(|function| !crate::mode::slow() && self.types.slow.iter().any(|(first, last)| (*first..=*last).contains(&function.line)));
         let left_out = if slow.is_empty() { String::new() } else { format!(", {} left out (`--slow` runs them)", slow.len()) };
-        let mut text = String::from("fn main() {\n    ctest_start();\n    let mut failed = 0;\n");
+        let mut text = String::from("fn cmain() {\n    ctest_start();\n    let mut failed = 0;\n");
         for test in &tests {
             let call = format!("{}()", test_name(&test.name));
             let body = if self.types.resolved(test.ret_ty) == Ty::Prim(Prim::Void) {
@@ -1846,8 +1948,9 @@ impl Writer<'_> {
                 Ty::Prim(Prim::Void) | Ty::Never => String::new(),
                 _ => format!(" -> {}", self.types.rust_raw(method.ret)),
             };
-            // A function without `self`, or one that gives `Option<Self>`, needs a `Sized` type (it is not called through `dyn`).
-            let sized = if method.self_kind.is_none() || ret.contains("<Self") { " where Self: Sized" } else { "" };
+            // A function without `self`, or one that names `Self`, needs a `Sized` type (it is not called through `dyn`).
+            let names_self = |text: &str| text.split(|letter: char| !letter.is_alphanumeric() && letter != '_').any(|word| word == "Self");
+            let sized = if method.self_kind.is_none() || names_self(&ret) || method.params.iter().any(|ty| names_self(&self.types.rust_raw(*ty))) { " where Self: Sized" } else { "" };
             format!("fn {}({}){ret}{sized}", method.rust, parts.join(", "))
         };
         // The function that is called may be one of std, which shows the line of its caller.
@@ -2010,7 +2113,7 @@ impl Writer<'_> {
             bounds.push("Clone".to_string());
         }
         if info.ord {
-            bounds.push("PartialOrd".to_string());
+            bounds.push("COrd".to_string());
         }
         if info.eq {
             bounds.push("PartialEq".to_string());
@@ -2541,7 +2644,9 @@ impl Writer<'_> {
                         format!("{}self{}", if self_kind == "&mut self" { "&mut " } else { "&" }, ".0".repeat(levels))
                     };
                     let call_args = std::iter::once(me).chain(args).collect::<Vec<_>>().join(", ");
-                    methods.push(format!("{} {{ {}({call_args}) }}", sig(&name, &self_kind, &rest, &ret), fn_name(&target)));
+                    let call = format!("{}({call_args})", fn_name(&target));
+                    let call = tree.wraps.get(&target).map_or(call.clone(), |good| format!("{good}({call})"));
+                    methods.push(format!("{} {{ {call} }}", sig(&name, &self_kind, &rest, &ret)));
                 }
                 // Going down: this object is of its own class, and below each `open` class above it.
                 for below in (0..self.types.structs.len()).filter(|other| self.below(class, *other)) {
@@ -2670,7 +2775,7 @@ impl Writer<'_> {
                 changed[caller].value = Expr::new(ExprKind::Name(format!("\u{1}{}", self.expr(inner))), first.line);
                 let text = self.call(name, &changed);
                 let plain = fn_name(name);
-                return Some(renamed(text, &plain, &callee));
+                return Some(self.good_of_call(key, renamed(text, &plain, &callee)));
             }
         }
         let whole = |this: &Self| match &first.kind {
@@ -2691,7 +2796,17 @@ impl Writer<'_> {
         changed[caller].value = Expr::new(ExprKind::Name(format!("\u{1}{me}")), first.line);
         let text = self.call(name, &changed);
         let plain = fn_name(name);
-        Some(renamed(text, &plain, &callee))
+        let text = renamed(text, &plain, &callee);
+        Some(if callee.starts_with('K') { self.good_of_call(key, text) } else { text })
+    }
+
+    /// A call through the Rust trait of a method that promises more than the first one: the trait gives an `Option` or a `Result`, and
+    /// every class from here on gives the good case.
+    fn good_of_call(&self, key: &str, call: String) -> String {
+        match self.types.tree.wraps.get(key) {
+            Some(good) => format!("match {call} {{ {good}(value) => value, _ => unreachable!() }}"),
+            None => call,
+        }
     }
 
     /// `{`, one statement per line, `}`. It has no newline at the end.
@@ -3036,7 +3151,10 @@ impl Writer<'_> {
             ExprKind::Name(name) => var_name(name),
             ExprKind::Unary(UnOp::Borrow, inner) if matches!(&inner.kind, ExprKind::Index(_, index) if matches!(self.types.parts(index.ty), Some((Head::Range | Head::RangeFrom | Head::RangeTo | Head::RangeFull, _)))) => {
                 let ExprKind::Index(base, index) = &inner.kind else { unreachable!("checked above") };
-                format!("&({base})[CSpan::c_span({index}, ({base}).len())]", base = self.expr(base), index = self.expr(index))
+                if matches!(self.kind(inner.ty), K::RefAscii) {
+                    return format!("CARef(cpart(&({}).0[..], {}))", self.expr(base), self.expr(index));
+                }
+                format!("cpart(&({})[..], {})", self.expr(base), self.expr(index))
             }
             ExprKind::Unary(UnOp::Borrow, inner) if matches!(&inner.kind, ExprKind::Index(_, index) if matches!(index.kind, ExprKind::Range { .. } | ExprKind::OpenRange { .. })) => {
                 let ExprKind::Index(base, index) = &inner.kind else { unreachable!("checked above") };
@@ -3568,6 +3686,12 @@ impl Writer<'_> {
             ExprKind::Index(base, key) if matches!(self.types.parts(self.peel(base.ty).0), Some((Head::FixedMap(_), _))) => {
                 format!("(*{}.cfat_mut({}))", self.place_text(base), self.fixed_key(key))
             }
+            ExprKind::Index(base, index) if matches!(self.types.parts(index.ty), Some((Head::Range | Head::RangeFrom | Head::RangeTo | Head::RangeFull, _))) => {
+                format!("(*cpart_mut(&mut {}[..], {}))", self.place_text(base), self.expr(index))
+            }
+            ExprKind::Index(base, index) if matches!(index.kind, ExprKind::Range { .. } | ExprKind::OpenRange { .. }) => {
+                format!("{}[{}]", self.place_text(base), self.slice_range(index))
+            }
             ExprKind::Index(base, index) => format!("{}[({}) as usize]", self.place_text(base), self.expr(index)),
             ExprKind::Index2(base, row, col) => {
                 format!("{}[(({}) as i128, ({}) as i128)]", self.place_text(base), self.expr(row), self.expr(col))
@@ -3825,7 +3949,10 @@ impl Writer<'_> {
         // A class gets only what it asks for (section 5): `=> default` is the Rust `derive` (step Oa).
         let mut compares = self.compares(info.fields.iter().map(|(_, ty)| *ty));
         if info.class {
-            let (some, order) = (ops.eq_default || ops.ord_default, ops.ord_default);
+            // The `=> default` of a class below compares the fields of this one too.
+            let below = self.types.tree.part_of.get(id).copied().unwrap_or_default();
+            let order = ops.ord_default || below[1];
+            let some = ops.eq_default || below[0] || order;
             compares = Compares { eq: compares.eq && some, ord: compares.ord && order, key: compares.key && some, hash: compares.key && some && ops.hash_written.is_none(), total: compares.total && order };
         }
         // A written `==` or ordering gives the Rust traits by hand, below.
@@ -3896,6 +4023,15 @@ impl Writer<'_> {
             format!("<{}>", parts.join(", "))
         };
         let front = front + &self.written_compares(id, &ops, &compares, lifetimes, &back);
+        // The order of `cmp`: its own `<`, or that of each field in turn.
+        let front = if ops.ord_written.is_some() {
+            front + &order_impl(&self.bounded_head(id, lifetimes, &ops.ord_generics), &format!("{}{back}", info.rust), "self.cmp(other)")
+        } else if compares.ord {
+            let steps: Vec<(String, String)> = (0..info.fields.len()).map(|at| (format!("&self.{at}"), format!("&other.{at}"))).collect();
+            front + &order_impl(&self.ordered_head(&info.params, &unused, lifetimes), &format!("{}{back}", info.rust), &order_steps(&steps))
+        } else {
+            front
+        };
         // The items of an iterator borrow from the lifetime the field has: `&'l0 T` (step Dc4).
         let item = ops.iter_item.map_or(String::new(), |item| {
             let text = self.types.rust_type(item);
@@ -3958,6 +4094,22 @@ impl Writer<'_> {
             }))
             .collect();
         if parts.is_empty() { String::new() } else { format!("<{}>", parts.join(", ")) }
+    }
+
+    /// The type arguments of an `impl COrd` that goes by the parts: each one that a part has must have an order too.
+    fn ordered_head(&self, params: &[usize], unused: &[usize], lifetimes: usize) -> String {
+        let parts: Vec<String> = (0..lifetimes)
+            .map(|at| format!("'l{at}"))
+            .chain(params.iter().map(|p| {
+                let part = self.struct_decl_part(*p, true);
+                match part.contains(':') {
+                    _ if unused.contains(p) || self.types.params[*p].const_ty.is_some() => part,
+                    true => format!("{part} + COrd"),
+                    false => format!("{part}: COrd"),
+                }
+            }))
+            .collect();
+        angle(&parts)
     }
 
     /// The Rust `PartialEq`, `Eq`, `PartialOrd` and `Ord` of a class with a written `==` or ordering (step Oa), so
@@ -4023,6 +4175,10 @@ impl Writer<'_> {
             .zip(&classes)
             .map(|(case, class)| format!("impl{} From<{class}> for {whole} {{ fn from(v: {class}) -> Self {{ {}::{}(v) }} }}\n", angle(&lives), info.rust, case_name(&case.name)))
             .collect();
+        for (_, boxed, ups) in self.types.joined_ups.iter().filter(|(other, ..)| *other == id) {
+            let arms: Vec<String> = info.cases.iter().zip(ups).map(|(case, up)| format!("{}::{}(v) => {}", info.rust, case_name(&case.name), self.expr(up))).collect();
+            text.push_str(&format!("impl From<{0}> for {1} {{ fn from(v: {0}) -> Self {{ match v {{ {2} }} }} }}\n", info.rust, self.types.rust_type(*boxed), arms.join(", ")));
+        }
         // A smaller joined error goes into this one when `^` hands it up: `A | B` into `A | B | C`.
         for other in self.types.unions.iter() {
             let Some(places) = self.types.joined_place(other, info) else { continue };
@@ -4093,6 +4249,11 @@ impl Writer<'_> {
                 continue;
             }
             let binds: Vec<String> = (0..case.fields.len()).map(|at| format!("__v{at}")).collect();
+            // A joined error is shown as the error that it holds (section 8).
+            if info.joined {
+                show.push(format!("            {} => __v0.show(out, _top),", self.case_text(id, index, binds, "_")));
+                continue;
+            }
             let mut body = format!("out.push_str(\"{name}(\");");
             for (at, (field, ty)) in case.fields.iter().enumerate() {
                 let comma = if at > 0 { ", " } else { "" };
@@ -4116,11 +4277,28 @@ impl Writer<'_> {
             cases.join(", "),
             show.join("\n")
         );
+        // The order of `cmp`: the place in the list of cases, then each value in turn.
+        if compares.ord {
+            let arms: Vec<String> = info
+                .cases
+                .iter()
+                .enumerate()
+                .filter(|(_, case)| !case.fields.is_empty())
+                .map(|(index, case)| {
+                    let names = |word: &str| (0..case.fields.len()).map(|at| format!("__{word}{at}")).collect::<Vec<_>>();
+                    let steps: Vec<(String, String)> = names("a").into_iter().zip(names("b")).collect();
+                    format!("({}, {}) => {{ {} }}", self.case_text(id, index, names("a"), "_"), self.case_text(id, index, names("b"), "_"), order_steps(&steps))
+                })
+                .collect();
+            let body = format!("#[allow(unreachable_patterns)] match (self, other) {{ {} _ => self.partial_cmp(other).unwrap_or(std::cmp::Ordering::Equal) }}", arms.join(" "));
+            text.push_str(&order_impl(&self.ordered_head(&info.params, &[], lifetimes), &format!("{rust}{back}"), &body));
+        }
         // A union with `fn ^` has `Unwrap<T>` (step GB3).
         if let Some(good) = info.good.filter(|good| info.cases[*good].fields.len() == 1) {
             let held = good_type;
             let case = self.case_text(id, good, vec!["good".to_string()], "_");
             text.push_str(&format!("impl{head} CUnwrap<{held}> for {rust}{back} {{\n    fn c_opt(self) -> Option<{held}> {{ match self {{ {case} => Some(good), _ => None }} }}\n}}\n"));
+            text.push_str(&format!("impl{head} COpen<{held}> for {rust}{back} {{\n    #[track_caller]\n    fn copen(self) -> {held} {{ match self {{ {case} => good, _ => panic!(\"this `{0}` is not a `{1}`\") }} }}\n}}\n", crate::own::plain(&info.name), info.cases[good].name));
         }
         if info.is_enum {
             let values: Vec<String> = info.cases.iter().map(|case| format!("{rust}::{} => {}", case_name(&case.name), case.value)).collect();
@@ -5369,6 +5547,7 @@ impl Writer<'_> {
             }
         }
         match &pat.kind {
+            PatKind::Repeat { .. } => unreachable!("the checker made a list of it"),
             PatKind::FStr { .. } => unreachable!("a text pattern"),
             PatKind::Down { .. } => unreachable!("a test that goes down is written by `if var` or `match`"),
             PatKind::List { items, .. } => self.list_pattern(pat, items, conds),
@@ -5464,6 +5643,7 @@ impl Writer<'_> {
             ExprKind::Int(v) => format!("{v}{}", self.prim(value.ty).name()),
             ExprKind::Char(c) | ExprKind::AsciiChar(c) => format!("{c:?}"),
             ExprKind::Bool(b) => b.to_string(),
+            ExprKind::Order(_) => self.expr(value),
             _ => "_".to_string(),
         }
     }

@@ -292,6 +292,33 @@ cat joined_errors_hold_borrows {
     pub fn run() { print(show(""), show("abc"), show("bcd"), show("x")); }
 }
 
+// case: joined_errors_show_their_message
+// A joined error is shown with its `message()`, as each of its classes is, and `^` puts it in a `Box<any Error>` (section 8).
+class LostFile inher Error { }
+class BadLine inher Error { pub line: i32; pub fn BadLine => default; over fn message(&self) -> str => f"bad line {.line}"; }
+fn load(n: i32) -> Result<i32, LostFile | BadLine> {
+    if n == 0 { return Err(LostFile()); }
+    if n < 0 { return Err(BadLine(n)); }
+    return Ok(n);
+}
+fn load_any(n: i32) -> Result<i32, Box<any Error>> { var got = load(n)^; return Ok(got * 2); }
+fn joined_errors_show_their_message_case() {
+    if var Err(e) = load(-4) { print(&e, f"<{e}>"); }
+    print(&load(0), &load(-1), &load(3));
+    print(&load_any(0), &load_any(-7), &load_any(4));
+}
+
+// case: own_union_opens_with_a_mark
+// Every function that returns a union with `fn ^` can be called with `!` (section 8).
+union Job<T> { Done(T), Waiting, Lost(str), fn ^ => Done; }
+class Desk { pub n: i32; pub fn Desk => default; pub fn job(&self) -> Job<i32> => Done(.n); }
+fn job_of(n: i32) -> Job<str> => if n > 0 { Done(f"job {n}") } else { Waiting };
+fn own_union_opens_with_a_mark_case!() {
+    print(job_of!(2), Desk(4).job!());
+    var f: fn(i32) -> Job<str> = job_of;
+    print(f!(3));
+}
+
 fn main!() {
     option_sig_methods_case();
     option_or_zip_case!();
@@ -303,4 +330,6 @@ fn main!() {
     optional_copy_result_case();
     union_holds_borrow.run();
     joined_errors_hold_borrows.run();
+    joined_errors_show_their_message_case();
+    own_union_opens_with_a_mark_case!();
 }

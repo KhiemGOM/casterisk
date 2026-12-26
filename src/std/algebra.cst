@@ -614,6 +614,6 @@ class Fraction<T impl Euclidean impl Copy impl Equatable impl Comparable impl As
 class Reverse<T impl Comparable> {
     pub value: T;
     pub const fn Reverse(value: T) => Reverse { value };
-    pub const fn <(&self, other: &Reverse<T>) -> bool => other.value < .value;
+    pub const fn <(&self, other: &Reverse<T>) -> bool => $before(&other.value, &.value);
     pub const fn ==(&self, other: &Reverse<T>) -> bool => .value == other.value;
 }

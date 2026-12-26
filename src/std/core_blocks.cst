@@ -148,6 +148,7 @@ $Utf8Error { pub native fn valid_up_to(self) -> usize; }
     pub const native fn get(&self, i: usize) -> Option<&T>;
     pub const native fn get<R impl Span<usize>>(&self, r: R) -> Option<&[T]>;
     pub const native fn get.&mut(&mut self, i: usize) -> Option<&mut T>;
+    pub const native fn get.&mut<R impl Span<usize>>(&mut self, r: R) -> Option<&mut [T]>;
     // Any whole number is a position here: -1 is the last item for `get.wrapping`, and the first one for `get.capped`.
     pub const native fn get.wrapping<N impl Integer>(&self, i: N) -> Option<&T>;
     pub const native fn get.capped<N impl Integer>(&self, i: N) -> Option<&T>;
@@ -200,6 +201,10 @@ $Utf8Error { pub native fn valid_up_to(self) -> usize; }
     pub const native fn join(&self, sep: &ascii) -> ascii;
 }
 const native fn $vec_room<T>(n: usize) -> Vec<T>;
+// `a.cmp(b)` of every type with an order (`Checker::order_call`).
+const native fn $order<T impl Comparable>(a: &T, b: &T) -> Ordering;
+// `a.cmp(b) == Less`, for std text: a program may have a `Less` of its own.
+const native fn $before<T impl Comparable>(a: &T, b: &T) -> bool;
 Vec<T> {
     // `items: [T]` is any list. A borrowed one stays, so its items are copied.
     pub const native fn push.all(&mut self, items: [T]);

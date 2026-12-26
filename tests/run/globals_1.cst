@@ -1,5 +1,6 @@
 // A `var` outside every function (section 2, "Globals"): worked out once, on first use, seen everywhere, and it never changes.
 import std.thread.*;
+import std.random.Rng;
 
 const LIMIT = 30;
 var PRIMES = sieve(LIMIT);
@@ -47,6 +48,11 @@ cat zoo {
 import zoo.inner.*;
 import zoo.ANIMALS;
 
+// case: a_global_and_random_numbers
+var LIMITS = make_limits();
+fn make_limits() -> Vec<i32> => Vec[1, 2, 3];
+fn a_global_and_random_numbers_case() { mut rng = Rng(5); print(LIMITS.len(), rng.int(4..5)); }
+
 fn main() {
     print("start");
     print(PRIMES.len(), &PRIMES, COUNT);
@@ -74,4 +80,5 @@ fn main() {
     print(copy.len());
     print(CAGES + zoo.inner.CAGES, &ANIMALS, ANIMALS == glob.zoo.ANIMALS);
     match LATER { 42 => print("yes"), _ => print("no") }
+    a_global_and_random_numbers_case();
 }

@@ -20,3 +20,17 @@ Some(2)
 [1, 4, 5]
 4
 6
+2 2
+3 4 ok
+2 2 2
+2 6
+6 2 3
+4 4 2
+6 7
+[3, 2, 1]
+Some("i32") Some("f64") Some("any") Some("any")
+Some("i") Some("c") Some("wide")
+i32 f64 any c
+["i32", "i32"]
+Some("i32")
+Some(4)

@@ -309,6 +309,16 @@ class Has__it impl a__b { fn f(&self) -> i32 => 4; }
 fn call_it(x: &any a__b) -> i32 => x.f();
 fn two_underscores() { print(call_it(&Has__it { })); }
 
+// case: self_type_in_a_block_for_a_simple_type
+trait Doubled { fn doubled(&self) -> Self; fn with(&self, other: &Self) -> (Self, Self); }
+i32 impl Doubled { fn doubled(&self) -> Self => *self * 2; fn with(&self, other: &Self) -> (Self, Self) => (*self, *other); }
+str impl Doubled { fn doubled(&self) -> Self => f"{self}{self}"; fn with(&self, other: &Self) -> (Self, Self) => (self.clone(), other.clone()); }
+bool impl Doubled { fn doubled(&self) -> Self => *self; fn with(&self, other: &Self) -> (Self, Self) => (*self, *other); }
+fn twice_doubled<T impl Doubled>(x: &T) -> T => x.doubled().doubled();
+fn self_type_in_a_block_for_a_simple_type_case() {
+    print(twice_doubled(&3), twice_doubled(&f"ab"), twice_doubled(&true), 4.with(&5));
+}
+
 fn main!() {
     new_copy_twin_case!();
     traits_of_a_parent_case();
@@ -317,4 +327,5 @@ fn main!() {
     function_of_the_type();
     type_that_holds_itself();
     two_underscores();
+    self_type_in_a_block_for_a_simple_type_case();
 }

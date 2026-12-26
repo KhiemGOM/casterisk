@@ -118,5 +118,5 @@ $Num<T impl Float> {
     pub const native fn div(self, b: T) -> T;
     pub const native fn rem(self, b: T) -> T;
     pub const native fn neg(self) -> T;
-    pub const native fn cmp(self, b: T) -> Option<Ordering>;
+    pub const native fn cmp(self, b: T) -> Ordering;
 }

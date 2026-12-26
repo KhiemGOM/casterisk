@@ -93,10 +93,9 @@ fn case_sort_gives_nothing() {
     var x = d.sort();    //~ gives-nothing
 }
 
-// A sorted set still needs a full order: a decimal has none.
+// A sorted set needs an order: a function has none.
 fn case_sorted_set() {
-    mut s: SortedSet<f64> = SortedSet[];    //~ bad-key
-    s.insert(1.0);
+    mut s: SortedSet<fn(i32) -> i32> = SortedSet[];    //~ missing-trait
 }
 
 
