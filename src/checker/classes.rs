@@ -519,6 +519,7 @@ impl Checker {
                     self.errors.push(Error::not_supported(function.line, &message));
                 }
                 let error = |code: &'static str, message: String| Error::new(function.line, code, message);
+                let short = shown_name(&short);
                 match above {
                     None if function.over && !self.over_known(&function.key) => {
                         let message = format!("`over fn {short}` replaces nothing: no parent of `{0}` has `{short}`, and no other version of `{short}` in `{0}` takes more types", self.types.structs[id].name);
@@ -699,7 +700,8 @@ impl Checker {
         if text(mine) != text(theirs) {
             let parent = theirs_key.split('#').next().unwrap_or(theirs_key);
             let short = parent.rsplit('.').next().unwrap_or(parent);
-            let message = format!("`{short}` must take and give the same as `{parent}`, which it replaces");
+            let short = shown_name(short);
+            let message = format!("`{short}` must take and give the same as `{}{short}`, which it replaces", parent.strip_suffix(parent.rsplit('.').next().unwrap_or(parent)).unwrap_or_default());
             return Err(Error::new(line, "type-mismatch", message));
         }
         if text(theirs).0 == "self" {
@@ -1341,5 +1343,13 @@ pub(super) fn auto_traits(program: &mut Program) {
         if !program.functions.iter().any(|function| function.name == copy.name) {
             program.functions.push(copy);
         }
+    }
+}
+
+/// The name of a method as it is written: an operator and `as<str>` have a name of their own inside the compiler.
+fn shown_name(short: &str) -> String {
+    match super::ops::op_symbol(short) {
+        "?" => short.to_string(),
+        sign => sign.to_string(),
     }
 }

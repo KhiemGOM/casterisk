@@ -35,3 +35,6 @@ fn main() {
 //==== a_moved_name
 fn eat(v: Vec<i32>) { }
 fn main() { var v = Vec[1]; eat(v); print(&v); }
+//==== the_text_of_a_parent
+class Bad inher Error { fn as<str>(&self) -> str => "bad"; }
+fn main() { print(Bad()); }

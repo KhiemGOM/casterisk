@@ -73,3 +73,7 @@ exit 101
 //==== divide_by_a_zero_fraction
 1_errors_and_order.cst:85: panic: this division has no answer: it is by zero, or the answer does not fit
 exit 101
+//==== main_gives_any_error
+1
+error: line 0
+exit 1

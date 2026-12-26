@@ -83,3 +83,11 @@ fn main!() { var d = Deque[1, 2]; print(d[5]); }
 fn main!() { mut d = Deque[1, 2]; d[2] = 1; }
 //==== divide_by_a_zero_fraction
 fn main!() { var a = Fraction!(1, 2); print(a / Fraction!(0, 2)); }
+//==== main_gives_any_error
+class Bad inher Error { pub line: i32; over fn message(&self) -> str => f"line {self.line}"; }
+fn find(n: i32) -> Result<i32, Bad> => if n > 0 { Ok(n) } else { Err(Bad(n)) };
+fn main() -> Result<void, Box<any Error>> {
+    print(find(1)^);
+    print(find(0)^);
+    Ok()
+}

@@ -28,3 +28,6 @@ exit 1
 //==== a_moved_name
 3_help_in_messages.cst:37: error[moved]: `v` is used here, but its value was moved earlier; use `.clone()` there to copy it
 exit 1
+//==== the_text_of_a_parent
+3_help_in_messages.cst:39: error[missing-over]: `as<str>` replaces the `open fn` of `Error`, so it must be written `over fn as<str>`
+exit 1

@@ -1,5 +1,7 @@
 // The library class `Error` (spec section 8): an open class with one open method, `message`. It gives the name of the
-// class, and `class_name()` is the real class, so every class below says its own name.
+// class, and `class_name()` is the real class, so every class below says its own name. An error is shown with its message,
+// unless its class replaces `as<str>`.
 open class Error {
     pub open fn message(&self) -> str => self.class_name();
+    pub open fn as<str>(&self) -> str => self.message();
 }

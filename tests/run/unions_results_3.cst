@@ -204,6 +204,48 @@ fn error_message_case() {
     print(&other.message());
 }
 
+// case: error_shown
+// An error without a text of its own is shown with its `message()` (spec section 8): in `print`, `f"..."` and `as str`,
+// inside other values, behind `any Error` and where a type asks for `As<str>`. An `over fn as<str>` wins, and `message()`
+// stays what it was.
+class LineError inher Error {
+    pub line: i32;
+    over fn message(&self) -> str => f"line {self.line}";
+}
+
+open class Shouted inher Error {
+    over fn message(&self) -> str => "loud";
+}
+
+class Whispered inher Shouted {
+    over fn message(&self) -> str => "soft";
+}
+
+class OwnText inher Error {
+    over fn message(&self) -> str => "the message";
+    over fn as<str>(&self) -> str => "own text";
+}
+
+fn shown_as<T impl As<str>>(x: &T) -> str => f"<{x}>";
+
+fn any_error(n: i32) -> Result<i32, Box<any Error>> {
+    if n == 0 { return Err(Box(LineError(9))); }
+    if n == 1 { return Err(Box(OwnText())); }
+    Ok(n)
+}
+
+fn error_shown_case() {
+    print(LineError(1), BadAge());
+    print(f"[{LineError(2):>8}]", LineError(3) as str);
+    print([LineError(4), LineError(5)], Some(LineError(6)));
+    print(shown_as(&LineError(7)));
+    print(any_error(0), any_error(1), any_error(2));
+    var soft: Box<any Shouted> = Box(Whispered());
+    print(&soft, Shouted());
+    var own: Box<any Error> = Box(OwnText());
+    print(&own, own.message(), OwnText());
+}
+
 // case: result
 fn checked_half(n: i32) -> Result<i32, str> {
     if n % 2 != 0 { return Err(f"{n} is odd"); }
@@ -330,6 +372,7 @@ fn main!() {
     union_hand_up_case();
     union_unwrap_case!();
     error_message_case();
+    error_shown_case();
     result_case();
     hand_up_case();
     unwrap_case!();

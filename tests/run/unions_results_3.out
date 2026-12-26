@@ -35,6 +35,13 @@ Tiny
 custom text
 BadAge
 Tiny
+line 1 BadAge
+[  line 2] line 3
+[line 4, line 5] Some(line 6)
+<line 7>
+Err(line 9) Err(own text) Ok(2)
+soft loud
+own text the message own text
 Ok(4) Err("7 is odd")
 zero, ok 5, error: 3 is odd
 got 3
