@@ -349,7 +349,38 @@ fn range_ends_changed_case() {
     print(&w.span);
 }
 
+// case: thrown_after_every_mark
+// `#` comes after the other marks of a name, and the function still runs.
+cat thrown_after_every_mark {
+    fn f!(x: i32) -> i32 { print("f", x); return x; }
+    fn g?!(x: i32) -> bool { print("g", x); return true; }
+    fn same!<T>(x: T) -> T => x;
+    fn r(x: i32) -> Result<i32, str> { print("r", x); return Ok(x); }
+    class C {
+        pub n: i32;
+        pub fn C => default;
+        pub fn m!(&mut self) -> i32 { .n += 1; return .n; }
+        pub fn up~(self) -> C { print("up"); return C(self.n + 1); }
+        pub fn up~!(self) -> C { print("up!"); return C(self.n + 1); }
+    }
+    pub fn run!() {
+        f!#(1);
+        g?!#(2);
+        same!<i32>#(3);
+        r!#(4);
+        r#(5);
+        mut c = C(1);
+        c.m!#();
+        print(c.n);
+        c.up~#();
+        C(2).up~!#();
+        var l = fn!(x: i32) => f!(x);
+        l!#(6);
+    }
+}
+
 fn main!() {
+    thrown_after_every_mark.run!();
     for_each_case();
     sum_prefix_case!();
     for_tuple_borrowed_case();

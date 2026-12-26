@@ -334,6 +334,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         errors: twice,
         meaning: Default::default(),
         late_headers: Vec::new(),
+        parent_first: HashMap::new(),
         poisoned_ids: HashSet::new(),
         poisoned_items: program.broken.iter().cloned().collect(),
         block_methods: program
@@ -485,7 +486,8 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     checker.global_bodies(program);
     checker.struct_values(true);
     checker.labels(program);
-    for function in program.functions.iter_mut().filter(|function| !function.global) {
+    for at in checker.body_order(program) {
+        let function = &mut program.functions[at];
         checker.scope = function.scope.clone();
         if let Err(error) = checker.function(function) {
             if !function.name.ends_with(classes::LEFT_OUT) {
@@ -638,6 +640,8 @@ struct Checker {
     chain_failed: HashSet<String>,
     /// The `over fn`s whose parent has no written result type, in a class with type arguments: both keys, the arguments, the line.
     late_headers: Vec<(String, String, HashMap<usize, Ty>, usize)>,
+    /// The `over fn`s that take their result type from the body of a parent, by key: that body is checked first.
+    parent_first: HashMap<String, String>,
     /// What the labels of std ask for (`labels.rs`).
     meaning: labels::Meaning,
     /// The function is a copy version of std (`$first_copy`): a `first()` in it is the plain one.
@@ -4628,12 +4632,14 @@ impl Checker {
                 Stmt::Expr { expr, must_be_void } => {
                     let ty = self.ending(expr, None)?;
                     // Section 3: only an unused `Result` warns. The type table is put back after a trial, so the list is in it.
+                    let marked = matches!(expr.kind, ExprKind::Call { marked: true, .. } | ExprKind::Method { marked: true, .. });
+                    let throw = if marked { "name!#(...)" } else { "name#(...)" };
                     let reason = if self.meaning.must_use.is_empty() { None } else { labels::called(expr).and_then(|key| self.meaning.must_use.get(&key).cloned()) };
                     if let Some(reason) = reason.filter(|_| !crate::mode::std_line(expr.line)) {
-                        let message = format!("nobody looks at the result: {reason}; use it, or write `name#(...)` to throw it away");
+                        let message = format!("nobody looks at the result: {reason}; use it, or write `{throw}` to throw it away");
                         self.types.warnings.push(Error::new(expr.line, "unused-result", message));
                     } else if !*must_be_void && matches!(self.types.parts(ty), Some((Head::Result, _))) && !crate::mode::std_line(expr.line) {
-                        let message = "this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away";
+                        let message = format!("this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `{throw}` to throw it away");
                         self.types.warnings.push(Error::new(expr.line, "unused-result", message));
                     }
                     if self.kind(ty) == K::Never {

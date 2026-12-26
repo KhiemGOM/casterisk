@@ -680,6 +680,25 @@ impl Checker {
         names
     }
 
+    /// The places of the functions as they are written, but a parent whose body says the result type comes before its child.
+    pub(super) fn body_order(&self, program: &Program) -> Vec<usize> {
+        let all = (0..program.functions.len()).filter(|at| !program.functions[*at].global);
+        if self.parent_first.is_empty() {
+            return all.collect();
+        }
+        let place: HashMap<&String, usize> = program.functions.iter().enumerate().map(|(at, function)| (&function.key, at)).collect();
+        let mut done = vec![false; program.functions.len()];
+        let mut order = Vec::new();
+        for at in all {
+            let mut chain = vec![at];
+            while let Some(up) = self.parent_first.get(&program.functions[chain[chain.len() - 1]].key).and_then(|key| place.get(key)).filter(|up| !chain.contains(up)) {
+                chain.push(*up);
+            }
+            order.extend(chain.into_iter().rev().filter(|at| !std::mem::replace(&mut done[*at], true)));
+        }
+        order
+    }
+
     /// The headers that had to wait for the body of the parent.
     pub(super) fn late_headers_check(&mut self) {
         for (mine, theirs, map, line) in std::mem::take(&mut self.late_headers) {
@@ -708,6 +727,9 @@ impl Checker {
         }
         if open(self, mine.ret) {
             // `over fn n(&self) => 2;`: it gives what the parent gives, and the body is checked against that.
+            if open(self, theirs.ret) {
+                self.parent_first.insert(mine.key.clone(), theirs.key.clone());
+            }
             self.unify(theirs.ret, mine.ret, line, "the result")?;
             mine.ret = theirs.ret;
             self.fns.get_mut(&mine.key).expect("found above").ret = theirs.ret;

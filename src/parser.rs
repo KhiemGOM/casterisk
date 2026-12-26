@@ -3800,7 +3800,7 @@ impl Parser {
                     self.reject_keyword()?;
                 }
                 self.advance();
-                if word.ends_with('!') && !self.at("(") && !self.at("<") {
+                if word.ends_with('!') && !self.at("(") && !self.at("<") && !(self.at("#") && matches!(self.peek_kind(1), TokenKind::Symbol("("))) {
                     return Err(Error::syntax(line, format!("`{word}` is only for calls: write `{word}(...)`")));
                 }
                 // `Point { x: 1, y: 2 }` (section 5).

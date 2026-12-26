@@ -718,7 +718,12 @@ cat over_without_a_result_type {
         over fn top(&self) => Some(10);
         over fn count(&self) => 10;
     }
+    // A child above its parent, and neither writes a type: the parent decides.
+    class Third inher Second { pub fn Third => default; over fn list(&self) => []; }
+    open class Second inher First { pub fn Second => default; over fn list(&self) => []; }
+    open class First { pub fn First => default; pub open fn list(&self) => Vec[1]; }
     pub fn run() {
+        print(Third().list().len(), Second().list().len(), First().list().len());
         var b = B();
         print(b.whole(), b.list(), b.maybe(), b.text(), b.free());
         b.nothing();

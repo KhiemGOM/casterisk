@@ -83,6 +83,8 @@ class Child8 inher Base8 {
     over fn free(&self) => "a";    //~ type-mismatch
     over fn block(&self) { print(1); }    //~ type-mismatch
 }
+class Low8 inher High8 { over fn n(&self) => 2; }    //~ type-mismatch
+open class High8 { pub open fn n(&self) => 1.5; }
 open class Pile8<T impl Copy> { items: Vec<T>; pub open fn top(&self) => .items.last(); }
 class Tens8 inher Pile8<i32> { over fn top(&self) => 3; }    //~ type-mismatch
 
