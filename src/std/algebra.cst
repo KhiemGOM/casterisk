@@ -522,6 +522,11 @@ class Fraction<T impl Euclidean impl Copy impl Equatable impl Comparable impl As
     }
     // The biggest that divides both, above zero. It is zero only when both are.
     const fn shared(a: T, b: T) -> T {
+        var x = common(a, b);
+        if x < T.zero() { T.zero() - x } else { x }
+    }
+    // The same, but it may be below zero.
+    const fn common(a: T, b: T) -> T {
         mut x = a;
         mut y = b;
         while y != T.zero() {
@@ -530,19 +535,19 @@ class Fraction<T impl Euclidean impl Copy impl Equatable impl Comparable impl As
             x = y;
             y = rest;
         }
-        if x < T.zero() { T.zero() - x } else { x }
+        x
     }
     const fn reduced(top: T, bottom: T) -> Fraction<T> {
         // A bottom that wrapped to zero, in a release build. The value is wrong already, and it must stay a fraction.
         if bottom == T.zero() { return Fraction { top: top, bottom: T.one() }; }
-        mut a = top;
-        mut b = bottom;
-        if b < T.zero() { a = T.zero() - a; b = T.zero() - b; }
-        // the bottom is not zero, so what they share is not zero, also when a `-` wrapped
-        trust {
-            var by = shared(a, b);
-            Fraction { top: a / by, bottom: b / by }
-        }
+        // What they share gets the sign of the bottom, so the new bottom is above zero. The smallest number has no `-` of its
+        // own: it is what they share only when the bottom is the smallest number too, and then the signs are the same.
+        mut by = common(top, bottom);
+        if (by < T.zero()) != (bottom < T.zero()) { by = T.zero() - by; }
+        // Dividing the smallest number by -1 never stops, but `-` does.
+        if by < T.zero() && by + T.one() == T.zero() { return Fraction { top: T.zero() - top, bottom: T.zero() - bottom }; }
+        // the bottom is not zero, so what they share is not zero
+        trust { Fraction { top: top / by, bottom: bottom / by } }
     }
     const fn zero() => Fraction { top: T.zero(), bottom: T.one() };
     const fn one() => Fraction { top: T.one(), bottom: T.one() };

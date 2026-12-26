@@ -280,6 +280,18 @@ pub cat union_holds_borrow {
     }
 }
 
+// case: joined_errors_hold_borrows
+// Errors that hold borrows, joined, and a smaller joined error that goes up into a bigger one with its parts in another order.
+cat joined_errors_hold_borrows {
+    class A1 inher Error { pub a: &str; pub fn A1 => default; over fn message(&self) -> str => f"a {self.a}"; }
+    class B1 inher Error { pub b: &str; pub c: &str; pub fn B1 => default; over fn message(&self) -> str => f"b {self.b} {self.c}"; }
+    class C1 inher Error { pub fn C1 => default; over fn message(&self) -> str => "c"; }
+    fn small(t: &str) -> Result<i32, A1 | B1> { if t.starts?("a") { return Err(A1(t)); } if t.starts?("b") { return Err(B1(t, t)); } Ok(1) }
+    fn big(t: &str) -> Result<i32, C1 | B1 | A1> { if t.len() == 0 { return Err(C1()); } Ok(small(t)^ + 1) }
+    fn show(t: &str) -> str => match big(t) { Ok(var n) => f"{n}", Err(A1(var e)) => e.message(), Err(B1(var e)) => e.message(), Err(C1(var e)) => e.message() };
+    pub fn run() { print(show(""), show("abc"), show("bcd"), show("x")); }
+}
+
 fn main!() {
     option_sig_methods_case();
     option_or_zip_case!();
@@ -290,4 +302,5 @@ fn main!() {
     results_case();
     optional_copy_result_case();
     union_holds_borrow.run();
+    joined_errors_hold_borrows.run();
 }

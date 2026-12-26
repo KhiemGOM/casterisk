@@ -607,6 +607,53 @@ class Imported5 inher Ring5 { pub; w: i32; fn Imported5 => default; }
 class Dotted5 inher parent_names.Ring5 { pub; w: i32; fn Dotted5 => default; }
 fn a_parent_by_every_name_case() { print(parent_names.inside(), Imported5(1, 2).v, Dotted5(3, 4).w); }
 
+// case: family_that_holds_a_borrow
+// A class below an `open class` may hold a borrow, and so may the `open class` itself.
+cat family_that_holds_a_borrow {
+    open class Animal {
+        pub legs: i32;
+        open fn say(&self) -> str => "...";
+        pub open fn twice(&self) -> str => f"{self.say()} {self.say()}";
+    }
+    class Dog inher Animal { pub name: &str; over fn say(&self) -> str => f"woof {self.name}"; }
+    class Cat inher Animal { over fn say(&self) -> str => "meow"; }
+    fn talk(a: &any Animal) -> str => f"{a.say()}, {a.legs}, {a.twice()}";
+
+    class BadWord inher Error { pub word: &str; pub fn BadWord => default; over fn message(&self) -> str => f"bad {self.word}"; }
+    class Short inher Error { pub n: i32; pub fn Short => default; over fn message(&self) -> str => f"short {self.n}"; }
+    fn one(t: &str) -> Result<i32, BadWord> { if t.starts?("x") { return Err(BadWord(t)); } Ok(5) }
+    fn both(t: &str) -> Result<i32, BadWord | Short> {
+        if t.len() < 2 { return Err(Short(t.len() as i32)); }
+        Ok(one(t)^ + 1)
+    }
+    fn show(t: &str) -> str => match both(t) {
+        Ok(var n) => f"{n}",
+        Err(BadWord(var e)) => e.message(),
+        Err(Short(var e)) => e.message(),
+    };
+
+    open class Named { pub name: &str; open fn hello(&self) -> str => f"I am {self.name}"; open fn rename(&mut self, to: i32) { } }
+    class Loud inher Named { pub times: i32; over fn hello(&self) -> str => f"I AM {self.name} x{self.times}"; over fn rename(&mut self, to: i32) { self.times = to; } }
+    class Pair inher Named { pub other: &str; over fn hello(&self) -> str => f"{self.name} and {self.other}"; }
+    fn greet(n: &any Named) -> str => n.hello();
+    fn change(n: &mut any Named) { n.rename(9); }
+
+    pub fn run() {
+        var text = f"re{"x"}";
+        var dog = Dog { legs: 4, name: &text };
+        print(talk(&dog), talk(&Cat { legs: 3 }));
+        var kept: Box<any Animal> = Box(Dog { legs: 2, name: "ed" });
+        print(kept.say());
+        if var Some(c) = cast<&Cat>(&kept) { print(c.legs); } else { print("no cat"); }
+        print(show("ab"), show("a"), show("xyz"));
+        mut loud = Loud { name: &text, times: 2 };
+        change(&mut loud);
+        print(greet(&loud), greet(&Pair { name: "a", other: &text }), greet(&Named { name: "n" }));
+        var seen: &any Named = &loud;
+        if var Some(l) = cast<&Loud>(seen) { print(l.times); }
+    }
+}
+
 fn main!() {
     used_in_place!();
     class_without_fields();
@@ -638,4 +685,5 @@ fn main!() {
     any_of_type_arguments.wrap_plain.run();
     any_of_type_arguments.calls.run();
     a_parent_by_every_name_case();
+    family_that_holds_a_borrow.run();
 }

@@ -449,7 +449,9 @@ impl Checker {
             for (parent, args) in self.types.tree.above[id].clone() {
                 let theirs = self.types.structs[parent].params.clone();
                 let places: Option<Vec<usize>> = own.iter().map(|param| (0..theirs.len()).find(|at| matches!(self.types.parts(args[*at]), Some((Head::Param(given), _)) if given == *param) && self.asks_no_more(*param, theirs[*at]))).collect();
-                if let Some(places) = places {
+                // A borrow that only the class below holds: the class above does not say how long it lives.
+                let known = self.types.struct_lifetimes(id) == self.types.struct_lifetimes(parent);
+                if let Some(places) = places.filter(|_| known) {
                     self.types.tree.downs.insert((parent, id), places);
                 }
             }
@@ -1058,7 +1060,12 @@ impl Checker {
         }
         // The type arguments of the class below are ones of the class above, so the value says what they are.
         let Some(places) = self.types.tree.downs.get(&(root, class)).cloned() else {
-            let message = format!("going down to `{}`, whose type arguments `{}` does not know, is", self.types.structs[class].name, self.types.structs[root].name);
+            let (below, above) = (&self.types.structs[class].name, &self.types.structs[root].name);
+            let message = if self.types.struct_lifetimes(class) != self.types.struct_lifetimes(root) {
+                format!("going down to `{below}`, which holds a borrow that `{above}` does not know, is")
+            } else {
+                format!("going down to `{below}`, whose type arguments `{above}` does not know, is")
+            };
             return Err(Error::not_supported(line, &message));
         };
         let args: Vec<Ty> = places.iter().map(|place| root_args[*place]).collect();

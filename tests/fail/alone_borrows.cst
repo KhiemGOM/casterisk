@@ -158,3 +158,11 @@ fn main() {
     var l = { var v = Vec[f"a"]; find3(&v, 0) };    //~ borrow
     if var Seen3(x) = l { print(x); }
 }
+//==== object_outlives_its_borrow
+open class Beast2 { pub legs: i32; open fn say(&self) -> str => "..."; }
+class Hound2 inher Beast2 { pub name: &str; over fn say(&self) -> str => f"woof {self.name}"; }
+fn main() {
+    var h = { var n = f"rex"; Hound2 { legs: 4, name: &n } };    //~ borrow
+    var b: &any Beast2 = &h;
+    print(b.say());
+}

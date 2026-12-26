@@ -246,3 +246,11 @@ fn f2() -> Result<i32, i32 | str> {    //~ not-supported
 fn case_ec_join_not_class() { }
 
 fn main() { }
+
+// case: down_to_a_borrow
+// Only the class below holds a borrow, so the class above does not say how long it lives.
+open class Beast { pub legs: i32; open fn say(&self) -> str => "..."; }
+class Hound inher Beast { pub name: &str; over fn say(&self) -> str => "woof"; }
+fn name_it(a: &any Beast) {
+    if var Some(d) = cast<&Hound>(a) { print(d.name); }    //~ not-supported
+}

@@ -462,7 +462,7 @@ impl Types {
             Some((Head::Ref | Head::RefMut, parts)) => 1 + parts.iter().map(|part| self.borrow_count(*part, seen)).sum::<usize>(),
             // A `fn(&T, &T) -> bool` takes its borrows only while it runs; it holds none. Only its result counts.
             Some((Head::Fn { .. }, parts)) => parts.last().map_or(0, |result| self.borrow_count(*result, seen)),
-            Some((Head::Struct(id), parts)) => {
+            Some((Head::Struct(id) | Head::AnyClass(id), parts)) => {
                 let own = if seen.contains(&id) {
                     0
                 } else {
@@ -519,7 +519,8 @@ impl Types {
     /// The hidden lifetimes that a class or a union brings, so that it counts as a borrow itself. 0 for every other type.
     pub fn hidden_lifetimes(&self, head: &Head) -> usize {
         match head {
-            Head::Struct(id) => self.struct_lifetimes(*id),
+            // The Rust trait of a class family has the lifetimes of its class.
+            Head::Struct(id) | Head::AnyClass(id) => self.struct_lifetimes(*id),
             Head::Union(id) => {
                 let mut seen = vec![usize::MAX - id];
                 self.unions[*id].cases.iter().flat_map(|case| &case.fields).map(|(_, field)| self.borrow_count(*field, &mut seen)).sum()
@@ -1284,8 +1285,11 @@ impl Types {
                     Head::ConstArg(n) => n.to_string(),
                     Head::Broken => BROKEN.to_string(),
                     Head::Box => format!("Box<{}>", texts.join(", ")),
-                    Head::AnyClass(id) if texts.is_empty() => format!("dyn K{}", self.structs[id].rust),
-                    Head::AnyClass(id) => format!("dyn K{}<{}>", self.structs[id].rust, texts.join(", ")),
+                    Head::AnyClass(id) => {
+                        let mut all: Vec<String> = vec!["'_".to_string(); self.struct_lifetimes(id)];
+                        all.extend(texts.iter().cloned());
+                        if all.is_empty() { format!("dyn K{}", self.structs[id].rust) } else { format!("dyn K{}<{}>", self.structs[id].rust, all.join(", ")) }
+                    }
                     Head::AnyTrait(id) if texts.is_empty() => format!("dyn {}", self.traits[id].rust),
                     Head::AnyTrait(id) => format!("dyn {}", for_each_life(&format!("{}<{}>", self.traits[id].rust, texts.join(", ")))),
                     Head::Fn { mutable, owned, .. } => {

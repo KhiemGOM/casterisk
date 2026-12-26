@@ -337,6 +337,7 @@ fn library_numbers_near_the_ends_case() {
     }
     if var Some(a) = Fraction(i32.MIN, 6) { print(a, a < Fraction.zero(), a.inverse()); }
     if var Some(a) = Fraction(2147483647, 2) { if var Some(b) = Fraction(2147483645, 2) { print(a == b, b < a, a - b); } }
+    print(Fraction(2, i32.MIN), Fraction(i32.MIN, i32.MIN), Fraction(i32.MIN, -2), Fraction(0, i32.MIN), Fraction(i32.MIN, 3), Fraction(6u32, 4u32));
     print(prime?(9223372036854775783), prime?(9223372036854775807), prime?(4611686014132420609), prime?(2), prime?(1), prime?(-7));
     print((0i64..60).filter(fn(n) => prime?(n)).collect(), (0i64..100000).filter(fn(n) => prime?(n)).count());
     print(prime?(3215031751), prime?(3825123056546413051), prime?(4294967291), prime?(4294967311));
