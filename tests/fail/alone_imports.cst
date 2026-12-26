@@ -12,17 +12,44 @@ class Count impl Zero, Copy {
     fn +(&self, other: &Self) -> Self => Count(.n + other.n);
 }
 
-fn main() {
+fn main!() {
     var f: Fenwick<Count> = Fenwick(3);
-    print(f.sum.prefix(2).n);  //~ missing-trait
+    print(f.sum.prefix!(2).n);  //~ missing-trait
 }
 
 //==== ds_fenwick_text
 import std.ds.Fenwick;
 
-fn main() {
+fn main!() {
     var f: Fenwick<str> = Fenwick(3);
-    print(f.sum.prefix(2));  //~ missing-trait
+    print(f.sum.prefix!(2));  //~ missing-trait
+}
+
+//==== ds_marks
+// A function of `std.ds` that panics for a bad position has the mark. The others have none.
+import std.ds.*;
+
+fn main() {
+    mut u = UnionFind(3);
+    print(u.find(1));    //~ missing-mark
+    print(u.same?(1, 2));    //~ missing-mark
+    var t = SegTree.with(&[1, 2], 0, fn(a, b) => a + b);
+    print(t.get(1), t.all());    //~ missing-mark
+    print(t.first.where(0, fn(s) => s > 0) == None);
+    print(t.last.where(1, fn(s) => s > 0) == None);    //~ missing-mark
+    var s = SparseTable.with(&[1, 2], fn(a, b) => a);
+    print(s.query(0, 1));    //~ missing-mark
+    mut f: Fenwick<i64> = Fenwick(3);
+    print(f.sum(0, 1));    //~ missing-mark
+    print(f.sum.prefix(1), f.find.prefix(1) == None);    //~ missing-mark
+}
+
+//==== ds_mark_of_the_caller
+import std.ds.UnionFind;
+
+fn main() {
+    mut u = UnionFind(3);
+    u.union!(1, 2);    //~ can-panic
 }
 
 //==== ds_name_taken
@@ -39,20 +66,20 @@ fn main() {
 //==== ds_segtree_wrong_item
 import std.ds.SegTree;
 
-fn main() {
+fn main!() {
     var data: Vec<i64> = (0..4).map(fn(i) => i).collect();
     mut tree = SegTree.with(&data, 0, fn(a, b) => a + b);
-    tree.set(1, "seven");  //~ type-decided
+    tree.set!(1, "seven");  //~ type-decided
     print(tree.all());
 }
 
 //==== ds_sparse_wrong_join
 import std.ds.SparseTable;
 
-fn main() {
+fn main!() {
     var data: Vec<i32> = (0..4).map(fn(i) => i).collect();
     var table = SparseTable.with(&data, fn(a, b) => a < b);  //~ type-decided
-    print(table.query(0, 2));
+    print(table.query!(0, 2));
 }
 
 //==== ds_unknown_name

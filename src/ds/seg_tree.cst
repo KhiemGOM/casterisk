@@ -1,6 +1,6 @@
 // SegTree of std.ds (docs/ds_plan.md, step DS2). Written in C*, put in `cat std.ds` by src/stdc.rs.
 // Any monoid: you give the zero and the join (the join may be not commutative; the order of the items stays).
-// An index out of range panics.
+// A name with `!` panics for an index out of range.
     pub class SegTree<T impl Copy> {
         nodes: Vec<T>;
         zero: T;
@@ -13,6 +13,7 @@
             mut size = 1usize;
             while size < n { size *= 2; }
             mut nodes: Vec<T> = (0..size * 2).map(fn(i) => zero).collect();
+            // `nodes` has `size * 2` items, and `n` is at most `size`.
             trust {
                 for i in 0..n { nodes[size + i] = items[i]; }
                 mut p = size;
@@ -23,48 +24,46 @@
             }
             return SegTree { nodes: nodes, zero: zero, join: join, size: size, len: n };
         }
-        // Panics when `i` is not below `end`: a big `i` added to `size` could wrap to a place that is there.
-        fn inside(&self, i: usize, end: usize) {
-            trust { if i >= end { self.nodes[self.nodes.len()]; } }
+        // Needed before `size + i`: a big `i` could wrap to a place that is there.
+        fn inside!(&self, i: usize, end: usize) {
+            if i >= end { panic!("the index is past the end of the SegTree"); }
         }
-        pub fn get(&self, i: usize) -> T {
-            .inside(i, self.len);
-            trust { return self.nodes[self.size + i]; }
+        pub fn get!(&self, i: usize) -> T {
+            .inside!(i, self.len);
+            return self.nodes[self.size + i];
         }
         pub fn all(&self) -> T {
+            // `size` is at least 1, so there are two nodes or more.
             trust { return self.nodes[1]; }
         }
-        pub fn set(&mut self, i: usize, x: T) {
-            .inside(i, self.len);
-            trust {
-                mut p = self.size + i;
-                self.nodes[p] = x;
-                while p > 1 {
-                    p /= 2;
-                    self.nodes[p] = (self.join)(self.nodes[p * 2], self.nodes[p * 2 + 1]);
-                }
+        pub fn set!(&mut self, i: usize, x: T) {
+            .inside!(i, self.len);
+            mut p = self.size + i;
+            self.nodes[p] = x;
+            while p > 1 {
+                p /= 2;
+                self.nodes[p] = (self.join)(self.nodes[p * 2], self.nodes[p * 2 + 1]);
             }
         }
-        pub fn query(&self, a: usize, b: usize) -> T {
-            .inside(a, self.len + 1);
-            .inside(b, self.len + 1);
-            trust {
-                mut left = self.zero;
-                mut right = self.zero;
-                mut l = a + self.size;
-                mut r = b + self.size;
-                while l < r {
-                    if l % 2 == 1 { left = (self.join)(left, self.nodes[l]); l += 1; }
-                    if r % 2 == 1 { r -= 1; right = (self.join)(self.nodes[r], right); }
-                    l /= 2;
-                    r /= 2;
-                }
-                return (self.join)(left, right);
+        pub fn query!(&self, a: usize, b: usize) -> T {
+            .inside!(a, self.len + 1);
+            .inside!(b, self.len + 1);
+            mut left = self.zero;
+            mut right = self.zero;
+            mut l = a + self.size;
+            mut r = b + self.size;
+            while l < r {
+                if l % 2 == 1 { left = (self.join)(left, self.nodes[l]); l += 1; }
+                if r % 2 == 1 { r -= 1; right = (self.join)(self.nodes[r], right); }
+                l /= 2;
+                r /= 2;
             }
+            return (self.join)(left, right);
         }
         cat fn first {
         pub fn where(&self, a: usize, test: fn(T) -> bool) -> Option<usize> {
             if a >= self.len { return None; }
+            // `l` is always a node: it starts at a leaf, goes up, and goes down only from a node above the leaves.
             trust {
                 mut l = a + self.size;
                 mut acc = self.zero;
@@ -89,28 +88,26 @@
         }
         }
         cat fn last {
-        pub fn where(&self, b: usize, test: fn(T) -> bool) -> Option<usize> {
+        pub fn where!(&self, b: usize, test: fn(T) -> bool) -> Option<usize> {
             if b == 0 { return None; }
-            .inside(b, self.len + 1);
-            trust {
-                mut r = b + self.size;
-                mut acc = self.zero;
-                while true {
-                    r -= 1;
-                    while r > 1 && r % 2 == 1 { r /= 2; }
-                    if test((self.join)(self.nodes[r], acc)) {
-                        while r < self.size {
-                            r = r * 2 + 1;
-                            var cand = (self.join)(self.nodes[r], acc);
-                            if !test(cand) { acc = cand; r -= 1; }
-                        }
-                        return Some(r - self.size);
+            .inside!(b, self.len + 1);
+            mut r = b + self.size;
+            mut acc = self.zero;
+            while true {
+                r -= 1;
+                while r > 1 && r % 2 == 1 { r /= 2; }
+                if test((self.join)(self.nodes[r], acc)) {
+                    while r < self.size {
+                        r = r * 2 + 1;
+                        var cand = (self.join)(self.nodes[r], acc);
+                        if !test(cand) { acc = cand; r -= 1; }
                     }
-                    acc = (self.join)(self.nodes[r], acc);
-                    mut power = 1usize;
-                    while power < r { power *= 2; }
-                    if power == r { break; }
+                    return Some(r - self.size);
                 }
+                acc = (self.join)(self.nodes[r], acc);
+                mut power = 1usize;
+                while power < r { power *= 2; }
+                if power == r { break; }
             }
             return None;
         }

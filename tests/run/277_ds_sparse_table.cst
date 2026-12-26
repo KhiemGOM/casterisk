@@ -3,16 +3,16 @@ import std.ds.SparseTable;
 
 fn smaller(a: i32, b: i32) -> i32 => if a < b { a } else { b };
 
-fn main() {
+fn main!() {
     var data: Vec<i32> = (0..8).map(fn(i) => (i * 5 + 3) % 11).collect();
     var low = SparseTable.with(&data, fn(a, b) => if a < b { a } else { b });
     var high = SparseTable.with(&data, fn(a, b) => if a > b { a } else { b });
-    print(low.query(0, 8), low.query(0, 3), low.query(3, 5), low.query(4, 5), low.query(7, 8), low.query(1, 2));
-    print(high.query(0, 8), high.query(2, 5));
+    print(low.query!(0, 8), low.query!(0, 3), low.query!(3, 5), low.query!(4, 5), low.query!(7, 8), low.query!(1, 2));
+    print(high.query!(0, 8), high.query!(2, 5));
 
     var one: Vec<i32> = (0..1).map(fn(i) => 42).collect();
     var single = SparseTable.with(&one, smaller);
-    print(single.query(0, 1));
+    print(single.query!(0, 1));
 
     var big: Vec<i32> = (0..200).map(fn(i) => (i * 37 + 11) % 101).collect();
     var table = SparseTable.with(&big, smaller);
@@ -21,7 +21,7 @@ fn main() {
         for b in (a + 1)..=200usize {
             mut best = trust { big[a] };
             for k in a..b { best = smaller(best, trust { big[k] }); }
-            if table.query(a, b) != best { bad += 1; }
+            if table.query!(a, b) != best { bad += 1; }
         }
     }
     print(bad);

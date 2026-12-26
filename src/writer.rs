@@ -1186,6 +1186,9 @@ pub fn write(program: &Program, types: &Types, tests: bool) -> RustCode {
     if imports("thread") {
         raw.push_str(THREAD_PRELUDE);
     }
+    if program.functions.iter().any(|function| function.global) {
+        raw.push_str(GLOBAL_PRELUDE);
+    }
     if tests || imports("random") {
         raw.push_str(ARBITRARY_PRELUDE);
     }
@@ -1310,6 +1313,62 @@ fn cpanic_text(e: Box<dyn std::any::Any + Send>) -> String {
     e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_else(|| "the thread panicked".to_string())
 }
 struct CAtomic<T: CAtom>(T::Cell);
+"##;
+
+/// `var PRIMES = sieve(100);` outside every function: its value is made at the first use. A value that needs itself stops with
+/// a message (`std::sync::LazyLock` would wait for ever), also when two threads each wait for the global of the other.
+const GLOBAL_PRELUDE: &str = r##"
+struct CGlobal<T: 'static> { name: &'static str, value: std::sync::OnceLock<T>, make: fn() -> T }
+impl<T> CGlobal<T> {
+    const fn new(name: &'static str, make: fn() -> T) -> Self { CGlobal { name, value: std::sync::OnceLock::new(), make } }
+    #[cold]
+    #[track_caller]
+    fn first(&self) -> &T {
+        let me = std::thread::current().id();
+        let mut all = C_MAKING.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(value) = self.value.get() { return value; }
+            let Some(mut at) = all.owner(self.name) else { break };
+            loop {
+                if at == me {
+                    drop(all);
+                    panic!("`{}` needs itself to get its value", self.name);
+                }
+                match all.waits.iter().find(|wait| wait.0 == at).and_then(|wait| all.owner(wait.1)) { Some(next) => at = next, None => break }
+            }
+            all.waits.push((me, self.name));
+            all = C_MADE.wait(all).unwrap_or_else(|e| e.into_inner());
+            all.waits.retain(|wait| wait.0 != me);
+        }
+        all.owners.push((self.name, me));
+        drop(all);
+        let done = CMade(self.name);
+        let _ = self.value.set((self.make)());
+        drop(done);
+        self.value.get().expect("the value was just made")
+    }
+}
+impl<T> std::ops::Deref for CGlobal<T> {
+    type Target = T;
+    #[inline]
+    #[track_caller]
+    fn deref(&self) -> &T { match self.value.get() { Some(value) => value, None => self.first() } }
+}
+/// The globals that are being made, each with its thread, and the threads that wait for one.
+struct CMaking { owners: Vec<(&'static str, std::thread::ThreadId)>, waits: Vec<(std::thread::ThreadId, &'static str)> }
+impl CMaking {
+    fn owner(&self, name: &str) -> Option<std::thread::ThreadId> { self.owners.iter().find(|owner| owner.0 == name).map(|owner| owner.1) }
+}
+static C_MAKING: std::sync::Mutex<CMaking> = std::sync::Mutex::new(CMaking { owners: Vec::new(), waits: Vec::new() });
+static C_MADE: std::sync::Condvar = std::sync::Condvar::new();
+/// The end of the making, also by a panic: then the next use tries again.
+struct CMade(&'static str);
+impl Drop for CMade {
+    fn drop(&mut self) {
+        C_MAKING.lock().unwrap_or_else(|e| e.into_inner()).owners.retain(|owner| owner.0 != self.0);
+        C_MADE.notify_all();
+    }
+}
 "##;
 
 /// `Reader(file)` of `import std.files.*;`: the `File` is written in C* (`src/std/files.cst`); the reader takes its native part.
@@ -1892,7 +1951,7 @@ impl Writer<'_> {
         let ty = for_ever(&self.types.rust_type(function.ret_ty));
         let header = format!("{}() -> ", fn_name(&function.key));
         let text = text.replacen(&format!("{header}{}", self.types.rust_type(function.ret_ty)), &format!("{header}{ty}"), 1);
-        format!("static {}: std::sync::LazyLock<{ty}> = std::sync::LazyLock::new({});\n{text}", crate::names::global_name(&function.name), fn_name(&function.key))
+        format!("static {}: CGlobal<{ty}> = CGlobal::new({:?}, {});\n{text}", crate::names::global_name(&function.name), function.name, fn_name(&function.key))
     }
 
     fn function_code(&self, function: &Function) -> String {
@@ -2609,14 +2668,18 @@ impl Writer<'_> {
             ExprKind::Match { scrutinee, arms } => {
                 let pats: Vec<&Pattern> = arms.iter().map(|arm| &arm.pat).collect();
                 let mut text = format!("match {} {{\n", self.match_value(scrutinee, &pats));
+                let mut kept = String::new();
                 for arm in arms {
                     let mut conds = Vec::new();
                     let pattern = self.pattern(&arm.pat, &mut conds);
                     let parts = self.lets.borrow_mut().drain(..).collect::<Vec<_>>();
-                    let lets = parts.join(" ");
+                    let mut lets = parts.join(" ");
                     if let Some(guard) = arm.guard.as_ref().filter(|guard| guard.has_pattern()) {
                         conds.extend(Self::lets_in_row(&parts));
                         conds.push(self.condition(guard));
+                        let (test, take) = self.pattern_guard(guard, &conds.join(" && "), &mut kept);
+                        conds = vec![test];
+                        lets.push_str(&take);
                     } else if let Some(guard) = &arm.guard {
                         // The user's guard may use the parts, so they come first.
                         if lets.is_empty() {
@@ -2630,7 +2693,7 @@ impl Writer<'_> {
                     text.push_str(&format!("{}{pattern}{guard} => {body},\n", marker(arm.line)));
                 }
                 text.push('}');
-                text
+                if kept.is_empty() { text } else { format!("{{ {kept}{text} }}") }
             }
             ExprKind::While { id, cond, body } => {
                 format!("'l{id}: while {} {}", self.condition(cond), self.block(body))
@@ -4866,6 +4929,45 @@ impl Writer<'_> {
                 parts.join(" && ")
             }
             _ => self.expr(cond),
+        }
+    }
+
+    /// The guard of an arm with a pattern in it. `if let` in a guard needs a newer `rustc` than the rest of the written
+    /// Rust. So the names go through a variable in front of the `match`: the guard fills it, and the arm takes them out.
+    /// Gives the guard and the `let` for the arm.
+    fn pattern_guard(&self, guard: &Expr, row: &str, kept: &mut String) -> (String, String) {
+        let mut found = Vec::new();
+        Self::condition_names(guard, &mut found);
+        // The last one of two equal names is the one that the arm sees.
+        let mut names: Vec<(String, bool)> = Vec::new();
+        for (name, mutable) in found {
+            names.retain(|(other, _)| *other != name);
+            names.push((name, mutable));
+        }
+        if names.is_empty() {
+            return (format!("(if {row} {{ true }} else {{ false }})"), String::new());
+        }
+        let id = self.temps.get();
+        self.temps.set(id + 1);
+        let values: String = names.iter().map(|(name, _)| format!("{}, ", var_name(name))).collect();
+        let binds: String = names.iter().map(|(name, mutable)| format!("{}{}, ", if *mutable { "mut " } else { "" }, var_name(name))).collect();
+        kept.push_str(&format!("let mut __k{id} = None; "));
+        (
+            format!("{{ __k{id} = if {row} {{ Some(({values})) }} else {{ None }}; __k{id}.is_some() }}"),
+            format!(" let Some(({binds})) = __k{id} else {{ unreachable!() }};"),
+        )
+    }
+
+    /// The names that the patterns in a row of `&&` give.
+    fn condition_names(cond: &Expr, out: &mut Vec<(String, bool)>) {
+        match &cond.kind {
+            ExprKind::Binary(BinOp::And, left, right) => {
+                Self::condition_names(left, out);
+                Self::condition_names(right, out);
+            }
+            ExprKind::PatCond { pat: Pattern { kind: PatKind::Down { name, mutable, .. }, .. }, .. } => out.push((name.clone(), *mutable)),
+            ExprKind::PatCond { pat, .. } => Self::pattern_names(pat, out),
+            _ => {}
         }
     }
 

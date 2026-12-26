@@ -139,6 +139,117 @@ fn borrowed_pairs_are_copied() {
     print(sum_of(&pair, &other), sum_of(pair, other));
 }
 
+// case: copies_out
+// `first`, `last` and `get` of every collection give the item itself when it can be copied, and `None` when it is not there.
+fn copies_out!() {
+    var v = Vec[4, 5, 6];
+    print(v.first(), v.last(), v.get(1), v.get(9));
+    mut d: Deque<i32> = Deque();
+    d.push(4); d.push(5); d.push(6);
+    print(d.first(), d.last(), d.get(1), d.get(9), d[2]);
+    mut h: Heap<i32> = Heap();
+    h.push(4); h.push(6);
+    print(h.first());
+    mut b: SortedBag<i32> = SortedBag();
+    b.insert(5); b.insert(4); b.insert(5);
+    print(b.first(), b.last());
+    mut s: SortedSet<i32> = SortedSet();
+    s.insert(5); s.insert(4);
+    print(s.first(), s.last());
+    mut m: SortedMap<i32, i32> = SortedMap();
+    m.insert(5, 50); m.insert(4, 40);
+    print(m.first(), m.last(), m.get(&4), m.get(&9), m[&5]);
+    mut mm: Map<i32, i32> = Map();
+    mm.insert(1, 2);
+    print(mm.get(&1), mm.get(&3), mm[&1]);
+    mut l: List<i32> = List();
+    var a = l.push(4);
+    l.push(5);
+    print(l.first(), l.last(), l.get(a));
+    mut p: Pool<i32> = Pool();
+    var q = p.insert(7);
+    print(p.get(q));
+    var g = Grid[3; 2; 2];
+    print(g.get(1, 1), g.get(2, 0), g[0, 1]);
+    // The value is a copy: a change of the collection after it does not touch it.
+    var kept = d.first();
+    d.push.first(9);
+    print(kept, d.first());
+}
+
+// case: get.both on a field
+// `get.both.&mut` on a list or a map that is a field, from inside the class and from outside.
+struct Row { cells: Vec<i32>; }
+class Team {
+    units: Vec<i32>;
+    names: Map<str, i32>;
+    order: SortedMap<i32, str>;
+    rows: Vec<Row>;
+    fn Team() -> Team {
+        return Team { units: Vec[1, 2, 3], names: Map["a": 1, "b": 2], order: SortedMap[1: "x", 2: "y"], rows: Vec[Row { cells: Vec[1, 2] }, Row { cells: Vec[3, 4] }] };
+    }
+    fn swap_two(&mut self, a: usize, b: usize) -> bool {
+        var Some((x, y)) = .units.get.both.&mut(a, b) else { return false; };
+        var t = *x;
+        *x = *y;
+        *y = t;
+        return true;
+    }
+    fn change_names(&mut self) {
+        if var Some((x, y)) = .names.get.both.&mut("a", "b") { *x += 10; *y += *x; }
+    }
+    fn change_order(&mut self) -> Option<i32> {
+        var (x, y) = .order.get.both.&mut(&1, &2)^;
+        x.push('!');
+        y.push('?');
+        return Some(1);
+    }
+    fn change_rows(&mut self) {
+        for row in &mut .rows {
+            if var Some((x, y)) = row.cells.get.both.&mut(0, 1) { *x += *y; }
+        }
+    }
+}
+fn both_of_a_field!() {
+    mut t = Team();
+    print(t.swap_two(0, 2), t.swap_two(0, 0), t.swap_two(0, 9), &t.units);
+    t.change_names();
+    print(t.names.get("a"), t.names.get("b"));
+    print(t.change_order(), &t.order);
+    t.change_rows();
+    if var Some((x, y)) = t.units.get.both.&mut(1, 2) { *x = 50; *y = 60; }
+    if var Some((a, b)) = t.rows.get.both.&mut(0, 1) { a.cells.push(9); b.cells.push(8); }
+    match t.rows[0].cells.get.both.&mut(0, 2) {
+        var Some((x, y)) => { *x = 0; *y = 1; }
+        None => {}
+    }
+    print(&t.units, t.rows[0].cells, t.rows[1].cells);
+}
+
+// case: literals in the branches
+// A literal in a branch of `if` and `match` takes the type that the whole value has.
+fn pick_if(n: i32) -> Vec<str> => if n > 0 { ["a", "b"] } else { [] };
+fn pick_match(n: i32) -> Vec<str> {
+    return match n { 0 => [], 1 => ["one"], _ => ["many", "more"] };
+}
+fn length(v: Vec<f64>) -> usize => v.len();
+fn literals_in_branches() {
+    var v: Vec<str> = if true { ["x"] } else { ["y", "z"] };
+    var m: Map<str, i32> = if v.len() == 1 { ["k": 1] } else { [:] };
+    print(&v, m.len(), pick_if(1), pick_if(0), pick_match(1), pick_match(0), pick_match(5));
+    print(length(if v.len() > 3 { [1.0] } else { [1.0, 2.0] }));
+    var o: Option<Vec<i64>> = match v.len() { 1 => Some([1, 2]), _ => None };
+    var y: u8 = match v.len() { 1 => 200, _ => 0 };
+    var t: (i64, str) = if y > 9 { (1, "a") } else { (2, "b") };
+    print(&o, y, t.0, &t.1);
+    var fs: Vec<fn(i32) -> i32> = if true { [fn(a) => a + 1, fn(a) => a * 2] } else { [] };
+    mut sum = 0;
+    for f in &fs { sum += f(10); }
+    var deep: Vec<Vec<i32>> = if y > 1 { if y > 250 { [] } else { [[1], []] } } else { match y { 1 => [[2]], _ => [] } };
+    var after: Vec<i32> = { print("block"); [1] };
+    print(sum, &deep, &after);
+}
+
 fn main!() {
     has_takes_a_borrow();
     borrowed_pairs_are_copied();
@@ -153,4 +264,7 @@ fn main!() {
     change_an_item();
     fixed_map_in_a_map();
     letter_of_an_ascii!();
+    copies_out!();
+    both_of_a_field!();
+    literals_in_branches();
 }

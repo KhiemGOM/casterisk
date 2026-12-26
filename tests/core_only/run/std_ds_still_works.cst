@@ -1,6 +1,6 @@
 import std.ds.UnionFind;
-fn main() {
+fn main!() {
     mut u = UnionFind(3);
-    print(u.union(0, 1));
-    print(u.same?(0, 1), u.same?(0, 2));
+    print(u.union!(0, 1));
+    print(u.same?!(0, 1), u.same?!(0, 2));
 }

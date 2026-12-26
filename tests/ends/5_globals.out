@@ -1,0 +1,24 @@
+//==== through_a_type_argument
+start
+5_globals.cst:5: panic: `TOTAL` needs itself to get its value
+exit 101
+//==== through_any
+start
+5_globals.cst:14: panic: `TOTAL` needs itself to get its value
+exit 101
+//==== two_globals
+5_globals.cst:23: panic: `zoo.SECOND` needs itself to get its value
+exit 101
+//==== in_a_drop
+start
+5_globals.cst:32: panic: `COUNT` needs itself to get its value
+exit 101
+//==== in_a_thread
+5_globals.cst:43: panic: `TOTAL` needs itself to get its value
+stopped: `TOTAL` needs itself to get its value
+end
+exit 0
+//==== no_circle
+base
+6 5
+exit 0

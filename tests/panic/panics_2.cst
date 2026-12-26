@@ -130,28 +130,70 @@ fn main!() {
 
 //==== segtree_place_past_the_end
 import std.ds.*;
-fn main() {
+fn main!() {
     var t = SegTree.with(&[1, 2, 3], 0, fn(a, b) => a + b);
-    print(t.get(3));    //~ panic
+    print(t.get!(3));    //~ panic
 }
 
 //==== segtree_huge_place
 import std.ds.*;
-fn main() {
+fn main!() {
     var t = SegTree.with(&[1, 2, 3], 0, fn(a, b) => a + b);
-    print(t.query(0, usize.MAX));    //~ panic
+    print(t.query!(0, usize.MAX));    //~ panic
 }
 
 //==== sparse_table_empty_range
 import std.ds.*;
-fn main() {
+fn main!() {
     var t = SparseTable.with(&[1, 2, 3], fn(a, b) => a + b);
-    print(t.query(1, 1));    //~ panic
+    print(t.query!(1, 1));    //~ panic
 }
 
 //==== sparse_table_backwards
 import std.ds.*;
-fn main() {
+fn main!() {
     var t = SparseTable.with(&[1, 2, 3], fn(a, b) => a + b);
-    print(t.query(2, 1));    //~ panic
+    print(t.query!(2, 1));    //~ panic
+}
+
+//==== segtree_last_past_the_end
+import std.ds.*;
+fn main!() {
+    var t = SegTree.with(&[1, 2, 3], 0, fn(a, b) => a + b);
+    print(t.last.where!(4, fn(s) => s > 0));    //~ panic
+}
+
+//==== union_find_past_the_end
+import std.ds.*;
+fn main!() {
+    mut u = UnionFind(3);
+    print(u.union!(0, 3));    //~ panic
+}
+
+//==== union_find_same_past_the_end
+import std.ds.*;
+fn main!() {
+    mut u = UnionFind(3);
+    print(u.same?!(5, 0));    //~ panic
+}
+
+//==== fenwick_add_past_the_end
+import std.ds.*;
+fn main!() {
+    mut f: Fenwick<i64> = Fenwick(3);
+    f.add!(3, 1);    //~ panic
+}
+
+//==== fenwick_sum_past_the_end
+import std.ds.*;
+fn main!() {
+    var f: Fenwick<i64> = Fenwick(3);
+    print(f.sum!(0, 4));    //~ panic
+}
+
+//==== fenwick_huge_place
+import std.ds.*;
+fn main!() {
+    var f: Fenwick<i64> = Fenwick(3);
+    print(f.sum.prefix!(usize.MAX));    //~ panic
 }

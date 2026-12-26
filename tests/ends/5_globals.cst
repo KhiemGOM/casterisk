@@ -1,0 +1,63 @@
+// A global whose value needs itself. The compiler finds the plain circles (`cycle`). One that goes through a trait or through
+// `any` shows only when the program runs: it stops with a message and never waits for itself.
+//==== through_a_type_argument
+trait Sized2 { fn size(&self) -> i32; }
+class Box2 impl Sized2 { fn Box2 => default; fn size(&self) -> i32 => TOTAL + 1; }
+fn ask<T impl Sized2>(x: &T) -> i32 => x.size();
+var TOTAL: i32 = ask(&Box2());
+fn main() {
+    print("start");
+    print(TOTAL);
+}
+//==== through_any
+trait Sized2 { fn size(&self) -> i32; }
+class Box2 impl Sized2 { fn Box2 => default; fn size(&self) -> i32 => TOTAL + 1; }
+fn ask(x: &any Sized2) -> i32 => x.size();
+var TOTAL: i32 = ask(&Box2());
+fn main() {
+    print("start");
+    print(TOTAL);
+}
+//==== two_globals
+trait Sized2 { fn size(&self) -> i32; }
+class Left impl Sized2 { fn Left => default; fn size(&self) -> i32 => zoo.SECOND + 1; }
+class Right impl Sized2 { fn Right => default; fn size(&self) -> i32 => zoo.FIRST + 1; }
+fn ask(x: &any Sized2) -> i32 => x.size();
+cat zoo {
+    pub var FIRST: i32 = ask(&Left());
+    pub var SECOND: i32 = ask(&Right());
+}
+fn main() { print(zoo.SECOND); }
+//==== in_a_drop
+class Loud impl Drop { fn Loud => default; fn drop(&mut self) { print("drop", COUNT); } }
+fn make() -> i32 { var loud = Loud(); return 4; }
+var COUNT: i32 = make();
+fn main() {
+    print("start");
+    print(COUNT);
+}
+//==== in_a_thread
+// The thread stops, and `join` gives the message.
+import std.thread.*;
+trait Sized2 { fn size(&self) -> i32; }
+class Box2 impl Sized2 { fn Box2 => default; fn size(&self) -> i32 => TOTAL + 1; }
+fn ask(x: &any Sized2) -> i32 => x.size();
+var TOTAL: i32 = ask(&Box2());
+fn main() {
+    match thread.spawn(fn() => TOTAL).join() { var Ok(n) => print(n), var Err(why) => print("stopped:", &why) }
+    print("end");
+}
+//==== no_circle
+// One global needs the other through `any`, and threads ask at the same time: the value is made once.
+import std.thread.*;
+trait Sized2 { fn size(&self) -> i32; }
+class Box2 impl Sized2 { fn Box2 => default; fn size(&self) -> i32 => BASE + 1; }
+fn ask(x: &any Sized2) -> i32 => x.size();
+fn base() -> i32 { print("base"); return 5; }
+var BASE: i32 = base();
+var TOTAL: i32 = ask(&Box2());
+fn main() {
+    var jobs = (0..8).map(fn(i) => thread.spawn(fn(;i) => if i % 2 == 0 { TOTAL } else { BASE + 1 })).collect();
+    for job in jobs { if job.join() != Ok(6) { print("wrong"); } }
+    print(TOTAL, BASE);
+}

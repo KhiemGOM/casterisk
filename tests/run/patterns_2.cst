@@ -58,6 +58,57 @@ cat patterns_in_a_row {
     }
 }
 
+// case: patterns_in_arm_conditions
+// The value of a pattern in the condition of an arm is made once, in the order of the arms, and the arm gets the names.
+cat patterns_in_arm_conditions {
+    struct Person { name: str; age: Option<i32>; }
+    fn half(x: i32) -> Option<i32> { print("half", x); return if x % 2 == 0 { Some(x / 2) } else { None }; }
+    fn steps(o: Option<i32>) -> str {
+        return match o {
+            var Some(x) if var Some(h) = half(x) && h > 1 => f"half {h}",
+            // The second `h` hides the first one.
+            var Some(x) if x > 5 && var Some(h) = half(x + 1) && var Some(h) = half(h) => f"up {h}",
+            // A pattern that gives no name.
+            var Some(x) if var None = half(x) => f"odd {x}",
+            var Some(x) => f"small {x}",
+            None => "none",
+        };
+    }
+    // A name that borrows, and one that owns its value and is changed.
+    fn short(p: &Person) -> &str {
+        return match p.age { var Some(a) if a > 3 && var Some(w) = p.name.cut.prefix("a") => w, else => &p.name };
+    }
+    fn find(names: &Vec<str>, at: usize) -> Option<str> => match names.get(at) { var Some(n) => Some(n.clone()), None => None };
+    pub fn run() {
+        print(steps(Some(4)));
+        print(steps(Some(7)));
+        print(steps(Some(1)));
+        print(steps(Some(2)));
+        print(steps(None));
+        print(short(&Person { name: "abc", age: Some(4) }), short(&Person { name: "abc", age: Some(1) }), short(&Person { name: "xbc", age: Some(9) }));
+        var names = Vec["ann", "ben"];
+        for i in 0..3usize {
+            var word = match i {
+                0 if var Some(mut n) = find(&names, i) => { n.push('!'); n },
+                1 if var Some(n) = find(&names, i) && var Some(c) = n.first() => f"{c}",
+                else => "?",
+            };
+            print(&word);
+        }
+        // In a loop, with `break` and `continue` in the arms.
+        mut q = Vec[1, 2, 3, 4];
+        mut total = 0;
+        while true {
+            match q.len() {
+                0 => break,
+                else if var Some(x) = q.pop() && x != 3 => { if x == 2 { continue; } total += x; },
+                else => total += 100,
+            }
+        }
+        print(total);
+    }
+}
+
 // case: for_skips
 // Items that do not fit are skipped. This works for every pattern that can fail.
 cat for_skips {
@@ -132,4 +183,5 @@ fn main() {
     for_skips.run();
     functions_in_a_literal.run();
     case_ft_leaf_refutable();
+    patterns_in_arm_conditions.run();
 }

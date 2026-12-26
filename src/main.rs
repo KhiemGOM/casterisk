@@ -308,7 +308,7 @@ fn borrow_message(message: &str) -> Option<String> {
     if first.contains("lifetime may not live long enough") || first.contains("error[E0621]") {
         return Some(format!("the result may borrow from {}, and the header does not say so; write `from` with every argument that it can come from", or("another argument")));
     }
-    if first.contains("error[E0507]") && first.contains("dereference of `LazyLock") {
+    if first.contains("error[E0507]") && first.contains("dereference of `CGlobal") {
         return Some("this would take the value of a global away, and everybody uses that; borrow it with `&` (a loop over a list takes `.iter.&()`), or write `.clone()`".to_string());
     }
     if first.contains("error[E0515]") {

@@ -59,7 +59,7 @@ pub fn joined_name(names: &[String], at: usize) -> String {
 }
 
 pub fn var_name(name: &str) -> String {
-    // A global: a `LazyLock`, whose value is behind a `*`.
+    // A global: a `CGlobal`, whose value is behind a `*`.
     if let Some(global) = name.strip_prefix("glob.") {
         return format!("(*{})", global_name(global));
     }

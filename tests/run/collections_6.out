@@ -29,3 +29,23 @@ Some("a") Some("a")
 zbz true
 zqz
 ["..", "#."]
+Some(4) Some(6) Some(5) None
+Some(4) Some(6) Some(5) None 6
+Some(4)
+Some(4) Some(5)
+Some(4) Some(5)
+Some((4, 40)) Some((5, 50)) Some(40) None 50
+Some(2) None 2
+Some(4) Some(5) Some(4)
+Some(7)
+Some(3) None 3
+Some(4) Some(9)
+true false false [3, 2, 1]
+Some(11) Some(13)
+Some(1) {1: "x!", 2: "y?"}
+[3, 50, 60] [0, 2, 1] [7, 4, 8]
+["x"] 1 ["a", "b"] [] ["one"] [] ["many", "more"]
+2
+Some([1, 2]) 200 1 a
+block
+31 [[1], []] [1]

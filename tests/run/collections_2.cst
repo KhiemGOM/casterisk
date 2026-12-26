@@ -139,24 +139,24 @@ fn class_holds_any_case() {
 // case: ds_unionfind
 // std.ds: UnionFind(n), find(a), union(a, b) gives true if they were apart, same?(a, b), size(a), count.
 
-fn ds_unionfind_case() {
+fn ds_unionfind_case!() {
     mut uf = UnionFind(6);
     print(uf.count);
-    print(uf.union(0, 1));
-    print(uf.union(1, 0));
-    print(uf.union(2, 3));
+    print(uf.union!(0, 1));
+    print(uf.union!(1, 0));
+    print(uf.union!(2, 3));
     print(uf.count);
-    print(uf.same?(0, 1), uf.same?(0, 2));
-    print(uf.union(1, 3));
-    print(uf.same?(0, 2), uf.size(0), uf.size(5), uf.count);
-    print(uf.find(0) == uf.find(3), uf.find(4) == 4);
+    print(uf.same?!(0, 1), uf.same?!(0, 2));
+    print(uf.union!(1, 3));
+    print(uf.same?!(0, 2), uf.size!(0), uf.size!(5), uf.count);
+    print(uf.find!(0) == uf.find!(3), uf.find!(4) == 4);
 
     // a long chain
     mut big = UnionFind(100000);
     for i in 1..100000 {
-        big.union(i - 1, i);
+        big.union!(i - 1, i);
     }
-    print(big.size(77777), big.same?(0, 99999), big.count);
+    print(big.size!(77777), big.same?!(0, 99999), big.count);
 
     // no items
     mut none = UnionFind(0);
@@ -343,7 +343,7 @@ fn main!() {
     pool_default_case();
     spot_borrow_case();
     class_holds_any_case();
-    ds_unionfind_case();
+    ds_unionfind_case!();
     map_set_loop_case();
     spot_field_case();
     map_mut_loop_case();
