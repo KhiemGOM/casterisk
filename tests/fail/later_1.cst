@@ -44,29 +44,49 @@ class A inher Box2<str> {    //~ missing-trait
 
 fn case_gp_bound() { }
 
-// case: gp_any_not_yet
-open class Box22<T impl Copy> {
-    pub item: T;
-    pub fn Box22(item: T) => Box22 { item };
+// case: gp_any_wrong_argument
+// A class under `Box22<i32>` is no `any Box22<str>`, and its versions take what `Box22<i32>` takes.
+open class Box22<T> {
+    pub;
+    item: T;
+    fn Box22 => default;
+    open fn name(&self) -> str => "box";
+    open fn put(&mut self, item: T) { .item = item; }
 }
 
-fn use_it(b: &any Box22<i32>) -> i32 => 1;    //~ not-supported
+class Int22 inher Box22<i32> {
+    pub;
+    fn Int22 => default;
+    over fn put(&mut self, item: str) { }    //~ type-mismatch
+}
 
-fn case_gp_any_not_yet() { }
+fn name_of(b: &any Box22<str>) -> str => b.name();
+fn no_arguments(b: &any Box22) -> str => b.name();    //~ wrong-argument-count
+fn never_down(b: &any Box22<str>) -> bool { if var i: &Int22 = b { return true; } false }    //~ type-mismatch
 
-// case: gp_over_not_yet
+fn case_gp_any_wrong_argument() {
+    print(name_of(&Int22(1)));    //~ type-mismatch
+}
+
+// case: gp_not_yet
+// The parent does not say what the second type argument is. And not every `Box23` would have `text`.
 open class Box23<T> {
     pub item: T;
     pub fn Box23(item: T) => Box23 { item };
-    open fn show(&self) -> str => f"box";
 }
 
-class A2 inher Box23<i32> {
-    fn A2() => A2 { item: 1 };
-    over fn show(&self) -> str => f"a";    //~ not-supported
+Box23<T impl As<str>> {
+    pub open fn text(&self) -> str => f"{.item}";    //~ not-supported
 }
 
-fn case_gp_over_not_yet() { }
+class Pair23<A, B> inher Box23<A> {
+    pub second: B;
+    pub fn Pair23 => default;
+}
+
+fn down(b: &any Box23<i32>) -> bool { if var p: &Pair23<i32, str> = b { return true; } false }    //~ not-supported
+
+fn case_gp_not_yet() { }
 
 // case: gp_wrong_argument
 open class Box24<T impl Copy> {

@@ -250,6 +250,16 @@ fn literals_in_branches() {
     print(sum, &deep, &after);
 }
 
+// case: grid_without_cells
+// A grid without cells can have any number of rows, and no position has a neighbor in it.
+fn grid_without_cells_case() {
+    var rows = Grid[0; usize.MAX; 0];
+    var cols = Grid[0; 0; usize.MAX];
+    print(rows.neighbors(i64.MAX as usize, 0), rows.neighbors.diagonal(usize.MAX, 0), cols.neighbors(0, i64.MAX as usize));
+    var one = Grid[0; 1; 1];
+    print(one.neighbors(0, 0), one.neighbors(1, 0), one.neighbors(1, 1), one.neighbors.diagonal(1, 1));
+}
+
 fn main!() {
     has_takes_a_borrow();
     borrowed_pairs_are_copied();
@@ -267,4 +277,5 @@ fn main!() {
     copies_out!();
     both_of_a_field!();
     literals_in_branches();
+    grid_without_cells_case();
 }

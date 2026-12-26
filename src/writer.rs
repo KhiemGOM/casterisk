@@ -1161,6 +1161,7 @@ pub fn write(program: &Program, types: &Types, tests: bool) -> RustCode {
         .filter_map(|function| types.tree.methods.get(&function.key).map(|(class, place)| (format!("{} {place}", types.structs[*class].name), function.key.clone())))
         .collect();
     let generic = generic_methods(program, types);
+    let keeps = keeps_objects(program, types);
     let writer = Writer {
         types,
         temps: Cell::new(0),
@@ -1173,6 +1174,7 @@ pub fn write(program: &Program, types: &Types, tests: bool) -> RustCode {
         turbofish,
         lets: std::cell::RefCell::new(Vec::new()),
         generic,
+        keeps,
         bodies,
         gen_self: std::cell::RefCell::new(None),
         guards: std::cell::RefCell::new(std::collections::HashMap::new()),
@@ -1281,6 +1283,92 @@ fn generic_methods(program: &Program, types: &Types) -> std::collections::HashSe
             return generic;
         }
     }
+}
+
+/// The generic functions that put a value with their type argument behind a `Box<any X>` which leaves the function, as
+/// `fn wrap<T>(x: T) -> Box<any Pet> => Box(Kid(x));` does, and the functions that call them with theirs. The object may live
+/// for any time, so what it holds may not be a borrow: `T` is `'static` there.
+fn keeps_objects(program: &Program, types: &Types) -> std::collections::HashSet<String> {
+    let mut keeps = std::collections::HashSet::new();
+    let generic: Vec<&Function> = program.functions.iter().filter(|function| !function.generic_ids.is_empty() && !function.no_body).collect();
+    for function in &generic {
+        let leaves = function.params.iter().map(|param| param.resolved).chain([function.ret_ty]).any(|ty| holds_any(types, ty, &mut Vec::new()));
+        let mut boxes = false;
+        if leaves {
+            function.body.walk(&mut |expr| {
+                boxes |= matches!(&expr.kind, ExprKind::AnyUp(inner) if !matches!(types.parts(inner.ty), Some((Head::Ref | Head::RefMut, _))) && has_param(types, inner.ty));
+                true
+            });
+        }
+        if boxes {
+            keeps.insert(function.key.clone());
+        }
+    }
+    let mut grew = !keeps.is_empty();
+    while grew {
+        grew = false;
+        for function in generic.iter().filter(|function| !keeps.contains(&function.key)).copied().collect::<Vec<_>>() {
+            let mut calls = false;
+            function.body.walk(&mut |expr| {
+                if let ExprKind::Call { name, args, .. } = &expr.kind {
+                    calls |= keeps.contains(name.strip_prefix("glob.").unwrap_or(name)) && (has_param(types, expr.ty) || args.iter().any(|arg| has_param(types, arg.value.ty)));
+                }
+                true
+            });
+            if calls {
+                keeps.insert(function.key.clone());
+                grew = true;
+            }
+        }
+    }
+    keeps
+}
+
+/// Does a value of this type own an object behind `any`? Not through a borrow, which has its own lifetime.
+fn holds_any(types: &Types, ty: Ty, seen: &mut Vec<usize>) -> bool {
+    match types.parts(ty) {
+        Some((Head::AnyClass(_) | Head::AnyTrait(_), _)) => true,
+        Some((Head::Ref | Head::RefMut, parts)) if matches!(types.parts(parts[0]), Some((Head::AnyClass(_) | Head::AnyTrait(_), _))) => false,
+        Some((Head::Struct(id), args)) => {
+            args.iter().any(|arg| holds_any(types, *arg, seen)) || !seen.contains(&id) && {
+                seen.push(id);
+                types.structs[id].fields.iter().any(|(_, field)| holds_any(types, *field, seen))
+            }
+        }
+        Some((_, parts)) => parts.iter().any(|part| holds_any(types, *part, seen)),
+        None => false,
+    }
+}
+
+/// Is a type argument of the function somewhere in this type?
+fn has_param(types: &Types, ty: Ty) -> bool {
+    types.parts(ty).is_some_and(|(head, parts)| matches!(head, Head::Param(_)) || parts.iter().any(|part| has_param(types, *part)))
+}
+
+/// `<A, B>`, or nothing for no parts.
+fn angle(parts: &[String]) -> String {
+    if parts.is_empty() { String::new() } else { format!("<{}>", parts.join(", ")) }
+}
+
+/// Puts `given` in the place of the type arguments `names` in the text of a Rust type, all at once: `Vec<P_T>` is `Vec<i32>`.
+fn swap_names(text: &str, names: &[String], given: &[String]) -> String {
+    let mut out = String::new();
+    let mut word = String::new();
+    for c in text.chars().chain(['\0']) {
+        if c.is_alphanumeric() || c == '_' {
+            word.push(c);
+            continue;
+        }
+        match names.iter().position(|name| *name == word) {
+            Some(at) => out.push_str(&given[at]),
+            None => out.push_str(&word),
+        }
+        word.clear();
+        if c != '\0' {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Is this the object `self`, maybe as its parent part? And is it a `super` call?
@@ -1607,6 +1695,8 @@ struct Writer<'a> {
     lets: std::cell::RefCell<Vec<String>>,
     /// The methods that are generic over the real object, by key (step Ib).
     generic: std::collections::HashSet<String>,
+    /// The generic functions whose type arguments go into an object that is kept behind `any` (`keeps_objects`).
+    keeps: std::collections::HashSet<String>,
     /// The key of the version with a body of each method, by its full name.
     bodies: std::collections::HashMap<String, String>,
     /// While a generic method is written: how `self` reaches the class's part, `cb_S_Entity()` or the `_mut` one.
@@ -1911,7 +2001,7 @@ impl Writer<'_> {
         }
         // A function that keeps a lambda (a `Box<dyn Fn>`) may build another lambda over its type arguments, which is
         // `'static`; so the type arguments are `'static` too (a `Heap<T>.by_key(f)` written in C*).
-        let keeps_fn = function.params.iter().any(|param| self.types.rust_type(param.resolved).starts_with("std::rc::Rc<dyn Fn"));
+        let keeps_fn = function.params.iter().any(|param| self.types.rust_type(param.resolved).starts_with("std::rc::Rc<dyn Fn")) || self.keeps.contains(&function.key);
         let parts: Vec<String> = function
             .generic_ids
             .iter()
@@ -1988,7 +2078,7 @@ impl Writer<'_> {
         // so does the result (step Db). The other lifetimes stay hidden.
         let self_with_lifetimes = function.params.first().is_some_and(|param| param.name == "self")
             && match self.types.parts(function.params[0].resolved) {
-                Some((Head::Ref | Head::RefMut, inner)) => matches!(self.types.parts(inner[0]), Some((Head::Struct(id), _)) if self.types.struct_lifetimes(id) > 0),
+                Some((Head::Ref | Head::RefMut, inner)) => self.types.parts(inner[0]).is_some_and(|(head, _)| self.types.hidden_lifetimes(&head) > 0),
                 _ => false,
             };
         let mut result_has_borrow = false;
@@ -2162,9 +2252,10 @@ impl Writer<'_> {
             let rust = &self.types.structs[class].rust;
             let mutable = matches!(self.types.parts(function.params[0].resolved), Some((Head::RefMut, _)));
             params[0] = format!("v_self: &{}X_", if mutable { "mut " } else { "" });
+            let args = self.types.parts(self.peel(function.params[0].resolved).0).map_or(String::new(), |(_, args)| self.trait_args(&args));
             generics = match generics.strip_prefix('<') {
-                Some(rest) => format!("<X_: K{rust} + ?Sized, {rest}"),
-                None => format!("<X_: K{rust} + ?Sized>"),
+                Some(rest) => format!("<X_: K{rust}{args} + ?Sized, {rest}"),
+                None => format!("<X_: K{rust}{args} + ?Sized>"),
             };
             *self.gen_self.borrow_mut() = Some(format!("v_self.cb{}_{rust}()", if mutable { "m" } else { "" }));
         }
@@ -2189,25 +2280,70 @@ impl Writer<'_> {
         format!("{}({me})", fn_name(key))
     }
 
+    /// The same for an object behind `any`: an `open fn as<str>` runs the version of the real object.
+    fn any_text(&self, key: &str) -> String {
+        match (self.types.tree.virtuals.get(key), self.types.tree.methods.get(key)) {
+            (Some(root), Some((_, short))) => format!("K{}::o{}(self)", self.types.structs[*root].rust, fn_name(short)),
+            _ => self.parent_text(key),
+        }
+    }
+
+    /// The type arguments of a class as its own Rust names: `["P_T"]`.
+    fn own_args(&self, id: usize) -> Vec<String> {
+        self.types.structs[id].params.iter().map(|param| self.types.params[*param].rust.clone()).collect()
+    }
+
+    /// Has the class, or one below it, type arguments? Then an object of it may hold a borrow.
+    fn lives_as_args(&self, id: usize) -> bool {
+        (0..self.types.structs.len()).any(|below| !self.types.structs[below].params.is_empty() && self.below(id, below))
+    }
+
+    /// `<P_T: Copy>` for the `trait` or the `impl` of a class, with the bounds of the class.
+    fn class_head(&self, id: usize) -> String {
+        let parts: Vec<String> = self.types.structs[id].params.iter().map(|param| self.param_decl(*param)).collect();
+        angle(&parts)
+    }
+
+    /// The type arguments of `below`, seen from the class `above` with the arguments `args`. `None` when `above` does not say
+    /// what they are, so nothing goes down to that class.
+    fn args_below(&self, above: usize, below: usize, args: &[String]) -> Option<String> {
+        let places = self.types.tree.downs.get(&(above, below))?;
+        Some(angle(&places.iter().map(|place| args[*place].clone()).collect::<Vec<_>>()))
+    }
+
     /// The Rust trait of each `open class`: a way to its part of the object, and the methods a child may
     /// replace. Each class below it `impl`s it, each method calling the nearest version (step Ib).
+    /// The trait of a class with type arguments has them too: `impl K_Box<i32> for IntBox`.
     fn class_traits(&self, program: &Program) -> String {
         let tree = &self.types.tree;
         let mut text = String::new();
-        let header = |key: &str| -> Option<(String, String, Vec<(String, Ty)>, String)> {
+        // `given`: what the type arguments of the class are here.
+        let header = |key: &str, given: &[String]| -> Option<(String, String, Vec<(String, String)>, String)> {
             let function = program.functions.iter().find(|function| function.key == key)?;
             let self_kind = if matches!(self.types.parts(function.params[0].resolved), Some((Head::RefMut, _))) { "&mut self" } else { "&self" };
-            let rest: Vec<(String, Ty)> = function.params[1..].iter().map(|param| (var_name(&param.name), param.resolved)).collect();
+            let names: Vec<String> = self.types.parts(self.peel(function.params[0].resolved).0).map(|(_, args)| args.iter().map(|arg| self.types.rust_type(*arg)).collect()).unwrap_or_default();
+            let put = |ty: Ty| swap_names(&self.types.rust_type(ty), &names, given);
+            let rest: Vec<(String, String)> = function.params[1..].iter().map(|param| (var_name(&param.name), put(param.resolved))).collect();
             let ret = match self.types.resolved(function.ret_ty) {
                 Ty::Prim(Prim::Void) | Ty::Never => String::new(),
-                _ => format!(" -> {}", self.types.rust_type(function.ret_ty)),
+                _ => format!(" -> {}", put(function.ret_ty)),
             };
             Some((tree.methods.get(key)?.1.clone(), self_kind.to_string(), rest, ret))
         };
-        let sig = |name: &str, self_kind: &str, rest: &[(String, Ty)], ret: &str| {
-            let params: Vec<String> = rest.iter().map(|(param, ty)| format!("{param}: {}", self.types.rust_type(*ty))).collect();
+        let sig = |name: &str, self_kind: &str, rest: &[(String, String)], ret: &str| {
+            let params: Vec<String> = rest.iter().map(|(param, ty)| format!("{param}: {ty}")).collect();
             let all = std::iter::once(self_kind.to_string()).chain(params).collect::<Vec<_>>().join(", ");
             format!("fn o{}({all}){ret}", fn_name(name))
+        };
+        // Taking the object down gives it back when it is of another class. An object whose type arguments hold a borrow lives
+        // only as long as the borrow, so its `dyn` says for how long.
+        let taken = |name: &str, target: &str, from: &str, generic: bool| {
+            let (life, dyn_life, bound) = if generic { ("<'s>", " + 's", " where Self: 's") } else { ("", "", "") };
+            format!("fn {name}{life}(self: Box<Self>) -> Result<Box<{target}>, Box<dyn {from}{dyn_life}>>{bound}")
+        };
+        let taken_any = |name: &str, target: &str, from: &str, generic: bool| {
+            let target = if generic { format!("dyn {target} + 's") } else { format!("dyn {target}") };
+            taken(name, &target, from, generic)
         };
         let mut virtuals: Vec<(&String, &usize)> = tree.virtuals.iter().collect();
         virtuals.sort();
@@ -2216,32 +2352,38 @@ impl Writer<'_> {
                 continue;
             }
             let rust = &self.types.structs[id].rust;
-            let parent = tree.parents.get(id).copied().flatten().filter(|parent| tree.open.get(*parent).copied().unwrap_or(false)).map(|parent| format!(": K{}", self.types.structs[parent].rust)).unwrap_or_default();
-            let mut methods = vec![format!("fn cb_{rust}(&self) -> &{rust};"), format!("fn cbm_{rust}(&mut self) -> &mut {rust};")];
+            let own = self.own_args(id);
+            let (head, generic) = (self.class_head(id), self.lives_as_args(id));
+            let parent = tree.above[id].first().filter(|(parent, _)| tree.open.get(*parent).copied().unwrap_or(false)).map(|(parent, args)| format!(": K{}{}", self.types.structs[*parent].rust, self.trait_args(args))).unwrap_or_default();
+            let part = format!("{rust}{}", angle(&own));
+            let mut methods = vec![format!("fn cb_{rust}(&self) -> &{part};"), format!("fn cbm_{rust}(&mut self) -> &mut {part};")];
             // Each method once: the one declared in this class.
             for (key, root) in &virtuals {
                 if **root == id && tree.methods.get(*key).is_some_and(|(class, _)| *class == id) {
-                    if let Some((name, self_kind, rest, ret)) = header(key) {
+                    if let Some((name, self_kind, rest, ret)) = header(key, &own) {
                         methods.push(format!("{};", sig(&name, &self_kind, &rest, &ret)));
                     }
                 }
             }
             // Going down (step Ab): a test for each class below, `None` unless the object is of it.
             for below in (0..self.types.structs.len()).filter(|other| self.below(id, *other)) {
+                let Some(args) = self.args_below(id, below, &own) else { continue };
                 let theirs = &self.types.structs[below].rust;
-                methods.push(format!("fn dn_{theirs}(&self) -> Option<&{theirs}> {{ None }}"));
-                methods.push(format!("fn dnm_{theirs}(&mut self) -> Option<&mut {theirs}> {{ None }}"));
-                methods.push(format!("fn din_{theirs}(self: Box<Self>) -> Result<Box<{theirs}>, Box<dyn K{rust}>>;"));
+                let target = format!("{theirs}{args}");
+                methods.push(format!("fn dn_{theirs}(&self) -> Option<&{target}> {{ None }}"));
+                methods.push(format!("fn dnm_{theirs}(&mut self) -> Option<&mut {target}> {{ None }}"));
+                methods.push(format!("{};", taken(&format!("din_{theirs}"), &target, &format!("K{part}"), generic)));
                 if tree.open.get(below).copied().unwrap_or(false) {
-                    methods.push(format!("fn dna_{theirs}(&self) -> Option<&dyn K{theirs}> {{ None }}"));
-                    methods.push(format!("fn dnam_{theirs}(&mut self) -> Option<&mut dyn K{theirs}> {{ None }}"));
-                    methods.push(format!("fn dina_{theirs}(self: Box<Self>) -> Result<Box<dyn K{theirs}>, Box<dyn K{rust}>>;"));
+                    methods.push(format!("fn dna_{theirs}(&self) -> Option<&dyn K{target}> {{ None }}"));
+                    methods.push(format!("fn dnam_{theirs}(&mut self) -> Option<&mut dyn K{target}> {{ None }}"));
+                    methods.push(format!("{};", taken_any(&format!("dina_{theirs}"), &format!("K{target}"), &format!("K{part}"), generic)));
                 }
             }
-            text.push_str(&format!("trait K{rust}{parent} {{ {} }}\n", methods.join(" ")));
+            text.push_str(&format!("trait K{rust}{head}{parent} {{ {} }}\n", methods.join(" ")));
             // `&any Entity` and `Box<any Entity>` are shown by the function that the class or a parent wrote.
             if let Some(key) = self.types.shown_by(id) {
-                text.push_str(&format!("impl CShow for dyn K{rust} + '_ {{ fn show(&self, out: &mut String, _top: bool) {{ out.push_str(&{}); }} }}\n", self.parent_text(key)));
+                let shown: Vec<String> = self.types.structs[id].params.iter().map(|param| self.show_param_bounded(*param)).collect();
+                text.push_str(&format!("impl{} CShow for dyn K{part} + '_ {{ fn show(&self, out: &mut String, _top: bool) {{ out.push_str(&{}); }} }}\n", angle(&shown), self.any_text(key)));
             }
         }
         // Every class that is built `impl`s the trait of each `open` class above it, itself included.
@@ -2249,60 +2391,62 @@ impl Writer<'_> {
             if tree.unfinished.get(id).copied().unwrap_or(false) {
                 continue;
             }
-            let rust = &self.types.structs[id].rust;
-            let mut at = Some(id);
-            let mut path = String::new();
-            while let Some(class) = at {
-                if tree.open.get(class).copied().unwrap_or(false) {
-                    let theirs = &self.types.structs[class].rust;
-                    let mut methods = if path.is_empty() {
-                        vec![format!("fn cb_{theirs}(&self) -> &{theirs} {{ self }}"), format!("fn cbm_{theirs}(&mut self) -> &mut {theirs} {{ self }}")]
-                    } else {
-                        vec![
-                            format!("fn cb_{theirs}(&self) -> &{theirs} {{ &self{path} }}"),
-                            format!("fn cbm_{theirs}(&mut self) -> &mut {theirs} {{ &mut self{path} }}"),
-                        ]
-                    };
-                    for (key, root) in &virtuals {
-                        if **root != class || tree.methods.get(*key).is_none_or(|(owner, _)| *owner != class) {
-                            continue;
-                        }
-                        let Some((name, self_kind, rest, ret)) = header(key) else { continue };
-                        let (target, levels) = self.nearest(id, &name);
-                        let Some(target) = target else { continue };
-                        let args: Vec<String> = rest.iter().map(|(param, _)| param.clone()).collect();
-                        let me = if self.generic.contains(&target) || levels == 0 {
-                            "self".to_string()
-                        } else {
-                            format!("{}self{}", if self_kind == "&mut self" { "&mut " } else { "&" }, ".0".repeat(levels))
-                        };
-                        let call_args = std::iter::once(me).chain(args).collect::<Vec<_>>().join(", ");
-                        methods.push(format!("{} {{ {}({call_args}) }}", sig(&name, &self_kind, &rest, &ret), fn_name(&target)));
-                    }
-                    // Going down: this object is of its own class, and below each `open` class above it.
-                    for below in (0..self.types.structs.len()).filter(|other| self.below(class, *other)) {
-                        let target = &self.types.structs[below].rust;
-                        if below == id {
-                            methods.push(format!("fn dn_{target}(&self) -> Option<&{target}> {{ Some(self) }}"));
-                            methods.push(format!("fn dnm_{target}(&mut self) -> Option<&mut {target}> {{ Some(self) }}"));
-                            methods.push(format!("fn din_{target}(self: Box<Self>) -> Result<Box<{target}>, Box<dyn K{theirs}>> {{ Ok(self) }}"));
-                        } else {
-                            methods.push(format!("fn din_{target}(self: Box<Self>) -> Result<Box<{target}>, Box<dyn K{theirs}>> {{ Err(self) }}"));
-                        }
-                        if tree.open.get(below).copied().unwrap_or(false) {
-                            if self.below(below, id) {
-                                methods.push(format!("fn dna_{target}(&self) -> Option<&dyn K{target}> {{ Some(self) }}"));
-                                methods.push(format!("fn dnam_{target}(&mut self) -> Option<&mut dyn K{target}> {{ Some(self) }}"));
-                                methods.push(format!("fn dina_{target}(self: Box<Self>) -> Result<Box<dyn K{target}>, Box<dyn K{theirs}>> {{ Ok(self) }}"));
-                            } else {
-                                methods.push(format!("fn dina_{target}(self: Box<Self>) -> Result<Box<dyn K{target}>, Box<dyn K{theirs}>> {{ Err(self) }}"));
-                            }
-                        }
-                    }
-                    text.push_str(&format!("impl K{theirs} for {rust} {{ {} }}\n", methods.join(" ")));
+            let whole = format!("{}{}", self.types.structs[id].rust, angle(&self.own_args(id)));
+            let head = self.class_head(id);
+            let line = std::iter::once((id, self.own_args(id))).chain(tree.above[id].iter().map(|(class, args)| (*class, args.iter().map(|arg| self.types.rust_type(*arg)).collect())));
+            for (steps, (class, given)) in line.enumerate() {
+                if !tree.open.get(class).copied().unwrap_or(false) {
+                    continue;
                 }
-                at = tree.parents.get(class).copied().flatten();
-                path.push_str(".0");
+                let theirs = &self.types.structs[class].rust;
+                let (part, generic) = (format!("{theirs}{}", angle(&given)), self.lives_as_args(class));
+                let path = ".0".repeat(steps);
+                let mut methods = if steps == 0 {
+                    vec![format!("fn cb_{theirs}(&self) -> &{part} {{ self }}"), format!("fn cbm_{theirs}(&mut self) -> &mut {part} {{ self }}")]
+                } else {
+                    vec![
+                        format!("fn cb_{theirs}(&self) -> &{part} {{ &self{path} }}"),
+                        format!("fn cbm_{theirs}(&mut self) -> &mut {part} {{ &mut self{path} }}"),
+                    ]
+                };
+                for (key, root) in &virtuals {
+                    if **root != class || tree.methods.get(*key).is_none_or(|(owner, _)| *owner != class) {
+                        continue;
+                    }
+                    let Some((name, self_kind, rest, ret)) = header(key, &given) else { continue };
+                    let (target, levels) = self.nearest(id, &name);
+                    let Some(target) = target else { continue };
+                    let args: Vec<String> = rest.iter().map(|(param, _)| param.clone()).collect();
+                    let me = if self.generic.contains(&target) || levels == 0 {
+                        "self".to_string()
+                    } else {
+                        format!("{}self{}", if self_kind == "&mut self" { "&mut " } else { "&" }, ".0".repeat(levels))
+                    };
+                    let call_args = std::iter::once(me).chain(args).collect::<Vec<_>>().join(", ");
+                    methods.push(format!("{} {{ {}({call_args}) }}", sig(&name, &self_kind, &rest, &ret), fn_name(&target)));
+                }
+                // Going down: this object is of its own class, and below each `open` class above it.
+                for below in (0..self.types.structs.len()).filter(|other| self.below(class, *other)) {
+                    let Some(args) = self.args_below(class, below, &given) else { continue };
+                    let short = &self.types.structs[below].rust;
+                    let target = format!("{short}{args}");
+                    if below == id {
+                        methods.push(format!("fn dn_{short}(&self) -> Option<&{target}> {{ Some(self) }}"));
+                        methods.push(format!("fn dnm_{short}(&mut self) -> Option<&mut {target}> {{ Some(self) }}"));
+                    }
+                    let answer = if below == id { "Ok" } else { "Err" };
+                    methods.push(format!("{} {{ {answer}(self) }}", taken(&format!("din_{short}"), &target, &format!("K{part}"), generic)));
+                    if tree.open.get(below).copied().unwrap_or(false) {
+                        let is_one = self.below(below, id);
+                        if is_one {
+                            methods.push(format!("fn dna_{short}(&self) -> Option<&dyn K{target}> {{ Some(self) }}"));
+                            methods.push(format!("fn dnam_{short}(&mut self) -> Option<&mut dyn K{target}> {{ Some(self) }}"));
+                        }
+                        let answer = if is_one { "Ok" } else { "Err" };
+                        methods.push(format!("{} {{ {answer}(self) }}", taken_any(&format!("dina_{short}"), &format!("K{target}"), &format!("K{part}"), generic)));
+                    }
+                }
+                text.push_str(&format!("impl{head} K{part} for {whole} {{ {} }}\n", methods.join(" ")));
             }
         }
         text
@@ -3777,9 +3921,17 @@ impl Writer<'_> {
         let mut cases = Vec::new();
         let mut show = Vec::new();
         let unused: Vec<String> = self.unused_in_union(id).into_iter().map(|param| self.types.params[param].rust.clone()).collect();
+        // Each borrow in a case has its own named lifetime on the `enum`, as in a class (step Db).
+        let held: Vec<String> = fields().map(|(_, ty)| self.types.rust_type(*ty)).collect();
+        let (named, lifetimes) = name_lifetimes(held);
+        let mut named = named.into_iter();
+        let mut good_type = String::new();
         for (index, case) in info.cases.iter().enumerate() {
             let name = &case.name;
-            let mut types: Vec<String> = case.fields.iter().map(|(_, ty)| self.types.rust_type(*ty)).collect();
+            let mut types: Vec<String> = named.by_ref().take(case.fields.len()).collect();
+            if info.good == Some(index) {
+                good_type = types.first().cloned().unwrap_or_default();
+            }
             if index == 0 && !unused.is_empty() {
                 types.push(format!("std::marker::PhantomData<fn() -> ({},)>", unused.join(", ")));
             }
@@ -3803,18 +3955,21 @@ impl Writer<'_> {
             body.push_str(" out.push(')');");
             show.push(format!("            {} => {{ {body} }}", self.case_text(id, index, binds, "_")));
         }
-        let (_, back, shown) = self.generic_header(&info.params);
+        // With a bound on a type argument (`K impl Key`), a class in a case may ask for it, so the `enum` has it too.
+        let bounded = info.params.iter().any(|param| self.types.params[*param].const_ty.is_none() && self.param_decl(*param).contains(':'));
+        let (_, back, shown) = self.generic_header_lt(&info.params, lifetimes, bounded);
+        let head = self.struct_decl(&info.params, lifetimes, bounded);
         let mut text = format!(
-            "#[derive({})]\nenum {rust}{back} {{ {} }}\nimpl{shown} CShow for {rust}{back} {{\n    fn show(&self, out: &mut String, _top: bool) {{\n        match self {{\n{}\n        }}\n    }}\n}}\n",
+            "#[derive({})]\nenum {rust}{head} {{ {} }}\nimpl{shown} CShow for {rust}{back} {{\n    fn show(&self, out: &mut String, _top: bool) {{\n        match self {{\n{}\n        }}\n    }}\n}}\n",
             derives.join(", "),
             cases.join(", "),
             show.join("\n")
         );
         // A union with `fn ^` has `Unwrap<T>` (step GB3).
         if let Some(good) = info.good.filter(|good| info.cases[*good].fields.len() == 1) {
-            let held = self.types.rust_type(info.cases[good].fields[0].1);
+            let held = good_type;
             let case = self.case_text(id, good, vec!["good".to_string()], "_");
-            text.push_str(&format!("impl{back} CUnwrap<{held}> for {rust}{back} {{\n    fn c_opt(self) -> Option<{held}> {{ match self {{ {case} => Some(good), _ => None }} }}\n}}\n"));
+            text.push_str(&format!("impl{head} CUnwrap<{held}> for {rust}{back} {{\n    fn c_opt(self) -> Option<{held}> {{ match self {{ {case} => Some(good), _ => None }} }}\n}}\n"));
         }
         if info.is_enum {
             let values: Vec<String> = info.cases.iter().map(|case| format!("{rust}::{} => {}", case_name(&case.name), case.value)).collect();
@@ -3884,15 +4039,6 @@ impl Writer<'_> {
     fn struct_decl(&self, params: &[usize], lifetimes: usize, bounded: bool) -> String {
         let parts: Vec<String> = (0..lifetimes).map(|at| format!("'l{at}")).chain(params.iter().map(|id| self.struct_decl_part(*id, bounded))).collect();
         if parts.is_empty() { String::new() } else { format!("<{}>", parts.join(", ")) }
-    }
-
-    fn generic_header(&self, params: &[usize]) -> (String, String, String) {
-        if params.is_empty() {
-            return (String::new(), String::new(), String::new());
-        }
-        let names: Vec<String> = params.iter().map(|id| self.types.params[*id].rust.clone()).collect();
-        let shown: Vec<String> = params.iter().map(|id| self.show_param(*id)).collect();
-        (String::new(), format!("<{}>", names.join(", ")), format!("<{}>", shown.join(", ")))
     }
 
     /// `Point { y: 5, x: 0 }`: the fields are worked out in the order they are written, then put in place.

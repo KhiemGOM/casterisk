@@ -305,6 +305,49 @@ fn property_inherited_case() {
     match team.get(0) { var Some(unit) => print(unit.hp), None => print(0) }
 }
 
+// case: start_value_without_set
+// The start value of a property is stored directly. `set` runs only for a value that the caller gives (section 5).
+pub cat start_value_without_set {
+    open class Base {
+        pub cat n: i32 = -5 { fn get => default; fn set(x) { print("set", x); n = max(x, 0); } }
+        pub k: i32 = 1;
+        pub fn Base => default;
+        pub fn Base.three() -> Base => Base(k: 3);
+    }
+    class Kid inher Base { pub z: i32 = 2; pub fn Kid => default; }
+    class Strict { pub cat n: i32 = 1 { fn get => default; fn set!(x) { assert!(x > 0); n = x; } } pub fn Strict! => default; }
+    pub fn run!() {
+        print(Base().n);
+        print(Base(-9).n);
+        print(Base(k: 2).n, Base(k: 2, n: 4).n);
+        print(Kid().n, Kid(z: 4).n);
+        print(Kid(6).n);
+        print(Base.three().n, Strict!().n, Strict!(3).n);
+        print([1, 2].map(fn(k) => Base(k: k).n).collect());
+    }
+}
+
+// case: named_constructor_inside
+// Inside a class its name still means the class before a dot.
+class Ware {
+    pub x: i32;
+    pub fn Ware => default;
+    fn Ware.secret() -> Ware => Ware(9);
+    pub fn Ware.open() -> Ware => Ware.secret();
+    pub fn again(&self) -> Ware => Ware.secret();
+}
+fn named_constructor_inside_case() {
+    print(Ware.open().x, Ware(1).again().x);
+}
+
+// case: default_constructor_two_borrows
+class TwoTexts { pub a: &str; pub b: &str; pub fn TwoTexts => default; }
+fn default_constructor_two_borrows_case() {
+    var (x, y) = ("abc", "de");
+    var t = TwoTexts(&x, &y);
+    print(t.a, t.b);
+}
+
 fn main!() {
     borrow_class_case();
     class_catalog_case();
@@ -313,4 +356,7 @@ fn main!() {
     property_views_case();
     property_views_block_case();
     property_inherited_case();
+    start_value_without_set.run!();
+    named_constructor_inside_case();
+    default_constructor_two_borrows_case();
 }

@@ -496,8 +496,7 @@ impl Checker {
             },
             ExprKind::Field(inner, index) => match self.types.parts(self.peel(self.peek_type(inner)?).0) {
                 Some((Head::Tuple, parts)) => parts.get(*index).copied(),
-                Some((Head::AnyClass(id), _)) if *index >= STRUCT_FIELD => self.types.structs[id].fields.get(*index - STRUCT_FIELD).map(|(_, ty)| *ty),
-                Some((Head::Struct(id), args)) if *index >= STRUCT_FIELD => {
+                Some((Head::Struct(id) | Head::AnyClass(id), args)) if *index >= STRUCT_FIELD => {
                     self.types.structs[id].fields.get(*index - STRUCT_FIELD).map(|(_, ty)| self.types.arg_for(*ty, &self.types.structs[id].params, &args))
                 }
                 _ => None,

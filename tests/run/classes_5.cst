@@ -426,6 +426,187 @@ fn class_without_fields() {
     print(one.five(), one.clone() == one);
 }
 
+// case: any_of_type_arguments
+// `any` of an open class with type arguments, and `over fn` under such a class (section 5).
+cat any_of_type_arguments {
+    pub cat args {
+        open class Holder9<T> {
+            pub;
+            item: T;
+            fn Holder9 => default;
+            open fn name(&self) -> str => "holder";
+            open fn put(&mut self, item: T) { .item = item; }
+            fn hello(&self) -> str => f"I am {.name()}";
+            fn look(&self) -> &T => &.item;
+        }
+        class Loud9 inher Holder9<i32> {
+            pub;
+            fn Loud9(item: i32) => default;
+            over fn name(&self) -> str => f"loud {.item}";
+            over fn put(&mut self, item: i32) { super.put(item * 2); }
+        }
+        class Pair9<A, B> inher Holder9<A> {
+            pub;
+            second: B;
+            fn Pair9(item: A, second: B) => default;
+            over fn name(&self) -> str => "pair";
+        }
+        open class Mid9<X, Y> inher Holder9<Vec<Y>> {
+            pub;
+            x: X;
+            fn Mid9(item: Vec<Y>, x: X) => default;
+            over fn name(&self) -> str => f"mid of {.item.len()}";
+            open fn first(&self) -> &X => &.x;
+        }
+        class Low9 inher Mid9<str, u8> {
+            pub;
+            fn Low9(item: Vec<u8>, x: str) => default;
+            over fn name(&self) -> str => f"low, {super.name()}";
+        }
+        fn tell(x: &any Holder9<i32>) -> str => f"{x.name()} {x.item} {x.look()} {x.hello()}";
+        fn change(x: &mut any Holder9<i32>) { x.put(21); x.item += 1; }
+        fn total(all: &Vec<Box<any Holder9<i32>>>) -> i32 { mut n = 0; for x in all { n += x.item; } n }
+        fn name_of<T>(x: &any Holder9<T>) -> str => x.name();
+        fn deep(x: &any Holder9<Vec<u8>>) -> str => x.name();
+        fn middle(x: &any Mid9<str, u8>) -> str => f"{x.name()} {x.first()} {x.item.len()} {deep(x)}";
+        pub fn run() {
+            mut a = Holder9(1);
+            mut b = Loud9(2);
+            var c = Pair9(3, "x");
+            print(tell(&a), "/", tell(&b), "/", tell(&c));
+            change(&mut a);
+            change(&mut b);
+            print(a.item, b.item, b.hello(), c.hello());
+            var all: Vec<Box<any Holder9<i32>>> = Vec[Box(a), Box(b), Box(c)];
+            print(total(&all), all.map(fn(x) => x.name()).join(", "));
+            print(name_of(&Holder9("t")), name_of(&Loud9(5)));
+            var low = Low9(Vec[1u8, 2], "first");
+            print(deep(&low), middle(&low), low.hello());
+            print(middle(&Mid9(Vec[7u8], "m")));
+        }
+    }
+    pub cat down {
+        open class Shape9<T> { pub; size: T; fn Shape9 => default; open fn kind(&self) -> str => "shape"; }
+        class Square9<T> inher Shape9<T> { pub; fn Square9 => default; over fn kind(&self) -> str => "square"; fn side(&self) -> &T => &.size; }
+        class Dot9 inher Shape9<i32> { pub; fn Dot9() => Dot9 { size: 0 }; }
+        open class Solid9<T> inher Shape9<T> { pub; deep: T; fn Solid9 => default; }
+        class Cube9 inher Solid9<i32> { pub; fn Cube9 => default; over fn kind(&self) -> str => "cube"; }
+        fn what(x: &any Shape9<i32>) -> str {
+            match x {
+                var s: &Square9<i32> => f"square {s.side()}",
+                var c: &any Solid9<i32> => f"solid {c.deep} {c.kind()}",
+                var d: &Dot9 => f"dot {d.size}",
+                _ => "other",
+            }
+        }
+        fn take(x: Box<any Shape9<i32>>) -> str {
+            if var s: Box<Square9<i32>> = x { f"mine {s.size}" } else { f"still {x.kind()}" }
+        }
+        pub fn run() {
+            print(what(&Square9(4)), what(&Dot9()), what(&Shape9(1)), what(&Cube9(2, 3)), what(&Solid9(5, 6)));
+            print(take(Box(Square9(9))), take(Box(Dot9())));
+        }
+    }
+    pub cat show {
+        open class Named9<T impl Copy> { pub; id: T; fn Named9 => default; open fn as<str>(&self) -> str => "named"; }
+        class Sub9 inher Named9<u8> { pub; fn Sub9 => default; over fn as<str>(&self) -> str => f"sub {.id}"; }
+        class Row9<T impl Copy> inher Named9<T> { pub; more: Vec<T>; fn Row9 => default; }
+        pub fn run() {
+            var one: Box<any Named9<u8>> = Box(Sub9(3));
+            var two: Box<any Named9<u8>> = Box(Row9(1, Vec[2, 3]));
+            print(one, two);
+            print(f"{one}");
+        }
+    }
+    pub cat plain {
+        open class Named9 { pub; id: u8; fn Named9 => default; open fn as<str>(&self) -> str => "named"; }
+        class Sub9 inher Named9 { pub; fn Sub9 => default; over fn as<str>(&self) -> str => f"sub {.id}"; }
+        pub fn run() { var one: Box<any Named9> = Box(Sub9(3)); print(one, Sub9(3)); }
+    }
+    pub cat borrow {
+        open class Ba<T> { pub; item: T; fn Ba => default; open fn name(&self) -> str => "ba"; fn say(&self) -> str => .name(); }
+        class Kid<T> inher Ba<T> { pub; fn Kid => default; over fn name(&self) -> str => "kid"; }
+        fn show(x: &any Ba<&str>) -> str => f"{x.name()} {x.item} {x.say()}";
+        fn boxed<T>(x: Box<any Ba<T>>) -> str => if var k: Box<Kid<T>> = x { f"down {k.say()}" } else { "no" };
+        fn wrap<T>(x: T) -> Box<any Ba<T>> => Box(Kid(x));
+        pub fn run() {
+            var s = f"text";
+            print(show(&Kid(&s)), show(&Ba(&s)));
+            var b: Box<any Ba<&str>> = Box(Kid(&s));
+            print(b.name(), boxed(wrap(3)), wrap("q").say());
+        }
+    }
+    pub cat unfinished {
+        trait Finds<K, V> { fn find(&self, k: &K) -> Option<V>; }
+        open class Store<K, V> impl Finds<K, V> { pub; fn Store => default; fn both(&self, a: &K, b: &K) -> bool => .find(a).some?() && .find(b).some?(); }
+        class Same<V impl Clone> inher Store<i32, V> { pub; v: V; fn Same(v: V) => default; fn find(&self, k: &i32) -> Option<V> => if *k > 0 { Some(.v.clone()) } else { None }; }
+        fn ask(s: &any Store<i32, str>) -> bool => s.both(&1, &2);
+        pub fn run() { var s = Same("x"); print(ask(&s), s.both(&1, &0), s.find(&3)); }
+    }
+    pub cat sizes {
+        open class Ring<const n: i32> { pub; v: i32; fn Ring => default; open fn next(&self) -> i32 => (.v + 1) % n; fn twice(&self) -> i32 => .next() * 2; }
+        class Seven inher Ring<7> { pub; fn Seven => default; over fn next(&self) -> i32 => 100 + .v % 7; }
+        class Any2<const m: i32> inher Ring<m> { pub; fn Any2 => default; over fn next(&self) -> i32 => m; }
+        fn f(x: &any Ring<7>) -> i32 => x.twice() + x.next();
+        pub fn run() { print(f(&Ring<7>(6)), f(&Seven(8)), f(&Any2<7>(1))); }
+    }
+    pub cat drop {
+        open class Hold<T impl As<str>> impl Drop { pub; item: T; fn Hold => default; fn drop(&mut self) { print("drop", .item); } open fn n(&self) -> i32 => 1; }
+        class Hk<T impl As<str>> inher Hold<T> { pub; fn Hk => default; over fn n(&self) -> i32 => super.n() + 1; }
+        pub fn run() { var v: Vec<Box<any Hold<i32>>> = Vec[Box(Hk(1)), Box(Hold(2))]; print(v.map(fn(x) => x.n()).sum()); var x: Box<any Hold<i32>> = Box(Hk(5)); if var k: &Hk<i32> = &x { print("is", k.item); } }
+    }
+    pub cat versions {
+        open class Two<A, B> { pub; a: A; b: B; fn Two => default;
+          open fn put(&mut self, x: A) { .a = x; }
+          open fn put(&mut self, x: A, y: B) { .put(x); .b = y; }
+        }
+        class Flip<P, Q> inher Two<Q, P> { pub; fn Flip => default; over fn put(&mut self, x: Q) { super.put(x); print("flip"); } }
+        fn go(t: &mut any Two<i32, str>) { t.put(5); t.put(6, "z"); }
+        pub fn run() { mut f = Flip(1, "a"); go(&mut f); print(f.a, f.b); }
+    }
+    pub cat traits {
+        trait Named { fn nm(&self) -> str; }
+        open class Ba<T impl Named> impl Named { pub; item: T; fn Ba => default; open fn nm(&self) -> str => f"ba of {.item.nm()}"; }
+        class Kd<T impl Named> inher Ba<T> { pub; fn Kd => default; over fn nm(&self) -> str => f"kid, {super.nm()}"; }
+        class Le impl Named { pub; fn Le => default; fn nm(&self) -> str => "leaf"; }
+        fn f(x: &any Ba<Le>) -> str => x.nm();
+        fn g(x: &any Named) -> str => x.nm();
+        fn h(x: &impl Named) -> str => x.nm();
+        pub fn run() { print(f(&Ba(Le())), f(&Kd(Le())), g(&Kd(Le())), h(&Kd(Le()))); }
+    }
+    pub cat wrap_trait {
+        trait Tr<T> { fn name(&self) -> str; fn it(&self) -> &T; }
+        class Kid<T> impl Tr<T> { pub; item: T; fn Kid => default; fn name(&self) -> str => "kid"; fn it(&self) -> &T => &.item; }
+        fn wrap<T>(x: T) -> Box<any Tr<T>> => Box(Kid(x));
+        pub fn run() { print(wrap("q").name()); }
+    }
+    pub cat wrap_plain {
+        open class Ba { pub; fn Ba => default; open fn name(&self) -> str => "ba"; }
+        class Kid<T> inher Ba { pub; item: T; fn Kid => default; over fn name(&self) -> str => "kid"; }
+        fn wrap<T>(x: T) -> Box<any Ba> => Box(Kid(x));
+        pub fn run() { print(wrap("q").name()); }
+    }
+    pub cat calls {
+        trait Tr<T> { fn name(&self) -> str; }
+        class Kid<T> impl Tr<T> { pub; item: T; fn Kid => default; fn name(&self) -> str => "kid"; }
+        class Bag<T> { pub; all: Vec<Box<any Tr<T>>>; fn Bag() => Bag { all: Vec[] }; fn add(&mut self, x: T) { .all.push(Box(Kid(x))); } fn two(&mut self, x: T, y: T) { .add(x); .add(y); } }
+        fn local<T>(x: T) -> str { var b: Box<any Tr<T>> = Box(Kid(x)); b.name() }
+        pub fn run() { mut b = Bag(); b.two(1, 2); var s = f"t"; print(b.all.len(), local(&s)); }
+    }
+}
+
+// case: a_parent_by_every_name
+// `fn X => default;` takes the fields of the parent too, wherever the parent is and however it is named.
+pub cat parent_names {
+    pub open class Ring5 { pub; v: i32; fn Ring5 => default; }
+    class Inside5 inher Ring5 { pub; w: i32; fn Inside5 => default; }
+    pub fn inside() -> i32 => Inside5(1, 2).v + Inside5(3, 4).w;
+}
+import parent_names.Ring5;
+class Imported5 inher Ring5 { pub; w: i32; fn Imported5 => default; }
+class Dotted5 inher parent_names.Ring5 { pub; w: i32; fn Dotted5 => default; }
+fn a_parent_by_every_name_case() { print(parent_names.inside(), Imported5(1, 2).v, Dotted5(3, 4).w); }
+
 fn main!() {
     used_in_place!();
     class_without_fields();
@@ -443,4 +624,18 @@ fn main!() {
     written_clone_generic_case!();
     clone_case();
     chain_of_any_name.run();
+    any_of_type_arguments.args.run();
+    any_of_type_arguments.down.run();
+    any_of_type_arguments.show.run();
+    any_of_type_arguments.plain.run();
+    any_of_type_arguments.borrow.run();
+    any_of_type_arguments.unfinished.run();
+    any_of_type_arguments.sizes.run();
+    any_of_type_arguments.drop.run();
+    any_of_type_arguments.versions.run();
+    any_of_type_arguments.traits.run();
+    any_of_type_arguments.wrap_trait.run();
+    any_of_type_arguments.wrap_plain.run();
+    any_of_type_arguments.calls.run();
+    a_parent_by_every_name_case();
 }

@@ -260,7 +260,7 @@ const fn prime_for(base: u64, m: u64, odd: u64, twos: i32) -> bool {
 }
 // `a * b % m`, for `a` and `b` below `m`, and `m` from 1 up to 2^63. No step leaves a `u64`.
 const fn times_mod(a: u64, b: u64, m: u64) -> u64 {
-    // m is not 0
+    // m is not 0, and both numbers are below 2^32, so the product fits
     if m <= 4294967296 { return trust { a * b % m }; }
     mut sum = 0u64;
     mut part = a;
@@ -452,6 +452,7 @@ const fn sum_prefix<T impl Add impl Zero impl Copy>(items: &[T]) -> Vec<T> {
 
 // `determinant(rows)` of a square matrix over a `Field`. A shape that is not square gives zero.
 const fn determinant<F impl Field impl Copy impl Equatable>(rows: &[Vec<F>]) -> F {
+    // Every position is below `n`, and `c + 1` is at most `n`, the length of a list. The pivot is not zero, so it can divide.
     trust {
     var n = rows.len();
     for row in rows { if row.len() != n { return F.zero(); } }
@@ -484,6 +485,7 @@ const fn determinant<F impl Field impl Copy impl Equatable>(rows: &[Vec<F>]) -> 
 const fn solve<F impl Field impl Copy impl Equatable>(rows: &[Vec<F>]) -> Option<Vec<F>> {
     var n = rows.len();
     for row in rows { if row.len() != n + 1 { return None; } }
+    // Every row has `n + 1` items, one more than a list has rows, so it fits. The pivot is not zero, so it can divide.
     trust {
         mut m: Vec<Vec<F>> = Vec[];
         for row in rows { m.push(row.clone()); }
@@ -536,7 +538,7 @@ class Fraction<T impl Euclidean impl Copy impl Equatable impl Comparable impl As
         mut a = top;
         mut b = bottom;
         if b < T.zero() { a = T.zero() - a; b = T.zero() - b; }
-        // the bottom is not zero, so what they share is not zero
+        // the bottom is not zero, so what they share is not zero, also when a `-` wrapped
         trust {
             var by = shared(a, b);
             Fraction { top: a / by, bottom: b / by }
@@ -581,7 +583,7 @@ class Fraction<T impl Euclidean impl Copy impl Equatable impl Comparable impl As
         mut c = other.top;
         mut d = other.bottom;
         while true {
-            // no bottom is zero, and a rest that is zero ends the loop
+            // no bottom is zero, and a rest that is zero ends the loop. `rest + b` is not zero: a rest is smaller than `b`.
             trust {
                 mut mine = a / b;
                 mut rest = a % b;

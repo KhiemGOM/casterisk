@@ -11,9 +11,11 @@
         pub fn SegTree.with(items: &[T], zero: T, join: fn(T, T) -> T) -> SegTree<T> {
             var n = items.len();
             mut size = 1usize;
-            while size < n { size *= 2; }
-            mut nodes: Vec<T> = (0..size * 2).map(fn(i) => zero).collect();
-            // `nodes` has `size * 2` items, and `n` is at most `size`.
+            while size < n { size = size.mul(2).unwrap.or(usize.MAX); }
+            // More nodes than a `usize` can count are more than any memory holds.
+            var count = size.mul(2).unwrap.or(usize.MAX);
+            mut nodes: Vec<T> = Vec[zero; count];
+            // `nodes` has `size * 2` items, so that number fits, and `n` is at most `size`.
             trust {
                 for i in 0..n { nodes[size + i] = items[i]; }
                 mut p = size;
@@ -63,7 +65,7 @@
         cat fn first {
         pub fn where(&self, a: usize, test: fn(T) -> bool) -> Option<usize> {
             if a >= self.len { return None; }
-            // `l` is always a node: it starts at a leaf, goes up, and goes down only from a node above the leaves.
+            // `a + size` is below the number of nodes, which fits. `l` is always a node: it starts at a leaf, goes up, and goes down only from a node above the leaves.
             trust {
                 mut l = a + self.size;
                 mut acc = self.zero;

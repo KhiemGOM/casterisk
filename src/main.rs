@@ -169,7 +169,7 @@ fn run(file: &str, code: &RustCode, tests: bool) -> i32 {
         eprintln!("cannot write {}: {error}", source.display());
         return 2;
     }
-    if let Err(exit_code) = build(file, code, &source, &program) {
+    if let Err(exit_code) = build(file, code, &source, &program, mode::overflow_checks()) {
         return exit_code;
     }
     let mut warnings = code.warnings.clone();
@@ -221,12 +221,12 @@ fn test_lines(report: &str, code: &RustCode) -> String {
 }
 
 /// Builds the program. The error is the exit code: 1 for a mistake in the C* program, 2 for our own bug.
-fn build(file: &str, code: &RustCode, source: &Path, program: &Path) -> Result<(), i32> {
+fn build(file: &str, code: &RustCode, source: &Path, program: &Path, overflow_checks: &str) -> Result<(), i32> {
     // The native runtime crate (N2a): built once and kept, then linked.
     let mut command = Command::new("rustc");
     // `rustc` works in threads of its own, which need the memory for deep code too.
     command.env("RUST_MIN_STACK", (STACK / 4).to_string());
-    command.args(["--edition", "2024", "-O", "-C", mode::overflow_checks(), "--error-format", "short"]);
+    command.args(["--edition", "2024", "-O", "-C", overflow_checks, "--error-format", "short"]);
     if runtime::used_by(&code.text) {
         let fallback = program.parent().unwrap_or(Path::new("."));
         match runtime::rlib(fallback) {

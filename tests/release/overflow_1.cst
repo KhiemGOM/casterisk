@@ -29,25 +29,21 @@ fn twice<T impl Add>(a: T) -> T => a + a;
 fn type_argument_wraps_case() { print(twice(i32.MAX), twice(200u8)); }
 
 // case: constants_wrap
-// A constant has the value that the running program has.
-const NEXT = i32.MAX + 1;
-const TIMES = 65536i32 * 65536;
+// A constant wraps only where it says so (`tests/ends/6_constants.cst` has the errors). The same function wraps when it runs.
+const NEXT = i32.MAX.add.wrapping(1);
+const TIMES = 65536i32.mul.wrapping(65536);
 const DIVIDED = i32.MIN / -1;
 const LEFT = i32.MIN % -1;
-const RAISED = 65536i32.power(2);
-const SIZE = i32.MIN.abs();
 const fn square(n: i32) -> i32 => n * n;
-const SQUARED = square(65537);
-const HUGE = u64.MAX * u64.MAX;
 fn constants_wrap_case() {
-    print(NEXT, TIMES, DIVIDED, LEFT, RAISED, SIZE, SQUARED, HUGE);
+    print(NEXT, TIMES, DIVIDED, LEFT);
     print(square(65537), u64.MAX * u64.MAX);
 }
 
 // case: constant_by_the_helper
-// What only the helper program can work out wraps too.
+// What only the helper program can work out is an error in a constant too, and wraps when it runs.
 const fn grow(v: Vec<i32>) -> i32 { mut n = 1; for x in v { n *= x; } n }
-const GROWN = grow(Vec[65537, 65537]);
+const GROWN = grow(Vec[3, 5]);
 fn constant_by_the_helper_case() { print(GROWN, grow(Vec[65537, 65537])); }
 
 // case: fractions_do_not_stop

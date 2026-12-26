@@ -64,3 +64,23 @@ fn main() {
     var t: Fenwick<i32> = Fenwick(usize.MAX);
     print("end");
 }
+//==== tree_of_dots_too_big
+// A list of values without a size can be longer than any other. The tree for it has no room for its number of nodes.
+import std.ds.*;
+class Dot impl Copy { const fn Dot() => Dot { }; }
+fn main() {
+    var dots = Vec[Dot(); 4611686018427387905];
+    print("start");
+    var t = SegTree.with(&dots, Dot(), fn(a, b) => a);
+    print("end");
+}
+//==== tree_of_dots_too_big --release
+// A list of values without a size can be longer than any other. The tree for it has no room for its number of nodes.
+import std.ds.*;
+class Dot impl Copy { const fn Dot() => Dot { }; }
+fn main() {
+    var dots = Vec[Dot(); 4611686018427387905];
+    print("start");
+    var t = SegTree.with(&dots, Dot(), fn(a, b) => a);
+    print("end");
+}

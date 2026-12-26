@@ -67,4 +67,12 @@ class Dog inher Pet {
     over fn sit(&self, x: i32) -> str => "t";    //~ nothing-to-override
 }
 
+// case: block_on_union_without_trait
+// A block for a type that is not a class holds only the methods of its traits.
+union Got7<T> { Yes7(T), No7 }
+Got7<T> {
+    pub fn seven(self) -> i32 => 7;    //~ wrong-kind
+}
+fn case_block_on_union_without_trait() { }
+
 fn main() { }

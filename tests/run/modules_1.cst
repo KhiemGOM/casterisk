@@ -88,8 +88,25 @@ fn option_names_like_args_case() {
     print(place.filter(fn => it > 1), f.filter(fn => it > 1));
 }
 
+// case: a dotted function is seen where it is written, and `pub` on each one shows it to everyone
+cat open_shop {
+    fn price(x: i32) -> i32 => x;
+    pub fn price.double(x: i32) -> i32 => price(x) * 2;
+    fn price.triple(x: i32) -> i32 => x * 3;
+    pub fn total() -> i32 => price(1) + price.double(2) + price.triple(3) + Pen(4).ink.twice();
+    cat back { pub fn peek() -> i32 => price(5) + price.triple(1); }
+    pub fn from_back() -> i32 => back.peek();
+    class Pen { left: i32; fn Pen => default; fn ink(&self) -> i32 => .left; fn ink.twice(&self) -> i32 => .left * 2; }
+}
+fn top(x: i32) -> i32 => x;
+fn top.next(x: i32) -> i32 => x + 1;
+fn dotted_pub_case() {
+    print(open_shop.price.double(4), open_shop.total(), open_shop.from_back(), top(1), top.next(1));
+}
+
 fn main() {
     catalogs_case();
     catalog_three_deep_case();
     option_names_like_args_case();
+    dotted_pub_case();
 }

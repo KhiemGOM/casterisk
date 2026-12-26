@@ -518,7 +518,7 @@ fn add_main(code: &mut RustCode, wanted: &[Wanted], types: &Types) {
 
 /// The values, from the cache or from the running helper.
 fn values(file: &str, code: &RustCode, wanted: &[Wanted]) -> Result<Known, Vec<Error>> {
-    let kept = crate::runtime::kept(if crate::mode::release() { "consts-release" } else { "consts" }, &code.text);
+    let kept = crate::runtime::kept("consts", &code.text);
     if let Some(known) = std::fs::read(&kept).ok().and_then(|bytes| read_all(&bytes, code, wanted).ok()) {
         return Ok(known);
     }
@@ -540,8 +540,9 @@ fn run(file: &str, code: &RustCode) -> (Vec<u8>, &'static str) {
     if let Err(error) = std::fs::write(&source, &code.text) {
         crate::stop(2, &format!("cannot write {}: {error}", source.display()));
     }
-    // It prints the error itself: a borrow error in a `const fn` is an error of the program.
-    if let Err(exit_code) = crate::build(file, code, &source, &program) {
+    // It prints the error itself: a borrow error in a `const fn` is an error of the program. An overflow in a constant is an
+    // error in a release build too, so the helper always checks.
+    if let Err(exit_code) = crate::build(file, code, &source, &program, "overflow-checks=on") {
         drop(folder);
         std::process::exit(exit_code);
     }

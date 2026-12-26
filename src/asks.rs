@@ -83,6 +83,8 @@ struct Walk<'a> {
     fits: Option<Fits<'a>>,
     /// The types that are asked already. A type inside itself has what the rest of it has, as in a Rust `derive`.
     seen: HashSet<(Ask, Code)>,
+    /// The question is about a part of a type, and not about the value itself or what it borrows.
+    inside: bool,
 }
 
 /// The questions that the bounds of a type argument stand for, each with the name of its trait.
@@ -134,7 +136,7 @@ impl Types {
     }
 
     fn ask(&self, ty: Ty, ask: Ask, derive: bool, fits: Option<Fits>) -> Option<Lack> {
-        let mut walk = Walk { types: self, ask, derive, fits, seen: HashSet::new() };
+        let mut walk = Walk { types: self, ask, derive, fits, seen: HashSet::new(), inside: false };
         if !matches!(self.kind(ty), K::Con(Head::Struct(_) | Head::Union(_))) {
             return walk.lacks(ty, None);
         }
@@ -188,7 +190,16 @@ impl Walk<'_> {
     fn lacks(&mut self, ty: Ty, env: Option<&Env>) -> Option<Lack> {
         let (ty, env) = self.open(ty, env);
         let Some((head, parts)) = self.types.parts(ty) else { return self.plain(ty) };
-        match self.rule(head) {
+        let rule = self.rule(head);
+        let around = self.inside;
+        self.inside |= !matches!(head, Head::Ref | Head::RefMut);
+        let found = self.lacks_by(rule, ty, head, parts, env);
+        self.inside = around;
+        found
+    }
+
+    fn lacks_by(&mut self, rule: Rule, ty: Ty, head: Head, parts: Vec<Ty>, env: Option<&Env>) -> Option<Lack> {
+        match rule {
             Rule::Yes => None,
             Rule::No(lack) => Some(lack),
             Rule::Block(block) => {
@@ -281,7 +292,8 @@ impl Walk<'_> {
             Head::Ref if self.ask == Copy => Rule::Yes,
             Head::Ref if self.ask == Key => Rule::No(Lack::Plain),
             Head::Ref => Rule::Parts,
-            Head::RefMut if self.ask == Clone => Rule::No(Lack::Plain),
+            // `x.clone()` on an `&mut T` copies the `T`. An `&mut T` inside another type cannot be copied.
+            Head::RefMut if self.ask == Clone || self.ask == CloneCall && self.inside => Rule::No(Lack::Plain),
             Head::RefMut | Head::FixedMap(_) => if same || matches!(self.ask, Copy | Key) { Rule::No(Lack::Plain) } else { Rule::Parts },
             Head::Range | Head::RangeFrom | Head::RangeTo | Head::RangeFull => if same || self.ask == Key { Rule::No(Lack::Plain) } else { Rule::Parts },
             // Known when the line is called, and asked again there (`own_types`).

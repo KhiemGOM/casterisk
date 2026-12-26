@@ -765,10 +765,6 @@ impl Run<'_> {
                     Value::Float(v) => Value::Float(-v),
                     _ => return Err(self.not_const(line, scopes)),
                 };
-                // `-x` of the smallest number.
-                if let (Value::Int(v), Some(prim), true) = (&value, known.prim, crate::mode::release() && !matches!(inner.kind, ExprKind::Int(_))) {
-                    return Ok(Known { value: Value::Int(wrapped(*v, prim)), prim: known.prim, lent: false });
-                }
                 return self.result(value, known.prim, line);
             }
             ExprKind::Unary(UnOp::Borrow, inner) => return Ok(Known { lent: true, ..self.expr(inner, scopes)? }),
@@ -921,19 +917,10 @@ impl Run<'_> {
             return Err(self.not_const(line, &Vec::new()));
         }
         let (left, right, prim) = self.same_type(left, right, line)?;
-        // Whole numbers wrap (spec section 1). A development build stops there instead, and that is the error below. A division that
-        // does not fit wraps in both.
-        if let (Some(prim), Value::Int(a), Value::Int(b)) = (prim, &left, &right) {
-            let release = crate::mode::release();
-            let value = match op {
-                BinOp::Add if release => Some(a.wrapping_add(*b)),
-                BinOp::Sub if release => Some(a.wrapping_sub(*b)),
-                BinOp::Mul if release => Some(a.wrapping_mul(*b)),
-                BinOp::Div if *b != 0 => Some(a.wrapping_div(*b)),
-                _ => None,
-            };
-            if let Some(value) = value {
-                return Ok(Known { value: Value::Int(wrapped(value, prim)), prim: Some(prim), lent: false });
+        // `MIN / -1` wraps. `+`, `-` and `*` that do not fit are an error in both builds: the value is known here.
+        if let (Some(prim), Value::Int(a), Value::Int(b), BinOp::Div) = (prim, &left, &right, op) {
+            if *b != 0 {
+                return Ok(Known { value: Value::Int(wrapped(a.wrapping_div(*b), prim)), prim: Some(prim), lent: false });
             }
         }
         let value = self.checker.eval_binary(op, left, right, line)?;

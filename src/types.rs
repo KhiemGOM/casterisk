@@ -350,6 +350,11 @@ pub struct Types {
 pub struct ClassTree {
     /// The parent of each class, by its place in `structs`.
     pub parents: Vec<Option<usize>>,
+    /// The classes above each class, the nearest first: which one, and its type arguments as the class gives them.
+    pub above: Vec<Vec<(usize, Vec<Ty>)>>,
+    /// Going down from a class to one below it: for each type argument of the lower class, which one of the upper class it is.
+    /// There is no entry when the upper class does not say what an argument is, as in `class Pair<A, B> inher Holder<A>`.
+    pub downs: std::collections::HashMap<(usize, usize), Vec<usize>>,
     /// The `open` classes. Each gets a Rust trait.
     pub open: Vec<bool>,
     /// The classes that leave a method unwritten. They are never built, so they get no Rust `impl`s.
@@ -468,6 +473,19 @@ impl Types {
                 };
                 own + parts.iter().map(|part| self.borrow_count(*part, seen)).sum::<usize>()
             }
+            // A union that holds borrows, the same. It has its own numbers, so a mark above every class number keeps them apart.
+            Some((Head::Union(id), parts)) => {
+                let mark = usize::MAX - id;
+                let own = if seen.contains(&mark) {
+                    0
+                } else {
+                    seen.push(mark);
+                    let count = self.unions[id].cases.iter().flat_map(|case| &case.fields).map(|(_, field)| self.borrow_count(*field, seen)).sum::<usize>();
+                    seen.pop();
+                    count
+                };
+                own + parts.iter().map(|part| self.borrow_count(*part, seen)).sum::<usize>()
+            }
             // `any Eats<&str>` takes a text however long it lives, and holds none.
             Some((Head::AnyTrait(_), _)) => 0,
             Some((_, parts)) => parts.iter().map(|part| self.borrow_count(*part, seen)).sum(),
@@ -496,6 +514,18 @@ impl Types {
         }
         let mut seen = vec![id];
         self.structs[id].fields.iter().map(|(_, field)| self.borrow_count(*field, &mut seen)).sum()
+    }
+
+    /// The hidden lifetimes that a class or a union brings, so that it counts as a borrow itself. 0 for every other type.
+    pub fn hidden_lifetimes(&self, head: &Head) -> usize {
+        match head {
+            Head::Struct(id) => self.struct_lifetimes(*id),
+            Head::Union(id) => {
+                let mut seen = vec![usize::MAX - id];
+                self.unions[*id].cases.iter().flat_map(|case| &case.fields).map(|(_, field)| self.borrow_count(*field, &mut seen)).sum()
+            }
+            _ => 0,
+        }
     }
 
     /// The same for every value of every case of a union.
@@ -1112,7 +1142,7 @@ impl Types {
                     Head::ConstArg(n) => n.to_string(),
                     Head::Broken => BROKEN.to_string(),
                     Head::Box => format!("Box<{}>", texts.join(", ")),
-                    Head::AnyClass(id) => format!("any {}", self.structs[id].name),
+                    Head::AnyClass(id) => format!("any {}{}", self.structs[id].name, if texts.is_empty() { String::new() } else { format!("<{}>", texts.join(", ")) }),
                     Head::AnyTrait(id) => format!("any {}{}", self.traits[id].name, if texts.is_empty() { String::new() } else { format!("<{}>", texts.join(", ")) }),
                     Head::Fn { panics, mutable, .. } => {
                         let (ret, params) = texts.split_last().expect("a function type has a result");
@@ -1245,13 +1275,17 @@ impl Types {
                             format!("{}<{}>", self.structs[id].rust, all.join(", "))
                         }
                     }
-                    Head::Union(id) if texts.is_empty() => self.unions[id].rust.clone(),
-                    Head::Union(id) => format!("{}<{}>", self.unions[id].rust, texts.join(", ")),
+                    Head::Union(id) => {
+                        let mut all: Vec<String> = vec!["'_".to_string(); self.hidden_lifetimes(&Head::Union(id))];
+                        all.extend(texts.iter().cloned());
+                        if all.is_empty() { self.unions[id].rust.clone() } else { format!("{}<{}>", self.unions[id].rust, all.join(", ")) }
+                    }
                     Head::Param(id) => self.param_rust(id),
                     Head::ConstArg(n) => n.to_string(),
                     Head::Broken => BROKEN.to_string(),
                     Head::Box => format!("Box<{}>", texts.join(", ")),
-                    Head::AnyClass(id) => format!("dyn K{}", self.structs[id].rust),
+                    Head::AnyClass(id) if texts.is_empty() => format!("dyn K{}", self.structs[id].rust),
+                    Head::AnyClass(id) => format!("dyn K{}<{}>", self.structs[id].rust, texts.join(", ")),
                     Head::AnyTrait(id) if texts.is_empty() => format!("dyn {}", self.traits[id].rust),
                     Head::AnyTrait(id) => format!("dyn {}", for_each_life(&format!("{}<{}>", self.traits[id].rust, texts.join(", ")))),
                     Head::Fn { mutable, owned, .. } => {

@@ -71,8 +71,8 @@ fn clamp(x: i32) -> i32 => x.clamp(0, 10);
 fn clamp.low.strict(x: i32) -> i32 => max(x, 1);
 
 cat game {
-    fn spawn(hp: i32) -> i32 => hp;
-    fn spawn.boss(hp: i32) -> i32 => hp * 10;
+    pub fn spawn(hp: i32) -> i32 => hp;
+    pub fn spawn.boss(hp: i32) -> i32 => hp * 10;
 
     pub fn run() -> i32 => spawn(2) + spawn.boss(3);
 }

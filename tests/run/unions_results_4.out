@@ -52,3 +52,9 @@ Some(4) Ok(3) Some("q")
 true false true true
 true
 Ok() Err("bad") Some() None
+Two("hello", "world") 10 One("one") Nothing
+[Two("a", "b"), One("c")] true
+Seen(2) Gone(9) 1
+none
+[1, 12, 3] One("abc")
+11

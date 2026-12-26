@@ -17,6 +17,12 @@ impl Checker {
                 _ => continue,
             };
             let Some(&id) = self.struct_ids.get(&function.scope.join(".")) else { continue };
+            // `fn set => default;` only keeps the value.
+            let keeps = matches!(function.body.stmts.as_slice(), [Stmt::Expr { expr: Expr { kind: ExprKind::Assign { op: None, target, value }, .. }, .. }]
+                if matches!(&target.kind, ExprKind::Dot(_, field) if *field == format!("#{name}")) && matches!(&value.kind, ExprKind::Name(arg) if function.params.last().is_some_and(|param| param.name == *arg)));
+            if !get && !keeps {
+                self.working_sets.insert(function.name.clone());
+            }
             let props = &mut self.types.tree.ops[id].props;
             match props.iter_mut().find(|(known, _, _)| known == name) {
                 Some(entry) => {

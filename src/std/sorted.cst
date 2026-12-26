@@ -228,10 +228,10 @@ class SortedMap<K, V> impl Has<K> {
     }
     // `map[key]`: the key must be there, or it panics.
     pub const fn []!(&self, k: &K) -> &V {
-        trust { return self.tree.get(k).unwrap!(); }
+        return self.tree.get(k).unwrap!();
     }
     pub const fn []!(&mut self, k: &K) -> &mut V {
-        trust { return self.tree.get_mut(k).unwrap!("the key is not in the map; `insert` adds a new one"); }
+        return self.tree.get_mut(k).unwrap!("the key is not in the map; `insert` adds a new one");
     }
     cat fn insert {
         // Puts the value in. An old value for the same key is dropped.
@@ -243,17 +243,10 @@ class SortedMap<K, V> impl Has<K> {
             return true;
         }
     }
-    // `map.entry(key).or_insert(x)` is the call `map.entry.or_insert(key, x)` (`checker/spots.rs`, `desugar_chain`).
-    cat fn entry {
-        pub const fn or_insert(&mut self, k: K, v: V) -> &mut V { return self.tree.place(k, v); }
-        pub const fn or_insert_with(&mut self, k: K, f: fn() -> V) -> &mut V { return self.tree.place_with(k, f); }
-        // `entry(k).and_modify(f).or_insert(v)`: changes the value when the key is there, else puts `v` in.
-        cat fn and_modify {
-            pub const fn or_insert(&mut self, k: K, f: fn(&mut V), v: V) -> &mut V {
-                if var Some(x) = self.tree.get_mut(&k) { f(x); }
-                return self.tree.place(k, v);
-            }
-        }
+    // The value of the key, or the place where it goes.
+    pub const fn entry(&mut self, k: K) -> SortedEntry<K, V> {
+        if var Some(spot) = self.tree.spot(&k) { return Found(self.tree.at_spot(spot)); }
+        return Missing(SortedPlace { tree: &mut self.tree, key: k });
     }
     cat fn remove {
         // Gives the value back when the key was there.
@@ -397,15 +390,26 @@ SortedMap<K, V impl Copy> {
     pub const fn $get_copy(&self, k: &K) -> Option<V> => self.tree.get(k).copy();
 }
 
-// The default of the values, where they have one.
-SortedMap<K impl Key impl Comparable, V impl Default> {
-    cat fn entry {
-        pub const fn or_default(&mut self, k: K) -> &mut V { return self.tree.place(k, V.default()); }
-        cat fn and_modify {
-            pub const fn or_default(&mut self, k: K, f: fn(&mut V)) -> &mut V {
-                if var Some(x) = self.tree.get_mut(&k) { f(x); }
-                return self.tree.place(k, V.default());
-            }
+// The place of a key that is missing.
+pub class SortedPlace<K, V> {
+    tree: &mut BTree<K, V>;
+    pub key: K;
+    pub const fn insert(self, v: V) -> &mut V => self.tree.add(self.key, v);
+}
+// What `sorted_map.entry(key)` gives: the value that is there, or the place where it goes. The key was looked up once.
+pub union SortedEntry<K, V> { Found(&mut V), Missing(SortedPlace<K, V>) }
+
+SortedEntry<K, V> {
+    pub const fn or_insert(self, v: V) -> &mut V from self => match self { var Found(x) => x, var Missing(place) => place.insert(v) };
+    pub const fn or_insert_with(self, f: fn() -> V) -> &mut V from self => match self { var Found(x) => x, var Missing(place) => place.insert(f()) };
+    // Changes the value when the key is there.
+    pub const fn and_modify(self, f: fn(&mut V)) -> Self from self {
+        match self {
+            var Found(x) => { f(x); return Found(x); },
+            var Missing(place) => { return Missing(place); },
         }
     }
+}
+SortedEntry<K, V impl Default> {
+    pub const fn or_default(self) -> &mut V from self => match self { var Found(x) => x, var Missing(place) => place.insert(V.default()) };
 }

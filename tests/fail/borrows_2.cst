@@ -271,4 +271,15 @@ fn case_rm_marked() {
     for (_, v) in m.range.&mut!(1..3) { *v += 1; }    //~ wrong-mark
 }
 
+// case: union_borrow_needs_from
+union Look4 { Seen4(&str), Gone4 }
+fn pick4(a: &str, b: &str) -> Look4 => if a.len() > b.len() { Seen4(a) } else { Seen4(b) };    //~ needs-from
+fn case_union_borrow_needs_from() { }
+
+// case: union_borrow_mut_clone
+union Slot5 { Here5(&mut i32), Empty5 }
+fn case_union_borrow_mut_clone(s: Slot5) {
+    var t = s.clone();    //~ no-method
+}
+
 fn main() { }

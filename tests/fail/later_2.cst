@@ -31,12 +31,6 @@ fn case_lib_text_pop_borrowed() {
     print(s.pop());    //~ not-mutable
 }
 
-// case: lib_and_modify_alone
-fn case_lib_and_modify_alone() {
-    mut m = Map["a": 1];
-    m.entry("a").and_modify(fn(v) => v += 1);    //~ not-supported
-}
-
 // case: lib_ascii_insert
 fn case_lib_ascii_insert() {
     mut a = a"ab";
@@ -79,12 +73,6 @@ fn case_lib_list_at_alone() {
     var place = a.at(s);    //~ no-method
 }
 
-
-// case: entry_alone
-fn case_entry_alone() {
-    mut counts: Map<str, i32> = Map();
-    var e = counts.entry("a");    //~ not-supported
-}
 
 // case: er_no_start
 fn case_er_no_start() {

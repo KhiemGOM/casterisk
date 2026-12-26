@@ -191,4 +191,32 @@ class Minus { x: f64; pub fn Minus => default; pub fn -(&self, @k: f64) -> f64 =
 class OneWay { x: f64; pub fn OneWay => default; pub fn *(&self, k: f64) -> f64 => .x * k; }
 fn case_only_one_way() { print(2.0 * OneWay(1.0)); }    //~ type-mismatch
 
+// case: a dotted function without `pub` is private to the `cat` where it is written
+cat closed {
+    fn shut(x: i32) -> i32 => x;
+    fn shut.two(x: i32) -> i32 => x * 2;
+    fn shut.two.more(x: i32) -> i32 => x * 3;
+    pub fn half(x: i32) -> i32 => x;
+    fn half.hidden(x: i32) -> i32 => x;
+    pub cat fn mix { fn mix(x: i32) -> i32 => x; pub fn shown(x: i32) -> i32 => x; }
+    pub class Pen { ink: i32; pub fn Pen => default; fn low(&self) -> i32 => .ink; fn low.two(&self) -> i32 => .ink * 2; }
+}
+fn case_dotted_functions_are_private() {
+    print(closed.shut(1));    //~ not-visible
+    print(closed.shut.two(1));    //~ not-visible
+    print(closed.shut.two.more(1));    //~ not-visible
+    print(closed.half(1));
+    print(closed.half.hidden(1));    //~ not-visible
+    print(closed.mix(1));    //~ not-visible
+    print(closed.mix.shown(1));
+    var pen = closed.Pen(1);
+    print(pen.low());    //~ not-visible
+    print(pen.low.two());    //~ not-visible
+}
+
+// case: a constructor with `=> default` runs the `set`, so it can panic and needs a value to begin with
+class Strict { pub cat n: i32 { fn get => default; fn set!(value) { if value < 0 { panic!("below 0"); } n = value; } } pub fn Strict(n: i32) => default; }    //~ can-panic
+class Light { pub cat on: bool { fn get => default; fn set(value) => on = value && true; } pub fn Light(on: bool) => default; }    //~ missing-field
+class LightPlain { pub cat on: bool { fn get => default; fn set => default; } pub fn LightPlain(on: bool) => default; }
+
 fn main() { }

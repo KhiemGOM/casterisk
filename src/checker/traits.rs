@@ -163,6 +163,17 @@ impl Checker {
                 }
             }
         }
+        // A block without a trait (`Got<T> { .. }`) may stand for a union or a `struct` too. Std text gives its own unions functions
+        // this way; in a program such a block has no trait, so nothing in it is allowed.
+        for function in program.functions.iter().filter(|function| function.params.first().is_some_and(|param| param.name == "self")) {
+            let owner = (1..=function.scope.len()).map(|depth| function.scope[..depth].join(".")).find(|full| self.union_ids.contains_key(full) || self.struct_ids.get(full).is_some_and(|id| !self.types.structs[*id].class));
+            let Some(full) = owner else { continue };
+            if crate::mode::std_line(function.line) {
+                self.impl_types.insert(full);
+            } else {
+                allowed.entry(full).or_default();
+            }
+        }
         // The same type may have a block of one trait too: `Point impl Eats { .. }`, which `impl_block` looks at.
         for block in &program.impls {
             let Some(methods) = allowed.get_mut(&self.type_full(&block.scope, &block.ty)) else { continue };
@@ -172,7 +183,7 @@ impl Checker {
             let at = function.name.match_indices('.').map(|(at, _)| at).find(|at| allowed.contains_key(&function.name[..*at]));
             let Some((owner, methods)) = at.and_then(|at| allowed.get_key_value(&function.name[..at])) else { continue };
             // A block of std text for a built-in type holds what it likes.
-            if crate::mode::std_line(function.line) && !self.struct_ids.contains_key(&function.scope.join(".")) && !self.union_ids.contains_key(&function.scope.join(".")) {
+            if crate::mode::std_line(function.line) {
                 continue;
             }
             let short = method_of(&function.name, owner);

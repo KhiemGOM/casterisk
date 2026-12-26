@@ -62,8 +62,9 @@ impl Checker {
                         }
                     }
                     let ty = match self.resolve_type(ty) {
-                        Ok(ty) if self.holds_borrow(ty) => {
-                            self.errors.push(Error::not_supported(case.line, "a union that holds a borrow or a function is"));
+                        // A union may hold a borrow, as a class may; a function that it keeps is not built.
+                        Ok(ty) if self.holds_borrow(ty) && (self.has_fn(ty) || !self.has_borrow(ty)) => {
+                            self.errors.push(Error::not_supported(case.line, "a union that holds a function is"));
                             self.types.con(Head::Broken, Vec::new())
                         }
                         Ok(ty) => ty,

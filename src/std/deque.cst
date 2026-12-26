@@ -79,7 +79,7 @@ class Deque<T> impl Default {
         pub const fn get(&self, i: usize) -> Option<&T> {
             var f = self.front.len();
             if i < f {
-                trust { return self.front.get(f - 1 - i); }
+                return self.front.get(f - 1 - i);
             }
             return self.back.get(i - f);
         }
@@ -91,16 +91,16 @@ class Deque<T> impl Default {
     }
     // `d[i]`: the position must be there, or it panics.
     pub const fn []!(&self, i: usize) -> &T {
-        trust { return .get(i).unwrap!(); }
+        return .get(i).unwrap!();
     }
     pub const fn []!(&mut self, i: usize) -> &mut T {
-        trust { return .place(i).unwrap!(); }
+        return .place(i).unwrap!();
     }
     // The item at a position, to change.
     const fn place(&mut self, i: usize) -> Option<&mut T> {
         var f = self.front.len();
         if i < f {
-            trust { return self.front.get.&mut(f - 1 - i); }
+            return self.front.get.&mut(f - 1 - i);
         }
         return self.back.get.&mut(i - f);
     }
@@ -164,7 +164,7 @@ class Deque<T> impl Default {
         return Ok();
     }
     pub const fn swap!(&mut self, i: usize, j: usize) {
-        trust { .swap(i, j).unwrap!(); }
+        .swap(i, j).unwrap!();
     }
     pub const fn reverse(&mut self) {
         mut v = .take_all();

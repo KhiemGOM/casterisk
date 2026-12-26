@@ -64,6 +64,7 @@ pub class Rng impl Draw {
         mut low = as<u32>(product.bit.and(0xffffffffu64));
         if low < range {
             mut threshold = 0u32;
+            // `range` is 1 or more: `urange` adds 1 to a number that is not the largest.
             trust { threshold = 0u32.sub.wrapping(range) % range; }
             while low < threshold {
                 product = as<u64>(.next()) * as<u64>(range);
@@ -78,6 +79,7 @@ pub class Rng impl Draw {
         if full < top {
             while true {
                 mut part = 0u64;
+                // `full + 1` is always 2^32.
                 trust { part = top / (full + 1); }
                 var tmp = (full + 1).mul.wrapping(.urange(part));
                 var ret = tmp.add.wrapping(as<u64>(.next()));
@@ -224,6 +226,7 @@ pub class Rng64 impl Draw {
         mut low = x.mul.wrapping(range);
         if low < range {
             mut threshold = 0u64;
+            // `range` is 1 or more: `urange` adds 1 to a number that is not the largest.
             trust { threshold = 0u64.sub.wrapping(range) % range; }
             while low < threshold {
                 x = .next();

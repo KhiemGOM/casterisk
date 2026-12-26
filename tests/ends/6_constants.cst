@@ -1,0 +1,49 @@
+// A constant that overflows is an error in both builds: the compiler works it out itself, so it knows.
+//==== plus
+const A = i32.MAX + 1;
+fn main() { print(A); }
+//==== plus --release
+const A = i32.MAX + 1;
+fn main() { print(A); }
+//==== of_constants
+const S: i32 = 65536;
+const A: i32 = S * S;
+fn main() { print(A); }
+//==== of_constants --release
+const S: i32 = 65536;
+const A: i32 = S * S;
+fn main() { print(A); }
+//==== minus
+const A = -(i32.MIN + 0);
+fn main() { print(A); }
+//==== minus --release
+const A = -(i32.MIN + 0);
+fn main() { print(A); }
+//==== in_a_function
+const fn square(n: i32) -> i32 => n * n;
+const A = square(65537);
+fn main() { print(A); }
+//==== in_a_function --release
+const fn square(n: i32) -> i32 => n * n;
+const A = square(65537);
+fn main() { print(A); }
+//==== power
+const A = 65536i32.power(2);
+fn main() { print(A); }
+//==== power --release
+const A = 65536i32.power(2);
+fn main() { print(A); }
+//==== abs
+const A = i32.MIN.abs();
+fn main() { print(A); }
+//==== abs --release
+const A = i32.MIN.abs();
+fn main() { print(A); }
+//==== by_the_helper
+const fn grow(v: Vec<i32>) -> i32 { mut n = 1; for x in v { n *= x; } n }
+const A = grow(Vec[65537, 65537]);
+fn main() { print(A); }
+//==== by_the_helper --release
+const fn grow(v: Vec<i32>) -> i32 { mut n = 1; for x in v { n *= x; } n }
+const A = grow(Vec[65537, 65537]);
+fn main() { print(A); }

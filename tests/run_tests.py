@@ -48,13 +48,14 @@ def programs(test):
     return [(lines[a][6:].strip(), "\n" * a + "\n".join(lines[a:b]) + "\n") for a, b in zip(starts, ends)]
 
 def check_ends(test):
-    """Both outputs of each program in one pipe, so their order counts too."""
+    """Both outputs of each program in one pipe, so their order counts too. A name that ends with `--release` makes a release build."""
     want, got = test.with_suffix(".out").read_text(encoding="utf-8"), ""
     with tempfile.TemporaryDirectory() as folder:
         copy = pathlib.Path(folder) / test.name
         for name, text in programs(test):
             copy.write_text(text, encoding="utf-8", newline="\n")
-            done = subprocess.run([*compiler, "run", str(copy)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+            release = ["--release"] if name.endswith("--release") else []
+            done = subprocess.run([*compiler, "run", *release, str(copy)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
             shown = done.stdout.decode("utf-8", "replace").replace("\r\n", "\n").replace(str(copy), test.name)
             code = "stopped" if done.returncode in (0xC0000409, -6) else done.returncode
             got += f"//==== {name}\n{shown}exit {code}\n"

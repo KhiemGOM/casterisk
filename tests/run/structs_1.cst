@@ -129,6 +129,37 @@ fn small(n: i32) -> i32 {
 }
 fn panic_with_a_message() { print(small(3)); }
 
+// case: a constructor with `=> default` runs the `set` of a property
+class Priced { pub cat price: i64 { fn get => default; fn set(value) => price = max(value, 0); } pub name: str; pub fn Priced => default; }
+class PricedOne { pub cat price: i64 { fn get => default; fn set(value) => price = max(value, 0); } pub count: i32 = 3; pub fn PricedOne(price: i64) => default; }
+// A `set` that reads a plain field declared after it, two properties, and one that is left out.
+class Bar {
+    pub;
+    cat hp: i32 { fn get => default; fn set(value) => hp = min(value, .most); }
+    cat level: i32 = 1 { fn get => default; fn set(value) => level = value + .hp; }
+    most: i32;
+    fn Bar(hp: i32, level: i32, most: i32) => default;
+}
+class LowBar {
+    pub;
+    cat hp: i32 { fn get => default; fn set(value) => hp = min(value, .most); }
+    cat level: i32 = 1 { fn get => default; fn set(value) => level = value + .hp; }
+    most: i32;
+    fn LowBar(hp: i32, most: i32) => default;
+}
+open class Being { pub cat hp: i32 = 10 { fn get => default; pub fn set(value) => hp = max(value, 1); } pub fn Being => default; }
+class Hero inher Being { pub name: str; pub fn Hero(name: str, hp: i32) => default; }
+class Sidekick inher Being { pub name: str; pub fn Sidekick(name: str) => default; }
+class Crate<T> { pub cat size: usize { fn get => default; fn set(value) => size = min(value, .items.len()); } pub items: Vec<T>; pub fn Crate => default; }
+class Strict { pub cat n: i32 { fn get => default; fn set!(value) { if value < 0 { panic!("below 0"); } n = value; } } pub fn Strict!(n: i32) => default; }
+fn constructor_runs_set!() {
+    print(Priced(-4, "a").price, Priced(4, "a").price, PricedOne(-1).price, PricedOne(5).count);
+    var bar = Bar(50, 2, 20);
+    print(bar.hp, bar.level, LowBar(5, 20).level, LowBar(30, 20).hp);
+    print(Hero("Rex", -3).hp, Hero("Rex", -3).name, Sidekick("Rex").hp, Being(-1).hp, Being().hp);
+    print(Crate(9, Vec["a", "b"]).size, Strict!(4).n);
+}
+
 fn main!() {
     functions_in_a_struct();
     struct_with_its_own_operators();
@@ -139,4 +170,5 @@ fn main!() {
     deep_catalogs!();
     literal_at_the_end();
     panic_with_a_message();
+    constructor_runs_set!();
 }

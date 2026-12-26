@@ -247,6 +247,39 @@ fn optional_copy_result_case() {
     print(check(true), check(false), maybe(true), maybe(false));
 }
 
+// case: union_holds_borrow
+// A union can hold borrows, as a class can: `&str`, `&T`, `&mut T`, a class with a borrow, and a good case for `fn ^`.
+pub cat union_holds_borrow {
+    union Word { One(&str), Two(&str, &str), Nothing }
+    fn cut(text: &str) -> Word => match text.split.once(" ") {
+        var Some((a, b)) => Two(a, b),
+        None => if text.empty?() { Nothing } else { One(text) },
+    };
+    fn size(w: &Word) -> usize => match w { var One(a) => a.len(), var Two(a, b) => a.len() + b.len(), Nothing => 0 };
+    union Look<T> { Seen(&T), Gone(usize), fn ^ => Seen; }
+    fn find<T>(v: &Vec<T>, at: usize) -> Look<T> => match v.get(at) { var Some(x) => Seen(x), None => Gone(at) };
+    union Slot<T> { Here(&mut T), Empty(str) }
+    fn slot<T>(v: &mut Vec<T>, at: usize) -> Slot<T> => match v.get.&mut(at) { var Some(x) => Here(x), None => Empty("none") };
+    fn longer(a: &str, b: &str) -> Word from a | b => if a.len() > b.len() { One(a) } else { One(b) };
+    class Cursor { pub text: &str; pub fn Cursor => default; }
+    union Step { More(Cursor), Done }
+    fn step(text: &str) -> Step => if text.empty?() { Done } else { More(Cursor(text)) };
+    pub fn run() {
+        var text = f"hello world";
+        var w = cut(&text);
+        print(&w, size(&w), cut("one"), cut(""));
+        var all = Vec[cut("a b"), cut("c")];
+        print(&all, w.clone() == w);
+        var v = Vec[1, 2, 3];
+        print(find(&v, 1), find(&v, 9), find(&v, 0).unwrap.or(&7));
+        mut m = Vec[1, 2, 3];
+        match slot(&mut m, 1) { var Here(x) => *x += 10, var Empty(why) => print(&why) }
+        match slot(&mut m, 7) { var Here(x) => *x += 10, var Empty(why) => print(&why) }
+        print(&m, longer("abc", "b"));
+        if var More(c) = step(&text) { print(c.text.len()); }
+    }
+}
+
 fn main!() {
     option_sig_methods_case();
     option_or_zip_case!();
@@ -256,4 +289,5 @@ fn main!() {
     block_method_on_call_result_case();
     results_case();
     optional_copy_result_case();
+    union_holds_borrow.run();
 }

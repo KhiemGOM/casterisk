@@ -407,6 +407,7 @@ const fn rx_emit_node(nodes: &[RxNode], node: &RxNode, prog: &mut Vec<RxInst>) -
             trust { prog[*jump] = rx_inst(4, end, 0); }
         }
     } else if k == 7 {
+        // A bracket has one part inside. The number of brackets is below the length of the pattern, so `2 * i + 1` fits.
         trust {
             if var Some(i) = node.group {
                 prog.push(rx_inst(5, 2 * i, 0));
@@ -417,7 +418,7 @@ const fn rx_emit_node(nodes: &[RxNode], node: &RxNode, prog: &mut Vec<RxInst>) -
             }
         }
     } else {
-        // repeat
+        // A repeat has one part inside. `rx_emit` stops at 100000 steps, so no position here is near an overflow.
         trust {
             for _ in 0..node.min { rx_emit(nodes, node.kids[0], prog)^; }
             if var Some(max) = node.max {

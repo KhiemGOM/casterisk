@@ -34,3 +34,11 @@ exit stopped
 start
 the program ran out of memory
 exit stopped
+//==== tree_of_dots_too_big
+start
+the program ran out of memory
+exit stopped
+//==== tree_of_dots_too_big --release
+start
+the program ran out of memory
+exit stopped

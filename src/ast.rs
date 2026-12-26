@@ -144,6 +144,8 @@ pub struct Program {
     pub native_types: Vec<(String, usize)>,
     /// `Stack<T impl Drawable> impl Drawable { ... }`: the traits that a class has under a condition (section 6).
     pub cond_impls: Vec<CondImpl>,
+    /// The place where each dotted function (`fn sort.quick`) and its default is written. Without `pub` it is private to that place.
+    pub written_in: std::collections::HashMap<String, Vec<String>>,
     /// The full names of the `trust fn`s of classes (section 5, "Algebra": `trust fn invertible?`).
     pub trust_fns: Vec<String>,
     /// `sort~ syn sorted;` in a class or a block (`src/twins.rs`).

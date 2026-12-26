@@ -257,12 +257,11 @@ enum Check {
 /// The types, and every error. Checking goes on after an error (step 3b).
 pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     classes::auto_traits(program);
-    classes::free_constructors(program);
     let mut checker = Checker {
         types: Types::default(),
         fns: HashMap::new(),
         const_decls: program.consts.clone(),
-        const_defs: Checker::const_defs_from(program),
+        const_defs: Default::default(),
         const_index: HashMap::new(),
         globals: HashMap::new(),
         const_imports: HashSet::new(),
@@ -318,6 +317,8 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         chain_later: Vec::new(),
         scope: Vec::new(),
         cats: HashMap::new(),
+        written_in: program.written_in.clone(),
+        working_sets: HashSet::new(),
         item_pub: HashMap::new(),
         type_aliases: HashMap::new(),
         type_imports: HashMap::new(),
@@ -378,9 +379,11 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     checker.lazy_arguments(program);
     checker.struct_names();
     checker.union_names();
-    checker.class_parents();
-    // `import zoo.Lion;` makes `Lion` a type name too, so the types of the fields and signatures may use it.
+    // `import zoo.Lion;` makes `Lion` a type name too, so the types of the fields and signatures and a parent may use it.
     checker.type_import_names(&program.aliases);
+    checker.class_parents();
+    checker.free_constructors(program);
+    checker.const_defs = Checker::const_defs_from(program);
     checker.conversion_names(program);
     checker.const_import_names(&program.aliases);
     // The constants: a private one of a class is seen in the `cat` of the class, so the names of the classes are known first.
@@ -426,7 +429,10 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     program.functions.retain_mut(|function| {
         checker.scope = function.scope.clone();
         let Err(error) = checker.declare(function) else { return true };
-        checker.errors.push(error);
+        // The twin of a constructor has the errors of the constructor.
+        if !function.name.ends_with(classes::LEFT_OUT) {
+            checker.errors.push(error);
+        }
         checker.poisoned_items.insert(function.name.clone());
         false
     });
@@ -470,7 +476,9 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     for function in program.functions.iter_mut().filter(|function| !function.global) {
         checker.scope = function.scope.clone();
         if let Err(error) = checker.function(function) {
-            checker.errors.push(error);
+            if !function.name.ends_with(classes::LEFT_OUT) {
+                checker.errors.push(error);
+            }
         }
     }
     checker.scope.clear();
@@ -622,6 +630,10 @@ struct Checker {
     scope: Vec<String>,
     /// Every `cat` by its full path, and if it is `pub`.
     cats: HashMap<String, bool>,
+    /// The place where a dotted function (`fn sort.quick`) or its default is written: it is private to that place, not to its catalog.
+    written_in: HashMap<String, Vec<String>>,
+    /// The `set` of each property that does more than keep the value, by its full name (`Person.$set$age`).
+    working_sets: HashSet<String>,
     /// If each function and constant in a `cat` is `pub`, by its full path (section 5, "Privacy").
     item_pub: HashMap<String, bool>,
     /// `(i32, i32) syn Point;`: each type alias by its full path, with the `cat` it is written in.
@@ -1748,6 +1760,11 @@ impl Checker {
         if self.has_borrowed_fn(ret) {
             return Err(Error::not_supported(function.line, "returning a function is"));
         }
+        // The constructor that the class gets by itself holds what each argument borrows.
+        if function.all_fields && function.from.is_empty() && self.has_borrow(ret) {
+            let holding = function.params.iter().zip(&params).filter(|(_, ty)| self.borrow_count(**ty) > 0).map(|(param, _)| format!("={}", param.name));
+            function.from = holding.collect::<Vec<_>>();
+        }
         // `from a | b` names arguments that hold a borrow, and then the result holds one too (spec section 13).
         for name in function.from.iter().filter_map(|name| name.strip_prefix('=')) {
             let Some(at) = function.params.iter().position(|param| param.name == name) else {
@@ -1767,7 +1784,7 @@ impl Checker {
         // A method of a class that holds borrows says where the result comes from itself: from `self` (step Db).
         let self_with_lifetimes = function.params.first().is_some_and(|param| param.name == "self")
             && params.first().is_some_and(|ty| match self.types.parts(*ty) {
-                Some((Head::Ref | Head::RefMut, inner)) => matches!(self.types.parts(inner[0]), Some((Head::Struct(id), _)) if self.types.struct_lifetimes(id) > 0),
+                Some((Head::Ref | Head::RefMut, inner)) => self.types.parts(inner[0]).is_some_and(|(head, _)| self.types.hidden_lifetimes(&head) > 0),
                 _ => false,
             });
         // A native method with `self` gives the result a borrow from `self`, as Rust does (N2c).
@@ -2329,8 +2346,8 @@ impl Checker {
         }
         match self.types.parts(ty) {
             Some((Head::Ref | Head::RefMut | Head::Slice | Head::Fn { owned: false, .. } | Head::Iter | Head::FixedMap(None), _)) => true,
-            // A class that holds a borrow counts as a borrow itself (step Db).
-            Some((Head::Struct(id), _)) if self.types.struct_lifetimes(id) > 0 => true,
+            // A class or a union that holds a borrow counts as a borrow itself (step Db).
+            Some((head, _)) if self.types.hidden_lifetimes(&head) > 0 => true,
             // An owned function is not a borrow (B1).
             Some((Head::Fn { owned: true, .. }, _)) => false,
             // `any Eats<&str>` takes a text; it holds none (Plan D9).
@@ -2538,17 +2555,24 @@ impl Checker {
         }
         let flat = self.flat_fields(id);
         for param in &function.params {
-            if !flat.iter().any(|field| field.name.trim_start_matches('#') == param.name) {
+            if !param.name.starts_with("__given_") && !flat.iter().any(|field| field.name.trim_start_matches('#') == param.name) {
                 let message = format!("the argument `{}` fills no field of `{class}`", param.name);
                 return Err(Error::new(function.line, "no-field", message));
             }
         }
-        let mut fields = Vec::new();
+        let (mut fields, mut sets) = (Vec::new(), Vec::new());
         for flat_field in &flat {
             // A property is a field with a hidden name (`#age`), and the literal takes it by its own name.
             let (field, ty) = (&flat_field.name.trim_start_matches('#').to_string(), &flat_field.ty);
             let line = function.line;
-            if function.params.iter().any(|param| param.name == *field) {
+            let given = function.params.iter().any(|param| param.name == *field);
+            // The argument of a property goes through its `set`, as `.age = value` does. Until then the stored value is what a
+            // property that is left out has.
+            let through_set = given && flat_field.name.starts_with('#') && self.working_sets.contains(&format!("{}.$set${field}", self.types.structs[flat_field.owner].name));
+            if through_set {
+                sets.push(field.clone());
+            }
+            if given && !through_set {
                 fields.push(FieldInit { name: field.clone(), value: Expr::new(ExprKind::Name(field.clone()), line), line });
             } else if self.flat_default(flat_field).is_some() {
                 // The literal adds the field's own value.
@@ -2556,6 +2580,12 @@ impl Checker {
                 return Err(Error::poisoned(line));
             } else if self.type_default(*ty) {
                 fields.push(FieldInit { name: field.clone(), value: Expr::new(ExprKind::DefaultOf, line), line });
+            } else if through_set {
+                let message = format!(
+                    "the `set` of `{field}` runs on a finished object, so `{field}` needs a value to begin with: write `cat {field}: ... = ...`, because {} has no `default()`",
+                    self.types.describe(*ty)
+                );
+                return Err(Error::new(function.line, "missing-field", message));
             } else {
                 let message = format!(
                     "`=> default` cannot fill `{field}`: it is no argument, has no value of its own, and {} has no `default()`",
@@ -2565,7 +2595,25 @@ impl Checker {
             }
         }
         let literal = ExprKind::StructLit { name: format!("glob.{class}"), fields, id, spread: None, own: Ty::Never };
-        function.body.tail = Some(Box::new(Expr::new(literal, function.line)));
+        let (line, literal) = (function.line, Expr::new(literal, function.line));
+        if sets.is_empty() {
+            function.body.tail = Some(Box::new(literal));
+            return Ok(());
+        }
+        // The plain fields are filled first, so a `set` can read them; then each `set` runs, in the order of the fields.
+        let made = || Expr::new(ExprKind::Name("__made".to_string()), line);
+        function.body.stmts = vec![Stmt::Let { mutable: true, constant: false, name: "__made".to_string(), ty: None, init: literal, line, var_ty: Ty::Prim(Prim::Void) }];
+        for field in sets {
+            let target = Expr::new(ExprKind::Dot(Box::new(made()), field.clone()), line);
+            let given = classes::given_name(&field);
+            let mut expr = Expr::new(ExprKind::Assign { op: None, target: Box::new(target), value: Box::new(Expr::new(ExprKind::Name(field), line)) }, line);
+            if function.params.iter().any(|param| param.name == given) {
+                let then = Block { stmts: vec![Stmt::Expr { expr, must_be_void: false }], tail: None, line };
+                expr = Expr::new(ExprKind::If { cond: Box::new(Expr::new(ExprKind::Name(given), line)), then, otherwise: None }, line);
+            }
+            function.body.stmts.push(Stmt::Expr { expr, must_be_void: false });
+        }
+        function.body.tail = Some(Box::new(made()));
         Ok(())
     }
 
@@ -2657,15 +2705,10 @@ impl Checker {
             expr.kind = ExprKind::Dot(inner, name);
             return Err(Error::new(line, "not-visible", message));
         }
-        let field = if levels == 0 && matches!(self.types.parts(peeled), Some((Head::Struct(_), _))) {
-            self.types.struct_fields(peeled)[index].1
-        } else if matches!(self.types.parts(peeled), Some((Head::Struct(_), _))) {
-            // A field of a parent: the type arguments of the parents on the way are put in (step C6).
-            let up = self.up_ty(peeled, levels);
-            self.types.struct_fields(up)[index].1
-        } else {
-            self.types.structs[id].fields[index].1
-        };
+        // A field of a parent: the type arguments of the parents on the way are put in (step C6).
+        let own = self.class_part(peeled).expect("only a class has a field");
+        let up = self.up_ty(own, levels);
+        let field = self.types.struct_fields(up)[index].1;
         let other = self.inside_other(&inner);
         let inner = self.base_part(inner, own_id, levels);
         expr.kind = ExprKind::Field(inner, STRUCT_FIELD + index);
@@ -3206,10 +3249,17 @@ impl Checker {
         self.nearest(name).map(|(full, _)| full).unwrap_or_else(|| name.to_string())
     }
 
-    /// Something without `pub` can be used only inside the `cat` that holds it (section 5, "Privacy").
+    /// The place that something is written in: `game` for `fn spawn.boss` in `cat game`, else the `cat` that holds it.
+    fn place_of(&self, full: &str) -> Vec<String> {
+        self.written_in.get(full).cloned().unwrap_or_else(|| {
+            let parts: Vec<String> = full.split('.').map(str::to_string).collect();
+            parts[..parts.len() - 1].to_vec()
+        })
+    }
+
+    /// Something without `pub` can be used only inside the place where it is written (section 5, "Privacy").
     fn visible(&self, full: &str, public: bool) -> bool {
-        let parts: Vec<&str> = full.split('.').collect();
-        let mut parent: Vec<String> = parts[..parts.len() - 1].iter().map(|part| part.to_string()).collect();
+        let mut parent = self.place_of(full);
         // A private member of a class is seen in the class's `cat`, not only inside the class (section 5).
         // The same for a function that a block gave to a `struct` or a union.
         if let Some(&id) = self.struct_ids.get(&parent.join(".")) {
@@ -3243,6 +3293,8 @@ impl Checker {
         } else {
             match self.nearest(root) {
                 Some((full, Found::Cat)) => (full, 0),
+                // Inside `W` the name `W` is its constructor `W.W`; before a dot it is the class, or the `cat` with that default member.
+                Some((full, Found::Fn)) if full.rsplit_once('.').is_some_and(|(front, last)| front.rsplit('.').next() == Some(last) && self.cats.contains_key(front)) => (full.rsplit_once('.').expect("just asked").0.to_string(), 0),
                 _ => return Ok(None),
             }
         };
@@ -3256,7 +3308,7 @@ impl Checker {
             let is_type = self.struct_ids.contains_key(&next) || self.union_ids.contains_key(&next);
             let public = if found == Found::Cat { self.cats[&next] } else { is_type || self.item_pub.get(&next).copied().unwrap_or(true) };
             if !self.visible(&next, public) {
-                let message = format!("`{next}` is not `pub`, so only the code inside `{current}` can use it");
+                let message = format!("`{next}` is not `pub`, so only the code inside `{}` can use it", self.place_of(&next).join("."));
                 return Err(Error::new(line, "not-visible", message));
             }
             if found != Found::Cat {
@@ -3282,7 +3334,7 @@ impl Checker {
             return Err(Error::new(line, "unknown-name", message));
         }
         if !self.visible(&member, self.item_pub.get(&member).copied().unwrap_or(true)) {
-            let message = format!("`{member}` is not `pub`, so only the code inside `{cat}` can use it");
+            let message = format!("`{member}` is not `pub`, so only the code inside `{}` can use it", self.place_of(&member).join("."));
             return Err(Error::new(line, "not-visible", message));
         }
         Ok(member)
@@ -3304,7 +3356,7 @@ impl Checker {
             let is_type = self.struct_ids.contains_key(&next) || self.union_ids.contains_key(&next);
             let public = if found == Found::Cat { self.cats[&next] } else { is_type || self.item_pub.get(&next).copied().unwrap_or(true) };
             if !self.visible(&next, public) {
-                let message = format!("`{next}` is not `pub`, so only the code inside `{current}` can use it");
+                let message = format!("`{next}` is not `pub`, so only the code inside `{}` can use it", self.place_of(&next).join("."));
                 return Err(Error::new(line, "not-visible", message));
             }
             match found {
@@ -3327,8 +3379,8 @@ impl Checker {
         }
         match self.types.parts(ty) {
             Some((found, _)) if found == head => true,
-            // A class that holds a borrow counts as a borrow itself (step Db): `iter.&` may give one.
-            Some((Head::Struct(id), _)) if self.types.struct_lifetimes(id) > 0 => true,
+            // A class or a union that holds a borrow counts as a borrow itself (step Db): `iter.&` may give one.
+            Some((found, _)) if self.types.hidden_lifetimes(&found) > 0 => true,
             // `-> impl Iterator<i32>`: the lazy list of `iter.&` gives copies of items that can be copied.
             Some((Head::Iter, _)) if head == Head::Ref => true,
             Some((_, parts)) => parts.iter().any(|part| self.hands_out(*part, head.clone())),
@@ -4160,10 +4212,12 @@ impl Checker {
                 return Err(Error::new(line, "can-panic", message));
             }
             if !function.panics && !function.test && !crate::helper::is_constant(&function.name) {
-                let message = format!(
-                    "`{0}` can panic ({why}), so it needs the mark: write `fn {0}!(...)`, or handle the problem",
-                    function.name
-                );
+                // A constructor is written with the name of its class once: `fn A!`.
+                let written = match function.name.rsplit_once('.') {
+                    Some((front, last)) if front.rsplit('.').next() == Some(last) => last,
+                    _ => &function.name,
+                };
+                let message = format!("`{written}` can panic ({why}), so it needs the mark: write `fn {written}!(...)`, or handle the problem");
                 return Err(Error::new(line, "can-panic", message));
             }
         }
@@ -5840,6 +5894,10 @@ impl Checker {
                 // With several versions, the one that the arguments fit (section 3, "Overloading").
                 let (key, checked) = self.pick_version(name, *marked, args, line)?;
                 let sig = self.fns[&key].clone();
+                if let Some(twin) = self.leaves_out(&key, &sig, args, line)? {
+                    *slot = format!("glob.{twin}");
+                    return self.expr(expr, expect);
+                }
                 // The arguments that are `const`: their place and their type.
                 let const_args: Vec<(usize, Prim, usize)> = sig.names.iter().enumerate().filter_map(|(index, arg_name)| {
                     let place = sig.generics.iter().position(|id| self.types.params[*id].fn_const && self.types.params[*id].name == *arg_name)?;
@@ -6943,7 +7001,10 @@ impl Checker {
         match self.types.parts(ty) {
             Some((Head::Struct(_), _)) if index >= STRUCT_FIELD => Ok(self.types.struct_fields(ty)[index - STRUCT_FIELD].1),
             // A field of the named class through `any` (step A).
-            Some((Head::AnyClass(id), _)) if index >= STRUCT_FIELD => Ok(self.types.structs[id].fields[index - STRUCT_FIELD].1),
+            Some((Head::AnyClass(id), args)) if index >= STRUCT_FIELD => {
+                let class = self.types.con(Head::Struct(id), args);
+                Ok(self.types.struct_fields(class)[index - STRUCT_FIELD].1)
+            }
             Some((Head::Struct(id), _)) => {
                 let message = format!("the fields of `{}` have names, so write `.name` and not `.{index}`", self.types.structs[id].name);
                 Err(Error::new(line, "no-field", message))
@@ -7243,8 +7304,8 @@ impl Checker {
     /// arguments hold exactly one.
     fn borrow_count(&self, ty: Ty) -> usize {
         match self.types.parts(ty) {
-            Some((Head::Struct(id), parts)) => {
-                self.types.struct_lifetimes(id) + parts.iter().map(|part| self.borrow_count(*part)).sum::<usize>()
+            Some((head @ (Head::Struct(_) | Head::Union(_)), parts)) => {
+                self.types.hidden_lifetimes(&head) + parts.iter().map(|part| self.borrow_count(*part)).sum::<usize>()
             }
             Some((head, parts)) => {
                 let own = matches!(head, Head::Ref | Head::RefMut) as usize;
@@ -7336,7 +7397,7 @@ impl Checker {
             Some((Head::Ref | Head::RefMut, _)) => true,
             // A `fn(&T, &T) -> bool` holds no borrow: its arguments are borrowed only while it runs.
             Some((Head::Fn { .. }, parts)) => parts.last().is_some_and(|result| self.has_borrow(*result)),
-            Some((Head::Struct(id), parts)) => self.types.struct_lifetimes(id) > 0 || parts.iter().any(|part| self.has_borrow(*part)),
+            Some((head @ (Head::Struct(_) | Head::Union(_)), parts)) => self.types.hidden_lifetimes(&head) > 0 || parts.iter().any(|part| self.has_borrow(*part)),
             Some((Head::AnyTrait(_), _)) => false,
             Some((_, parts)) => parts.iter().any(|part| self.has_borrow(*part)),
             None => matches!(self.kind(ty), K::RefStr | K::RefAscii),
@@ -7637,6 +7698,24 @@ impl Checker {
             }
         }
         Ok(())
+    }
+
+    /// `A()` where a property of `A` has a start value: the twin of the free constructor, which stores that value and does not run
+    /// `set` for it. The call gets a `true` for each such property that it gives a value.
+    fn leaves_out(&self, key: &str, sig: &Sig, args: &mut Vec<Arg>, line: usize) -> Result<Option<String>> {
+        let Some((class, last)) = key.rsplit_once('.') else { return Ok(None) };
+        let twin = format!("{class}.{}", classes::LEFT_OUT);
+        let Some(more) = self.fns.get(&twin).filter(|more| last.split('#').next() == class.rsplit('.').next() && more.names.starts_with(&sig.names) && more.line == sig.line) else { return Ok(None) };
+        let slots = Self::fill_arguments(class, sig, args, line)?;
+        let starts: Vec<(&String, bool)> = more.names[sig.names.len()..].iter().map(|name| {
+            let at = sig.names.iter().position(|own| classes::given_name(own) == *name).expect("a property");
+            (name, slots.contains(&at))
+        }).collect();
+        if starts.iter().all(|(_, given)| *given) {
+            return Ok(None);
+        }
+        args.extend(starts.iter().filter(|(_, given)| *given).map(|(name, _)| Arg { name: Some(name.to_string()), value: Expr::new(ExprKind::Bool(true), line) }));
+        Ok(Some(twin))
     }
 
     /// Which argument of the function each written argument fills (section 3): left to right, then by name.

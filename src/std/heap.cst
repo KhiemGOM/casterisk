@@ -27,6 +27,7 @@ class Heap<T> {
     const fn sift_down(&mut self, from: usize) {
         mut at = from;
         while true {
+            // `at` is below `n`, the length of a list in memory, so `at * 2 + 2` fits.
             var n = .items.len();
             mut best = at;
             if at * 2 + 1 < n && .first_of(at * 2 + 1, best) { best = at * 2 + 1; }

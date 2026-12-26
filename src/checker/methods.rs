@@ -249,6 +249,10 @@ impl Checker {
                 let message = format!("`{}` has no `clone`; it needs the bound `impl Clone`", self.lack_name(&lack).unwrap_or_default());
                 return Err(Error::new(line, "no-method", message));
             }
+            Some(Lack::Plain) => {
+                let message = format!("{} has no `clone`, because a part of it is an `&mut`, and two of those to one place are not allowed", self.types.describe(ty));
+                return Err(Error::new(line, "no-method", message));
+            }
             Some(lack) => {
                 let class = self.lack_name(&lack).unwrap_or_else(|| self.types.type_text(ty));
                 return Err(Error::new(line, "no-method", format!("`{class}` has no `clone`; a class has only what is written (section 5)")));

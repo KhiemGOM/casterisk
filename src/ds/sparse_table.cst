@@ -13,11 +13,11 @@
             mut levels: Vec<Vec<T>> = Vec[];
             levels.push(first);
             mut half = 1usize;
-            while half * 2 <= n {
+            while half <= n / 2 {
                 mut next: Vec<T> = Vec[];
                 var count = n - half * 2 + 1;
                 var last = levels.len() - 1;
-                // `last` is the last level. It has `count + half` items.
+                // `half * 2` is at most `n`, so `count` fits. `last` is the last level. It has `count + half` items.
                 for i in 0..count {
                     next.push(join(trust { levels[last][i] }, trust { levels[last][i + half] }));
                 }

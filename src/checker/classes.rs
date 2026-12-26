@@ -18,6 +18,14 @@ pub(super) struct FlatField {
     pub index: usize,
 }
 
+/// The twin of a free constructor, for a call that leaves out the start value of a property.
+pub(super) const LEFT_OUT: &str = "$left_out";
+
+/// The argument of the twin that says that the property has a value from the caller.
+pub(super) fn given_name(property: &str) -> String {
+    format!("__given_{property}")
+}
+
 impl Checker {
     /// `class Boss inher Entity`: finds the parent of each class, once every class has its place.
     pub(super) fn class_parents(&mut self) {
@@ -135,6 +143,35 @@ impl Checker {
                 None => return false,
             }
         }
+    }
+
+    /// `fn Circle => default;` takes every field in order, the inherited ones first, as the free constructor does (section 5). A
+    /// field with a written value may be left out. The parents are known by now, wherever they are and however they are named.
+    pub(super) fn free_constructors(&self, program: &mut Program) {
+        let mut twins = Vec::new();
+        for function in program.functions.iter_mut().filter(|function| function.all_fields) {
+            let mut at = self.struct_ids.get(&function.scope.join(".")).copied();
+            let mut chain = Vec::new();
+            while let Some(id) = at.filter(|_| chain.len() < self.struct_decls.len()) {
+                chain.push(id);
+                at = self.parents[id];
+            }
+            let fields = chain.iter().rev().flat_map(|id| &self.struct_decls[*id].fields);
+            function.params = fields.map(|field| Param { name: field.name.trim_start_matches('#').to_string(), ty: field.ty.clone(), line: function.line, default: field.default.clone(), dot: false, resolved: Ty::Never, many: false }).collect();
+            // A start value of a property that is left out is stored directly, and `set` runs only for a value that is given. So a
+            // call that leaves one out goes to this twin, which has a `bool` for each such property (`leaves_out`).
+            let fields = chain.iter().rev().flat_map(|id| &self.struct_decls[*id].fields);
+            let starts: Vec<&str> = fields.filter(|field| field.default.is_some()).filter_map(|field| field.name.strip_prefix('#')).collect();
+            if !starts.is_empty() {
+                let mut twin = function.clone();
+                twin.name = format!("{}.{LEFT_OUT}", function.scope.join("."));
+                twin.key = twin.name.clone();
+                let bool_ty = |line| TypeName { name: "bool".to_string(), borrowed: false, mutable: false, args: Vec::new(), size: None, line };
+                twin.params.extend(starts.iter().map(|name| Param { name: given_name(name), ty: bool_ty(function.line), line: function.line, default: Some(Expr::new(ExprKind::Bool(false), function.line)), dot: false, resolved: Ty::Never, many: false }));
+                twins.push(twin);
+            }
+        }
+        program.functions.extend(twins);
     }
 
     /// Every field of a class, the parents' first, without the hidden one.
@@ -404,8 +441,19 @@ impl Checker {
                 }
             }
         }
-        // A class with type arguments has no Rust trait for its children yet (step C6), so it is not `open` for the writer.
-        self.types.tree.open = self.struct_decls.iter().map(|decl| decl.open && decl.generics.is_empty()).collect();
+        self.types.tree.open = self.struct_decls.iter().map(|decl| decl.open).collect();
+        self.types.tree.above = (0..self.types.structs.len()).map(|id| self.classes_above(id)).collect();
+        for id in 0..self.types.structs.len() {
+            let own = self.types.structs[id].params.clone();
+            self.types.tree.downs.insert((id, id), (0..own.len()).collect());
+            for (parent, args) in self.types.tree.above[id].clone() {
+                let theirs = self.types.structs[parent].params.clone();
+                let places: Option<Vec<usize>> = own.iter().map(|param| (0..theirs.len()).find(|at| matches!(self.types.parts(args[*at]), Some((Head::Param(given), _)) if given == *param) && self.asks_no_more(*param, theirs[*at]))).collect();
+                if let Some(places) = places {
+                    self.types.tree.downs.insert((parent, id), places);
+                }
+            }
+        }
         let info: HashMap<String, (bool, bool, bool)> = program.functions.iter().map(|function| (function.key.clone(), (function.open, function.over, function.no_body))).collect();
         for function in &program.functions {
             if function.prot {
@@ -463,6 +511,11 @@ impl Checker {
                     }
                     theirs_key = theirs_key.or_else(|| keys.first().cloned());
                 }
+                if (function.open || function.over && above.is_some()) && self.asks_more_than_class(id, &function.key) {
+                    let word = if function.over { "over" } else { "open" };
+                    let message = format!("`{word} fn {short}` in a block that asks more of a type argument than the class `{}` does, is", self.types.structs[id].name);
+                    self.errors.push(Error::not_supported(function.line, &message));
+                }
                 let error = |code: &'static str, message: String| Error::new(function.line, code, message);
                 match above {
                     None if function.over && !self.over_known(&function.key) => {
@@ -470,7 +523,7 @@ impl Checker {
                         self.errors.push(error("nothing-to-override", message));
                     }
                     None => {
-                        if (function.open || function.no_body) && self.struct_decls[id].open && self.struct_decls[id].generics.is_empty() {
+                        if (function.open || function.no_body) && self.struct_decls[id].open {
                             self.types.tree.virtuals.insert(function.key.clone(), id);
                         }
                     }
@@ -482,10 +535,6 @@ impl Checker {
                             let place = self.types.tree.methods[&key].1.clone();
                             self.types.tree.methods.insert(function.key.clone(), (id, place));
                         }
-                    }
-                    Some((parent, _)) if function.over && !self.struct_decls[parent].generics.is_empty() => {
-                        let message = format!("`over fn {short}` of a parent with type arguments is");
-                        self.errors.push(Error::not_supported(function.line, &message));
                     }
                     Some((parent, theirs)) => {
                         let key = theirs_key.expect("a version of the parent");
@@ -521,7 +570,8 @@ impl Checker {
                             self.errors.push(error("name-taken", message));
                             continue;
                         }
-                        if let Err(error) = self.same_header(&function.key, &key, &short, &parent_name, function.line) {
+                        let map = self.map_to_parent(id, parent);
+                        if let Err(error) = self.same_header(&function.key, &key, &map, function.line) {
                             self.errors.push(error);
                         }
                         if let Some(root) = root {
@@ -555,6 +605,39 @@ impl Checker {
                 }
             }
         }
+    }
+
+    /// The classes above a class with their type arguments, as this class gives them, the nearest first.
+    fn classes_above(&mut self, id: usize) -> Vec<(usize, Vec<Ty>)> {
+        let own: Vec<Ty> = self.types.structs[id].params.clone().into_iter().map(|param| self.types.con(Head::Param(param), Vec::new())).collect();
+        let mut ty = self.types.con(Head::Struct(id), own);
+        let mut above = Vec::new();
+        while let Some(up) = self.parent_of_ty(ty).filter(|_| above.len() < self.parents.len()) {
+            let Some((Head::Struct(parent), args)) = self.types.parts(up) else { break };
+            above.push((parent, args));
+            ty = up;
+        }
+        above
+    }
+
+    /// Is this method in a block such as `Box2<T impl As<str>> { ... }`, with a bound that the class does not have? Then not
+    /// every object of the class has the method, so the real object cannot be asked for its version.
+    fn asks_more_than_class(&self, id: usize, key: &str) -> bool {
+        let Some(own) = self.fns.get(key).and_then(|sig| sig.params.first()).map(|ty| self.peel(*ty).0) else { return false };
+        let Some((Head::Struct(_), args)) = self.types.parts(own) else { return false };
+        args.iter().zip(&self.types.structs[id].params).any(|(arg, param)| matches!(self.types.parts(*arg), Some((Head::Param(mine), _)) if !self.asks_no_more(mine, *param)))
+    }
+
+    /// Does the type argument `mine` ask for nothing that `theirs` does not ask for too?
+    fn asks_no_more(&self, mine: usize, theirs: usize) -> bool {
+        let (mine, theirs) = (&self.types.params[mine], &self.types.params[theirs]);
+        let flags = |info: &crate::types::ParamInfo| [info.copy, info.clone, info.eq, info.ord, info.key, info.int, info.float, info.send, info.sync, info.atom, info.show];
+        mine.bounds.iter().all(|(bound, _)| theirs.bounds.iter().any(|(other, _)| other == bound))
+            && flags(mine).iter().zip(flags(theirs)).all(|(mine, theirs)| !mine || theirs)
+            && mine.bound_args.iter().all(|bound| theirs.bound_args.contains(bound))
+            && mine.built_in.iter().all(|kind| theirs.built_in.contains(kind))
+            && (mine.iter_item.is_none() || mine.iter_item == theirs.iter_item)
+            && mine.const_ty.is_some() == theirs.const_ty.is_some()
     }
 
     /// How many parents a class has above it.
@@ -595,8 +678,13 @@ impl Checker {
     }
 
     /// `over fn` keeps the header of the method it replaces.
-    fn same_header(&self, mine: &str, theirs: &str, short: &str, parent: &str, line: usize) -> Result<()> {
-        let (Some(mine), Some(theirs)) = (self.fns.get(mine), self.fns.get(theirs)) else { return Ok(()) };
+    /// `map` says what the type arguments of the parent are here: `put(&mut self, item: T)` is `put(&mut self, item: i32)`.
+    fn same_header(&mut self, mine: &str, theirs_key: &str, map: &HashMap<usize, Ty>, line: usize) -> Result<()> {
+        let (Some(mine), Some(mut theirs)) = (self.fns.get(mine).cloned(), self.fns.get(theirs_key).cloned()) else { return Ok(()) };
+        for ty in theirs.params.iter_mut().skip(1).chain([&mut theirs.ret]) {
+            *ty = self.types.subst(*ty, map);
+        }
+        let (mine, theirs) = (&mine, &theirs);
         let text = |sig: &Sig| {
             let self_kind = match self.types.parts(sig.params[0]) {
                 Some((Head::RefMut, _)) => "&mut self",
@@ -607,7 +695,9 @@ impl Checker {
             (self_kind.to_string(), rest, self.types.describe(sig.ret))
         };
         if text(mine) != text(theirs) {
-            let message = format!("`{short}` must take and give the same as `{parent}.{short}`, which it replaces");
+            let parent = theirs_key.split('#').next().unwrap_or(theirs_key);
+            let short = parent.rsplit('.').next().unwrap_or(parent);
+            let message = format!("`{short}` must take and give the same as `{parent}`, which it replaces");
             return Err(Error::new(line, "type-mismatch", message));
         }
         if text(theirs).0 == "self" {
@@ -696,31 +786,40 @@ impl Checker {
         if !self.prot_items.contains(full) {
             return false;
         }
-        let owner = full.rsplit_once('.').map_or("", |(owner, _)| owner);
-        let Some(&owner) = self.struct_ids.get(owner) else { return false };
+        let place = self.place_of(full);
+        let Some(&owner) = self.struct_ids.get(&place.join(".")) else { return false };
         // The code is inside a class when its `cat` is the class, or a `cat` inside it.
         (1..=self.scope.len()).rev().any(|depth| self.struct_ids.get(&self.scope[..depth].join(".")).is_some_and(|here| self.is_ancestor(owner, *here)))
+    }
+
+    /// The class of a value as a type: `Box2<i32>` for `Box2<i32>` itself and for `any Box2<i32>`.
+    pub(super) fn class_part(&mut self, ty: Ty) -> Option<Ty> {
+        match self.types.parts(ty)? {
+            (Head::Struct(_), _) => Some(ty),
+            (Head::AnyClass(id), args) => Some(self.types.con(Head::Struct(id), args)),
+            _ => None,
+        }
+    }
+
+    /// Is `have` the class behind `any` of `want`, or one below it, with the same type arguments? A class below `Box2<i32>` is
+    /// no `any Box2<str>`.
+    fn is_below(&mut self, have: Ty, want: Ty, line: usize) -> bool {
+        let (Some((Head::AnyClass(parent), wanted)), Some((Head::Struct(child) | Head::AnyClass(child), _))) = (self.types.parts(want), self.types.parts(have)) else { return false };
+        if !self.is_ancestor(parent, child) || child == parent && matches!(self.types.parts(have), Some((Head::AnyClass(_), _))) {
+            return false;
+        }
+        let Some(own) = self.class_part(have) else { return false };
+        let up = self.up_ty(own, self.levels_between(child, parent));
+        let args = self.types.parts(up).map(|(_, args)| args).unwrap_or_default();
+        args.iter().zip(&wanted).all(|(a, b)| self.unify(*b, *a, line, "the type arguments of the class").is_ok())
     }
 
     /// `Upcast`: a child given where a method of its parent wants `self`.
     pub(super) fn upcast_type(&mut self, inner: &mut Expr, levels: usize) -> Result<Ty> {
         let ty = self.expr(inner, None)?;
         let (peeled, borrowed) = self.peel(ty);
-        let Some((Head::Struct(mut id) | Head::AnyClass(mut id), _)) = self.types.parts(peeled) else {
-            unreachable!("only a class is made into its parent")
-        };
-        let is_struct = matches!(self.types.parts(peeled), Some((Head::Struct(_), _)));
-        let mut parent_ty = peeled;
-        for _ in 0..levels {
-            id = self.parent_of(id).expect("a parent");
-            if !is_struct && !self.struct_decls[id].generics.is_empty() {
-                return Err(Error::not_supported(inner.line, "a method of a parent with type arguments, through `any`, is"));
-            }
-            if is_struct {
-                parent_ty = self.parent_of_ty(parent_ty).unwrap_or(parent_ty);
-            }
-        }
-        let parent = if is_struct { parent_ty } else { self.types.con(Head::Struct(id), Vec::new()) };
+        let own = self.class_part(peeled).expect("only a class is made into its parent");
+        let parent = self.up_ty(own, levels);
         Ok(match borrowed {
             Some(true) => self.types.con(Head::RefMut, vec![parent]),
             Some(false) => self.types.con(Head::Ref, vec![parent]),
@@ -737,13 +836,11 @@ impl Checker {
                 let message = format!("`{}` is a `struct`, which has no children; `any` is for a class or a trait", name.name);
                 return Err(Error::new(name.line, "wrong-kind", message));
             }
-            // `any` of a class with type arguments needs a Rust trait with arguments (step C6).
-            if !self.types.structs[id].params.is_empty() {
-                let message = format!("`any {}`, a class with type arguments, is", name.name);
-                return Err(Error::not_supported(name.line, &message));
-            }
+            // The type arguments are read as those of the class itself, with its bounds.
+            let class = self.resolve_type(name)?;
+            let args = self.types.parts(class).map(|(_, args)| args).unwrap_or_default();
             let open = self.struct_decls.get(id).is_some_and(|decl| decl.open);
-            return Ok(self.types.con(if open { Head::AnyClass(id) } else { Head::Struct(id) }, Vec::new()));
+            return Ok(if open { self.types.con(Head::AnyClass(id), args) } else { class });
         }
         if let Some(full) = self.trait_named(&self.scope.clone(), &name.name) {
             // A trait that Rust supplies has no `any`: Rust must know the type behind it.
@@ -883,7 +980,7 @@ impl Checker {
             return false;
         }
         let fits = match (self.types.parts(want_parts[0]), self.types.parts(have_parts[0])) {
-            (Some((Head::AnyClass(parent), _)), Some((Head::Struct(child) | Head::AnyClass(child), _))) => child != parent && self.is_ancestor(parent, child) || matches!(self.types.parts(have_parts[0]), Some((Head::Struct(_), _))) && child == parent,
+            (Some((Head::AnyClass(_), _)), Some((Head::Struct(_) | Head::AnyClass(_), _))) => self.is_below(have_parts[0], want_parts[0], expr.line),
             _ => self.has_for_any(have_parts[0], want_parts[0], expr.line),
         };
         if !fits {
@@ -931,7 +1028,7 @@ impl Checker {
         if let Some((Head::Box, parts)) = self.types.parts(at) {
             at = parts[0];
         }
-        let Some((Head::AnyClass(root), _)) = self.types.parts(at) else {
+        let Some((Head::AnyClass(root), root_args)) = self.types.parts(at) else {
             let message = format!("a type here goes down from `any` of a class, but this is {}", self.types.describe(value));
             return Err(Error::new(line, "type-mismatch", message));
         };
@@ -959,6 +1056,21 @@ impl Checker {
             );
             return Err(Error::new(line, "type-mismatch", message));
         }
+        // The type arguments of the class below are ones of the class above, so the value says what they are.
+        let Some(places) = self.types.tree.downs.get(&(root, class)).cloned() else {
+            let message = format!("going down to `{}`, whose type arguments `{}` does not know, is", self.types.structs[class].name, self.types.structs[root].name);
+            return Err(Error::not_supported(line, &message));
+        };
+        let args: Vec<Ty> = places.iter().map(|place| root_args[*place]).collect();
+        let below = self.types.con(Head::Struct(class), args.clone());
+        if !name.args.is_empty() {
+            let written = self.resolve_type(&TypeName { borrowed: false, mutable: false, ..name.clone() })?;
+            self.unify(below, written, line, "the type to go down to")?;
+        }
+        if class != root && !self.is_below(below, at, line) {
+            let message = format!("{} is never {}", self.types.describe(at), self.types.describe(below));
+            return Err(Error::new(line, "type-mismatch", message));
+        }
         match held {
             Head::Box if borrows > 0 || !boxed => {
                 let message = "taking the object down needs the `Box` itself, not a borrow of it";
@@ -972,7 +1084,7 @@ impl Checker {
         }
         let open = self.struct_decls.get(class).is_some_and(|decl| decl.open);
         let any = any && open;
-        let target = self.types.con(if any { Head::AnyClass(class) } else { Head::Struct(class) }, Vec::new());
+        let target = if any { self.types.con(Head::AnyClass(class), args) } else { below };
         let bound = self.types.con(held, vec![target]);
         let how = match (held, any) {
             (Head::Ref, false) => DownHow::Ref,
@@ -1108,25 +1220,6 @@ impl Checker {
             return Err(Error::new(line, "needs-from", message));
         }
         Ok(())
-    }
-}
-
-/// `fn Circle => default;` takes every field in order, the inherited ones first, as the free constructor does (section 5). A field
-/// with a written value may be left out.
-pub(super) fn free_constructors(program: &mut Program) {
-    let Program { functions, structs, .. } = program;
-    for function in functions.iter_mut().filter(|function| function.all_fields) {
-        let mut at = structs.iter().find(|class| class.name == function.scope.join("."));
-        let mut chain = Vec::new();
-        while let Some(class) = at.filter(|_| chain.len() < structs.len()) {
-            chain.push(class);
-            at = class.parent.as_ref().and_then(|(parent, _)| (0..=class.scope.len()).rev().find_map(|depth| {
-                let full = class.scope[..depth].iter().map(String::as_str).chain([parent.as_str()]).collect::<Vec<_>>().join(".");
-                structs.iter().find(|other| other.name == full)
-            }));
-        }
-        let fields = chain.iter().rev().flat_map(|class| &class.fields);
-        function.params = fields.map(|field| Param { name: field.name.trim_start_matches('#').to_string(), ty: field.ty.clone(), line: function.line, default: field.default.clone(), dot: false, resolved: Ty::Never, many: false }).collect();
     }
 }
 

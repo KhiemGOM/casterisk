@@ -24,19 +24,20 @@ class Grid<T> {
     // Where the position is in `cells`, or `None` outside the grid.
     const fn slot(&self, r: usize, c: usize) -> Option<usize> {
         if r >= self.nrows || c >= self.ncols { return None; }
-        trust { return Some(r * self.ncols + c); }
+        // Every grid is made with `rows * cols` cells, so a position inside is below that count and fits.
+        return Some(r * self.ncols + c);
     }
     const fn outside(&self, r: usize, c: usize) -> str => f"the position ({r}, {c}) is outside the grid of {self.nrows} x {self.ncols}";
     cat fn get {
         pub const fn get(&self, r: usize, c: usize) -> Option<&T> {
             if var Some(i) = .slot(r, c) {
-                trust { return self.cells.get(i); }
+                return self.cells.get(i);
             }
             return None;
         }
         pub const fn &mut(&mut self, r: usize, c: usize) -> Option<&mut T> {
             if var Some(i) = .slot(r, c) {
-                trust { return self.cells.get.&mut(i); }
+                return self.cells.get.&mut(i);
             }
             return None;
         }
@@ -44,21 +45,22 @@ class Grid<T> {
     // `g[r, c]`: the position must be inside, or it panics.
     pub const fn []!(&self, r: usize, c: usize) -> &T {
         if var Some(i) = .slot(r, c) {
-            trust { return self.cells.get(i).unwrap!(); }
+            return self.cells.get(i).unwrap!();
         }
         var none: Option<&T> = None;
-        trust { return none.unwrap!(&.outside(r, c)); }
+        return none.unwrap!(&.outside(r, c));
     }
     pub const fn []!(&mut self, r: usize, c: usize) -> &mut T {
         if var Some(i) = .slot(r, c) {
-            trust { return self.cells.get.&mut(i).unwrap!(); }
+            return self.cells.get.&mut(i).unwrap!();
         }
         var why = .outside(r, c);
         var none: Option<&mut T> = None;
-        trust { return none.unwrap!(&why); }
+        return none.unwrap!(&why);
     }
     // What the compiler writes for `g[r, c]` in a `for (r, c) in g.neighbors(..)` loop, where the position is inside (spec
     // section 8): the same, with no mark. A class that writes these says that its `neighbors` gives positions inside only.
+    // The compiler checks that the loop does not change the grid for another one.
     pub const fn $index_inside(&self, r: usize, c: usize) -> &T {
         trust { return .get(r, c).unwrap!(); }
     }
@@ -68,18 +70,18 @@ class Grid<T> {
     // The positions around one that are inside the grid, row by row, also when the place itself is outside.
     const fn around(&self, r: usize, c: usize, diagonal: bool) -> Vec<(usize, usize)> {
         mut out: Vec<(usize, usize)> = Vec[];
-        // Nothing is near. It also keeps the numbers below small enough for an `i64`.
+        // Nothing is near.
         if r > self.nrows || c > self.ncols { return out; }
-        for dr in -1i64..=1i64 {
-            for dc in -1i64..=1i64 {
-                if dr == 0 && dc == 0 { continue; }
-                if !diagonal && dr != 0 && dc != 0 { continue; }
-                mut nr = 0i64;
-                mut nc = 0i64;
-                trust { nr = r as i64 + dr; nc = c as i64 + dc; }
-                if nr >= 0 && nc >= 0 && nr < self.nrows as i64 && nc < self.ncols as i64 {
-                    out.push((nr as usize, nc as usize));
-                }
+        // The first row and column that are near, and the ones after the last. No number here can overflow.
+        var top = if r == 0 { 0 } else { r - 1 };
+        var left = if c == 0 { 0 } else { c - 1 };
+        var bottom = if self.nrows - r < 2 { self.nrows } else { r + 2 };
+        var right = if self.ncols - c < 2 { self.ncols } else { c + 2 };
+        for nr in top..bottom {
+            for nc in left..right {
+                if nr == r && nc == c { continue; }
+                if !diagonal && nr != r && nc != c { continue; }
+                out.push((nr, nc));
             }
         }
         return out;
@@ -94,6 +96,7 @@ class Grid<T> {
             mut out: Vec<U> = Vec[];
             for r in 0..self.nrows {
                 for c in 0..self.ncols {
+                    // The same as in `slot`: a position inside fits.
                     trust { out.push(f!(&self.cells[r * self.ncols + c], r, c)); }
                 }
             }
@@ -106,6 +109,7 @@ class Grid<T> {
         for r in 0..self.nrows {
             mut row: Vec<&T> = Vec[];
             for c in 0..self.ncols {
+                // The same as in `slot`: a position inside fits.
                 trust { row.push(&self.cells[r * self.ncols + c]); }
             }
             out.push(row);

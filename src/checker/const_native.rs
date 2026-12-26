@@ -197,11 +197,6 @@ pub(super) fn call(name: &str, prim: Option<Prim>, args: &[Known]) -> Answer {
                         Ok(Out::Unsigned(v)) => known(Value::Int(v), prim.map(super::numbers::unsigned_of)),
                         Ok(Out::Count(v)) => known(Value::Int(v as i128), Some(Prim::I32)),
                         Ok(Out::Bool(v)) => known(Value::Bool(v), None),
-                        // In a release build it wraps. A number without a type has no size to wrap at.
-                        Err(true) if prim.is_some() && crate::mode::release() => match $run(&format!("{word}.wrapping"), *a as $t, &rest) {
-                            Ok(Out::Same(v)) => known(Value::Int(v as i128), prim),
-                            _ => Answer::TooBig,
-                        },
                         Err(true) => Answer::TooBig,
                         Err(false) => Answer::Missing,
                     }

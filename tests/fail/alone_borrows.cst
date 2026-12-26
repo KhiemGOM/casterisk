@@ -141,3 +141,20 @@ fn main() {
     print(p.all());
     print(&p.v);    //~ moved
 }
+
+//==== entry_twice
+// The union that `entry` gives holds a borrow of the map.
+fn main() {
+    mut m: Map<i32, i32> = Map();
+    var e = m.entry(1);
+    m.insert(2, 2);    //~ borrow
+    e.or_insert(3);
+}
+
+//==== union_borrow_leaves
+union Look3<T> { Seen3(&T), Gone3 }
+fn find3<T>(v: &Vec<T>, at: usize) -> Look3<T> => match v.get(at) { var Some(x) => Seen3(x), None => Gone3 };
+fn main() {
+    var l = { var v = Vec[f"a"]; find3(&v, 0) };    //~ borrow
+    if var Seen3(x) = l { print(x); }
+}

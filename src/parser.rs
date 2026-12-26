@@ -75,7 +75,7 @@ pub fn parse(tokens: Vec<Token>) -> (Program, Vec<Error>) {
         cat_kinds: Vec::new(),
         trait_args: std::collections::HashMap::new(),
     };
-    let mut program = Program { native_types: Vec::new(), consts: Vec::new(), functions: Vec::new(), cats: Vec::new(), aliases: Vec::new(), broken: Vec::new(), structs: Vec::new(), unions: Vec::new(), traits: Vec::new(), impls: Vec::new(), cond_impls: Vec::new(), trust_fns: Vec::new(), member_syns: Vec::new(), const_asserts: Vec::new(), folder: std::path::PathBuf::new(), trait_args: std::collections::HashMap::new(), plan: Default::default() };
+    let mut program = Program { native_types: Vec::new(), consts: Vec::new(), functions: Vec::new(), cats: Vec::new(), aliases: Vec::new(), broken: Vec::new(), structs: Vec::new(), unions: Vec::new(), traits: Vec::new(), impls: Vec::new(), cond_impls: Vec::new(), written_in: Default::default(), trust_fns: Vec::new(), member_syns: Vec::new(), const_asserts: Vec::new(), folder: std::path::PathBuf::new(), trait_args: std::collections::HashMap::new(), plan: Default::default() };
     while parser.current().kind != TokenKind::End {
         // `cat game;` holds the rest of the program, not the std text that the compiler puts after it.
         if parser.file_cat && crate::mode::std_line(parser.line()) && !crate::mode::dev_native() {
@@ -207,8 +207,6 @@ impl Parser {
     /// catalog. Inside a class, or beside it, `fn Boss.weak` is a function of `Boss` (spec section 4, rules 5, and "Scopes").
     fn resolve_dotted(&mut self, program: &mut Program) {
         let mut at = 0;
-        // The catalogs this made out of plain functions: all their members are public, as the short form has no place for `pub`.
-        let mut converted: Vec<String> = Vec::new();
         // The old and the new name of each function, for the blocks that list them.
         let mut moved: Vec<(String, String)> = Vec::new();
         while at < program.functions.len() {
@@ -233,7 +231,7 @@ impl Parser {
             let own = program.functions[at].name.clone();
             let mut parts: Vec<String> = own.rsplit('.').next().unwrap_or_default().split(DOT).map(str::to_string).collect();
             let last = parts.pop().unwrap_or_default();
-            let mut current = scope;
+            let mut current = scope.clone();
             let mut failed = None;
             for part in &parts {
                 let is_type = |path: &str, program: &Program| program.structs.iter().any(|decl| decl.name == path) || program.unions.iter().any(|decl| decl.name == path);
@@ -259,10 +257,11 @@ impl Parser {
                 for index in plain {
                     program.functions[index].scope = next.clone();
                     program.functions[index].name = format!("{full}.{part}");
-                    program.functions[index].public = true;
                 }
+                // The default stays as visible as it was: seen in the place where it is written, or `pub`.
+                let home = program.written_in.get(&full).cloned().unwrap_or(current);
+                program.written_in.insert(format!("{full}.{part}"), home);
                 moved.push((full.clone(), format!("{full}.{part}")));
-                converted.push(full.clone());
                 program.cats.push(Cat { path: full, public: true, line });
                 current = next;
             }
@@ -277,7 +276,7 @@ impl Parser {
             let function = &mut program.functions[at];
             let name = format!("{}.{last}", current.join("."));
             moved.push((std::mem::replace(&mut function.name, name.clone()), name));
-            function.public |= converted.contains(&current.join("."));
+            program.written_in.insert(function.name.clone(), scope);
             function.scope = current;
             at += 1;
         }

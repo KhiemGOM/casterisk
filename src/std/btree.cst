@@ -27,8 +27,10 @@ native class BTree<K, V> {
     pub const fn between_mut(&mut self, lo: Option<&K>, hi: Option<&K>, incl: bool) -> Vec<(&K, &mut V)>;
     pub const fn drop_where(&mut self, f: fn(&K, &V) -> bool);
     pub const fn drop_keys_where(&mut self, f: fn(&K) -> bool);
-    pub const fn place(&mut self, key: K, value: V) -> &mut V;
-    pub const fn place_with(&mut self, key: K, f: fn() -> V) -> &mut V;
+    // Where a key sits, the value there, and a new pair for a key that is missing.
+    pub const fn spot(&self, key: &K) -> Option<(u32, usize)>;
+    pub const fn at_spot(&mut self, spot: (u32, usize)) -> &mut V;
+    pub const fn add(&mut self, key: K, value: V) -> &mut V;
     pub const fn less(&self, a: &K, b: &K) -> bool;
     pub const fn get_two_mut(&mut self, a: &K, b: &K) -> Option<(&mut V, &mut V)>;
 }

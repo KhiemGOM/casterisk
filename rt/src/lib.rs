@@ -312,6 +312,19 @@ impl<K, V> Tree<K, V> {
         let (n, i) = self.find(k)?;
         Some(&mut self.nodes[n as usize].vals[i])
     }
+    /// Where a key sits. It stays right until the tree changes.
+    pub fn spot(&self, k: &K) -> Option<(u32, usize)> {
+        self.find(k)
+    }
+    /// The value at a spot that `spot` gave.
+    pub fn at_spot(&mut self, (n, i): (u32, usize)) -> &mut V {
+        &mut self.nodes[n as usize].vals[i]
+    }
+    /// Put `v` under `k` and give it back to change.
+    pub fn add(&mut self, k: K, v: V) -> &mut V {
+        let spot = self.insert_place(k, v).0;
+        self.at_spot(spot)
+    }
     pub fn contains(&self, k: &K) -> bool {
         self.find(k).is_some()
     }

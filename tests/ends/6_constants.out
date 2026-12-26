@@ -1,0 +1,42 @@
+//==== plus
+6_constants.cst:3: error[literal-too-big]: `2147483648` does not fit in `i32`
+exit 1
+//==== plus --release
+6_constants.cst:6: error[literal-too-big]: `2147483648` does not fit in `i32`
+exit 1
+//==== of_constants
+6_constants.cst:10: error[literal-too-big]: `4294967296` does not fit in `i32`
+exit 1
+//==== of_constants --release
+6_constants.cst:14: error[literal-too-big]: `4294967296` does not fit in `i32`
+exit 1
+//==== minus
+6_constants.cst:17: error[literal-too-big]: `2147483648` does not fit in `i32`
+exit 1
+//==== minus --release
+6_constants.cst:20: error[literal-too-big]: `2147483648` does not fit in `i32`
+exit 1
+//==== in_a_function
+6_constants.cst:23: error[literal-too-big]: `4295098369` does not fit in `i32` (while compiling the call of `square` on line 24)
+exit 1
+//==== in_a_function --release
+6_constants.cst:27: error[literal-too-big]: `4295098369` does not fit in `i32` (while compiling the call of `square` on line 28)
+exit 1
+//==== power
+6_constants.cst:31: error[literal-too-big]: the result of `power` does not fit in `i32`
+exit 1
+//==== power --release
+6_constants.cst:34: error[literal-too-big]: the result of `power` does not fit in `i32`
+exit 1
+//==== abs
+6_constants.cst:37: error[literal-too-big]: the result of `abs` does not fit in `i32`
+exit 1
+//==== abs --release
+6_constants.cst:40: error[literal-too-big]: the result of `abs` does not fit in `i32`
+exit 1
+//==== by_the_helper
+6_constants.cst:43: error[const-panic]: this panics while compiling `A`: attempt to multiply with overflow
+exit 1
+//==== by_the_helper --release
+6_constants.cst:47: error[const-panic]: this panics while compiling `A`: attempt to multiply with overflow
+exit 1
