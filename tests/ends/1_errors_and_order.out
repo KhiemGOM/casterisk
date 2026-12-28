@@ -77,3 +77,6 @@ exit 101
 1
 error: line 0
 exit 1
+//==== position_below_zero
+1_errors_and_order.cst:95: panic: index out of bounds: the len is 2 but the index is -1
+exit 101

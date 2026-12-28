@@ -8,7 +8,7 @@ use crate::types::Head;
 
 /// `(C* name, Rust body with its braces)`.
 const BODIES: &[(&str, &str)] = &[
-    // `sort~ syn sorted;`: a second name has the row of the first one.
+    // `syn sorted = sort~;`: a second name has the row of the first one.
     ("[.rotated", "syn [.rotate~"),
     ("$Iter.sorted.by_key", "syn $Iter.sort.by_key~"),
     ("[.sorted.by_key", "syn [.sort.by_key~"),
@@ -73,7 +73,7 @@ const BODIES: &[(&str, &str)] = &[
     ("new_owner", "{ static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1); NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }"),
     // A stable hash of a key, for a hash table written in C* (docs/native_plan.md, N2e).
     // The hash of a key for `HTable` (src/std/htable.cst): the standard hasher, for any key type.
-    ("htable_hash", "{ use std::hash::{Hash, Hasher}; let mut hasher = std::collections::hash_map::DefaultHasher::new(); v_k.hash(&mut hasher); hasher.finish() }"),
+    ("htable_slot", "{ cstar_rt::hash_slot(v_k, v_slots) }"),
     ("hash_key", "{ use std::hash::{Hash, Hasher}; let mut hasher = std::collections::hash_map::DefaultHasher::new(); v_k.hash(&mut hasher); hasher.finish() }"),
     // The methods of `native class BTree<K, V>` (the sorted tree of the runtime crate). `Class.method` is the C* name.
     ("BTree.new", "{ struct Order; impl<T: COrd> cstar_rt::Before<T> for Order { fn before(a: &T, b: &T) -> bool { c_before(a, b) } } cstar_rt::Tree::ordered_by::<Order>() }"),
@@ -98,6 +98,10 @@ const BODIES: &[(&str, &str)] = &[
     ("BTree.clear", "{ v_self.clear() }"),
     ("BTree.split_off", "{ v_self.split_off(v_key) }"),
     ("BTree.entries", "{ v_self.iter().collect() }"),
+    ("BTree.walk", "{ v_self.iter() }"),
+    ("BTree.walk_between", "{ use std::ops::Bound; v_self.range(Bound::Included(v_a), if v_incl { Bound::Included(v_b) } else { Bound::Excluded(v_b) }) }"),
+    ("BTree.walk_from", "{ use std::ops::Bound; v_self.range(Bound::Included(v_a), Bound::Unbounded) }"),
+    ("BTree.walk_to", "{ use std::ops::Bound; v_self.range(Bound::Unbounded, if v_incl { Bound::Included(v_b) } else { Bound::Excluded(v_b) }) }"),
     // The ordered collections of std (plan S): the places to change, a retain, one call for entry, the same-key test.
     ("BTree.entries_mut", "{ v_self.iter_mut() }"),
     ("BTree.between_mut", "{ use std::ops::Bound; let lo = match v_lo { Some(k) => Bound::Included(k), None => Bound::Unbounded }; let hi = match v_hi { Some(k) => if v_incl { Bound::Included(k) } else { Bound::Excluded(k) }, None => Bound::Unbounded }; v_self.range_mut(lo, hi) }"),
@@ -144,6 +148,9 @@ const BODIES: &[(&str, &str)] = &[
     ("str.to.ascii", "{ cto_ascii(v_self) }"),
     ("str.to.ascii.or_replace", "{ cto_ascii_replace(v_self, v_r.s()) }"),
     ("str.push", "{ v_self.push_str(v_text) }"),
+    // `~text`: the same with an f-string that was not made into a text (`finish_call` in the writer).
+    ("str.push~text", "{ let _ = std::fmt::Write::write_fmt(v_self, v_text); }"),
+    ("$text_quoted", "{ format!(\"{v_t:?}\") }"),
     ("$text_push", "{ v_t.push(v_c) }"),
     ("str.pop", "{ v_self.pop() }"),
     ("str.clear", "{ v_self.clear() }"),
@@ -167,6 +174,11 @@ const BODIES: &[(&str, &str)] = &[
     ("ascii.ends?", "{ v_self.s().ends_with(v_part.s()) }"),
     ("ascii.find", "{ v_self.s().find(v_part.s()) }"),
     ("ascii.find.last", "{ v_self.s().rfind(v_part.s()) }"),
+    ("ascii.find.all", "{ v_self.s().match_indices(v_part.s()).map(|(i, _)| i) }"),
+    ("ascii.iter.positions", "{ v_self.s().char_indices() }"),
+    ("ascii.bytes", "{ v_self.s().bytes() }"),
+    ("$ascii_trim_start", "{ ca(v_t.s().trim_start_matches(v_c)) }"),
+    ("$ascii_trim_end", "{ ca(v_t.s().trim_end_matches(v_c)) }"),
     ("ascii.trim", "{ ca(v_self.s().trim()) }"),
     ("ascii.trim.start", "{ ca(v_self.s().trim_start()) }"),
     ("ascii.trim.end", "{ ca(v_self.s().trim_end()) }"),
@@ -175,16 +187,31 @@ const BODIES: &[(&str, &str)] = &[
     ("ascii.split", "{ v_self.s().split(v_sep.s()).map(ca) }"),
     ("ascii.split.words", "{ v_self.s().split_whitespace().map(ca) }"),
     ("ascii.split.lines", "{ v_self.s().lines().map(ca) }"),
+    ("ascii.split.keep", "{ v_self.s().split_inclusive(v_sep.s()).map(ca) }"),
+    ("ascii.split.backwards", "{ v_self.s().rsplit(v_sep.s()).map(ca) }"),
+    ("ascii.split.up_to", "{ v_self.s().splitn(v_n, v_sep.s()).map(ca) }"),
+    ("ascii.split.up_to_last", "{ v_self.s().rsplitn(v_n, v_sep.s()).map(ca) }"),
+    ("ascii.split.last_once", "{ v_self.s().rsplit_once(v_sep.s()).map(|(a, b)| (ca(a), ca(b))) }"),
     ("ascii.split.once", "{ v_self.s().split_once(v_sep.s()).map(|(a, b)| (ca(a), ca(b))) }"),
     ("ascii.split.at", "{ usize::try_from(CWhole::c_wide(v_at)).ok().and_then(|i| v_self.s().split_at_checked(i)).map(|(a, b)| (ca(a), ca(b))) }"),
     ("ascii.replace", "{ cown(v_self.s().replace(v_old.s(), v_new.s())) }"),
     ("ascii.replace.first", "{ cown(v_self.s().replacen(v_old.s(), v_new.s(), 1)) }"),
     ("ascii.repeat", "{ cown(v_self.s().repeat(v_n)) }"),
+    ("ascii.escape", "{ cown(v_self.s().escape_debug().to_string()) }"),
     ("ascii.to.upper", "{ cown(v_self.s().to_uppercase()) }"),
     ("ascii.to.lower", "{ cown(v_self.s().to_lowercase()) }"),
     ("ascii.to.alphanumeric", "{ cown(v_self.s().chars().filter(|c| c.is_alphanumeric()).collect()) }"),
     ("ascii.push", "{ v_self.0.extend_from_slice(v_text.0) }"),
     ("ascii.reverse", "{ v_self.0.reverse() }"),
+    ("ascii.pop", "{ v_self.0.pop().map(|b| b as char) }"),
+    ("ascii.clear", "{ v_self.0.clear() }"),
+    ("ascii.insert", "{ if v_at > v_self.0.len() { return Err(COutOfRange); } v_self.0.splice(v_at..v_at, v_text.0.iter().copied()); Ok(()) }"),
+    ("ascii.remove", "{ if v_at < v_self.0.len() { Ok(v_self.0.remove(v_at) as char) } else { Err(COutOfRange) } }"),
+    ("ascii.truncate", "{ if v_at > v_self.0.len() { return Err(COutOfRange); } v_self.0.truncate(v_at); Ok(()) }"),
+    ("ascii.remove.range", "{ let (a, b) = cbounds(v_r, v_self.0.len()).ok_or(COutOfRange)?; Ok(CAscii(v_self.0.drain(a..b).collect())) }"),
+    ("ascii.replace.range", "{ let (a, b) = cbounds(v_r, v_self.0.len()).ok_or(COutOfRange)?; v_self.0.splice(a..b, v_text.0.iter().copied()); Ok(()) }"),
+    ("ascii.remove.where", "{ v_self.0.retain(|b| !v_f(*b as char)) }"),
+    ("$ascii_insert", "{ cinsert(&mut v_t.0, v_at, v_c as u8) }"),
     ("char.to.upper", "{ let mut __u = v_self.to_uppercase(); match (__u.next(), __u.next()) { (Some(__c), None) => __c, _ => v_self } }"),
     ("char.to.lower", "{ let mut __u = v_self.to_lowercase(); match (__u.next(), __u.next()) { (Some(__c), None) => __c, _ => v_self } }"),
     ("achar.to.upper", "{ v_self.to_ascii_uppercase() }"),
@@ -226,6 +253,9 @@ const BODIES: &[(&str, &str)] = &[
     ("Vec.push.all", "v_place.extend(own_items)"),
     ("$order", "{ c_order(v_a, v_b) }"),
     ("$before", "{ c_before(v_a, v_b) }"),
+    ("$wrapped", "{ CWhole::c_wide(v_i).rem_euclid(v_n as i128) as usize }"),
+    ("$capped", "{ CWhole::c_wide(v_i).clamp(0, v_n as i128 - 1) as usize }"),
+    ("$moved", "{ let __to = CWhole::c_wide(v_by).saturating_add(v_from as i128); if __to >= 0 && __to < v_n as i128 { Some(__to as usize) } else { None } }"),
     ("$vec_room", "{ Vec::with_capacity(v_n) }"),
     ("[.get<Span>", "{ let __l = &(v_self)[..]; cbounds(v_r, __l.len()).map(|(__a, __b)| &__l[__a..__b]) }"),
     ("[.get", "(v_self)[..].get(v_i).map(|__x| look!(__x))"),
@@ -236,17 +266,17 @@ const BODIES: &[(&str, &str)] = &[
     ("[.get.wrapping", "(v_self).cget_wrapping(CWhole::c_wide(v_i)).map(|__x| look!(__x))"),
     ("[.get.capped", "(v_self).cget_capped(CWhole::c_wide(v_i)).map(|__x| look!(__x))"),
     // One order for all of them: `c_order` in the output. `stable?` is read and not used: the sort is always stable.
-    ("[.sort", "{ let __desc: bool = v_desc?; let _: bool = v_stable?; let __v: &mut [_] = &mut (v_mut)[..]; c_sort(__v); if __desc { __v.reverse(); } }"),
-    ("[.sort~", "{ let __desc: bool = v_desc?; let _: bool = v_stable?; let mut __s = (v_self)[..].to_vec(); c_sort(&mut __s); if __desc { __s.reverse(); } __s }"),
+    ("[.sort", "{ let __desc: bool = v_desc?; let _: bool = v_stable?; let __v: &mut [_] = &mut (v_mut)[..]; if __desc { __v.reverse(); } c_sort(__v); if __desc { __v.reverse(); } }"),
+    ("[.sort~", "{ let __desc: bool = v_desc?; let _: bool = v_stable?; let mut __s = (v_self)[..].to_vec(); if __desc { __s.reverse(); } c_sort(&mut __s); if __desc { __s.reverse(); } __s }"),
     ("[.sort.nth", "{ let __k: usize = v_k; let __v: &mut [_] = &mut (v_mut)[..]; c_nth(__v, __k); let __v: &[_] = __v; __v.get(__k).map(|__x| look!(__x)) }"),
     ("[.max", "(v_self)[..].iter().max_by(|__a, __b| c_order(*__a, *__b)).map(|__x| look!(__x))"),
     ("[.min", "(v_self)[..].iter().min_by(|__a, __b| c_order(*__a, *__b)).map(|__x| look!(__x))"),
     ("[.max.index", "(v_self)[..].iter().enumerate().max_by(|__a, __b| c_order(__a.1, __b.1)).map(|__x| __x.0)"),
     ("[.min.index", "(v_self)[..].iter().enumerate().min_by(|__a, __b| c_order(__a.1, __b.1)).map(|__x| __x.0)"),
-    ("[.sort.by", "{ let _: bool = v_stable?; (v_mut)[..].csort_by(a_before) }"),
-    ("[.sort.by~", "{ let _: bool = v_stable?; let mut __s = (v_self)[..].to_vec(); __s.csort_by(a_before); __s }"),
-    ("[.sort.by_key", "{ let __desc: bool = v_desc?; let _: bool = v_stable?; (v_mut)[..].csort_by(|__a, __b| if __desc { c_before(&apply!(key, __b), &apply!(key, __a)) } else { c_before(&apply!(key, __a), &apply!(key, __b)) }) }"),
-    ("[.sort.by_key~", "{ let __desc: bool = v_desc?; let _: bool = v_stable?; let mut __s = (v_self)[..].to_vec(); __s.csort_by(|__a, __b| if __desc { c_before(&apply!(key, __b), &apply!(key, __a)) } else { c_before(&apply!(key, __a), &apply!(key, __b)) }); __s }"),
+    ("[.sort.by", "{ let _: bool = v_stable?; cstar_rt::merge_sort_by(&mut (v_mut)[..], a_before) }"),
+    ("[.sort.by~", "{ let _: bool = v_stable?; let mut __s = (v_self)[..].to_vec(); cstar_rt::merge_sort_by(&mut __s, a_before); __s }"),
+    ("[.sort.by_key", "{ let __desc: bool = v_desc?; let _: bool = v_stable?; cstar_rt::merge_sort(&mut (v_mut)[..], |__a, __b| if __desc { c_before(&apply!(key, __b), &apply!(key, __a)) } else { c_before(&apply!(key, __a), &apply!(key, __b)) }) }"),
+    ("[.sort.by_key~", "{ let __desc: bool = v_desc?; let _: bool = v_stable?; let mut __s = (v_self)[..].to_vec(); cstar_rt::merge_sort(&mut __s, |__a, __b| if __desc { c_before(&apply!(key, __b), &apply!(key, __a)) } else { c_before(&apply!(key, __a), &apply!(key, __b)) }); __s }"),
     ("Vec.dedup.by_key", "v_place.dedup_by(|__a, __b| { let (__a, __b): (&_, &_) = (__a, __b); apply!(key, __a) == apply!(key, __b) })"),
     ("[.find.binary", "{ let __key = v_x; (v_self)[..].binary_search_by(|__i| c_order(&look!(__i), &__key)).ok() }"),
     ("[.find.binary.first", "cbin_first(&(v_self)[..], a_f).map(|__x| look!(__x))"),
@@ -275,7 +305,7 @@ const BODIES: &[(&str, &str)] = &[
     ("$Iter.product<Integer>", "cproduct::<t_T, _>(v_it)"),
     ("$Iter.product<Float>", "cproduct::<t_T, _>(v_it)"),
     ("$Iter.collect", "v_it.collect::<Vec<_>>()"),
-    ("$Iter.collect<&bool>", "v_it.copied().collect::<Vec<_>>()"),
+    ("$Iter.collect<&T>", "v_it.copied().collect::<Vec<_>>()"),
     ("$Iter.max", "v_it.max_by(|__a, __b| c_order(__a, __b))"),
     ("$Iter.max<Integer>", "v_it.max()"),
     ("$Iter.max<&bool>", "v_it.copied().max()"),
@@ -291,6 +321,8 @@ const BODIES: &[(&str, &str)] = &[
     ("$Iter.unzip<&(A, B)>", "v_it.cloned().unzip::<_, _, Vec<_>, Vec<_>>()"),
     ("$Iter.collect.all", "v_it.collect::<Option<Vec<_>>>()"),
     ("$Iter.collect.all<Result<T, E>>", "v_it.collect::<Result<Vec<_>, _>>()"),
+    ("$Iter.collect.all<&Option<T>>", "v_it.cloned().collect::<Option<Vec<_>>>()"),
+    ("$Iter.collect.all<&Result<T, E>>", "v_it.cloned().collect::<Result<Vec<_>, _>>()"),
     ("$Iter.fold.all", "v_it.try_fold(v_start, v_f)"),
     ("$Iter.scan", "clazy(rust!(CScan.of)(v_it, v_start, kept_step), rust!(CScan.next))"),
     ("$Iter.pairs", "clazy(rust!(CCombos.of)(v_it.collect::<Vec<_>>(), 2), rust!(CCombos.next)).map(|__v| (__v[0], __v[1]))"),
@@ -298,21 +330,37 @@ const BODIES: &[(&str, &str)] = &[
     ("$Iter.permutations", "clazy(rust!(CPerms.of)(v_it.collect::<Vec<_>>()), rust!(CPerms.next))"),
     ("$Iter.counts", "{ let mut __m = std::collections::HashMap::new(); for __x in v_it { *__m.entry(own!(__x)).or_insert(0i32) += 1; } rust!(Map.op_pairs)(__m.into_iter()) }"),
     ("$Iter.group.by_key", "rust!(Map.op_pairs)(cgroup(v_it, owned_f, |__x| own!(__x)).into_iter())"),
-    ("$Iter.find.binary.first", "{ let mut __yes = typed_f; let __high = v_high; let __at = crange_split(v_low, __high, |__m| __yes(__m as t_T)); if __at < __high { Some(__at as t_T) } else { None } }"),
-    ("$Iter.find.binary.last", "{ let mut __yes = typed_f; let __low = v_low; let __at = crange_split(__low, v_high, |__m| !__yes(__m as t_T)); if __at > __low { Some((__at - 1) as t_T) } else { None } }"),
-    ("$Iter.find.binary.split", "{ let mut __yes = typed_f; let __low = v_low; ccount(crange_split(__low, v_high, |__m| __yes(__m as t_T)) - __low) }"),
+    ("$Iter.find.binary.first", "at_it.first(a_f)"),
+    ("$Iter.find.binary.last", "at_it.last(a_f)"),
+    ("$Iter.find.binary.split", "at_it.split(a_f)"),
+    // `~at`: the same thing by position, for `find.binary`, for `rev` and for a variable that they ask (`CAt` in the writer).
+    ("$Iter.map~at", "at_it.map(v_f)"),
+    ("$Iter.step~at", "at_it.step(v_n)"),
+    ("$Iter.take~at", "at_it.take(v_n)"),
+    ("$Iter.skip~at", "at_it.skip(v_n)"),
+    ("$Iter.rev~at", "at_it.turned()"),
+    ("$Iter.iter~at", "at_it"),
+    ("$Iter.iter.&~at", "at_it"),
+    ("[.iter~at", "cat_own(own_self)"),
+    ("[.iter.&mut~at", "cat_own((v_mut)[..].iter_mut())"),
     ("$Iter.zip", "v_it.zip(v_other)"),
     ("$Iter.chain", "v_it.chain(v_other)"),
     ("$Iter.rev", "v_back.rev()"),
+    // `~place`: for what gives its items by position, but whose Rust loop cannot be walked from the back.
+    ("$Iter.rev~place", "at_it.back()"),
     ("$Iter.find", "v_it.find(a_f)"),
-    ("$Iter.first", "v_it.next()"),
+    ("$Iter.first", "v_it.into_iter().next()"),
     ("$Iter.last", "v_it.last()"),
-    ("$Iter.first<&T>", "v_it.next().copied()"),
+    ("$Iter.find<&T>", "v_it.find(a_f).copied()"),
+    ("$Iter.first<&T>", "v_it.into_iter().next().copied()"),
     ("$Iter.last<&T>", "v_it.last().copied()"),
+    ("$Iter.find<&B>", "v_it.find(a_f)"),
+    ("$Iter.first<&B>", "v_it.into_iter().next()"),
+    ("$Iter.last<&B>", "v_it.last()"),
     ("$Iter.has?", "{ match v_item { __w => v_it.any(|__x| __x == __w) } }"),
     ("$Iter.has?<&T>", "{ match v_item { __w => v_it.any(|__x| *__x == *__w) } }"),
     ("$Iter.cycle", "v_again.cycle()"),
-    ("$Iter.map.flat", "v_it.flat_map(v_f)"),
+    ("$Iter.map.flat", "v_it.map(v_f).flat_map(l_f)"),
     ("$Iter.find.last", "clast(v_it, a_f)"),
     ("$Iter.find.last~back", "v_it.rfind(a_f)"),
     ("$Iter.find.last_index", "clast_index(v_it, v_f)"),
@@ -325,6 +373,11 @@ const BODIES: &[(&str, &str)] = &[
     ("$Iter.min.by", "cmin_by(v_it, a_before)"),
     ("$Iter.max.by", "cmax_by(v_it, a_before)"),
     ("$Iter.cmp", "corder_of(v_it, v_other)"),
+    ("$Iter.cmp<&T>", "corder_of(v_it.copied(), v_other)"),
+    ("$Iter.equals", "v_it.eq(v_other)"),
+    ("$Iter.cmp<&B>", "corder_of(v_it, v_other)"),
+    ("$Iter.equals<&B>", "v_it.eq(v_other)"),
+    ("$Iter.equals<&T>", "v_it.copied().eq(v_other)"),
     ("$Iter.fold", "v_it.fold(v_start, v_f)"),
     ("$Iter.any?", "v_it.any(v_f)"),
     ("$Iter.all?", "v_it.all(v_f)"),
@@ -332,7 +385,7 @@ const BODIES: &[(&str, &str)] = &[
     ("$Iter.skip", "v_it.skip(v_n)"),
     ("$Iter.step", "cstep(v_it, v_n)"),
     ("$Iter.enumerate", "v_it.enumerate()"),
-    ("$Iter.count", "v_it.count()"),
+    ("$Iter.count", "ccount_all(v_it)"),
     ("$Iter.nth", "v_it.nth(v_n)"),
     ("$Iter.reduce", "v_it.reduce(v_f)"),
     ("$Iter.map.some", "v_it.filter_map(v_f)"),
@@ -354,10 +407,10 @@ const BODIES: &[(&str, &str)] = &[
     ("[.split.first.&mut", "(v_mut)[..].split_first_mut()"),
     ("[.split.last.&mut", "(v_mut)[..].split_last_mut()"),
     // A size of 0 gives nothing, where Rust panics.
-    ("[.windows", "{ let __n = v_n; (v_self)[..].windows(__n.max(1)).take(if __n == 0 { 0 } else { usize::MAX }) }"),
-    ("[.chunks", "{ let __n = v_n; (v_self)[..].chunks(__n.max(1)).take(if __n == 0 { 0 } else { usize::MAX }) }"),
-    ("[.chunks.exact", "{ let __n = v_n; (v_self)[..].chunks_exact(__n.max(1)).take(if __n == 0 { 0 } else { usize::MAX }) }"),
-    ("[.chunks.from_end", "{ let __n = v_n; (v_self)[..].rchunks(__n.max(1)).take(if __n == 0 { 0 } else { usize::MAX }) }"),
+    ("[.windows", "cparts::windows(&(v_self)[..], v_n)"),
+    ("[.chunks", "cparts::chunks(&(v_self)[..], v_n)"),
+    ("[.chunks.exact", "cparts::chunks_exact(&(v_self)[..], v_n)"),
+    ("[.chunks.from_end", "cparts::rchunks(&(v_self)[..], v_n)"),
     ("[.chunks.&mut", "{ let __n = v_n; (v_mut)[..].chunks_mut(__n.max(1)).take(if __n == 0 { 0 } else { usize::MAX }) }"),
     ("[.chunks.by", "(v_self)[..].chunk_by(a_f)"),
     ("[.split", "(v_self)[..].split(a_f)"),
@@ -377,6 +430,7 @@ const BODIES: &[(&str, &str)] = &[
     // `rotate_right` with the rest of the division, so a negative `k` goes left and any `k` works.
     ("[.rotate~", "{ let __k = (v_k) as i128; let mut __v = (v_self)[..].to_vec(); let __n = __v.len() as i128; if __n > 0 { __v.rotate_right(__k.rem_euclid(__n) as usize); } __v }"),
     // The first of each item, in the old order.
+    ("[.unique~key", "cunique(&(v_self)[..])"),
     ("[.unique", "{ let mut __out = Vec::new(); for __x in (v_self)[..].iter() { if !__out.contains(__x) { __out.push(__x.clone()); } } __out }"),
     ("[.to.str.or_replace", "String::from_utf8_lossy(&(v_self)[..]).into_owned()"),
     ("Vec.dedup", "v_place.dedup()"),
@@ -400,9 +454,9 @@ const BODIES: &[(&str, &str)] = &[
     // `v` in a fixed map is the second type, so `look2!`.
     ("$FixedMap.len", "v_self.len()"),
     ("$FixedMap.empty?", "v_self.is_empty()"),
-    ("$FixedMap.has?", "v_self.cfhas(&v_key)"),
-    ("$FixedMap.get", "v_self.cfget(&v_key).map(|__v| look2!(__v))"),
-    ("$FixedMap.get.&mut", "v_place.cfget_mut(&v_key)"),
+    ("$FixedMap.has?", "v_self.cfhas(&|__k| *__k == v_key)"),
+    ("$FixedMap.get", "v_self.cfget(&|__k| *__k == v_key).map(|__v| look2!(__v))"),
+    ("$FixedMap.get.&mut", "v_place.cfget_mut(&|__k| *__k == v_key)"),
     ("$FixedMap.keys", "(v_self).cpairs().iter().map(|(__k, _)| *__k)"),
     ("$FixedMap.values", "(v_self).cpairs().iter().map(|(_, __v)| look2!(__v))"),
     ("$FixedMap.iter", "(v_self).cpairs().iter().map(|(__k, __v)| (*__k, look2!(__v)))"),
@@ -516,6 +570,10 @@ const BODIES: &[(&str, &str)] = &[
     ("$Num.power.wrapping", "CWhole::c_pow_wrapping(v_self, v_n)"),
     ("$Num.power.checked", "CWhole::c_pow_checked(v_self, v_n)"),
     ("$Num.power.capped", "CWhole::c_pow_capped(v_self, v_n)"),
+    ("$Num.div.capped", "CWhole::c_div_capped(v_self, zero!(v_b))"),
+    ("$Num.div.wrapping", "CWhole::c_div_wrapping(v_self, zero!(v_b))"),
+    ("$Num.rem.capped", "CWhole::c_rem_wrapping(v_self, zero!(v_b))"),
+    ("$Num.rem.wrapping", "CWhole::c_rem_wrapping(v_self, zero!(v_b))"),
     ("$Num.rem.positive", "CWhole::c_rem_positive(v_self, zero!(v_m))"),
     ("$Num.div.floor", "CWhole::c_div_floor(v_self, zero!(v_b))"),
     ("$Num.div.ceil", "CWhole::c_div_ceil(v_self, zero!(v_b))"),
@@ -655,12 +713,34 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("$Utf8Error", "Utf8Error"),
 ];
 
+/// The blocks for tuples, one for each number of items.
+pub const TUPLES: [&str; crate::types::TUPLE_MAX] = ["$Tuple1", "$Tuple2", "$Tuple3", "$Tuple4", "$Tuple5", "$Tuple6", "$Tuple7", "$Tuple8", "$Tuple9", "$Tuple10", "$Tuple11", "$Tuple12"];
+
+pub fn tuple_block(items: usize) -> Option<&'static str> {
+    TUPLES.get(items.checked_sub(1)?).copied()
+}
+
+/// How a message names a block: `(_, _)` for the one of a tuple with two items.
+pub fn block_shown(name: &str) -> String {
+    match TUPLES.iter().position(|have| *have == name) {
+        Some(0) => "(_,)".to_string(),
+        Some(at) => format!("({})", vec!["_"; at + 1].join(", ")),
+        None => name.to_string(),
+    }
+}
+
+/// The types with a block that std text has no `native type` for: the tuples.
+pub fn tuple_types() -> impl Iterator<Item = (String, (Head, usize))> {
+    TUPLES.iter().enumerate().map(|(at, name)| (name.to_string(), (Head::Tuple, at + 1)))
+}
+
 /// The type that `self` has in a block with this name. `$Num<T>` is for a value of type `T`, so it has no name.
 pub fn block_self(name: &str) -> Option<&'static str> {
     match name {
         "[" => Some("["),
         "$Iter" => Some("impl $Iter"),
         "$Num" => Some(""),
+        _ if TUPLES.contains(&name) => Some("("),
         _ => built_in_block(name).or_else(|| TYPES.iter().find(|(have, _)| *have == name).map(|(name, _)| *name)),
     }
 }
@@ -681,6 +761,11 @@ pub fn blocks_for(name: &str) -> &'static [&'static str] {
 
 pub fn built_in_block(name: &str) -> Option<&'static str> {
     BUILT_IN.iter().find(|(block, _)| *block == name).map(|(_, ty)| *ty)
+}
+
+/// The block that has the methods of the type with this name. For most types it is the name itself.
+pub fn block_of(name: &str) -> &str {
+    BUILT_IN.iter().find(|(block, ty)| *ty == name && block.starts_with('$') && *block != "$Unwrap").map_or(name, |(block, _)| block)
 }
 
 /// The names of these blocks.
@@ -816,6 +901,7 @@ pub fn trait_gives(name: &str) -> Option<&'static str> {
 }
 
 /// `(C* name of a `native class`, its Rust type in the runtime crate)`.
+/// What `print` shows of it stands in the crate: `cshow_native` in `rt/src/helpers.rs`. A new row needs a line there.
 const CLASSES: &[(&str, &str)] = &[("BTree", "cstar_rt::Tree"), ("FileOut", "cstar_rt::FileOut"), ("LineReader", "cstar_rt::LineReader"), ("$Child", "std::process::Child"),
     ("Shared", "CShared"), ("Weak", "CWeak"), ("Reader", "CIn"), ("Hasher", "CHasher"),
     ("std.thread.Job", "std::thread::JoinHandle"), ("std.thread.ScopedJob", "std::thread::ScopedJoinHandle<'_, t_T>"), ("std.thread.Scope", "&std::thread::Scope<'_, '_>"),

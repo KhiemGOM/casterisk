@@ -1,0 +1,13 @@
+// A library uses `cat`s as any program does, and an `import` finds its own things.
+import shapes.math.twice;
+
+cat shapes {
+    pub cat round {
+        pub class Circle {
+            radius: i32;
+            pub fn Circle(radius: i32) => Circle { radius };
+            pub fn width(&self) -> i32 => twice(self.radius);
+            pub fn twin(&self) -> shapes.round.Circle => shapes.round.Circle(self.radius);
+        }
+    }
+}

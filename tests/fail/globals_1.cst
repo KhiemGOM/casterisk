@@ -35,4 +35,12 @@ const FIXED = COUNT + 1;    //~ not-const
 fn call_it() -> i32 => COUNT();    //~ type-mismatch
 cat hidden { var INSIDE = 1; }
 fn peek() -> i32 => hidden.INSIDE;    //~ not-visible
+// A field value that needs itself. What only needs such a value gives no error of its own.
+class Ring { next: Option<Box<Ring>> = Some(Box(Ring())); }    //~ cycle
+class NeedsParts { a: PartA = PartA(); }
+class PartA { b: Vec<PartB> = Vec[PartB()]; }    //~ cycle
+class PartB { a: Vec<PartA> = Vec[PartA()]; }
+class Held { n: usize = HELD.len(); }    //~ cycle
+var HELD = Vec[Held()];
+
 fn main() { }

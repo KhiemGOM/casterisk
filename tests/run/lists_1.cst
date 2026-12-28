@@ -241,7 +241,7 @@ fn vec_fill_count_case() {
 
 // case: binary_search_tree
 // The binary search tree of section 16.5: a cursor of type `&mut Tree` that moves down the tree.
-Option<Box<Node>> syn Tree;
+syn Tree = Option<Box<Node>>;
 class Node { value: i32; left: Tree; right: Tree; }
 
 fn insert(tree: &mut Tree, value: i32) {

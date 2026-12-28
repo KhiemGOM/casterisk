@@ -1,0 +1,8 @@
+cat shapes;
+
+pub class Point {
+    x: i32;
+    y: i32;
+    pub fn Point(x: i32, y: i32) => Point { x, y };
+    pub fn sum(&self) -> i32 => self.x + self.y;
+}

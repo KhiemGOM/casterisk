@@ -1,0 +1,3 @@
+// The end of this file is the end of the search for the brace. main.cst must not be blamed.
+cat game {   //~ syntax
+    pub fn f() -> i32 => 1;

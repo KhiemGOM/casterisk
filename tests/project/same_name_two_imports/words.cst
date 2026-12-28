@@ -1,0 +1,3 @@
+cat words {
+    pub fn both(text: &str) -> str => f"text {text}";
+}

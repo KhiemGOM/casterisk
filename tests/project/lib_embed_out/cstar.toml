@@ -1,0 +1,4 @@
+name = "lib_embed_out"
+
+[dependencies]
+geometry = { path = "geometry" }

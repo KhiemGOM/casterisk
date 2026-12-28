@@ -1,0 +1,19 @@
+cat zoo {
+    pub class Lion {
+        pub fn Lion() => default;
+        pub fn sound(&self) -> str => "roar";
+    }
+    pub fn size() -> i32 => 100;
+    pub const LEGS = 4;
+    // A type with the name of one of std.
+    pub struct Map { rooms: i32; }
+}
+
+cat toys {
+    pub class Lion {
+        pub fn Lion() => default;
+        pub fn sound(&self) -> str => "squeak";
+    }
+    pub fn size() -> i32 => 5;
+    pub const LEGS = 3;
+}

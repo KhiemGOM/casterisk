@@ -47,12 +47,12 @@ fn property_borrow_views_case() {
 // The default `message` of an error class is the name of the class (spec section 8). It comes from the declaration of
 // `Error` in std text, so it reaches a class inside a `cat`, two classes with the same short name, and a class far below.
 cat a {
-    pub class Bad inher Error { }
-    pub open class Deep inher Error { pub key: str; }
+    pub class Bad impl Error { }
+    pub open class Deep impl Error { pub key: str; }
 }
 
 cat b {
-    pub class Bad inher Error { }
+    pub class Bad impl Error { }
     pub class Deeper inher a.Deep { }
 }
 
@@ -60,7 +60,6 @@ fn default_message_any_class_case() {
     print(&a.Bad().message());
     print(&b.Bad().message());
     print(&b.Deeper(f"k").message());
-    print(&Error().message());
     var boxed: Box<any Error> = Box(b.Deeper(f"x"));
     print(&boxed.message());
 }
@@ -619,8 +618,8 @@ cat family_that_holds_a_borrow {
     class Cat inher Animal { over fn say(&self) -> str => "meow"; }
     fn talk(a: &any Animal) -> str => f"{a.say()}, {a.legs}, {a.twice()}";
 
-    class BadWord inher Error { pub word: &str; pub fn BadWord => default; over fn message(&self) -> str => f"bad {self.word}"; }
-    class Short inher Error { pub n: i32; pub fn Short => default; over fn message(&self) -> str => f"short {self.n}"; }
+    class BadWord impl Error { pub word: &str; pub fn BadWord => default; fn message(&self) -> str => f"bad {self.word}"; }
+    class Short impl Error { pub n: i32; pub fn Short => default; fn message(&self) -> str => f"short {self.n}"; }
     fn one(t: &str) -> Result<i32, BadWord> { if t.starts?("x") { return Err(BadWord(t)); } Ok(5) }
     fn both(t: &str) -> Result<i32, BadWord | Short> {
         if t.len() < 2 { return Err(Short(t.len() as i32)); }
@@ -670,7 +669,7 @@ cat types_on_a_class_name {
         pub fn pair<U>(u: U) -> (T, U) => (T.default(), u);
         pub fn of(x: T) -> Crate<T> => Crate(x);
     }
-    Dice<6> syn D6;
+    syn D6 = Dice<6>;
     pub fn run() {
         print(Dice<6>.NAME, Dice<6>.most(), Dice<20>.most(), Dice<8>().sides());
         print(Crate<i32>.SIZE + 1, Crate<i32>.empty(), Crate<Vec<i32>>.empty().len());
@@ -764,12 +763,12 @@ cat default_constructors_and_borrows {
 }
 
 // case: filled_with_several_sizes
-// `fn [;]` that takes `sizes: [usize; const n]` gets every size of `Cube[7; 2; 3; 4]` in one array.
+// `fn [;]` that takes `sizes: usize...const n` gets every size of `Cube[7; 2; 3; 4]` in one array.
 cat filled_with_several_sizes {
     class Cube {
         cells: Vec<i32>;
         sizes: usize;
-        pub fn [;](value: i32, sizes: [usize; const n]) -> Cube => Cube { cells: Vec[value; sizes.product()], sizes: n };
+        pub fn [;](value: i32, sizes: usize...const n) -> Cube => Cube { cells: Vec[value; sizes.product()], sizes: n };
     }
     pub fn run!() {
         var c = Cube[7; 2; 3; 4];
@@ -777,6 +776,148 @@ cat filled_with_several_sizes {
         var d = Cube[1; 5];
         print(d.cells.len(), d.sizes);
     }
+}
+
+// case: class_size_from_arrays
+// The `const n` of a class takes its number from an array that a call gets, as a `const n` of a function does.
+cat class_size_from_arrays {
+    class Tensor<T impl Copy, const n: usize> {
+        pub sizes: [usize; n];
+        pub cells: Vec<T>;
+        pub fn filled(value: T, sizes: [usize; n]) -> Tensor<T, n> => Tensor { cells: Vec[value; sizes.product()], sizes: sizes };
+        fn place(&self, at: [usize; n]) -> usize {
+            mut i = 0usize;
+            for (size, k) in self.sizes.iter().zip(&at) { i = i * size + k; }
+            return i;
+        }
+        pub fn []!(&self, at: [usize; n]) -> &T => &self.cells[.place(at)];
+        pub fn []!(&mut self, at: [usize; n]) -> &mut T { var i = .place(at); return &mut self.cells[i]; }
+        pub fn axes(&self) -> usize => n;
+        pub fn same?(&self, other: &Tensor<T, n>) -> bool => self.sizes == other.sizes;
+        pub fn joined<const m: usize>(&self, more: [usize; m]) -> usize => n * 10 + m;
+    }
+    class Zeros<const n: usize> {
+        pub sizes: [usize; n];
+        pub fn zeros() -> Zeros<n> => Zeros { sizes: [0; n] };
+        pub fn size() -> usize => n;
+    }
+    fn two(z: Zeros<2>) -> usize => z.sizes.len();
+    fn deep<const n: usize>(sizes: [usize; n]) -> Tensor<i32, n> => Tensor.filled(1, sizes);
+    pub fn run!() {
+        mut t = Tensor.filled(0.5, [2, 3, 4]);
+        t[[1, 2, 3]] = 2.5;
+        print(t.cells.len(), t.sizes, t.axes(), t[[1, 2, 3]], t[[0, 0, 0]]);
+        var line = Tensor.filled(7, [5]);
+        print(line.axes(), line[[4]], line.joined([1, 2, 3]));
+        var told: Tensor<f64, 3> = Tensor.filled(0.5, [2, 3, 4]);
+        print(t.same?(&told), told.axes());
+        var made = Tensor.filled('x', [2, 2]);
+        print(made.cells, made.axes());
+        // The type that is expected gives it too, or the one that is written.
+        var three: Zeros<3> = Zeros.zeros();
+        print(three.sizes, two(Zeros.zeros()), Zeros<4>.size());
+        // Also when it comes later.
+        var later = Zeros.zeros();
+        print(two(later));
+        print(deep([2, 1, 1, 3]).axes(), deep([4]).cells);
+    }
+}
+
+// case: many_positions
+// `fn [;]` and `fn []!` with a counted `...`: a table with any number of sizes (section 5, "Brackets").
+cat many_positions {
+    pub class Tensor<T impl Copy, const n: usize> {
+        pub sizes: [usize; n];
+        pub cells: Vec<T>;
+        pub fn [;](value: T, sizes: usize...n) -> Tensor<T, n> => Tensor { cells: Vec[value; sizes.product()], sizes: sizes };
+        fn spot(&self, at: [usize; n]) -> usize {
+            mut i: usize = 0;
+            for k in 0..n { i = i * self.sizes[k] + at[k]; }
+            i
+        }
+        pub fn []!(&self, at: usize...n) -> &T => &self.cells[self.spot(at)];
+        pub fn []!(&mut self, at: usize...n) -> &mut T {
+            var i = self.spot(at);
+            &mut self.cells[i]
+        }
+    }
+    // Three positions that are written one by one.
+    class Block { cells: Vec<i32>; fn []!(&self, a: usize, b: usize, c: usize) -> &i32 => &.cells[a * 4 + b * 2 + c]; }
+    // The keys are borrowed by themselves, as with one key.
+    class Pairs { hit: i32; miss: i32; fn [](&self, keys: &str...2) -> &i32 => if keys[0] == keys[1] { &.hit } else { &.miss }; }
+    fn next(calls: &mut i32) -> usize { *calls += 1; 1 }
+
+    pub fn run!() {
+        mut t = Tensor[0.5; 2; 3; 4];
+        print(t.cells.len(), t.sizes, t[1, 2, 3]);
+        t[1, 2, 3] = 9.0;
+        t[0, 0, 1] += 2.0;
+        var at: [usize; 3] = [1, 2, 3];
+        print(t[1, 2, 3], t[0, 0, 1], t[at...], t.cells[23]);
+        mut calls = 0;
+        t[next(&mut calls), 0, 0] += 1.0;
+        print(calls, t[1, 0, 0]);
+        *(&mut t[0, 1, 0]) = 4.0;
+        print(&t[0, 1, 0]);
+        mut line = Tensor[7; 5];
+        line[4] = 1;
+        print(line[4], line[0], line.sizes);
+        var typed: Tensor<i32, 2> = Tensor[1; 2; 2];
+        print(typed[1, 1]);
+        var sizes: [usize; 2] = [3, 3];
+        print(Tensor['x'; sizes...].cells.len());
+        t[at...] = 2.0;
+        t[at...] += 1.0;
+        print(t[1, 2, 3], &t[at...]);
+        var word = "a";
+        print(Pairs(1, 2)["a", &word], Pairs(1, 2)["a", "b"]);
+        print(Block(Vec[0, 1, 2, 3, 4, 5, 6, 7])[1, 0, 1]);
+    }
+}
+
+// case: brackets_nest
+// More sizes than the only `fn [;]` of a class takes: `X[v; a; b]` is `X[X[v; b]; a]`, for every class with a value of any type.
+cat brackets_nest {
+    class Shelf<T impl Clone> {
+        pub cells: Vec<T>;
+        pub fn [;](value: T, count: usize) -> Shelf<T> => Shelf { cells: Vec[value; count] };
+        pub fn clone => default;
+    }
+    class Table<T impl Clone> { pub rows: Vec<Vec<T>>; }
+    fn say(n: usize) -> usize { print(n); n }
+    fn word() -> str { print("value"); "x".clone() }
+    pub fn run!() {
+        var flat = Shelf[0; 3];
+        var table = Shelf[0; 3; 4];
+        var typed: Shelf<Shelf<Shelf<f64>>> = Shelf[0.5; 2; 3; 4];
+        print(flat.cells.len(), table.cells.len(), table.cells[0].cells.len());
+        print(typed.cells.len(), typed.cells[0].cells.len(), &typed.cells[0].cells[0].cells);
+        // An item of a field `Vec<T>` has the type that this shelf gives `T`.
+        print(Shelf[Vec[1, 2]; 3].cells[0].len(), Shelf["ab".clone(); 1].cells[0].len());
+        var grid = Table { rows: Vec[Vec["abc".clone()]; 2] };
+        print(grid.rows[1][0].len());
+        // The value and the sizes run once, in the order in which they are written.
+        var words = Vec[word(); say(1); say(2); say(3)];
+        print(&words);
+        print(Shelf[word(); say(2); say(1)].cells.len());
+        // A size that runs something changes nothing for the type of the value.
+        var empty: Vec<Vec<Option<str>>> = Vec[None; say(1); say(2)];
+        var lists: Vec<Vec<Vec<i32>>> = Vec[Vec[]; flat.cells.len(); 1];
+        var small: Vec<Vec<u8>> = Vec[7; flat.cells.len() - 1; 2];
+        print(&empty, &lists, &small);
+    }
+}
+
+// case: an_own_constructor_with_nothing_borrowed_yet
+class NbIndex { words: Vec<&str>; pub fn NbIndex() => NbIndex { words: Vec[] }; pub fn add(&mut self, word: &str from .words) { .words.push(word); } pub fn size(&self) -> usize => .words.len(); }
+class NbPair { a: &str; b: &str; pub fn NbPair(a: &str from .a, b: &str from .b) => NbPair { a, b }; pub fn show(&self) { print(.a, .b); } }
+fn an_own_constructor_with_nothing_borrowed_yet_case() {
+    var s = "x".clone();
+    mut index = NbIndex();
+    index.add(&s);
+    index.add("lit");
+    print(index.size());
+    NbPair(&s, "lit").show();
 }
 
 fn main!() {
@@ -815,4 +956,8 @@ fn main!() {
     over_without_a_result_type.run();
     default_constructors_and_borrows.run!();
     filled_with_several_sizes.run!();
+    class_size_from_arrays.run!();
+    many_positions.run!();
+    brackets_nest.run!();
+    an_own_constructor_with_nothing_borrowed_yet_case();
 }

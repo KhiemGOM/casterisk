@@ -289,6 +289,253 @@ fn ranges_and_rev_case!() {
     print(&d.rev().collect(), &(1..=3).rev().map(fn(x) => x * 2).collect());
 }
 
+// case: cycle_of_anything
+// `cycle()` on what cannot be copied as a loop: a class, a kept lazy list, an argument, `scan`.
+fn five(xs: impl Iterator<i32>) -> Vec<i32> => xs.cycle().take(5).collect();
+fn cycle_of_anything() {
+    var l = List[1, 2];
+    for x in l.cycle().take(3) { print(x, end: " "); }
+    print(Set[7].cycle().take(3).sum(), Deque[1, 2].cycle().take(5).sum());
+    mut kept: Iterator<i32> = Vec[1, 2].iter();
+    print(&kept.cycle().take(5).collect(), &five(Vec[4, 5]), &five(1..), &five((0..2).map(fn(x) => x * 3)));
+    print(&Vec[1, 2, 3].scan(0, fn(a, b) => a + b).cycle().take(5).collect());
+    var none: List<i32> = List();
+    print(none.cycle().count());
+}
+
+// case: binary_search_without_a_list
+// `find.binary.first`, `last` and `split` on what gives the item at any position: `map`, `step`, `take` and `skip` of a range or
+// a list. Only the items in the middle are worked out.
+fn binary_search_without_a_list() {
+    mut asked = 0;
+    print((0..1000000).map(mut fn(x) { asked += 1; x as i64 * x as i64 }).find.binary.first(fn(x) => x > 20), asked < 30);
+    print((0..100).step(7).find.binary.first(fn(x) => x > 20), (0..100).step(7).find.binary.last(fn(x) => x < 1000), (0..100).step(7).find.binary.split(fn(x) => x >= 98));
+    print((0..100).skip(10).take(5).find.binary.first(fn(x) => x > 3), (0..100).skip(10).take(5).find.binary.first(fn(x) => x > 14), (0..9).step(0).find.binary.split(fn(x) => true));
+    print((0..100).skip(200).find.binary.last(fn(x) => true), (0..3).take(9).find.binary.last(fn(x) => true));
+    var nums = Vec[1, 3, 5, 7, 9];
+    print(nums.map(fn(x) => x * 10).find.binary.first(fn(x) => x >= 50), nums.skip(1).step(2).find.binary.last(fn(x) => x < 7), nums.take(2).find.binary.split(fn(x) => x > 100));
+    var names = Vec["ann", "bob", "cy"];
+    print((0..3).map(fn(i) => f"n{i}").find.binary.first(fn(t) => t >= "n1"), names.skip(1).find.binary.first(fn(t) => t.len() < 3));
+    print((5..=9).find.binary.first(fn(x) => x > 6), (5..5).find.binary.last(fn(x) => true));
+}
+
+// case: chain_takes_an_owned_list
+// `chain(b)` after a list of owned items uses `b` up, as a `for` does; `&b` is for borrowed items.
+fn chain_takes_an_owned_list() {
+    var a = Vec["a"];
+    var b = Vec["b", "c"];
+    var c: Vec<str> = a.iter().chain(b).collect();
+    print(&c, &c.chain(&Vec["d"]).collect());
+    print(&Vec[1].iter().chain(Vec[2]).chain([3, 4]).collect());
+    var more = Vec[5];
+    print(Vec[1].chain(more).sum(), &more);
+}
+
+// case: map_flat_gives_anything_to_loop_over
+fn map_flat_gives_anything_to_loop_over() {
+    print(&Vec[1, 2, 3].map.flat(fn(x) => 0..*x).collect(), &(1..3).map.flat(fn(x) => 0..=x).collect());
+    var rows = Vec[Vec["a", "b"], Vec["c"]];
+    print(&rows.map.flat(fn(r) => r).map(fn(t) => t.len()).collect(), rows.map.flat(fn(r) => r).collect().join("-"));
+    print(&(1..3).map.flat(fn(x) => [x, x * 10]).collect());
+}
+
+// case: groups_without_clone
+// A class with no `clone` stays a borrow in what looks at a list.
+class Coin { pub a: i32; pub fn Coin => default; }
+fn groups_without_clone!() {
+    var v = Vec[Coin(1), Coin(2), Coin(3)];
+    print(v.pairs().count(), &v.pairs().map(fn((a, b)) => a.a * b.a).collect(), v.combinations(2).count(), v.permutations().count());
+    var groups = v.group.by_key(fn => it.a % 2);
+    print(groups.len(), &groups[1].map(fn(c) => c.a).collect());
+    var words = Vec["to", "be", "not"];
+    var by_len: Map<usize, Vec<str>> = words.group.by_key(fn => it.len());
+    print(&by_len[2]);
+}
+
+// case: key_of_an_any
+open class Unit { pub hp: i32; pub fn Unit(hp: i32) => default; pub open fn say(&self) -> i32 => .hp; }
+class Boss inher Unit { pub over fn say(&self) -> i32 => 100; }
+fn key_of_an_any() {
+    var v: Vec<Box<any Unit>> = [Box(Unit(3)), Box(Boss(1)), Box(Unit(2))];
+    if var (Some(most), Some(least)) = (v.max.by_key(fn => it.say()), v.min.by_key(fn => it.say())) { print(most.hp, least.hp); }
+    print(v.group.by_key(fn => it.say() > 2).len());
+}
+
+// case: unique_of_many
+// The first of each item, in the old order, and not slower for a long list.
+fn unique_of_many!() {
+    var many: Vec<i32> = (0..200000).map(fn(x) => x % 100000).collect();
+    var found = many.unique();
+    print(found.len(), found[0], found[99999]);
+    print(&Vec["b", "a", "b"].unique(), &Vec[1.5, 0.0, 1.5, -0.0].unique(), &Vec[(1, "x"), (1, "x")].unique());
+    print(&Deque[2, 1, 2].unique(), Vec[f64.NAN, f64.NAN].unique().len());
+}
+
+// case: find_gives_a_copy, zip_uses_up_or_reads
+class Kitten { name: str; }
+fn find_gives_a_copy() {
+    mut v = Vec[1, 2, 3];
+    var x: Option<i32> = v.find(fn => it > 1);
+    v.push(4);
+    print(x, v.find(fn => it > 9), v.find(fn(n) => n == 4).unwrap.or(0) + 1);
+    print(Set[7].find(fn => it > 1), Deque[1, 2].find(fn => it > 1), v.iter.&().find(fn => it > 2), (1..9).find(fn => it > 5));
+    var pups = Vec[Kitten("a"), Kitten("b")];
+    if var Some(p) = pups.find(fn(p) => p.name == "b") { print(p.name); }
+    print(Vec["x", "y"].find(fn(t) => t == "y"));
+    mut it = v.iter();
+    print(it.find(fn => it > 1), it.next());
+    var some = Vec[Kitten("c"), Kitten("d")];
+    if var Some(p) = some.iter.&().first() { print(p.name); }
+    if var Some(p) = some.iter.&().last() { print(p.name); }
+}
+fn zip_uses_up_or_reads() {
+    var names = Vec["a", "b"];
+    var pups = Vec[Kitten("p"), Kitten("q")];
+    print(names.zip(&names).count(), names.len());
+    mut got: Vec<Kitten> = Vec[];
+    for (n, p) in names.zip(pups) { got.push(p); print(n); }
+    print(got.len());
+    var pairs: Vec<(i32, str)> = Vec[1, 2].iter().zip(names).collect();
+    print(&pairs, Vec[1, 2].zip([5, 6]).map(fn(p) => p.0 * p.1).sum());
+}
+
+// case: open_range_at_the_top
+
+fn open_range_at_the_top_case() {
+    // An open range ends at the biggest number of its type.
+    print((255u8..).first(), (254u8..).zip([1, 2]).collect(), (250u8..).find(fn(x) => x == 255), (250u8..).step(3).take(5).collect());
+    mut kept = 254u8..;
+    print(kept.next(), kept.next(), kept.next(), kept.first());
+    mut skipped = 250u8..;
+    print(skipped.nth(5), skipped.next());
+    mut n = 0;
+    for x in 250u8.. { n += 1; }
+    print(n, (0..=u64.MAX).count() == usize.MAX);
+    print(&Vec<i32>.with_capacity(3));
+}
+
+// case: filter_over_items_to_change
+
+fn filter_over_items_to_change_case() {
+    mut n = Vec[1, 2, 3];
+    for x in n.iter.&mut().filter(fn(x) => *x > 1) { *x *= 10; }
+    print(&n);
+    mut words = Vec["a", "bb"];
+    for w in words.iter.&mut().filter(fn(w) => w.len() > 1) { w.push("!"); }
+    print(&words);
+}
+
+// case: back_through_positions
+// `rev` works wherever `find.binary` does: also after `take`, `skip` and `step`, however many there are.
+fn last_two(nums: &[i32]) -> impl Iterator<&i32> => nums.take(3).rev().take(2);
+fn back_through_positions_case() {
+    var nums = Vec[1, 3, 5, 7, 9];
+    print(nums.take(2).rev().collect(), nums.skip(3).rev().collect(), nums.step(2).rev().collect());
+    print(nums.take(4).take(2).rev().collect(), nums.skip(1).take(3).map(fn(x) => x * 10).rev().collect(), nums.map(fn(x) => x + 1).take(2).rev().collect());
+    print(nums.take(99).rev().collect(), nums.skip(99).rev().count(), nums.take(0).rev().count(), nums.step(0).rev().count());
+    print((0..10).step(3).rev().collect(), (0..=9).take(3).rev().collect(), (5 as i64..=9).skip(2).rev().collect(), (0..=u64.MAX).take(2).rev().collect());
+    print(nums.take(3).rev().rev().collect(), nums.take(3).rev().map(fn(x) => x * 2).rev().collect(), nums.take(3).rev().filter(fn(x) => x > 1).collect());
+    print(nums.take(3).rev().sum(), nums.take(3).rev().first(), nums.take(3).rev().enumerate().collect(), nums.take(2).rev().cycle().take(3).collect());
+    var names = Vec["ann", "bob", "cy"];
+    for name in names.skip(1).rev() { print(name); }
+    print(names.take(2).rev().join("-"), last_two(&nums).collect());
+    var kept = nums.take(2).rev();
+    print(kept.collect());
+    // Only the items that are asked for are worked out, from the back.
+    mut asked = Vec[];
+    var last = (0..5).map(mut fn(x) { asked.push(x); x }).take(3).rev().first();
+    print(last, &asked);
+}
+
+// case: collect_copies_what_can_be_copied
+// `collect()` copies every item that can be copied, not only numbers. The chain itself still lends its items.
+class Dot impl Copy { pub x: i32; pub y: i32; }
+enum Hue { Red, Blue }
+struct Label { text: str; }
+fn kept_items<T impl Copy>(items: &[T]) -> Vec<T> => items.filter(fn(x) => true).collect();
+fn lent_items<T>(items: &[T]) -> Vec<&T> => items.filter(fn(x) => true).collect();
+fn collect_copies_what_can_be_copied_case() {
+    var pairs = Vec[(1, 2), (3, 4)];
+    var big: Vec<(i32, i32)> = pairs.filter(fn(p) => p.0 > 1).collect();
+    print(&big);
+    var dots = Vec[Dot(1, 2), Dot(3, 4)];
+    mut own: Vec<Dot> = dots.skip(1).collect();
+    for dot in &mut own { dot.x = 9; }
+    print(own.map(fn(d) => d.x).sum(), dots.map(fn(d) => d.x).sum());
+    var maybe: Vec<Option<i32>> = Vec[Some(1), None].collect();
+    var letters: Vec<char> = Vec['a', 'b'].take(1).collect();
+    var rows: Vec<[i32; 2]> = Vec[[1, 2], [3, 4]].skip(1).collect();
+    print(&maybe, &letters, &rows);
+    print(&kept_items(&[1, 2]), &kept_items(&pairs), lent_items(&pairs).len());
+    print(pairs.map(fn(p) => p).collect(), pairs.copied().collect(), pairs.take(1).rev().collect());
+    // What cannot be copied is still lent, and a borrow is copied as a borrow.
+    var labels = Vec[Label { text: "q" }];
+    var lent: Vec<&Label> = labels.take(1).collect();
+    var again: Vec<&Label> = lent.filter(fn(l) => l.text == "q").collect();
+    print(lent.map(fn(l) => &l.text).join(""), again.map(fn(l) => &l.text).join(""));
+    var pair = Vec["a", "b"];
+    var words: Vec<&str> = pair.take(1).collect();
+    var truths: Vec<bool> = Vec[true, false].skip(1).collect();
+    print(&words, &truths, Vec[1.5, 2.5].skip(1).collect());
+}
+
+// case: positions_go_with_the_value
+// A list, a slice and a range know the position of every item. `map`, `step`, `take`, `skip` and `rev` keep it, and so does a variable.
+fn last_two(r: Range<i32>) => r.take(2).rev().collect();
+fn from_behind(items: &[i32]) -> Vec<i32> {
+    var part = items.skip(1);
+    return part.rev().collect();
+}
+fn positions_go_with_the_value_case() {
+    var r = 0..10;
+    print(&r.take(2).rev().collect(), r.find.binary.split(fn(x) => x > 3), &r.rev().collect());
+    print(&last_two(0..5), &last_two(0..=0), &from_behind(&Vec[1, 2, 3]));
+    var few = (0..10).take(4);
+    print(&few.rev().collect());
+    var v = Vec[1, 2, 3];
+    var t = v.take(2);
+    print(&t.rev().collect());
+    var middle = v.map(fn(x) => x * 10).skip(1);
+    print(middle.find.binary.first(fn(x) => x > 20));
+    var one = v.step(2);
+    var same = one;
+    var twice = same.map(fn(x) => x * 2);
+    print(&twice.rev().collect());
+    // What was taken before is gone, and the rest keeps its order.
+    mut left = v.map(fn(x) => x + 1);
+    print(left.next(), &left.rev().collect());
+    mut again = v.take(1);
+    if v.len() > 2 { again = v.take(2); }
+    print(&again.rev().collect());
+    // It is still a lazy list like any other.
+    mut seen = v.take(3);
+    if v.len() > 5 { print(&seen.rev().collect()); } else { print(seen.next()); for x in seen { print(x); } }
+    print(&v.rev().take(2).rev().collect(), &v.rev().rev().collect(), (0..10).rev().find.binary.first(fn(x) => x < 4));
+    print(&v.iter().take(2).rev().collect());
+    var words = Vec["a", "b", "c"];
+    print(&words.iter.&().take(2).rev().collect());
+    var owned = words.iter();
+    print(&owned.rev().collect());
+    print(Vec["x", "y"].iter().skip(1).find.binary.first(fn(x) => x.len() > 0));
+    mut counts = Vec[1, 2, 3];
+    for x in counts.iter.&mut().take(2).rev() { x *= 5; }
+    print(&counts);
+    var big = 0u64..=18446744073709551615;
+    print(big.take(3).rev().first(), big.find.binary.first(fn(x) => x > 70));
+}
+
+// case: lent_items_for_an_iterator_argument
+// Borrows of what can be copied fit where the copies are asked for, also from a lazy list (sections 3 and 9).
+fn add_up(items: impl Iterator<i32>) -> i32 => items.sum();
+fn first_of<T>(items: impl Iterator<T>) -> Option<T> => items.first();
+class Adder { start: i32; fn add(&self, items: impl Iterator<i32>) -> i32 => .start + items.sum(); }
+fn lent_items_for_an_iterator_argument_case() {
+    var nums = Vec[1, 2, 3];
+    print(add_up(&nums), add_up(nums.iter.&()), add_up(nums.filter(fn(x) => x > 1)), Adder(10).add(nums.iter.&()));
+    var more: Vec<i32> = Vec[nums.iter.&()..., 0];
+    print(&more, first_of(nums.iter.&()), first_of(4..9), first_of(&Vec["a"]));
+}
+
 fn main!() {
     scan_class_case();
     lazy_lists_case();
@@ -299,4 +546,19 @@ fn main!() {
     print_to_a_writer_case();
     lazy_class_result_case();
     ranges_and_rev_case!();
+    cycle_of_anything();
+    binary_search_without_a_list();
+    chain_takes_an_owned_list();
+    map_flat_gives_anything_to_loop_over();
+    groups_without_clone!();
+    key_of_an_any();
+    unique_of_many!();
+    find_gives_a_copy();
+    zip_uses_up_or_reads();
+    open_range_at_the_top_case();
+    filter_over_items_to_change_case();
+    back_through_positions_case();
+    collect_copies_what_can_be_copied_case();
+    positions_go_with_the_value_case();
+    lent_items_for_an_iterator_argument_case();
 }

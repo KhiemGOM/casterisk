@@ -84,9 +84,9 @@ fn optional_case() {
 // case: joined_errors
 // Errors joined with `|` (spec section 8): `Err(Missing(..))` goes into its case by itself, `^` puts an error of one
 // class into the joined error, and `var Err(e: Missing)` goes down to the class.
-class BadAge inher Error { }
-class Missing inher Error { pub key: str; }
-class BadNumber inher Error { pub key: str; }
+class BadAge impl Error { }
+class Missing impl Error { pub key: str; }
+class BadNumber impl Error { pub key: str; }
 
 fn age(text: &str) -> Result<i32, BadAge> {
     var Ok(n) = text.cast<i32>() else { return Err(BadAge()); };

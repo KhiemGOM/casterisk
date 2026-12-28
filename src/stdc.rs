@@ -10,7 +10,7 @@ use crate::own;
 
 /// The parts that are global names (no `import`): the names that load a part, and its text. A name with a dot in it
 /// (`group.by_key`) loads the part only where the program writes those words together.
-const PARTS: &[(&[&str], &str)] = &[(&["Error"], include_str!("std/error.cst")), (&["Heap"], include_str!("std/heap.cst")), (&["HTable", "Set", "Map", "counts", "group.by_key"], include_str!("std/htable.cst")), (&["List", "Pool", "Spot"], include_str!("std/list.cst")), (&["BTree", "SortedBag"], include_str!("std/btree.cst")), (&["SortedBag"], include_str!("std/bag.cst")), (&["SortedMap", "SortedSet"], include_str!("std/sorted.cst")), (&["Deque"], include_str!("std/deque.cst")), (&["Grid"], include_str!("std/grid.cst")), (&["Regex", "RegexMatch", "CRegex"], include_str!("std/regex.cst")), (&["combinations", "permutations", "pairs"], include_str!("std/combos.cst")), (&["scan"], include_str!("std/scan.cst")), (&["pick"], include_str!("std/pick.cst")), (&["memo"], include_str!("std/memo.cst")), (&["or_closest"], include_str!("std/closest.cst"))];
+const PARTS: &[(&[&str], &str)] = &[(&["Heap"], include_str!("std/heap.cst")), (&["HTable", "Set", "Map", "counts", "group.by_key"], include_str!("std/htable.cst")), (&["List", "Pool", "Spot"], include_str!("std/list.cst")), (&["BTree", "SortedBag"], include_str!("std/btree.cst")), (&["SortedBag"], include_str!("std/bag.cst")), (&["SortedMap", "SortedSet"], include_str!("std/sorted.cst")), (&["Deque"], include_str!("std/deque.cst")), (&["Grid"], include_str!("std/grid.cst")), (&["Regex", "RegexMatch", "CRegex"], include_str!("std/regex.cst")), (&["combinations", "permutations", "pairs"], include_str!("std/combos.cst")), (&["scan"], include_str!("std/scan.cst")), (&["pick"], include_str!("std/pick.cst")), (&["memo"], include_str!("std/memo.cst")), (&["or_closest"], include_str!("std/closest.cst"))];
 
 /// The contest structures of `std.ds` (docs/ds_plan.md). Every one is a `pub class` that goes into `cat std.ds`.
 const STRUCTURES: &[(&str, &str)] = &[
@@ -145,6 +145,14 @@ impl Words {
     }
 }
 
+/// The types that a text declares, also inside a `cat`.
+fn types_of(tokens: &[Token]) -> impl Iterator<Item = String> + '_ {
+    tokens.windows(2).filter_map(|pair| match (&pair[0].kind, &pair[1].kind) {
+        (TokenKind::Name(word), TokenKind::Name(name)) if matches!(word.as_str(), "trait" | "class" | "struct" | "union" | "enum" | "syn") => Some(bare(name).to_string()),
+        _ => None,
+    })
+}
+
 /// What a text declares at its top: the names, and is each one a function (or a `cat`)?
 fn declared(tokens: &[Token]) -> Vec<(String, bool)> {
     let mut names: Vec<(String, bool)> = Vec::new();
@@ -172,6 +180,15 @@ fn declared(tokens: &[Token]) -> Vec<(String, bool)> {
     names
 }
 
+/// The functions that a text declares at its top, with the `?` that belongs to the name: `prime?`.
+fn functions_of(tokens: &[Token]) -> impl Iterator<Item = String> + '_ {
+    let names: HashSet<String> = declared(tokens).into_iter().filter(|(_, function)| *function).map(|(name, _)| name).collect();
+    tokens.windows(2).filter_map(move |pair| match (&pair[0].kind, &pair[1].kind) {
+        (TokenKind::Name(word), TokenKind::Name(name)) if matches!(word.as_str(), "fn" | "label") && names.contains(bare(name)) => Some(name.trim_end_matches('!').to_string()),
+        _ => None,
+    })
+}
+
 /// One block of a file in blocks.
 struct Block {
     text: String,
@@ -181,6 +198,8 @@ struct Block {
     asked: bool,
     /// The line `// also named: a, b`: these words load it too.
     also: Vec<String>,
+    /// The line `// with: IoError`: only beside this type of std. A program that does not load it must not get the block.
+    with: Option<String>,
 }
 
 /// The text of std that is loaded so far, and the words that load more.
@@ -229,24 +248,31 @@ impl Library<'_> {
             .map(|block| {
                 let asked = block.lines().any(|line| line.trim() == "// on request");
                 let also = block.lines().filter_map(|line| line.trim().strip_prefix("// also named:")).flat_map(|names| names.split(',')).map(|name| name.trim().trim_end_matches(':').to_string()).collect();
+                let with = block.lines().find_map(|line| line.trim().strip_prefix("// with:")).map(|name| name.trim().to_string());
                 let tokens = std_tokens(block);
                 let mut words = Words::of(&tokens);
                 // `// needs: Mul`: a word that the block does not write.
                 words.all.extend(block.lines().filter_map(|line| line.trim().strip_prefix("// needs:")).map(|name| name.trim().to_string()));
                 let text = block.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-                Block { text, words, names: declared(&tokens), asked, also }
+                Block { text, words, names: declared(&tokens), asked, also, with }
             })
             .filter(|block| !block.text.trim().is_empty() && !block.names.iter().any(|(name, _)| self.own.contains(name)))
             .collect();
+        // What a `with` line asks for is loaded before this file.
+        if blocks.iter().any(|block| block.with.is_some()) {
+            let types: HashSet<String> = types_of(&std_tokens(&self.text)).collect();
+            blocks.retain(|block| block.with.as_ref().is_none_or(|name| types.contains(name)));
+        }
         let mut any = false;
         loop {
             let mut grew = false;
             // The words of this round load the next one, so the order of the text does not depend on what loads what.
             let mut found = Words::default();
+            let power = self.power_wanted();
             for at in 0..blocks.len() {
                 let block = &mut blocks[at];
                 let words = &self.words;
-                let named = block.names.iter().any(|(name, function)| wanted.contains(&name.as_str()) || !block.asked && if *function { words.alone.contains(name) } else { words.all.contains(name) })
+                let named = block.names.iter().any(|(name, function)| wanted.contains(&name.as_str()) || power && name == "power" || !block.asked && if *function { words.alone.contains(name) } else { words.all.contains(name) })
                     || block.also.iter().any(|name| words.all.contains(name));
                 if block.text.is_empty() || !named {
                     continue;
@@ -281,6 +307,14 @@ impl Library<'_> {
         }
     }
 
+    /// `x.power(n)` on a class that has `*` and `one()`, of the program or of std: `Mod<n>` names `One` only when its block is loaded, so
+    /// each round asks again. A number has its own `power`, in the lines that every program gets.
+    fn power_wanted(&self) -> bool {
+        let words = &self.words.all;
+        let mul_group = ["Mul", "One", "MulMonoid", "Semiring", "Ring", "Domain", "Field", "MulGroup"];
+        !self.shared.contains("power") && words.contains("power") && mul_group.iter().any(|name| words.contains(*name))
+    }
+
     /// The requests of the algebra part that a word alone cannot make.
     fn algebra_wanted(&self) -> Vec<&'static str> {
         let words = &self.words;
@@ -291,11 +325,6 @@ impl Library<'_> {
         }
         if words.all.contains("product") && words.operators.contains("*") {
             wanted.extend(["Mul", "One"]);
-        }
-        // `x.power(n)` on a class that has `*` and `one()`. A number has its own `power`, in the lines that every program gets.
-        let mul_group = ["Mul", "One", "MulMonoid", "Semiring", "Ring", "Domain", "Field", "MulGroup"];
-        if !self.shared.contains("power") && words.all.contains("power") && mul_group.iter().any(|name| words.all.contains(*name)) {
-            wanted.push("power");
         }
         // `xs.sum.prefix()`: the sums of the first 0, 1, 2 ... items.
         if words.pairs.contains("sum.prefix") {
@@ -309,6 +338,7 @@ impl Library<'_> {
 /// too are marked in `program` (`own.rs`).
 pub fn load(program: &mut [Token]) -> Result<Vec<Token>> {
     let mut names = own::Names::of(program);
+    crate::files::set_top(names.top());
     let mut library = Library { text: String::new(), words: Words::default(), program: &[], own: HashSet::new(), shared: HashSet::new() };
     if crate::mode::dev_native() {
         library.own = names.top();
@@ -319,15 +349,17 @@ pub fn load(program: &mut [Token]) -> Result<Vec<Token>> {
         let texts = PARTS.iter().map(|(_, text)| *text).chain(IMPORTED.iter().chain(STRUCTURES).map(|(_, text)| *text)).chain(ALWAYS.iter().copied()).chain([TRAITS, IO, READ, VALUES, TEXT_TRAITS, ALGEBRA, LABELS]);
         for text in texts {
             let tokens = std_tokens(text);
+            names.std_types.extend(types_of(&tokens));
             said.extend(Words::of(&tokens).all);
-            functions.extend(declared(&tokens).into_iter().filter(|(_, function)| *function).map(|(name, _)| name));
+            functions.extend(functions_of(&tokens));
         }
         library.shared = names.mark(program, &said, &functions);
     }
     library.words = Words::of(program);
     // A function of the program is meant by its name, so that name loads nothing.
     let shared = library.shared.clone();
-    library.words.alone.retain(|name| !shared.contains(name));
+    // A library can mean the one of std all the same.
+    library.words.alone.retain(|name| !shared.contains(name) || crate::files::libraries());
     library.program = program;
     if library.imports("ds") {
         let texts: Vec<&str> = STRUCTURES.iter().filter(|(name, _)| library.words.all.contains(*name) || library.words.all.contains(&own::key(name))).map(|(_, text)| *text).collect();

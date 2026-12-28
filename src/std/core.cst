@@ -21,6 +21,11 @@ $Num<T impl Integer> {
     pub const native fn power.checked(self, n: u64) -> Option<T>;
     pub const native fn power.capped(self, n: u64) -> T;
     pub const native fn power.wrapping(self, n: u64) -> T;
+    // `/` and `%` with an answer for the smallest number by -1. There is none for 0.
+    pub const native fn div.capped(self, b: T) -> Option<T>;
+    pub const native fn div.wrapping(self, b: T) -> Option<T>;
+    pub const native fn rem.capped(self, b: T) -> Option<T>;
+    pub const native fn rem.wrapping(self, b: T) -> Option<T>;
     pub const native fn rem.positive(self, m: T) -> Option<T>;
     pub const native fn div.floor(self, b: T) -> Option<T>;
     pub const native fn div.ceil(self, b: T) -> Option<T>;
@@ -36,8 +41,8 @@ $Num<T impl Integer> {
     pub const native fn bit.on?<N impl Integer>(self, i: N) -> bool;
     pub const native fn bit.set~<N impl Integer>(self, i: N) -> T;
     pub const native fn bit.clear~<N impl Integer>(self, i: N) -> T;
-    bit.set~ syn bit.with;
-    bit.clear~ syn bit.without;
+    syn bit.with = bit.set~;
+    syn bit.without = bit.clear~;
     pub const native fn bit.set<N impl Integer>(&mut self, i: N);
     pub const native fn bit.clear<N impl Integer>(&mut self, i: N);
     pub const native fn bit.left<N impl Integer>(self, n: N) -> T;

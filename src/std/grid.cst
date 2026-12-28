@@ -1,5 +1,43 @@
 // Grid<T> of std, written in C* (docs/grid_plan.md, Plan G). Rows and columns in one flat list. The size never changes.
 // A position is a whole number of any type (a parameter named `pos...` of type `i64` takes any, see docs/deque_plan.md).
+// What `g.neighbors(r, c)` gives. The places around one are numbered from 0 to 8, row by row, and `open` has a bit for each one that
+// is still to come.
+class GridNear impl $Iter<(usize, usize)> {
+    r: usize;
+    c: usize;
+    open: u32;
+    const fn next(&mut self) -> Option<(usize, usize)> {
+        if self.open == 0 { return None; }
+        var at = self.open.bit.trailing_zeros();
+        // Only places inside the grid have a bit, so no number here can wrap.
+        trust {
+            self.open = self.open.bit.and(self.open - 1);
+            var nr = match at / 3 { 0 => self.r - 1, 1 => self.r, _ => self.r + 1 };
+            var nc = match at % 3 { 0 => self.c - 1, 1 => self.c, _ => self.c + 1 };
+            return Some((nr, nc));
+        }
+    }
+}
+
+// What `g.neighbors.by(r, c, &offsets)` gives.
+class GridNearBy<O impl Integer> impl $Iter<(usize, usize)> {
+    r: usize;
+    c: usize;
+    nrows: usize;
+    ncols: usize;
+    offsets: &[(O, O)];
+    at: usize;
+    const fn next(&mut self) -> Option<(usize, usize)> {
+        while var Some(pair) = self.offsets.get(self.at) {
+            self.at += 1;
+            var Some(nr) = $moved(self.r, pair.0, self.nrows) else { continue; };
+            var Some(nc) = $moved(self.c, pair.1, self.ncols) else { continue; };
+            return Some((nr, nc));
+        }
+        return None;
+    }
+}
+
 class Grid<T> {
     nrows: usize;
     ncols: usize;
@@ -67,28 +105,37 @@ class Grid<T> {
     pub const fn $index_inside_mut(&mut self, r: usize, c: usize) -> &mut T {
         trust { return .get.&mut(r, c).unwrap!(); }
     }
-    // The positions around one that are inside the grid, row by row, also when the place itself is outside.
-    const fn around(&self, r: usize, c: usize, diagonal: bool) -> Vec<(usize, usize)> {
-        mut out: Vec<(usize, usize)> = Vec[];
+    // The positions around one that are inside the grid, row by row, also when the place itself is outside. They do not hold the
+    // grid: its size never changes, so it can be changed while they are read.
+    const fn around(&self, r: usize, c: usize, diagonal: bool) -> GridNear {
         // Nothing is near.
-        if r > self.nrows || c > self.ncols { return out; }
-        // The first row and column that are near, and the ones after the last. No number here can overflow.
-        var top = if r == 0 { 0 } else { r - 1 };
-        var left = if c == 0 { 0 } else { c - 1 };
-        var bottom = if self.nrows - r < 2 { self.nrows } else { r + 2 };
-        var right = if self.ncols - c < 2 { self.ncols } else { c + 2 };
-        for nr in top..bottom {
-            for nc in left..right {
-                if nr == r && nc == c { continue; }
-                if !diagonal && nr != r && nc != c { continue; }
-                out.push((nr, nc));
-            }
+        if r > self.nrows || c > self.ncols { return GridNear { r: r, c: c, open: 0 }; }
+        var up = r > 0;
+        var here = r < self.nrows;
+        var down = self.nrows - r > 1;
+        var left = c > 0;
+        var mid = c < self.ncols;
+        var right = self.ncols - c > 1;
+        mut open = 0u32;
+        if up && mid { open += 2; }
+        if here && left { open += 8; }
+        if here && right { open += 32; }
+        if down && mid { open += 128; }
+        if diagonal {
+            if up && left { open += 1; }
+            if up && right { open += 4; }
+            if down && left { open += 64; }
+            if down && right { open += 256; }
         }
-        return out;
+        return GridNear { r: r, c: c, open: open };
     }
     cat fn neighbors {
-        pub const fn neighbors(&self, r: usize, c: usize) -> Vec<(usize, usize)> => .around(r, c, false);
-        pub const fn diagonal(&self, r: usize, c: usize) -> Vec<(usize, usize)> => .around(r, c, true);
+        pub const fn neighbors(&self, r: usize, c: usize) -> GridNear => .around(r, c, false);
+        pub const fn diagonal(&self, r: usize, c: usize) -> GridNear => .around(r, c, true);
+        // The place moved by each of these (rows, columns), as they are listed. Those outside the grid are left out.
+        pub const fn by<O impl Integer>(&self, r: usize, c: usize, offsets: &[(O, O)]) -> GridNearBy<O> from offsets {
+            return GridNearBy { r: r, c: c, nrows: self.nrows, ncols: self.ncols, offsets: offsets, at: 0 };
+        }
     }
     // `g.map.at(fn(cell, r, c) => ..)`: a new grid of the same size, row by row. Each cell comes with its position.
     cat fn map {

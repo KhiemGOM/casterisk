@@ -1,0 +1,3 @@
+import std.math.sqrt;
+
+fn first() -> f64 => sqrt(4.0);

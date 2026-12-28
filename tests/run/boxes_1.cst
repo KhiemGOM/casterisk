@@ -118,7 +118,7 @@ cat l7_ref2 {
 
 // case: l18_hand
 cat l18_hand {
-    class Bad inher Error { over fn message(&self) -> str => "bad"; }
+    class Bad impl Error { fn message(&self) -> str => "bad"; }
     fn a() -> Result<i32, Bad> => Err(Bad());
     fn b() -> Result<i32, Box<any Error>> { var x = a()^; Ok(x) }
     pub fn run() {
@@ -128,7 +128,7 @@ cat l18_hand {
 
 // case: l18_err
 cat l18_err {
-    class Bad inher Error { over fn message(&self) -> str => "bad"; }
+    class Bad impl Error { fn message(&self) -> str => "bad"; }
     fn b() -> Result<i32, Box<any Error>> => Err(Box(Bad()));
     pub fn run() {
         match b() { Ok(_) => print("ok"), Err(var e) => print(e.message()) }
@@ -251,8 +251,8 @@ cat l18_union {
 
 // case: l18_handmix
 cat l18_handmix {
-    class Bad inher Error { over fn message(&self) -> str => "bad"; }
-    class Worse inher Error { over fn message(&self) -> str => "worse"; }
+    class Bad impl Error { fn message(&self) -> str => "bad"; }
+    class Worse impl Error { fn message(&self) -> str => "worse"; }
     fn a(i: i32) -> Result<i32, Bad> => if i > 0 { Ok(i) } else { Err(Bad()) };
     fn c(i: i32) -> Result<i32, Worse> => if i > 1 { Ok(i) } else { Err(Worse()) };
     fn b(i: i32) -> Result<i32, Box<any Error>> { var x = a(i)^ + c(i)^; Ok(x) }
@@ -263,7 +263,7 @@ cat l18_handmix {
 
 // case: l18_boxhand
 cat l18_boxhand {
-    class Bad inher Error { over fn message(&self) -> str => "bad"; }
+    class Bad impl Error { fn message(&self) -> str => "bad"; }
     fn a() -> Result<i32, Box<Bad>> => Err(Box(Bad()));
     fn b() -> Result<i32, Box<any Error>> { var x = a()^; Ok(x) }
     pub fn run() {
@@ -366,6 +366,395 @@ fn same_object_case!() {
     print(same_object?(&words[0], &words[1]), same_object?(&words[1], &words[1]));
 }
 
+// case: from_class_field
+// `from` on an argument of a class that holds a borrow: it is kept in a field.
+cat from_class_field {
+    class In { word: &str; }
+    class Bag { items: Vec<In>; fn add(&mut self, item: In from .items) { .items.push(item); } }
+    pub fn run() { var s = f"hi{1}"; mut bag = Bag(Vec[]); bag.add(In(&s)); bag.add(In("b")); for x in &bag.items { print(x.word); } }
+}
+
+// case: from_class_out
+// The same, kept in another argument.
+cat from_class_out {
+    class In { word: &str; }
+    fn put(out: &mut Vec<In>, item: In from out) { out.push(item); }
+    pub fn run() { var s = f"hi{1}"; mut bag: Vec<In> = Vec[]; put(&mut bag, In(&s)); for x in &bag { print(x.word); } }
+}
+
+// case: from_option_field
+// The same inside an `Option`.
+cat from_option_field {
+    class In { word: &str; }
+    class Slot { one: Option<In>; fn set(&mut self, item: Option<In> from .one) { .one = item; } }
+    pub fn run() { var s = f"hi{1}"; mut slot = Slot(None); slot.set(Some(In(&s))); if var Some(x) = &slot.one { print(x.word); } }
+}
+
+// case: any_deep
+// An object behind `any` that holds a borrow, in a field, also of a class in a class.
+cat any_deep {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Out { inner: Box<any Shape>; }
+    class Top { outs: Vec<Out>; more: Option<Box<any Shape>>; n: i32; }
+    pub fn run() {
+        var s = f"hi{1}";
+        var top = Top(Vec[Out(Box(In(&s))), Out(Box(Own(3)))], Some(Box(In(&s))), 4);
+        for out in &top.outs { print(out.inner.name()); }
+        if var Some(x) = &top.more { print(x.name(), top.n); }
+    }
+}
+
+// case: any_add
+// A method keeps it in a list of the class.
+cat any_add {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Bag { items: Vec<Box<any Shape>>; fn add(&mut self, item: Box<any Shape>) { .items.push(item); } fn all(&self) -> str { mut t = ""; for x in &.items { t.push(x.name()); } t } }
+    pub fn run() { var s = f"hi{1}"; mut bag = Bag(Vec[]); bag.add(Box(In(&s))); bag.add(Box(Own(1))); print(bag.all()); }
+}
+
+// case: any_add_from
+// The same with `from` written out.
+cat any_add_from {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Bag { items: Vec<Box<any Shape>>; fn add(&mut self, item: Box<any Shape> from .items) { .items.push(item); } }
+    fn put(out: &mut Vec<Box<any Shape>>, item: Box<any Shape> from out) { out.push(item); }
+    pub fn run() { var s = f"hi{1}"; mut bag = Bag(Vec[]); bag.add(Box(In(&s))); put(&mut bag.items, Box(In(&s))); print(bag.items.len()); }
+}
+
+// case: any_argument
+// As an argument of a function that has no other borrow.
+cat any_argument {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    fn show(item: Box<any Shape>) { print(item.name()); }
+    fn same(item: Box<any Shape>) -> Box<any Shape> => item;
+    fn put(out: &mut Vec<Box<any Shape>>, item: Box<any Shape>) { out.push(item); }
+    pub fn run() { var s = f"hi{1}"; show(Box(In(&s))); print(same(Box(In(&s))).name()); mut v: Vec<Box<any Shape>> = Vec[]; put(&mut v, Box(In(&s))); put(&mut v, Box(Own(1))); print(v.len()); }
+}
+
+// case: any_result
+// A function that puts a borrow into its result: the result lives as long as the one borrowed argument, or the one after `from`.
+cat any_result {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Out { inner: Box<any Shape>; }
+    fn make(s: &str) -> Box<any Shape> => Box(In(s));
+    fn wrap(s: &str) -> Out => Out(Box(In(s)));
+    fn again(s: &str) -> Out => wrap(s);
+    fn pick(s: &str, t: &str) -> Box<any Shape> from s => Box(In(s));
+    pub fn run() { var s = f"hi{1}"; print(make(&s).name(), wrap(&s).inner.name(), again(&s).inner.name(), pick(&s, "x").name()); }
+}
+
+// case: any_result_owns
+// A result that owns all it has lives on after the arguments, though another class of the trait holds a borrow.
+cat any_result_owns {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Out { inner: Box<any Shape>; }
+    class Shop { n: i32; fn make(&mut self) -> Box<any Shape> { .n += 1; Box(Own(.n)) } }
+    fn make(s: &str) -> Box<any Shape> => Box(Own(s.len() as i32));
+    fn two(s: &str, t: &str) -> Out => Out(Box(Own((s.len() + t.len()) as i32)));
+    pub fn run() {
+        mut one: Box<any Shape> = Box(Own(0));
+        mut out = Out(Box(Own(0)));
+        { var s = f"hi{1}"; one = make(&s); out = two(&s, &s); }
+        mut shop = Shop(4);
+        var a = shop.make();
+        var b = shop.make();
+        print(one.name(), out.inner.name(), a.name(), b.name());
+    }
+}
+
+// case: any_union
+// In a case of a union.
+cat any_union {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    union Item { Nothing, One(Box<any Shape>), Two(Box<any Shape>, i32) }
+    class Holder { item: Item; }
+    pub fn run() { var s = f"hi{1}"; var h = Holder(Two(Box(In(&s)), 7)); match &h.item { Nothing => print("no"), var One(x) => print(x.name()), var Two(x, n) => print(x.name(), n) } }
+}
+
+// case: any_with_borrow
+// Beside a borrow of its own.
+cat any_with_borrow {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Both { inner: Box<any Shape>; tag: &str; fn show(&self) -> str => f"{.tag}:{.inner.name()}"; fn label(&self) -> &str => .tag; }
+    pub fn run() { var s = f"hi{1}"; var t = f"t{2}"; var b = Both(Box(In(&s)), &t); print(b.show(), b.label()); }
+}
+
+// case: any_generic
+// In a class with a type argument, and as the type argument.
+cat any_generic {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Pair<T> { a: T; b: Box<any Shape>; fn both(&self) -> str => .b.name(); }
+    pub fn run() { var s = f"hi{1}"; var p = Pair(5, Box(In(&s))); print(p.a, p.both()); var q: Pair<Box<any Shape>> = Pair(Box(In(&s)), Box(Own(8))); print(q.a.name(), q.both()); }
+}
+
+// case: any_circle
+// In classes that hold each other.
+cat any_circle {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Node { item: Box<any Shape>; next: Option<Box<Node>>; }
+    class Left { r: Option<Box<Right>>; item: Box<any Shape>; }
+    class Right { l: Option<Box<Left>>; }
+    pub fn run() { var s = f"hi{1}"; var n = Node(Box(In(&s)), Some(Box(Node(Box(Own(1)), None)))); print(n.item.name()); var l = Left(Some(Box(Right(None))), Box(In(&s))); print(l.item.name()); }
+}
+
+// case: any_class_trait
+// The class that keeps it has a trait.
+cat any_class_trait {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    trait Store { fn size(&self) -> usize; fn put(&mut self, item: Box<any Shape>); }
+    class Bag impl Store { items: Vec<Box<any Shape>>; fn size(&self) -> usize => .items.len(); fn put(&mut self, item: Box<any Shape>) { .items.push(item); } }
+    fn count(s: &impl Store) -> usize => s.size();
+    pub fn run() { var s = f"hi{1}"; mut bag = Bag(Vec[Box(In(&s))]); bag.put(Box(Own(2))); print(count(&bag)); var b: &any Store = &bag; print(b.size()); }
+}
+
+// case: any_family
+// A child that holds a borrow, as `any` of its parent.
+cat any_family {
+    open class Base { pub open fn name(&self) -> str => "base"; }
+    class Kid inher Base { word: &str; pub over fn name(&self) -> str => .word.clone(); }
+    class Out { one: Box<any Base>; }
+    fn show(b: Box<any Base>) -> str => b.name();
+    pub fn run() { var s = f"hi{1}"; var o = Out(Box(Kid(&s))); var p = Out(Box(Base())); print(o.one.name(), p.one.name(), show(Box(Kid(&s)))); }
+}
+
+// case: any_open_holder
+// The class that keeps it is `open` itself.
+cat any_open_holder {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    open class Holder { item: Box<any Shape>; pub open fn show(&self) -> str => .item.name(); }
+    class Loud inher Holder { n: i32; pub over fn show(&self) -> str => f"{.item.name()}!{.n}"; }
+    pub fn run() { var s = f"hi{1}"; var a: Vec<Box<any Holder>> = Vec[Box(Holder(Box(In(&s)))), Box(Loud(Box(In(&s)), 3))]; for h in &a { print(h.show()); } }
+}
+
+// case: trait_gives
+// A trait whose method gives such objects away.
+cat trait_gives {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    trait Source { fn take(&mut self) -> Option<Box<any Shape>>; fn look(&self) -> &Box<any Shape>; }
+    class Deck impl Source { cards: Vec<Box<any Shape>>; extra: Box<any Shape>; fn take(&mut self) -> Option<Box<any Shape>> => .cards.pop(); fn look(&self) -> &Box<any Shape> => &.extra; }
+    fn draw(s: &mut impl Source) -> str => match s.take() { var Some(x) => x.name(), None => "none" };
+    pub fn run() { mut d = Deck(Vec[Box(Own(1)), Box(Own(2))], Box(Own(9))); print(draw(&mut d), draw(&mut d), draw(&mut d), d.look().name()); }
+}
+
+// case: trait_fills
+// A trait whose method fills a list of them.
+cat trait_fills {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    trait Filler { fn fill(&self, out: &mut Vec<Box<any Shape>>); }
+    class Two impl Filler { n: i32; fn fill(&self, out: &mut Vec<Box<any Shape>>) { out.push(Box(Own(.n))); out.push(Box(Own(.n + 1))); } }
+    pub fn run() { mut v: Vec<Box<any Shape>> = Vec[]; Two(4).fill(&mut v); for x in &v { print(x.name()); } }
+}
+
+// case: iterator
+// The items of a written iterator.
+cat iterator {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Items impl Iterator<Box<any Shape>> { left: Vec<Box<any Shape>>; fn next(&mut self) -> Option<Box<any Shape>> => .left.pop(); }
+    pub fn run() { for x in Items(Vec[Box(Own(1)), Box(Own(2))]) { print(x.name()); } var s = f"hi{1}"; for x in Items(Vec[Box(In(&s))]) { print(x.name()); } }
+}
+
+// case: text_and_two
+// Two arguments that may be changed.
+cat text_and_two {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Out { inner: Box<any Shape>; }
+    fn swap2(a: &mut Out, b: &mut Vec<Out>) { b.push(Out(Box(Own(1)))); a.inner = Box(Own(5)); print("it'y 'y, <'y>"); }
+    pub fn run() { mut a = Out(Box(Own(1))); mut b: Vec<Out> = Vec[]; swap2(&mut a, &mut b); print(a.inner.name(), b.len()); }
+}
+
+// case: fields_give
+// Methods that lend, change and give away what a field has.
+cat fields_give {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Out { a: Box<any Shape>; b: Vec<Box<any Shape>>;
+        fn first(&self) -> Option<&Box<any Shape>> => .b.get(0);
+        fn mine(&mut self) -> &mut Box<any Shape> => &mut .a;
+        fn pop(&mut self) -> Option<Box<any Shape>> => .b.pop();
+        fn all(self) -> Vec<Box<any Shape>> => .b;
+        fn named(&self, n: &str) -> bool => .a.name() == n;
+    }
+    pub fn run() { var s = f"hi{1}"; mut o = Out(Box(In(&s)), Vec[Box(Own(1)), Box(In(&s))]); *o.mine() = Box(Own(7)); print(o.a.name(), o.named("own7")); if var Some(x) = o.first() { print(x.name()); } if var Some(x) = o.pop() { print(x.name()); } print(o.all().len()); }
+}
+
+// case: kept_fn
+// Functions in a field that take and give them.
+cat kept_fn {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Maker { make: fn(i32) -> Box<any Shape>; use_it: fn(Box<any Shape>) -> str; }
+    pub fn run() { var m = Maker(fn(n) => Box(Own(n)), fn(x) => x.name()); print((m.use_it)((m.make)(6))); }
+}
+
+// case: family_down
+// Going down to a class from a field.
+cat family_down {
+    open class Base { n: i32; pub open fn name(&self) -> str => "base"; }
+    class Kid inher Base { word: &str; pub over fn name(&self) -> str => .word.clone(); }
+    class Big inher Base { m: i32; pub over fn name(&self) -> str => f"big{.m}"; }
+    class Out { one: Box<any Base>; }
+    pub fn run() { var s = f"hi{1}"; var all = Vec[Out(Box(Kid(1, &s))), Out(Box(Big(2, 8)))]; for o in &all { if var Some(b) = (&o.one).cast<&Big>() { print(b.m); } else { print(o.one.name(), o.one.n); } } }
+}
+
+// case: family_hidden
+// Only the child keeps such an object, and its parent does not know.
+cat family_hidden {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    open class Base { n: i32; pub open fn name(&self) -> str => "base"; }
+    class Kid inher Base { item: Box<any Shape>; pub over fn name(&self) -> str => .item.name(); }
+    pub fn run() { var v: Vec<Box<any Base>> = Vec[Box(Kid(1, Box(Own(4)))), Box(Base(2))]; for x in &v { print(x.name()); if var Some(k) = x.cast<&Kid>() { print(k.item.name()); } } }
+}
+
+// case: union_error
+// In a `Result`.
+cat union_error {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Bad { n: i32; }
+    fn risky(n: i32) -> Result<Box<any Shape>, Bad> { if n > 1 { return Err(Bad(n)); } Ok(Box(Own(n))) }
+    pub fn run() { match risky(1) { var Ok(x) => print(x.name()), Err(_) => print("err") } match risky(2) { Ok(_) => print("ok"), var Err(e) => print(e.n) } }
+}
+
+// case: holder_in_any
+// An object that holds such objects goes behind `any` itself.
+cat holder_in_any {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Group impl Shape { all: Vec<Box<any Shape>>; fn name(&self) -> str { mut t = "["; for x in &.all { t.push(x.name()); } t.push("]"); t } }
+    class Top { g: Box<any Shape>; }
+    pub fn run() { var s = f"hi{1}"; var t = Top(Box(Group(Vec[Box(In(&s)), Box(Group(Vec[Box(Own(2))]))]))); print(t.g.name()); }
+}
+
+// case: generic_object
+// The borrow is in the type argument of the object.
+cat generic_object {
+    trait Shape { fn name(&self) -> str; }
+    class W<T> impl Shape { v: T; fn name(&self) -> str => "w"; }
+    class Out { inner: Box<any Shape>; }
+    pub fn run() { var s = f"hi{1}"; var o = Out(Box(W(&s))); print(o.inner.name()); }
+}
+
+// case: method_from_field
+// A method puts a borrow from a field into its result.
+cat method_from_field {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Shop { word: &str; fn make(&self) -> Box<any Shape> => Box(In(.word)); }
+    pub fn run() { var s = f"hi{1}"; var shop = Shop(&s); print(shop.make().name()); }
+}
+
+// case: method_own_text
+// The same with a borrow of its own text.
+cat method_own_text {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    class Shop { word: str; fn make(&self) -> Box<any Shape> => Box(In(&.word)); }
+    pub fn run() { var shop = Shop("a".clone()); print(shop.make().name()); }
+}
+
+// case: open_passes_self
+// A method of an `open class` that keeps such an object passes `self` on.
+cat open_passes_self {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    trait Says { fn say(&self) -> str; }
+    fn loud(s: &any Says) -> str => f"{s.say()}!";
+    fn soft<T impl Says>(s: &T) -> str => f"{s.say()}.";
+    open class Holder impl Says { item: Box<any Shape>; pub open fn say(&self) -> str => .item.name(); pub fn both(&self) -> str => f"{loud(self)}{soft(self)}"; }
+    class Twice inher Holder { n: i32; pub over fn say(&self) -> str => f"{.item.name()}x{.n}"; }
+    pub fn run() { var s = f"hi{1}"; print(Holder(Box(In(&s))).both()); print(Twice(Box(In(&s)), 2).both()); print(Twice(Box(Own(1)), 2).both()); }
+}
+
+// case: open_gives
+// The same where the trait gives such objects away.
+cat open_gives {
+    trait Shape { fn name(&self) -> str; }
+    class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+    class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+    trait Source { fn take(&mut self) -> Option<Box<any Shape>>; fn size(&self) -> usize; }
+    fn many(s: &any Source) -> usize => s.size();
+    open class Deck impl Source { cards: Vec<Box<any Shape>>; pub open fn size(&self) -> usize => .cards.len(); pub fn take(&mut self) -> Option<Box<any Shape>> => .cards.pop(); pub fn count(&self) -> usize => many(self); }
+    class Big inher Deck { n: usize; pub over fn size(&self) -> usize => .cards.len() + .n; }
+    pub fn run() { mut d = Big(Vec[Box(Own(1))], 5); print(d.count()); if var Some(x) = d.take() { print(x.name()); } print(d.count()); }
+}
+
+// case: result_of_list
+// The object borrows a list, and the result lives as long as that list.
+cat result_of_list {
+    trait N { fn n(&self) -> i32; }
+    class R impl N { v: &Vec<i32>; fn n(&self) -> i32 => .v.len() as i32; }
+    fn mk(v: &Vec<i32>) -> Box<any N> => Box(R(v));
+    pub fn run() { var v = Vec[1, 2]; print(mk(&v).n()); }
+}
+
+// case: as_holder
+// The class that keeps it has a type argument and a conversion.
+cat as_holder {
+    trait N { fn n(&self) -> i32; }
+    class R impl N { v: &Vec<i32>; fn n(&self) -> i32 => .v.len() as i32; }
+    class Keep<T impl Copy> { item: Box<any N>; t: T; fn as<i32>(&self) -> i32 => .item.n(); }
+    fn whole<A impl As<i32>>(a: &A) -> i32 => a as i32;
+    pub fn run() { var v = Vec[1, 2, 3]; print(whole(&Keep(Box(R(&v)), 'a'))); }
+}
+
+// case: box_opens_everywhere
+trait GTwice { fn g_twice(&self) -> usize; }
+Vec<i32> impl GTwice { fn g_twice(&self) -> usize => self.len() * 2; }
+i32 impl GTwice { fn g_twice(&self) -> usize => *self as usize * 2; }
+fn g_star<T impl GTwice>(x: &Box<T>) -> usize => (*x).g_twice();
+class GBag impl Has<i32> { pub n: i32; fn has?(&self, item: &i32) -> bool => *item == .n; }
+fn box_opens_everywhere_case!() {
+    mut list = Box(Vec[4, 5]);
+    list[0] = 9;
+    print(f"{list[0]} {list[1]} {list.g_twice()} {g_star(&list)}");
+    var pair = Box((1, "x"));
+    print(pair.1);
+    var n = Box(7);
+    print(f"[{n:03}] {n as i64 * 3000000000} {n.cast<u8>().unwrap.or(0)} {g_star(&n)}");
+    print(7 in Box(GBag { n: 7 }));
+}
+
 fn main!() {
     l7_walk.run();
     l7_amp.run();
@@ -398,4 +787,38 @@ fn main!() {
     l29_mapvec.run();
     l29_mapnest.run();
     same_object_case!();
+    from_class_field.run();
+    from_class_out.run();
+    from_option_field.run();
+    any_deep.run();
+    any_add.run();
+    any_add_from.run();
+    any_argument.run();
+    any_result.run();
+    any_result_owns.run();
+    any_union.run();
+    any_with_borrow.run();
+    any_generic.run();
+    any_circle.run();
+    any_class_trait.run();
+    any_family.run();
+    any_open_holder.run();
+    trait_gives.run();
+    trait_fills.run();
+    iterator.run();
+    text_and_two.run();
+    fields_give.run();
+    kept_fn.run();
+    family_down.run();
+    family_hidden.run();
+    union_error.run();
+    holder_in_any.run();
+    generic_object.run();
+    method_from_field.run();
+    method_own_text.run();
+    open_passes_self.run();
+    open_gives.run();
+    result_of_list.run();
+    as_holder.run();
+    box_opens_everywhere_case!();
 }

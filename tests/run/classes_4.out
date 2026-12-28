@@ -35,3 +35,6 @@ Some("ann")
 0 ann
 1 bo
 60 1 2 3 true 9 Ann 2 5 7 8
+true true false Some(true)
+5 5 5 coins -3 coins 3 coins
+Some(2) Some(1) Some(0) None

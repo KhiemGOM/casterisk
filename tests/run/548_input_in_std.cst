@@ -1,7 +1,7 @@
 // `read`, `Reader`, `ReadError` and `std.math` are lines of std text (Plan C25). So they take named arguments, and the
 // types of any function or method can be written on its call, also behind a path.
 import std.math.*;
-import std.math.sqrt syn root;
+import std.math.sqrt as root;
 
 class Shelf<K> {
     key: K;

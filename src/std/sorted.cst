@@ -38,7 +38,7 @@ class SortedSet<T> impl Has<T> {
         pub const fn remove(&mut self, x: &T) -> bool {
             return match self.tree.remove(x) { var Some(v) => true, None => false };
         }
-        pub const fn where(&mut self, f: fn(&T) -> bool) {
+        pub const fn where(&mut self, f: mut fn(&T) -> bool) {
             self.tree.drop_keys_where(f);
         }
     }
@@ -49,7 +49,7 @@ class SortedSet<T> impl Has<T> {
         return out;
     }
     cat fn iter {
-        pub const fn &(&self) -> impl $Iter<&T> => vec_into_iter(.refs());
+        pub const fn &(&self) -> impl $Iter<&T> => self.tree.walk().map(fn(p) => p.0);
         pub const fn iter(self) -> impl $Iter<T> {
             mut me = self;
             mut out: Vec<T> = Vec[];
@@ -74,21 +74,16 @@ class SortedSet<T> impl Has<T> {
         // The part from `x` on.
         pub const fn off(&mut self, x: &T) -> SortedSet<T> { return SortedSet { tree: self.tree.split_off(x) }; }
     }
-    const fn span(&self, lo: Option<&T>, hi: Option<&T>, incl: bool) -> Vec<&T> {
-        mut out: Vec<&T> = Vec[];
-        for p in self.tree.between(lo, hi, incl) { out.push(p.0); }
-        return out;
-    }
     cat fn range {
         // A range written in place becomes one of the calls below (`desugar_range`); this one is for anything else, so a value that
         // is no range gets the error of a wrong argument type.
-        pub const fn range(&self, r: Range<T>) -> impl $Iter<&T> => vec_into_iter(.span(None, None, false));
-        pub const fn between(&self, a: &T, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), Some(b), false));
-        pub const fn between_incl(&self, a: &T, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), Some(b), true));
-        pub const fn from(&self, a: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), None, false));
-        pub const fn to(&self, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(None, Some(b), false));
-        pub const fn to_incl(&self, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(None, Some(b), true));
-        pub const fn all(&self) -> impl $Iter<&T> => vec_into_iter(.refs());
+        pub const fn range(&self, r: Range<T>) -> impl $Iter<&T> => self.tree.walk().map(fn(p) => p.0);
+        pub const fn between(&self, a: &T, b: &T) -> impl $Iter<&T> => self.tree.walk_between(a, b, false).map(fn(p) => p.0);
+        pub const fn between_incl(&self, a: &T, b: &T) -> impl $Iter<&T> => self.tree.walk_between(a, b, true).map(fn(p) => p.0);
+        pub const fn from(&self, a: &T) -> impl $Iter<&T> => self.tree.walk_from(a).map(fn(p) => p.0);
+        pub const fn to(&self, b: &T) -> impl $Iter<&T> => self.tree.walk_to(b, false).map(fn(p) => p.0);
+        pub const fn to_incl(&self, b: &T) -> impl $Iter<&T> => self.tree.walk_to(b, true).map(fn(p) => p.0);
+        pub const fn all(&self) -> impl $Iter<&T> => self.tree.walk().map(fn(p) => p.0);
     }
     pub const fn subset?(&self, o: &SortedSet<T>) -> bool {
         for x in .refs() { if !o.has?(x) { return false; } }
@@ -109,10 +104,28 @@ class SortedSet<T> impl Has<T> {
         for x in .refs() { if !o.has?(x) { out.push(x); } }
         return vec_into_iter(out);
     }
+    // The items of `o` in the order of this set, each one once. The other set may have an order of its own (`SortedSet.by`).
+    const fn in_my_order(&self, o: &SortedSet<T>) -> Vec<&T> from o {
+        var ys = o.refs();
+        mut same = true;
+        for i in 1..ys.len() { trust { if !self.tree.less(ys[i - 1], ys[i]) { same = false; break; } } }
+        if same { return ys; }
+        mut order: Vec<usize> = (0..ys.len()).collect();
+        trust { order.sort.by(fn(i, j) => self.tree.less(ys[*i], ys[*j])); }
+        mut out: Vec<&T> = Vec[];
+        mut before: Option<&T> = None;
+        for i in order {
+            var y = trust { ys[i] };
+            if var Some(last) = before { if !self.tree.less(last, y) { continue; } }
+            before = Some(y);
+            out.push(y);
+        }
+        return out;
+    }
     // The items of both, in the order of the tree: `keep_both` says if an item that is in both goes in once.
     const fn merged(&self, o: &SortedSet<T>, only_a: bool, only_b: bool, both: bool) -> impl $Iter<&T> from self | o {
         var xs = .refs();
-        var ys = o.refs();
+        var ys = .in_my_order(o);
         mut out: Vec<&T> = Vec[];
         mut i = 0usize;
         mut j = 0usize;
@@ -251,7 +264,7 @@ class SortedMap<K, V> impl Has<K> {
     cat fn remove {
         // Gives the value back when the key was there.
         pub const fn remove(&mut self, k: &K) -> Option<V> { return self.tree.remove(k); }
-        pub const fn where(&mut self, f: fn(&K, &V) -> bool) {
+        pub const fn where(&mut self, f: mut fn(&K, &V) -> bool) {
             self.tree.drop_where(f);
         }
         // Gives the key and the value back when the key was there.
@@ -259,7 +272,7 @@ class SortedMap<K, V> impl Has<K> {
     }
     pub const fn clear(&mut self) { self.tree.clear(); }
     cat fn iter {
-        pub const fn &(&self) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.entries());
+        pub const fn &(&self) -> impl $Iter<(&K, &V)> => self.tree.walk();
         pub const fn &mut(&mut self) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.entries_mut());
         pub const fn iter(self) -> impl $Iter<(K, V)> {
             mut me = self;
@@ -268,23 +281,14 @@ class SortedMap<K, V> impl Has<K> {
             return out.iter();
         }
     }
-    pub const fn keys(&self) -> impl $Iter<&K> => vec_into_iter(.key_refs());
-    const fn key_refs(&self) -> Vec<&K> {
-        mut out: Vec<&K> = Vec[];
-        for p in self.tree.entries() { out.push(p.0); }
-        return out;
-    }
+    pub const fn keys(&self) -> impl $Iter<&K> => self.tree.walk().map(fn(p) => p.0);
     cat fn values {
         pub const fn &mut(&mut self) -> impl $Iter<&mut V> {
             mut out: Vec<&mut V> = Vec[];
             for p in self.tree.entries_mut() { out.push(p.1); }
             return vec_into_iter(out);
         }
-        pub const fn values(&self) -> impl $Iter<&V> {
-            mut out: Vec<&V> = Vec[];
-            for p in self.tree.entries() { out.push(p.1); }
-            return vec_into_iter(out);
-        }
+        pub const fn values(&self) -> impl $Iter<&V> => self.tree.walk().map(fn(p) => p.1);
     }
     cat fn first {
         pub const fn first(&self) -> Option<(&K, &V)> { return self.tree.first(); }
@@ -304,14 +308,14 @@ class SortedMap<K, V> impl Has<K> {
         pub const fn off(&mut self, x: &K) -> SortedMap<K, V> { return SortedMap { tree: self.tree.split_off(x) }; }
     }
     cat fn range {
-        pub const fn range(&self, r: Range<K>) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.entries());
+        pub const fn range(&self, r: Range<K>) -> impl $Iter<(&K, &V)> => self.tree.walk();
         pub const fn &mut(&mut self, r: Range<K>) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.entries_mut());
-        pub const fn between(&self, a: &K, b: &K) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.between(Some(a), Some(b), false));
-        pub const fn between_incl(&self, a: &K, b: &K) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.between(Some(a), Some(b), true));
-        pub const fn from(&self, a: &K) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.between(Some(a), None, false));
-        pub const fn to(&self, b: &K) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.between(None, Some(b), false));
-        pub const fn to_incl(&self, b: &K) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.between(None, Some(b), true));
-        pub const fn all(&self) -> impl $Iter<(&K, &V)> => vec_into_iter(self.tree.entries());
+        pub const fn between(&self, a: &K, b: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_between(a, b, false);
+        pub const fn between_incl(&self, a: &K, b: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_between(a, b, true);
+        pub const fn from(&self, a: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_from(a);
+        pub const fn to(&self, b: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_to(b, false);
+        pub const fn to_incl(&self, b: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_to(b, true);
+        pub const fn all(&self) -> impl $Iter<(&K, &V)> => self.tree.walk();
     }
     cat fn range_mut {
         pub const fn between(&mut self, a: &K, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(Some(a), Some(b), false));
@@ -420,9 +424,9 @@ pub union SortedEntry<K, V> { Found(SortedItem<K, V>), Missing(SortedPlace<K, V>
 
 SortedEntry<K, V> {
     pub const fn or_insert(self, v: V) -> &mut V from self => match self { var Found(place) => place.$lent(), var Missing(place) => place.insert(v) };
-    pub const fn or_insert_with(self, f: fn() -> V) -> &mut V from self => match self { var Found(place) => place.$lent(), var Missing(place) => place.insert(f()) };
+    pub const fn or_insert_with(self, f: mut fn() -> V) -> &mut V from self => match self { var Found(place) => place.$lent(), var Missing(place) => place.insert(f()) };
     // Changes the value when the key is there.
-    pub const fn and_modify(self, f: fn(&mut V)) -> Self from self {
+    pub const fn and_modify(self, f: mut fn(&mut V)) -> Self from self {
         match self {
             mut Found(place) => { f(place.get.&mut()); return Found(place); },
             var Missing(place) => { return Missing(place); },

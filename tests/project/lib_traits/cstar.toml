@@ -1,0 +1,4 @@
+name = "lib_traits"
+
+[dependencies]
+zoo = { path = "zoo" }

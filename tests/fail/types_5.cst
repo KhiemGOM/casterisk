@@ -47,9 +47,9 @@ fn case_copy_not_copyable() {
 }
 
 // case: ec_err_not_member
-class A inher Error { }
-class B inher Error { }
-class C inher Error { }
+class A impl Error { }
+class B impl Error { }
+class C impl Error { }
 
 fn f() -> Result<i32, A | B> {
     Err(C())    //~ type-mismatch
@@ -326,4 +326,40 @@ fn case_result_without_type() {
     var r = Ok(5);    //~ type-unknown
 }
 
+// case: case_with_a_value_named_alone
+union Shot { Hit(i32), Miss }
+fn shown(s: Shot) {
+    match s {
+        Hit => print("h"), //~ bad-pattern
+        Miss => print("m"),
+    }
+}
+
 fn main() { }
+
+// case: maths_in_a_size
+cat maths_in_a_size {
+    const K: usize = 3;
+    const SIGNED: i32 = 3;
+    fn negative(a: &[i32; K - 4]) { }    //~ literal-too-big
+    fn below_zero(a: &[i32; 2 - 3]) { }    //~ literal-too-big
+    fn other_type(a: &[i32; SIGNED + 1]) { }    //~ type-mismatch
+    fn not_a_number(a: &[i32; !true]) { }    //~ type-mismatch
+    fn no_such_name(a: &[i32; Q + 1]) { }    //~ not-const
+    fn open_n(a: &[i32; const n], b: &[i32; n + 1]) { }    //~ not-supported
+    class Poly<const n: usize> { cells: [i32; n - 1]; }    //~ not-supported
+    fn open_fill(a: &[i32; const n]) { var b = [0; n + 1]; }    //~ not-supported
+    fn variable(k: usize) {
+        var a: [i32; k + 1] = [1, 2];    //~ not-const
+    }
+    fn wrong_size() {
+        var a: [i32; K * 2] = [1, 2];    //~ type-mismatch
+    }
+}
+
+// case: numbers_in_a_circle
+fn circle_of_zero() { print(Mod<0>(5)); }    //~ const-assert
+fn not_a_prime() { print(ModPrime<6>(5)); }    //~ const-assert
+fn two_circles() { print(Mod<6>(1) + Mod<7>(1)); }    //~ type-mismatch
+fn no_field() { print(determinant(&Vec[Vec[Mod<6>(1)]])); }    //~ missing-trait
+fn no_mark() { print(Mod<6>(1) / Mod<6>(2)); }    //~ can-panic

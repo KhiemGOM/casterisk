@@ -1,0 +1,3 @@
+import game.max;
+
+fn mine() -> str => max("a");

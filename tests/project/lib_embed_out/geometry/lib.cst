@@ -1,0 +1,12 @@
+import std.files.*;
+
+cat geometry;
+
+pub fn text() -> str => f"{file.embed("../secret.txt")}";   //~ no-file: outside
+// Only the text of the path says it: nothing of the computer is asked, so nobody learns what is there, and no server is called.
+pub fn missing() -> str => f"{file.embed("../../nothing")}";   //~ no-file: outside
+pub fn back() -> str => f"{file.embed("a/../../secret.txt")}";   //~ no-file: outside
+pub fn root() -> str => f"{file.embed("/nothing.ini")}";   //~ no-file: outside
+pub fn server() -> str => f"{file.embed("//192.0.2.1/x/y")}";   //~ no-file: outside
+// In the folder, but it is not there.
+pub fn wrong() -> str => f"{file.embed("nothing.txt")}";   //~ no-file: cannot read `nothing.txt`

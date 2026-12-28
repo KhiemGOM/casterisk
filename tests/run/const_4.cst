@@ -209,6 +209,271 @@ const fn multiplied(v: Vec<i32>) -> i32 { mut n = 1; for x in v { n *= x; } n }
 const GROWN = multiplied(Vec[7, 5]);
 fn const_fn_beside_a_helper_constant_case() { print(CUBE, GROWN, [0; cube_of(2)].len()); }
 
+// case: const_runs_methods_without_a_call
+// `==`, `clone`, `drop` and `as<str>` run where no call is written. As `const fn` they run in a constant. A plain one is no problem
+// as long as the constant does not run it.
+class Coin impl Clone, Drop {
+    pub x: i32;
+    pub const fn ==(&self, o: &Coin) -> bool => .x == o.x;
+    pub const fn clone(&self) -> Coin => Coin { x: .x };
+    pub const fn drop(&mut self) { .x = 0; }
+    pub const fn as<str>(&self) -> str => f"coin {.x}";
+}
+const fn coins() -> (bool, bool, usize, str) {
+    var a = Vec[Coin { x: 1 }, Coin { x: 2 }];
+    (a == a.clone(), Coin { x: 3 } in a, a.clone().len(), f"{Coin { x: 7 }}")
+}
+const COINS = coins();
+class Loose { pub x: i32; pub fn ==(&self, o: &Loose) -> bool { print("compared"); .x == o.x } pub fn as<str>(&self) -> str { "loose" } }
+const LOOSE = Loose { x: 4 };
+const fn loose() -> usize => Vec[LOOSE, Loose { x: 5 }].len();
+const TWO = loose();
+
+fn const_runs_methods_without_a_call_case() {
+    print(COINS.0, COINS.1, COINS.2, COINS.3, TWO, LOOSE == Loose { x: 4 });
+}
+
+// case: const_used_by_a_function_named_as_a_part_of_it
+// A function that uses a computed constant, with a name that the code of the constant has too, or that std text says.
+const fn half12(max: i32) => if max == 0 || '"' == 'a' { Some(max) } else { None };
+const HALF12 = half12(0);
+class Boss12 { const MAX = half12(0); n: i32; fn max(&self) { match Boss12.MAX { Some(var n) => print("boss", n), None => { print("none"); } } } }
+cat zoo12 { pub const LOW = half12(0); pub fn max() { match LOW { Some(var n) => print("low", n), None => { print("none"); } } } }
+fn max() { match HALF12 { Some(var n) => print("half", n), None => { print("none"); } } }
+fn key() { match zoo12.LOW { Some(var n) => print("key", n), None => { print("none"); } } }
+fn const_used_by_a_function_named_as_a_part_of_it_case() {
+    max(); key(); zoo12.max(); Boss12(1).max();
+}
+
+// case: const_named_only_where_it_counts
+// A computed constant needs what its code names, wherever the name stands. A text and a variable of its own name nothing.
+const fn product(v: Vec<i32>, s: &str) -> usize { mut n = 1; for x in v { n *= x; } n as usize + s.len() }
+const FIRST13 = product(Vec[2, 2], "THEN13");
+const ALSO13 = { var THEN13 = 1; product(Vec[2, 3], "") };
+const THEN13 = product(Vec[[1; FIRST13].len() as i32, [1; ALSO13].len() as i32], "");
+class Step13 { pub n: i32 = twice13(Vec[2]); pub const fn +(&self, o: &Step13) -> Step13 => Step13 { n: joined13(.n, o.n) }; }
+const fn twice13(v: Vec<i32>) -> i32 { mut n = 0; for x in v { n += x; } n * 2 }
+const fn joined13(a: i32, b: i32) -> i32 { var v = Vec[a, b]; mut n = 0; for x in v { n += x; } n }
+const fn shown13(n: i32) -> str => f"<{Vec[n].len()}>";
+const LIMIT13 = twice13(Vec[4]);
+const DEFAULT13 = Step13 { }.n;
+const SUM13 = (Step13 { n: 1 } + Step13 { }).n;
+const TEXT13 = f"{shown13(3)} {twice13(Vec[5])}";
+const fn kind13(n: i32) -> i32 { match twice13(Vec[n]) { LIMIT13 => 1, _ => 0 } }
+const KIND13 = kind13(4);
+syn half13 = twice13;
+const ALIAS13 = half13(Vec[7]);
+fn const_named_only_where_it_counts_case() {
+    print(FIRST13, ALSO13, THEN13, DEFAULT13, SUM13, &TEXT13, KIND13, ALIAS13);
+}
+
+// case: const_beside_a_local_with_its_name
+// `NEEDS14` needs the number of the others. They use a name `NEEDS14` of their own, so nothing needs itself.
+const fn product14(v: Vec<i32>) -> usize { mut n = 1; for x in v { n *= x; } n as usize }
+const fn argument14(NEEDS14: i32) -> usize => product14(Vec[NEEDS14, 2]);
+const fn number14<const NEEDS14: usize>(a: [i32; NEEDS14]) -> usize => NEEDS14 * product14(Vec[2]);
+const VAR14 = { var NEEDS14 = 2; product14(Vec[NEEDS14, 3]) };
+const MUT14 = { mut NEEDS14 = 2; NEEDS14 += 1; product14(Vec[NEEDS14]) };
+const ARG14 = argument14(3);
+const GEN14 = number14([1, 2]);
+const LAMBDA14 = { var f = fn(NEEDS14: i32) => NEEDS14 * 2; product14(Vec[f(2)]) };
+const FOR14 = { mut n = product14(Vec[1]); for NEEDS14 in 0..3 { n += NEEDS14; } n };
+const EACH14 = { mut n = product14(Vec[1]); for (NEEDS14, x) in Vec[(1, 2), (3, 4)] { n += NEEDS14 * x; } n };
+const MATCH14 = match Some(product14(Vec[4])) { Some(var NEEDS14) if NEEDS14 > 1 => NEEDS14, _ => 0 };
+const IF14 = if var Some(NEEDS14) = Some(product14(Vec[4])) && NEEDS14 > 1 { NEEDS14 + 1 } else { 0 };
+const ELSE14 = { var Some(NEEDS14) = Some(product14(Vec[6])) else { return 0; }; NEEDS14 };
+const BLOCK14 = { const NEEDS14 = 2; var a: [i32; NEEDS14] = [3; NEEDS14]; product14(Vec[a[0], a[1]]) };
+const SHOWN14 = { var NEEDS14 = product14(Vec[2]); f"{NEEDS14=}".len() };
+const NEEDS14 = product14(Vec[
+    [1; VAR14].len() as i32, [1; MUT14].len() as i32, [1; ARG14].len() as i32, [1; GEN14].len() as i32, [1; LAMBDA14].len() as i32, [1; FOR14].len() as i32,
+]) + [1; EACH14].len() + [1; MATCH14].len() + [1; IF14].len() + [1; ELSE14].len() + [1; BLOCK14].len() + [1; SHOWN14].len();
+// Here the constant is meant: on the right of its own `var`, before the `var`, and after the end of the block.
+const BASE14 = product14(Vec[5]);
+const RIGHT14 = { var BASE14 = BASE14 + 1; product14(Vec[BASE14 as i32]) };
+const BEFORE14 = { var x = BASE14; var BASE14 = 1; product14(Vec[x as i32]) + BASE14 };
+const AFTER14 = { var x = { var BASE14 = 1; BASE14 }; product14(Vec[BASE14 as i32]) + x };
+const fn line14(n: usize) -> i32 { match n { BASE14 => 1, _ => 0 } }
+const LINE14 = line14(product14(Vec[5]));
+fn const_beside_a_local_with_its_name_case() {
+    print(VAR14, MUT14, ARG14, GEN14, LAMBDA14, FOR14, EACH14, MATCH14, IF14, ELSE14, BLOCK14, SHOWN14);
+    print(NEEDS14, RIGHT14, BEFORE14, AFTER14, LINE14);
+}
+
+// case: const_with_a_second_name_as_its_type
+syn Num15 = i64;
+syn Row15 = [Num15; WIDE15];
+syn Same15 = Num15;
+const WIDE15: Size15 = 2;
+syn Size15 = usize;
+const BIG15: Num15 = 5_000_000_000;
+const SAME15: Same15 = 7;
+const ROW15: Row15 = [1, 2];
+const fn sum15(v: Vec<Num15>) -> Num15 { mut n = 0; for x in v { n += x; } n }
+const SUM15: Num15 = sum15(Vec[BIG15, 1]);
+cat zoo15 { syn Legs = u8; pub const LEGS: Legs = 4; }
+fn const_with_a_second_name_as_its_type_case() {
+    print(BIG15, SAME15, ROW15[1], ROW15.len(), SUM15, zoo15.LEGS);
+}
+
+// case: const_beside_a_member_with_its_name
+// A field, a method, a case and a constant of another `cat` can have the name of a constant. That is no use of the constant.
+const fn half16<T>(n: T) -> Option<T> => Some(n);
+class P16 { pub PEAK16: i32; pub const fn P16(PEAK16: i32) => default; pub const fn TOP16(&self) -> i32 => .PEAK16; }
+enum Color16 { SIDE16, Other }
+cat left16 { pub const EDGE16 = half16(right16.EDGE16.unwrap.or(1)); }
+cat right16 { pub const EDGE16 = half16(2); }
+const PEAK16 = half16(FIELD16.unwrap.or(1));
+const FIELD16 = half16(P16(3).PEAK16);
+const TOP16 = half16(METHOD16.unwrap.or(1));
+const METHOD16 = half16(P16(4).TOP16());
+const SIDE16 = half16(CASE16.unwrap.or(1));
+const CASE16 = half16(if Color16.SIDE16 == Color16.SIDE16 { 5 } else { 6 });
+// Here the constant is meant: of the class around, and of a class by its name.
+class Inside16 { pub const MOST16 = half16(8); pub const fn own16() -> i32 => Self.MOST16.unwrap.or(1); pub const fn full16() -> i32 => Inside16.MOST16.unwrap.or(1); }
+const OWN16 = half16(Inside16.own16() + Inside16.full16());
+// The same when the number is needed while compiling.
+const fn count16(v: Vec<i32>) -> usize { mut n = 0; for x in v { n += x; } n as usize }
+const WIDE16 = { var p = Wide16(count16(Vec[2]) as i32); p.HIGH16 as usize };
+class Wide16 { pub HIGH16: i32; pub const fn Wide16(HIGH16: i32) => default; }
+const HIGH16 = count16(Vec[[1; WIDE16].len() as i32, 1]);
+fn const_beside_a_member_with_its_name_case() {
+    print(PEAK16.unwrap.or(0), FIELD16.unwrap.or(0), TOP16.unwrap.or(0), METHOD16.unwrap.or(0), SIDE16.unwrap.or(0), CASE16.unwrap.or(0));
+    print(left16.EDGE16.unwrap.or(0), WIDE16, HIGH16, OWN16.unwrap.or(0));
+}
+
+// case: const_whose_method_shares_its_name
+// A constant needs what its code calls, and not what another class, `cat` or `match` has by the same name.
+const fn sum18(v: Vec<i32>) -> usize { mut n = 0; for x in v { n += x; } n as usize }
+class Near18 { x: i32; pub const fn Near18(x: i32) => default; pub const fn go18(&self) -> usize => sum18(Vec[.x]); pub const fn off18(&self) -> usize => [1; N18].len(); }
+class Far18 { x: i32; pub const fn Far18(x: i32) => default; pub const fn go18(&self) -> usize => [1; N18].len(); }
+const A18 = Near18(2).go18();
+const N18 = sum18(Vec[[1; A18].len() as i32, 1]);
+cat left18 { pub const fn f18() -> usize => sum18(Vec[2]); }
+cat right18 { pub const fn f18() -> usize => [1; M18].len(); pub class Box18 { pub y: [i32; M18]; } }
+class Box18 { pub x: i32; }
+const L18 = left18.f18() + sum18(Vec[Box18 { x: 1 }.x]);
+const M18 = sum18(Vec[[1; L18].len() as i32, 1]);
+enum Kind18 { K18, Other18 }
+const fn pick18(e: Kind18) -> i32 { match e { Kind18.K18 => 1, Kind18.Other18 => 2 } }
+const J18 = sum18(Vec[pick18(Kind18.Other18)]);
+const K18 = sum18(Vec[[1; J18].len() as i32, 1]);
+// A trait method means the one of the trait: `Loud18` only has a method with that name.
+trait Cry18 { fn cry18(&self) -> i32; }
+class Calm18 impl Cry18 { pub x: i32; const fn cry18(&self) -> i32 => .x; }
+class Loud18 { pub x: i32; pub fn cry18(&self) -> i32 { print("loud"); .x } }
+const fn both18<T impl Cry18>(t: &T) -> usize => sum18(Vec[t.cry18()]);
+const CRY18 = { var q = Loud18 { x: 7 }; both18(&Calm18 { x: q.x }) };
+fn const_whose_method_shares_its_name_case() {
+    print(A18, N18, Near18(1).off18(), Far18(1).go18());
+    print(L18, M18, right18.f18(), right18.Box18 { y: [0; M18] }.y.len());
+    print(J18, K18, CRY18);
+}
+
+// case: const_beside_a_class_nobody_uses
+// `half20` and `one20` are also methods of a class that nobody uses, and the free `one20` has the constant in its header.
+const fn half20(n: i32) -> Option<i32> => Some(n / 2);
+const N20: usize = half20(14).unwrap.or(1) as usize;
+fn one20(r: &[i32; N20]) => r.len();
+class Zz20 { z: i32; fn half20(&self) => 1; fn one20(&self) => 1; }
+fn const_beside_a_class_nobody_uses_case() {
+    print(N20, one20(&[0; N20]));
+}
+
+// case: const_name_that_a_nearer_thing_has
+cat far {
+    pub const speed = 40;
+    pub cat game { pub const N = 4; pub const fn abs(a: i32) -> i32 => a + 1; }
+    pub enum Kind { P, R }
+    pub const fn twice(a: i32) -> i32 => a * 2;
+    pub cat near {
+        pub const Kind = -4;
+        pub const FOUR = Kind.abs();
+        pub const fn of_argument(game: i32) -> i32 => game.abs();
+        pub const THREE = of_argument(-3);
+        pub const Less = 3;
+        pub const LESS = Less;
+        pub const fn speed(a: i32) -> i32 => a + 1;
+        pub const FAST = speed(1);
+        pub const FAR = far.speed;
+    }
+}
+fn const_name_that_a_nearer_thing_has_case() {
+    print(far.near.FOUR, far.near.THREE, far.near.LESS, far.near.FAST, far.near.FAR);
+    const game = -7;
+    const A = game.abs();
+    print(A);
+}
+
+// `&` of a constant, or of a part of one, lives as long as it is needed. So does the value in `var x = &make();`, as in Rust.
+cat lent_limits { pub const PAIR: (i32, str) = (1, "two"); pub const LIST: [str; 2] = ["a", "b"]; }
+struct LentSpot { t: str; n: i32; }
+const LENT_SPOT: LentSpot = LentSpot("spot", 1);
+const LENT_NAME: str = "name";
+fn lent_make() -> str => "made";
+fn lent_pair() -> (i32, str) => (1, "pair");
+fn lent_size(s: &str) -> usize => s.len();
+fn borrow_of_a_constant_case() {
+    var part = &lent_limits.PAIR.1;
+    var list = &lent_limits.LIST;
+    var kept = Some(&lent_limits.PAIR.1);
+    var both = (&LENT_SPOT.t, &LENT_NAME);
+    print(part, lent_size(part), list.len(), list[1], kept, both, part);
+    var made = &lent_make();
+    var text = &f"n{lent_size(made)}";
+    var of_pair = &lent_pair().1;
+    print(made, text, of_pair, made);
+}
+
+// case: const_of_a_type_with_type_arguments
+struct CgSpot<T> { x: T; n: i32; }
+class CgPair<A, B> { pub a: A; pub b: Option<B>; pub fn CgPair => default; }
+union CgOne<T> { CgFull(T), CgEmpty }
+struct CgCells<const n: usize> { x: [i32; n]; }
+trait CgNamed { fn cg_name(&self) -> str; }
+str impl CgNamed { fn cg_name(&self) -> str => .clone(); }
+struct CgTag<T impl CgNamed impl Clone> { n: i32; }
+open class CgTop<T> { pub t: T; pub fn CgTop => default; }
+class CgLow inher CgTop<i32> { pub u: i32; pub fn CgLow => default; }
+const CG_A = CgSpot(1, 2);
+const CG_B: CgSpot<str> = CgSpot("a", 3);
+const CG_LIST = [CgSpot(1u8, 2), CgSpot(3, 4)];
+const CG_PAIR = CgPair(CgSpot(1.5, 1), Some("t"));
+const CG_FULL: CgOne<CgSpot<i32>> = CgOne.CgFull(CgSpot(4, 5));
+const CG_EMPTY: CgOne<i32> = CgOne.CgEmpty;
+const CG_CELLS = CgCells([1, 2, 3]);
+const CG_TAG: CgTag<str> = CgTag(3);
+const CG_LOW = CgLow(1, 2);
+fn const_of_a_type_with_type_arguments_case() {
+    print(CG_A.x, CG_A == CgSpot(1, 2), CG_B.x, CG_LIST[1].x);
+    print(CG_PAIR.a.x, CG_PAIR.b, CG_FULL, CG_EMPTY);
+    // A union case and an object whose values do not say the type argument.
+    print(CG_TAG.n, CG_LOW.t, CG_LOW.u);
+}
+
+// case: method_on_a_field_of_a_constant
+struct CfHome { name: str; all: [i32; 3]; }
+const CF_HOME = CfHome("abc", [1, 2, 3]);
+fn method_on_a_field_of_a_constant_case() {
+    print(CF_HOME.name.len(), CF_HOME.all.len(), CF_HOME.all.iter().sum());
+}
+
+// case: constant_is_a_bare_case
+union GCmd { GHit(at: i32, by: i32), GStop }
+const G_HIT: GCmd = GHit(3, 9);
+fn constant_is_a_bare_case_case() {
+    print(&G_HIT);
+}
+
+// case: bare_case_deep_in_a_constant
+enum CdWay { Up, Down }
+union CdCmd { Hit(i32), Stop }
+const CD_A: Option<CdWay> = Some(Down);
+const CD_B: [CdCmd; 2] = [Hit(3), Stop];
+const CD_C: (CdWay, i32) = (Up, 1);
+fn bare_case_deep_in_a_constant_case() {
+    print(CD_A == Some(CdWay.Down), match CD_B[0] { Hit(var n) => n, Stop => 0 }, CD_C.0 == CdWay.Up);
+}
+
 fn main() {
     const_fn_beside_a_helper_constant_case();
     print("== const_kinds");
@@ -225,4 +490,18 @@ fn main() {
     const_traits_case();
     print("== const_objects");
     const_objects_case();
+    const_runs_methods_without_a_call_case();
+    const_used_by_a_function_named_as_a_part_of_it_case();
+    const_named_only_where_it_counts_case();
+    const_beside_a_local_with_its_name_case();
+    const_with_a_second_name_as_its_type_case();
+    const_beside_a_member_with_its_name_case();
+    const_whose_method_shares_its_name_case();
+    const_beside_a_class_nobody_uses_case();
+    const_name_that_a_nearer_thing_has_case();
+    borrow_of_a_constant_case();
+    const_of_a_type_with_type_arguments_case();
+    method_on_a_field_of_a_constant_case();
+    constant_is_a_bare_case_case();
+    bare_case_deep_in_a_constant_case();
 }

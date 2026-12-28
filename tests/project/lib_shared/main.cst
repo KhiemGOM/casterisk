@@ -1,0 +1,4 @@
+// `maker` and `reader` use one library under two names. It is there once, so its type is one type.
+fn main() {
+    print(reader.read(&maker.make()));
+}

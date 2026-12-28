@@ -1,0 +1,9 @@
+import toys.{Lion, size, LEGS};
+
+cat shop {
+    // Inside a `cat` the import of the file counts too.
+    pub fn from_toys() -> str {
+        var lion: Lion = Lion();
+        return f"{lion.sound()} {size()} {LEGS}";
+    }
+}

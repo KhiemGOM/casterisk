@@ -38,8 +38,8 @@ pub cat text.tools {
     }
 }
 
-text.tools.pad syn pad;
-Map<str, Vec<i32>> syn Index;
+syn pad = text.tools.pad;
+syn Index = Map<str, Vec<i32>>;
 
 fn add(index: &mut Index, word: &str, line: i32) {
     index.entry(f"{word}").or_insert(Vec[]).push(line);

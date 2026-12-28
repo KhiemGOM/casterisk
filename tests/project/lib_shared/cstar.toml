@@ -1,0 +1,5 @@
+name = "lib_shared"
+
+[dependencies]
+maker = { path = "maker" }
+reader = { path = "reader" }

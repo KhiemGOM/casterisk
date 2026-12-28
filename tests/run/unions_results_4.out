@@ -64,3 +64,21 @@ Err(LostFile) Err(bad line -1) Ok(3)
 Err(LostFile) Err(bad line -7) Ok(8)
 job 2 4
 job 3
+true
+yes
+one
+true true
+Ok(5) Err(Low(1)) Ok(8) Err(Gone)
+Err(Low(3)) Some(Left) Some(Right)
+Ok(1) Err(Gone)
+8 5 2 0
+3 x
+thing 4 is lost / thing 4 is lost / LostThing
+AtLine / AtLine / AtLine
+low 3 / low 3 / Trouble2
+Quiet / Quiet / Quiet
+text of its own / later / Later
+Ok(6) Err(NotANumber) Err(OutOfRange)
+NotANumber NotANumber
+no number
+too big OutOfRange

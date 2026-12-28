@@ -274,6 +274,84 @@ open class Zo impl Eats5<i32>, Eats5<bool> { n: i32; fn taste(&self, food: i32) 
 class Za inher Zo { fn taste(&self, food: bool) -> str => "b"; }
 fn over_trait_twice_in_child_case() { print(Zoo2(1).twice(2), Zoo2(1).twice("a"), Za(1).twice(2), Za(1).twice(true)); }
 
+// case: over_by_size
+// A size counts as a type does: the version for `[i32; 3]` wins for each size that `n` turns out to be.
+cat over_by_size {
+    fn f<T>(x: &T) -> i32 => 1;
+    over fn f(x: &[i32; 3]) -> i32 => 3;
+    fn open_size(x: &[i32; const n]) -> i32 => f(x) * 10;
+    fn two_steps(x: &[i32; const n]) -> i32 => open_size(x);
+    fn both<T>(x: &[T; const n]) -> i32 => f(x);
+    fn inner<T>(x: &[T; const n]) -> i32 => f(&x[0]);
+
+    fn g<T>(x: &T) -> str => "any";
+    over fn g<T>(x: &[T; 2]) -> str => "pair";
+    class Row<const n: usize> { cells: [i32; n]; pub fn kind(&self) -> str => f"{g(&.cells)} of {n}"; }
+    fn many<T>(x: &[T; const n]) -> str => g(x);
+
+    pub class Mod<const p: i32> { v: i32; }
+    fn h<T>(x: &T) -> i32 => 1;
+    over fn h(x: &Mod<7>) -> i32 => 7;
+    fn by_number<const p: i32>(x: &Mod<p>) -> i32 => h(x) * 10 + p;
+    fn sums<const p: i32>(x: &Mod<p>) -> i32 { var up = p; h(x) + up.abs() + up }
+    fn as_value(const n: usize) -> str { var a = [0; n]; g(&a) }
+
+    pub fn show_all() {
+        print(open_size(&[1, 2, 3]), open_size(&[1]), two_steps(&[1, 2, 3]), two_steps(&[4, 5]));
+        print(both(&[1, 2, 3]), both(&["a", "b", "c"]), both(&[1]), inner(&[[1, 2, 3]]), inner(&[[1]]));
+        print(Row<2>([1, 2]).kind(), Row<3>([1, 2, 3]).kind(), many(&["a", "b"]), many(&["a"]));
+        print(by_number(&Mod<7>(1)), by_number(&Mod<5>(1)), as_value(2), as_value(4));
+        print(sums(&Mod<7>(1)), sums(&Mod<-5>(1)));
+    }
+}
+cat over_by_size_more {
+    trait Named { fn name(&self) -> str; }
+    fn f<T>(x: &T) -> str => "any";
+    over fn f(x: &[i32; 2]) -> str => "two";
+    class Row<const n: usize> impl Named { cells: [i32; n]; fn name(&self) -> str => f(&.cells); fn as<str>(&self) -> str => f(&.cells); }
+    fn grid(x: &[[i32; const n]; const m]) -> str => f"{f(&x[0])} {f(x)} {n}{m}";
+    fn flagged(const on: bool, x: &[i32; const n]) -> str => if on { f(x) } else { "off" };
+    fn told<T impl Named>(x: &T) -> str => x.name();
+    fn shown<T impl As<str>>(x: &T) -> str => x as str;
+    fn each(x: &[i32; const n]) -> str { var g = fn(y: &[i32; n]) => f(y); g(x) }
+
+    pub fn show_all() {
+        print(grid(&[[1, 2]]), "|", grid(&[[1], [2]]), "|", flagged(true, &[1, 2]), flagged(false, &[1, 2]), flagged(true, &[1]));
+        print(told(&Row<2>([1, 2])), told(&Row<1>([1])), shown(&Row<2>([1, 2])), Row<1>([1]));
+        var b: Box<any Named> = Box(Row<2>([1, 2]));
+        print(b.name(), each(&[1, 2]), each(&[1]));
+    }
+}
+
+// case: version_through_mut_and_box
+fn g_kind<T>(x: &T) -> str => "any";
+over fn g_kind(x: &i32) -> str => "int";
+over fn g_kind(x: &str) -> str => "text";
+fn g_deep<T>(x: &T) -> str => g_kind(x);
+fn g_mut(x: &mut str) -> str => g_kind(x);
+fn version_through_mut_and_box_case() {
+    mut t = "a";
+    print(g_mut(&mut t));
+    // Only an exact match counts: a whole `Box` is not an `i32`, here and in a generic function.
+    var b = Box(4);
+    print(f"{g_kind(&b)} {g_deep(&b)} {g_kind(&*b)}");
+}
+
+// case: over_an_impl_iterator
+// An `impl Iterator<i32>` takes every list of these items, so a version for one kind of list is the more specific one.
+fn way(x: impl Iterator<i32>) => "any";
+over fn way(x: &Vec<i32>) => "Vec";
+over fn way(x: &Set<i32>) => "Set";
+fn each<T>(x: impl Iterator<T>) => "any";
+over fn each<T>(x: &Vec<T>) => "Vec";
+fn words(x: impl Iterator<str>) => "owned";
+fn words(x: &Vec<str>) => "borrowed";
+fn over_an_impl_iterator_case() {
+    var fixed = [1];
+    print(way(&Vec[1]), way(&Set[1]), way(1..3), way(&fixed), words(Vec["a"]), words(&Vec["a"]));
+    print(each(&Vec[1]), each(&Vec["a"]), each(1..3));
+}
+
 fn main!() {
     over_in_a_class_case();
     over_more_ways_case();
@@ -282,4 +360,8 @@ fn main!() {
     over_child_versions_case!();
     over_child_and_traits_case();
     over_trait_twice_in_child_case();
+    over_by_size.show_all();
+    over_by_size_more.show_all();
+    version_through_mut_and_box_case();
+    over_an_impl_iterator_case();
 }

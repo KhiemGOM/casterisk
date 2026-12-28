@@ -563,6 +563,46 @@ fn grid_neighbor_lambdas_case() {
     print(near_sum_mut(&mut g));
 }
 
+// case: lazy_neighbors
+// `neighbors` gives its positions one by one and does not hold the grid. `neighbors.by` takes your own offsets (section 9).
+fn knight_moves(g: &Grid<i32>, r: usize, c: usize) -> i32 {
+    var knight = [(1, 2), (2, 1), (-1, 2), (-2, 1), (1, -2), (2, -1), (-1, -2), (-2, -1)];
+    mut total = 0;
+    for (nr, nc) in g.neighbors.by(r, c, &knight) { total += g[nr, nc]; }
+    return total;
+}
+fn neighbors_are_lazy() {
+    mut g = Grid[0; 3; 3];
+    // The grid can be changed while the positions are read.
+    for (r, c) in g.neighbors(1, 1) { g[r, c] = 1; }
+    for (r, c) in g.neighbors.diagonal(0, 0) { g[r, c] += 10; }
+    print(&g);
+    print(g.neighbors(0, 0).count(), g.neighbors(1, 1).count(), g.neighbors.diagonal(1, 1).count(), g.neighbors(3, 3).count(), g.neighbors(9, 9).count());
+    print(g.neighbors(1, 1).first(), g.neighbors(1, 1).skip(1).take(2).collect(), g.neighbors(2, 2).last());
+    mut near = g.neighbors(1, 1);
+    if var Some(cell) = g.get.&mut(0, 0) { *cell = 5; }
+    print(near.next(), near.count());
+    mut stack = Vec[(0usize, 0usize)];
+    stack.push.all(g.neighbors(0, 0));
+    print(&stack, Vec[g.neighbors(2, 1)..., (7, 7)].len());
+    print(g.neighbors(0, 3).collect(), g.neighbors.diagonal(3, 0).collect());
+}
+fn neighbors_by_offsets() {
+    mut g = Grid[1; 8; 8];
+    print(knight_moves(&g, 0, 0), knight_moves(&g, 4, 4), knight_moves(&g, 7, 1));
+    var ahead = Vec[(1i64, 0i64), (2, 0), (0, 0), (1, 0), (-1, 0)];
+    // The positions come as listed: also the place itself, and one that is listed twice.
+    print(g.neighbors.by(0, 0, &ahead).collect(), g.neighbors.by(8, 0, &ahead).collect());
+    var none: Vec<(i32, i32)> = Vec[];
+    print(g.neighbors.by(0, 0, &none).count());
+    // Far offsets are only outside.
+    var far = [(i64.MAX, i64.MIN), (i64.MIN, 0), (0, i64.MAX), (0, 1)];
+    print(g.neighbors.by(3, 3, &far).collect(), g.neighbors.by(usize.MAX, usize.MAX, &far).count());
+    print(g.neighbors.by(usize.MAX, 0, &[(1, 0), (2, 0)]).count());
+    for (r, c) in g.neighbors.by(1, 1, &[(1, 1), (-1, -1)]) { g[r, c] = 7; }
+    print(g.neighbors.by(1, 1, &[(1, 1), (-1, -1), (0, 1)]).map(fn((r, c)) => g[r, c]).sum());
+}
+
 fn main!() {
     sorted_set_basics_case();
     sorted_by_order_case();
@@ -586,4 +626,6 @@ fn main!() {
     entry_found_place_sorted.run!();
     entry_removes_many!();
     grid_neighbor_lambdas_case();
+    neighbors_are_lazy();
+    neighbors_by_offsets();
 }

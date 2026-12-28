@@ -1,0 +1,4 @@
+// The project file calls it `SUS`, so the name from its own code does not exist here.
+fn main() {
+    print(geometry.area());   //~ unknown-name
+}

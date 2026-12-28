@@ -1,0 +1,5 @@
+// The import in a.cst counts only there.
+fn main() {
+    print(first());
+    print(sqrt(9.0));   //~ unknown-name
+}

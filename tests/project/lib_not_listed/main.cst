@@ -1,0 +1,6 @@
+// Only `maker` lists `base`, so this program cannot use it.
+import base.number;   //~ unknown-name
+
+fn main() {
+    print(maker.make());
+}

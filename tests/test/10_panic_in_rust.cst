@@ -1,0 +1,9 @@
+// A panic inside Rust's own code has no line in the program.
+test fn far_too_long() {
+    var text = "abc".repeat(usize.MAX);
+    print(text.len());
+}
+
+test fn after_it() {
+    assert!(1 + 1 == 2);
+}

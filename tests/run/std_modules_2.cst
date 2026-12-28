@@ -220,6 +220,48 @@ fn stored_lambdas_case() {
     print(bonus);
 }
 
+// case: a function that never comes back gives nothing, so its type is known
+fn run_it<T>(f: fn!() -> T) -> i32 => 1;
+fn never_back_case!() {
+    var job = thread.spawn(fn!() => panic!("on purpose"));
+    print(job.join().err?());
+    var other = thread.spawn(fn!() { if 1 < 2 { panic!("also on purpose"); } 5 });
+    print(other.join().err?());
+}
+
+// case: a_function_that_goes_on_to_a_thread
+fn gt_run(job: fn() -> i32) -> i32 => thread.spawn(job).join().unwrap.or(0);
+fn gt_seven() -> i32 => 7;
+fn gt_both(job: fn() -> i32) -> i32 { var here = job(); here + thread.spawn(job).join().unwrap.or(0) }
+fn gt_all(n: usize, job: fn(usize) -> usize) -> usize {
+    mut jobs = Vec[];
+    for i in 0..n { jobs.push(thread.spawn(fn(; i, job.clone()) => job(i))); }
+    mut total = 0;
+    for one in jobs { total += one.join().unwrap.or(0); }
+    total
+}
+fn gt_go<T impl Send>(job: fn() -> T) -> Result<T, str> => thread.spawn(job).join();
+fn gt_twice<T impl Send>(job: fn() -> T) -> (Result<T, str>, Result<T, str>) => (gt_go(job.clone()), gt_go(job));
+fn gt_count(job: mut fn() -> i32) -> i32 => thread.spawn(job).join().unwrap.or(0);
+class GtPool { size: usize; pub fn GtPool => default; pub fn run(&self, job: fn(usize) -> usize) -> usize => gt_all(.size, job); }
+class GtKeep { f: fn() -> i32; pub fn GtKeep => default; }
+fn gt_wrap(g: fn() -> i32) -> GtKeep => GtKeep(fn(; g) => g() + 1);
+fn a_function_that_goes_on_to_a_thread_case() {
+    var k = 5;
+    print(gt_run(fn() => 3), gt_run(gt_seven), gt_run(fn(; k) => k + 1), gt_both(fn() => 4));
+    print(gt_all(4, fn(i; k) => i * k as usize), GtPool(3).run(fn(i) => i + 1));
+    var s = "a".clone();
+    print(gt_twice(fn(; s) => f"{s}!"));
+    print(gt_count(mut fn(; mut n = 1) { n += 1; n }), gt_wrap(fn() => 3).f());
+}
+
+// case: a_function_in_a_variable_for_a_thread
+fn a_function_in_a_variable_for_a_thread_case() {
+    var k = 3;
+    var f = fn(; k) => k + 1;
+    print(thread.spawn(f).join());
+}
+
 fn main!() {
     files_case!();
     reader_text_case!();
@@ -227,4 +269,7 @@ fn main!() {
     threads_case!();
     channels_case!();
     stored_lambdas_case();
+    never_back_case!();
+    a_function_that_goes_on_to_a_thread_case();
+    a_function_in_a_variable_for_a_thread_case();
 }

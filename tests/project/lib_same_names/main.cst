@@ -1,0 +1,11 @@
+const SIDES = 3;
+fn size() -> i32 => 1;
+
+struct Map { rooms: i32; }
+
+fn main() {
+    var map = Map { rooms: 7 };
+    print(size(), SIDES, map.rooms);
+    print(geometry.report());
+    print(geometry.count());
+}

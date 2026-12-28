@@ -38,7 +38,11 @@ impl Checker {
             return None;
         }
         let blocks = self.built_in_blocks(inner);
-        blocks.into_iter().find_map(|block| self.versions.get(&format!("{block}.{full}")).map(|keys| (block, keys.iter().map(|key| self.fns[key].clone()).collect())))
+        // `Option.default()` is called on the type, so it is no line for a value.
+        blocks.into_iter().find_map(|block| {
+            let lines: Vec<Sig> = self.versions.get(&format!("{block}.{full}"))?.iter().map(|key| self.fns[key].clone()).filter(|sig| sig.names.first().is_some_and(|name| name == "self")).collect();
+            (!lines.is_empty()).then_some((block, lines))
+        })
     }
 
     /// Does std have a line of this name for a value of this type?
@@ -166,7 +170,18 @@ impl Checker {
     /// of the block come from the value (`inner`), those of the method itself (`zip<U>`) from the arguments.
     /// `look`: the method is a `native fn`, so an `&T` of the block is what looking at the value gives. In a function with a
     /// body an `&T` is a borrow, as it is written.
-    pub(super) fn union_call(&mut self, mut sig: Sig, inner: Ty, full: &str, args: &mut [crate::ast::Arg], line: usize, look: bool) -> Result<Ty> {
+    pub(super) fn union_call(&mut self, sig: Sig, inner: Ty, full: &str, args: &mut [crate::ast::Arg], line: usize, look: bool) -> Result<Ty> {
+        let gives = self.call_gives.take();
+        let result = self.union_call_for(sig, inner, full, args, line, look, gives);
+        // The next version of the method is tried with it, too.
+        if result.is_err() {
+            self.call_gives = gives;
+        }
+        result
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn union_call_for(&mut self, mut sig: Sig, inner: Ty, full: &str, args: &mut [crate::ast::Arg], line: usize, look: bool, gives: Option<Ty>) -> Result<Ty> {
         // The block can ask for a shape inside: `Option<Option<T>> { native fn flatten(self) -> Option<T>; }`.
         let pattern = self.peel(sig.params[0]).0;
         let mut known: HashMap<usize, Ty> = HashMap::new();
@@ -174,6 +189,7 @@ impl Checker {
             let message = format!("`{full}` is for {}, but this is {}", self.types.describe(pattern), self.types.describe(inner));
             return Err(Error::new(line, "type-mismatch", message));
         }
+        self.settle_shape(pattern, inner, line)?;
         // The value says what `T` (and `E`) are, so they are put in as they are; only the method's own ones are new.
         sig.generics.retain(|id| !known.contains_key(id));
         // What the block asks of its type arguments (`Option<T impl Copy> { .. }`) is checked for the types of the value.
@@ -201,6 +217,8 @@ impl Checker {
         }
         let sig = self.instantiate(sig, line);
         let key = sig.key.clone();
+        // What the call must give is known before its arguments are checked, as for a call of a function.
+        self.known_result(sig.ret, gives, line);
         for ((arg, wanted), written) in args.iter_mut().zip(&sig.params[1..]).zip(&params[1..]) {
             // A function type that the line writes is a function that the method calls. A `T` that turns out to be a
             // function is a value like any other (`steps.push(fn(x) => x * 2)` keeps it).
@@ -215,12 +233,24 @@ impl Checker {
                     // `f: mut fn(T) -> impl $Iter<U>`: the function gives a list, and `U` is what is in it.
                     if let Some((Head::Iter, items)) = self.types.parts(gives) {
                         let list = self.types.new_var(Kind::Any);
-                        self.argument(&mut arg.value, Want::Func(takes, list, mutable), full)?;
-                        let Some((Head::Vec | Head::Array(_), have)) = self.types.parts(list) else {
-                            let message = format!("the function of `{full}` gives a list, but this gives {}", self.types.describe(list));
-                            return Err(Error::new(arg.value.line, "type-mismatch", message));
+                        self.next_lambda_lists = matches!(arg.value.kind, ExprKind::Lambda { .. });
+                        let done = self.argument(&mut arg.value, Want::Func(takes, list, mutable), full);
+                        self.next_lambda_lists = false;
+                        done?;
+                        let (inside, lent) = self.peel(list);
+                        let have = match (self.types.parts(inside), lent) {
+                            (Some((Head::Vec | Head::Array(_), have)), None) => have[0],
+                            (Some((Head::Vec | Head::Array(_) | Head::Slice, have)), Some(false)) => self.ref_to(have[0]),
+                            (Some((Head::Range | Head::RangeFrom, have)), _) => have[0],
+                            _ => {
+                                let message = format!("the function of `{full}` gives a list or a range, but this gives {}", self.types.describe(list));
+                                return Err(Error::new(arg.value.line, "type-mismatch", message));
+                            }
                         };
-                        self.unify(items[0], have[0], arg.value.line, "the items of that list")?;
+                        if let Some(given) = first {
+                            self.gives_own(given, list, full, line)?;
+                        }
+                        self.unify(items[0], have, arg.value.line, "the items of that list")?;
                         continue;
                     }
                     self.argument(&mut arg.value, Want::Func(takes, gives, mutable), full)?;
@@ -365,7 +395,16 @@ impl Checker {
                 Some((found, have)) if found == head && have.len() == parts.len() => parts.iter().zip(&have).all(|(part, real)| self.fits_shape(*part, *real, generics, known)),
                 _ => false,
             },
-            None => self.types.resolved(pattern) == self.types.resolved(actual),
+            None => self.is_or_will_be(actual, pattern),
+        }
+    }
+
+    /// `Option<i32> impl Named` and `Some(3).name()`: the number is an `i32` now.
+    fn settle_shape(&mut self, pattern: Ty, actual: Ty, line: usize) -> Result<()> {
+        match (self.types.parts(pattern), self.types.parts(actual)) {
+            (Some((_, parts)), Some((_, have))) => parts.into_iter().zip(have).try_for_each(|(part, real)| self.settle_shape(part, real, line)),
+            (None, None) if !matches!(self.types.resolved(actual), Ty::Prim(_)) && matches!(self.types.resolved(pattern), Ty::Prim(_)) => self.unify(pattern, actual, line, "this value").map(|_| ()),
+            _ => Ok(()),
         }
     }
 
@@ -461,6 +500,52 @@ impl Checker {
         Some(ty)
     }
 
+    /// The type of a field in an object with these type arguments. Nothing for a field `&T` or `Box<T>` whose `T` is given: then only
+    /// the full check knows the type.
+    fn field_known(&self, field: Ty, params: &[usize], args: &[Ty]) -> Option<Ty> {
+        if let Some((Head::Ref | Head::RefMut | Head::Box, parts)) = self.types.parts(field) {
+            let at = params.iter().position(|param| matches!(self.types.parts(parts[0]), Some((Head::Param(id), _)) if id == *param));
+            if at.and_then(|at| args.get(at)).is_some_and(|arg| !matches!(self.types.parts(*arg), Some((Head::Param(_), _)))) {
+                return None;
+            }
+        }
+        Some(self.types.arg_for(field, params, args))
+    }
+
+    /// An item of the list `list`. For a field `cells: Vec<T>` of a `Shelf<str>`, `peek_raw` gives the list as the class wrote it, so the
+    /// item is still the `T` of the class: here it becomes `str`. A row of `[T; n; n]` stays as it is written, and its items come here again.
+    /// None for a class with that `T` inside, as no new type is made here.
+    fn item_of_field(&self, list: &Expr, item: Ty) -> Option<Ty> {
+        let mut inside = Vec::new();
+        self.params_in(item, &mut inside);
+        if inside.is_empty() {
+            return Some(item);
+        }
+        let mut at = list;
+        while let ExprKind::Index(inner, _) = &at.kind {
+            at = inner;
+        }
+        let (ExprKind::Dot(owner, _) | ExprKind::Field(owner, _)) = &at.kind else { return Some(item) };
+        let Some((Head::Struct(id) | Head::AnyClass(id), args)) = self.types.parts(self.peel(self.peek_type(owner)?).0) else { return Some(item) };
+        let params = &self.types.structs[id].params;
+        if matches!(self.types.parts(item), Some((Head::Param(_), _))) {
+            let given = self.types.arg_for(item, params, &args);
+            return Some(if matches!(self.types.resolved(given), Ty::Var(_)) { item } else { given });
+        }
+        let own = args.iter().zip(params).all(|(arg, param)| matches!(self.types.parts(*arg), Some((Head::Param(same), _)) if same == *param));
+        let class = matches!(self.types.parts(item), Some((Head::Struct(_) | Head::AnyClass(_), _)));
+        let lost = class && !own && inside.iter().any(|id| params.contains(id));
+        (!lost).then_some(item)
+    }
+
+    /// The type of the field `name` of the object `inner`.
+    fn peek_field(&self, inner: &Expr, name: &str) -> Option<Ty> {
+        let (Head::Struct(id), args) = self.types.parts(self.peel(self.peek_type(inner)?).0)? else { return None };
+        let info = &self.types.structs[id];
+        let at = info.fields.iter().position(|(field, _)| field == name)?;
+        self.field_known(info.fields[at].1, &info.params, &args)
+    }
+
     fn peek_raw(&self, expr: &Expr) -> Option<Ty> {
         if expr.kept {
             return Some(expr.ty);
@@ -485,32 +570,35 @@ impl Checker {
                 _ => None,
             },
             // `.a` and `other.a`, a field by its name.
-            ExprKind::Dot(inner, name) => match self.types.parts(self.peel(self.peek_type(inner)?).0) {
-                Some((Head::Struct(id), args)) => {
-                    let info = &self.types.structs[id];
-                    let at = info.fields.iter().position(|(field, _)| field == name)?;
-                    Some(self.types.arg_for(info.fields[at].1, &info.params, &args))
-                }
-                _ => None,
-            },
+            // `.stats.hp`, a field in a `cat var`.
+            ExprKind::Dot(inner, name) if matches!(&inner.kind, ExprKind::Dot(_, group) if self.group_names.contains(group)) => {
+                let ExprKind::Dot(root, group) = &inner.kind else { unreachable!("just asked") };
+                let joined = Expr::new(ExprKind::Dot(root.clone(), format!("{group}{}{name}", crate::own::GROUP)), expr.line);
+                self.peek_raw(&joined).or_else(|| self.peek_field(inner, name))
+            }
+            ExprKind::Dot(inner, name) => self.peek_field(inner, name),
             // What a `Box` holds (step A).
             ExprKind::Unbox(inner) => match self.types.parts(self.peel(self.peek_type(inner)?).0) {
-                Some((Head::Box, parts)) => Some(parts[0]),
+                Some((Head::Box, parts)) => self.item_of_field(inner, parts[0]),
                 _ => None,
             },
             ExprKind::Field(inner, index) => match self.types.parts(self.peel(self.peek_type(inner)?).0) {
                 Some((Head::Tuple, parts)) => parts.get(*index).copied(),
                 Some((Head::Struct(id) | Head::AnyClass(id), args)) if *index >= STRUCT_FIELD => {
-                    self.types.structs[id].fields.get(*index - STRUCT_FIELD).map(|(_, ty)| self.types.arg_for(*ty, &self.types.structs[id].params, &args))
+                    self.types.structs[id].fields.get(*index - STRUCT_FIELD).and_then(|(_, ty)| self.field_known(*ty, &self.types.structs[id].params, &args))
                 }
                 _ => None,
             },
             ExprKind::Index(inner, _) => match self.types.parts(self.peel(self.peek_type(inner)?).0) {
-                Some((Head::Vec | Head::Array(_) | Head::Slice, parts)) => Some(parts[0]),
+                Some((Head::Vec | Head::Array(_) | Head::Slice, parts)) => self.item_of_field(inner, parts[0]),
                 _ => None,
             },
             ExprKind::Unary(UnOp::Deref, inner) => match self.types.parts(self.peek_type(inner)?) {
-                Some((Head::Ref | Head::RefMut, parts)) => Some(parts[0]),
+                // One `*` opens the borrow and the `Box` behind it, as the full check does.
+                Some((Head::Ref | Head::RefMut | Head::Box, parts)) => match self.types.parts(parts[0]) {
+                    Some((Head::Box, held)) if !matches!(self.types.parts(self.peek_type(inner)?), Some((Head::Box, _))) => self.item_of_field(inner, held[0]),
+                    _ => self.item_of_field(inner, parts[0]),
+                },
                 _ => None,
             },
             _ => None,

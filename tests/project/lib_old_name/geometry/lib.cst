@@ -1,0 +1,3 @@
+cat geometry;
+
+pub fn area() -> i32 => 1;

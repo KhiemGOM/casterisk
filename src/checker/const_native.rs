@@ -1,6 +1,6 @@
 //! The Rust of a `const native fn` of std while compiling (docs/const_fn_plan.md, "More of std runs while compiling"). The std text
 //! says which functions may run; here is only what they do. Each one works on the real number type. What is more than one method of
-//! Rust itself is in `src/numbers_rust.rs`, which the running program has too, so there is one copy. A line that is not here is run by
+//! Rust itself is in `rt/src/numbers.rs`, which the running program has too, so there is one copy. A line that is not here is run by
 //! the helper program (`src/helper.rs`).
 
 use super::constfn::Known;
@@ -32,10 +32,10 @@ pub(super) fn open(name: &str, decimal: bool) -> bool {
 }
 
 // The same Rust text that every program gets. `CShow` is printing, which no constant does, and `COrd` is the order of `cmp`.
-trait CShow {}
-trait COrd {}
+pub trait CShow {}
+pub trait COrd {}
 impl<T: PartialOrd> COrd for T {}
-include!("../numbers_rust.rs");
+include!("../../rt/src/numbers.rs");
 // A literal without a type is counted with the widest number.
 macro_rules! widest {
     ($($t:ty)*) => {$(

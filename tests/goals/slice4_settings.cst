@@ -1,6 +1,6 @@
 // Program 10 of docs/programs.md: errors joined with `|`, matching on the error's class.
-class Missing inher Error { pub key: str; }
-class BadNumber inher Error { pub key: str; }
+class Missing impl Error { pub key: str; }
+class BadNumber impl Error { pub key: str; }
 
 fn number(settings: &Map<str, str>, key: &str) -> Result<i32, Missing | BadNumber> {
     var text = settings.get(key).to.result(Missing(key.clone()))^;

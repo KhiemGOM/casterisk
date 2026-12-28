@@ -140,6 +140,23 @@ fn own_class_beside_library_class_case() {
     print(mine.class_name(), seen.class_name());
 }
 
+// case: own_ordering
+// std still means its own `Ordering`, also in a class that inherits from std.
+cat own_ordering {
+    class Bad impl Error { fn message(&self) -> str => "bad"; }
+    fn a() -> Result<i32, Box<Bad>> => Err(Box(Bad()));
+    fn b() -> Result<i32, Box<any Error>> { var x = a()^; Ok(x) }
+    trait Shape { fn area(&self) -> i32; }
+    class Ordering impl Shape { pub n: i32; fn area(&self) -> i32 => .n * .n; }
+    fn make(n: i32) -> Box<any Shape> => Box(Ordering(n));
+    fn grown(o: &Ordering) -> Ordering => Ordering(o.n + 1);
+    pub fn run() {
+        match b() { Ok(_) => print("ok"), Err(var e) => print(e.message()) }
+        print(make(2).area(), grown(&Ordering(4)).area(), 3.cmp(&4), 3.cmp(&4).reverse() == Greater);
+        match 5.cmp(&4) { Less => print("less"), Equal => print("equal"), Greater => print("greater") }
+    }
+}
+
 fn main!() {
     spot_in_own_class_case();
     ds_own_name_case();
@@ -150,4 +167,5 @@ fn main!() {
     own_trait_drop_name_case();
     own_trait_has_name_case();
     own_class_beside_library_class_case();
+    own_ordering.run();
 }

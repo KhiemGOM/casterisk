@@ -4,7 +4,7 @@
 //! a sign: `ok?` is `ok__q`, and `ok__q` is `ok__uq`.
 
 /// The signs, and the letters that stand for them.
-const SIGNS: [(char, &str); 6] = [('?', "__q"), ('~', "__n"), ('&', "__r"), ('$', "__s"), ('.', "__d"), ('#', "__v")];
+const SIGNS: [(char, &str); 7] = [(crate::own::GROUP, "__g"), ('?', "__q"), ('~', "__n"), ('&', "__r"), ('$', "__s"), ('.', "__d"), ('#', "__v")];
 
 /// The name as one Rust word, without a front.
 pub fn word(name: &str) -> String {
@@ -46,6 +46,11 @@ pub fn method_name(name: &str) -> String {
 /// A type argument.
 pub fn param_name(name: &str) -> String {
     format!("P_{}", word(name))
+}
+
+/// A type argument of a method of a trait. The class that takes the trait may have one with the same name.
+pub fn own_param_name(name: &str) -> String {
+    format!("M_{}", word(name))
 }
 
 /// A case of a union.

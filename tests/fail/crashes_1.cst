@@ -57,3 +57,99 @@ fn main() { print(f("x")); }
 //==== borrow_of_the_other_argument
 fn f(a: &str, b: &str) -> &str from a => b;    //~ borrow
 fn main() { print(f("x", "y")); }
+
+//==== huge_array
+fn main() { var x: Option<[i32; 9223372036854775807]> = None; }    //~ not-supported
+
+//==== any_without_a_name_in_a_pattern
+open class A { x: i32; }
+fn main() {
+    var a: Box<any A> = Box(A(1));
+    if var b: &any = &a { print(1); }    //~ syntax
+}
+
+//==== const_that_needs_a_place
+fn main() {
+    const h: Deque<i32> = Deque();    //~ not-const
+    print(h.len());
+}
+
+//==== changed_through_a_shared_borrow
+trait Resets { fn reset(&mut self); }
+fn by_any(r: &any Resets) { r.reset(); }    //~ not-mutable
+fn by_bound<R impl Resets>(r: &R) { r.reset(); }    //~ not-mutable
+fn by_value<R impl Resets>(r: R) { r.reset(); }    //~ not-mutable
+fn good<R impl Resets>(r: &mut R, mut own: R) { r.reset(); own.reset(); }
+fn main() { print(1); }
+
+//==== mut_fn_in_a_field_of_a_shared_object
+class A { f: mut fn(i32); fn go(&self) { .f(1); } fn good(&mut self) { .f(1); } }    //~ not-mutable
+fn main() { }
+
+//==== pattern_ranges_that_hold_nothing
+fn a(n: i32) -> i32 => match n { 9..=1 => 1, else => 2 };    //~ bad-pattern
+fn b(n: i32) -> i32 => match n { 5..5 => 1, else => 2 };    //~ bad-pattern
+fn c(n: char) -> i32 => match n { 'z'..='a' => 1, else => 2 };    //~ bad-pattern
+fn good(n: i32) -> i32 => match n { 5..=5 => 1, -3..0 => 2, else => 3 };
+fn main() { }
+
+//==== main_with_type_arguments
+fn main<T>() { }    //~ wrong-kind
+
+//==== type_arguments_on_a_number
+fn main() { var x: i32<str> = 1; }    //~ wrong-argument-count
+
+//==== reopened_std
+cat std { fn mine() -> i32 => 2; }    //~ wrong-place
+fn main() { print(1); }
+
+//==== operators_that_take_the_object
+class N { v: i32; fn +(self, other: &Self) -> Self => N(.v + other.v); }    //~ type-mismatch
+class M { name: str; fn as<str>(self) -> str => "m"; }    //~ type-mismatch
+fn main() { print(1); }
+
+//==== free_cast_with_a_wrong_result
+class Date { d: i32; }
+class Time { t: i32; }
+fn cast<Date>(@n: i32) -> Date => Date(n);    //~ type-mismatch
+fn cast<Time>(@n: i32) -> Option<str> => None;    //~ type-mismatch
+fn main() { print(1); }
+
+//==== cut_off_after_a_name
+fn main()    //~ syntax
+
+//==== typo_deep_in_calls
+fn two(x: i32) -> i32 => x + 1;
+fn two(x: &str) -> i32 => 0;
+fn main() {
+    print(two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + two(1 + nope))))))))))))))));    //~ unknown-name
+}
+
+//==== field_and_method_with_one_name
+class M { v: i32; fn v(&self) -> i32 => 1; }    //~ name-taken
+fn main() { print(M(3).v, M(3).v()); }
+
+//==== wrong_import_beside_a_good_one
+import std.math.nope;    //~ unknown-name
+import std.math.sqrt;
+fn main() { print(sqrt(4.0)); }
+
+//==== number_as_a_place_in_a_text
+fn main!() { var s = "abc"; print(&s[1..]); }    //~ type-mismatch
+
+//==== part_of_a_text_can_panic
+fn main() { var s = "abc"; if var Some(p) = s.find("b") { print(&s[p..]); } }    //~ can-panic
+
+//==== static_function_that_makes_the_parent
+open class Shape { x: i32; fn unit() -> Shape => Shape(1); fn Shape.small() => Shape(0); }
+class Dot inher Shape { }
+fn main() {
+    print(Dot.unit().x);    //~ unknown-name
+    print(Dot.small().x);    //~ unknown-name
+}
+
+//==== division_by_zero_in_a_constant
+const NONE = 0;
+const A = 7.div.floor!(0);    //~ divide-by-zero
+const B = 7.div.ceil!(NONE);    //~ divide-by-zero
+fn main() { print(A, B); }

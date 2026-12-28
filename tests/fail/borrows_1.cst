@@ -349,4 +349,47 @@ fn case_lib_peek_needs_mut() {
     print(it.peek());    //~ not-mutable
 }
 
+// case: item_out_of_any_collection
+// An item that cannot be copied stays where it is, and every `[]` says so in the same way.
+class Rack { shelves: Vec<Vec<i32>>; pub fn Rack(shelves: Vec<Vec<i32>>) => default; pub fn []!(&self, i: usize) -> &Vec<i32> => &self.shelves[i]; }
+fn eats(v: Vec<i32>) { }
+fn out_of_a_list!() { var v = Vec[Vec[1]]; var x = v[0]; }    //~ needs-borrow
+fn out_of_a_map!() { var m = Map["a": Vec[1]]; var x = m["a"]; }    //~ needs-borrow
+fn out_of_a_sorted_map!() { var m = SortedMap[1: "one"]; var x = m[1]; }    //~ needs-borrow
+fn out_of_a_deque!() { var d = Deque[Vec[1]]; eats(d[0]); }    //~ needs-borrow
+fn out_of_an_own_index!() { var r = Rack(Vec[Vec[1]]); var x = r[0]; }    //~ needs-borrow
+// Here the program does write a `*`.
+fn a_star_of_its_own!() { var m = Map["a": Vec[1]]; var x = *&m["a"]; }    //~ not-owned
+
 fn main() { }
+
+//==== lambda_that_the_nearest_meaning_keeps
+class Box1 { pub f: fn(i32) -> i32; pub fn Box1 => default; }
+class Many { pub all: Vec<fn(i32) -> i32>; pub fn Many => default; pub fn add(&mut self, f: fn(i32) -> i32) { .all.push(f); } }
+class Sum { pub n: i32; pub fn Sum => default; pub fn add(&mut self, f: fn(i32) -> i32) { .n = f(.n); } }
+class Both { pub sum: Sum; pub many: Many; pub fn Both => default; pub fn put(&mut self, f: fn(i32) -> i32) { .many.add(f); } }
+fn renamed(f: fn(i32) -> i32) -> Box1 { var g = f; Box1(g) }
+fn chosen(first: bool, f: fn(i32) -> i32, g: fn(i32) -> i32) -> fn(i32) -> i32 { return if first { f } else { g }; }
+fn to_a_value(f: fn(i32) -> i32, h: fn(fn(i32) -> i32) -> i32) -> i32 => h(f);
+fn main() {
+    var x = 2;
+    mut both = Both(Sum(1), Many(Vec[]));
+    both.sum.add(fn(a) => a + x);
+    both.put(fn(a) => a + x);    //~ not-owned
+    var a = renamed(fn(a) => a + x);    //~ not-owned
+    var b: fn(i32) -> i32 = chosen(true, fn(a; x) => a + x, fn(a) => a + x);    //~ not-owned
+    print(to_a_value(fn(a) => a + x, fn(g) => g(1)));    //~ not-owned
+}
+
+//==== lambda_for_a_trait_method_owns_what_it_uses
+trait Adder { fn add(&mut self, f: fn(i32) -> i32); }
+class Sum impl Adder { pub n: i32; pub fn Sum => default; pub fn add(&mut self, f: fn(i32) -> i32) { .n = f(.n); } }
+fn go<T impl Adder>(to: &mut T) { var x = 2; to.add(fn(a) => a + x); }    //~ not-owned
+fn main() { mut sum = Sum(1); var x = 2; sum.add(fn(a) => a + x); go(&mut sum); }
+
+//==== item_of_an_array_is_not_taken_out
+fn main() { var xs: [Vec<i32>; 1] = [Vec[1]]; for x in xs[0].iter() { print(x); } }    //~ borrow
+
+//==== part_of_a_list_is_no_value_for_a_type_argument
+fn look<T>(x: &T) -> i32 => 1;
+fn main!() { var xs = Vec[1, 2, 3]; print(look(&xs[1..])); }    //~ type-mismatch

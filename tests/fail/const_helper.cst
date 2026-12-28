@@ -76,10 +76,11 @@ fn main() { }
 class P { pub all: Vec<i32>; pub const fn P => P { all: Vec[1] }; }
 const A = P();    //~ not-const
 fn main() { }
-//==== object_with_type_arguments
+//==== object_with_a_type_argument_that_no_constant_holds
 class P<T> { pub x: T; pub const fn P(x: T) => P { x: x }; }
-const A = P(1);    //~ not-supported
-fn main() { }
+const A = P(1);
+const B = P(Vec[1]);    //~ not-const
+fn main() { print(A.x); }
 //==== object_that_panics
 class P { pub x: i32; pub const fn P!(x: i32) -> P { P { x: Vec[x].first().unwrap!() / (x + 1) } } }    //~ const-panic
 const A = P!(-1);
@@ -120,3 +121,112 @@ fn main() { var x: Option<i64> = A; }    //~ type-mismatch
 //==== own_error_first
 const A = Some(1);
 fn main() { var x: i32 = "a"; }    //~ type-mismatch
+//==== equals_of_a_list
+// A `const` runs nothing but `const fn`, also where no call is written: `==` on a list calls the `==` of its items.
+class P { pub x: i32; pub fn ==(&self, o: &P) -> bool { return .x == o.x; } }    //~ not-const
+const fn f() -> bool { return Vec[P { x: 1 }] == Vec[P { x: 2 }]; }
+const A = f();
+fn main() { }
+//==== equals_of_in
+class P { pub x: i32; pub fn ==(&self, o: &P) -> bool { return .x == o.x; } }    //~ not-const
+const fn f() -> bool { return P { x: 1 } in Vec[P { x: 2 }]; }
+const A = f();
+fn main() { }
+//==== equals_of_an_option
+class P { pub x: i32; pub fn ==(&self, o: &P) -> bool { return .x == o.x; } }    //~ not-const
+const fn f() -> bool { return Some(P { x: 1 }) == Some(P { x: 2 }); }
+const A = f();
+fn main() { }
+//==== clone_of_a_list
+class P impl Clone { pub x: i32; pub fn clone(&self) -> P { return P { x: .x + 1 }; } }    //~ not-const
+const fn f() -> usize { var a = Vec[P { x: 1 }]; return a.clone().len(); }
+const A = f();
+fn main() { }
+//==== drop_of_an_object
+class P impl Drop { pub x: i32; pub fn drop(&mut self) { .x = 0; } }    //~ not-const
+const fn f() -> i32 { var a = P { x: 1 }; return a.x; }
+const A = f();
+fn main() { }
+//==== drop_of_many
+class P impl Drop { pub x: i32; pub fn drop(&mut self) { .x = 0; } }    //~ not-const
+const fn f() -> usize { var a = Vec[P { x: 1 }, P { x: 2 }]; return a.len(); }
+const A = f();
+fn main() { }
+//==== text_in_an_fstring
+class P { pub x: i32; pub fn as<str>(&self) -> str { return "p"; } }    //~ not-const
+const fn f() -> str { return f"{P { x: 1 }}"; }
+const A = f();
+fn main() { }
+//==== order_of_a_sort
+class P { pub x: i32; pub const fn ==(&self, o: &P) -> bool => .x == o.x; pub fn <(&self, o: &P) -> bool { return .x < o.x; } }    //~ not-const
+const fn f() -> usize { mut a = Vec[P { x: 2 }, P { x: 1 }]; a.sort(); return a.len(); }
+const A = f();
+fn main() { }
+//==== hash_of_a_set
+class P impl Key { pub x: i32; pub const fn ==(&self, o: &P) -> bool => .x == o.x; pub fn hash(&self, into: &mut Hasher) { .x.hash(into); } }    //~ not-const
+const fn f() -> usize { mut s: Set<P> = Set(); s.insert(P { x: 1 }); return s.len(); }
+const A = f();
+fn main() { }
+//==== field_default
+fn five() -> i32 { return 5; }    //~ not-const
+class P { pub y: i32; pub x: i32 = five(); pub const fn P => default; }
+const A = P(1).x;
+fn main() { }
+//==== global_in_a_field_default
+fn six() -> i32 { return 6; }
+var SIX = six();    //~ not-const
+class P { pub x: i32 = SIX; pub const fn P => default; }
+const A = P().x;
+fn main() { }
+//==== std_in_a_field_default
+import std.process.*;
+class P { pub x: usize = args().len(); pub const fn P => default; }
+const A = P().x;    //~ not-const
+fn main() { }
+//==== circle_with_a_method_on_it
+const fn h<T>(n: T) -> Option<T> => Some(n);
+const A = h({ var B = B.unwrap.or(1) + 1; B });
+const B = h(A.unwrap.or(1));    //~ cycle
+fn main() { }
+//==== circle_through_a_cat_and_a_function
+const fn h<T>(n: T) -> Option<T> => Some(n);
+const fn next() -> i32 => q.B.unwrap.or(1);
+const A = h({ var x = next(); x });    //~ cycle
+cat q { pub const B = h(A.unwrap.or(1)); }
+fn main() { }
+//==== circle_of_second_names
+syn A = B;    //~ cycle
+syn B = A;
+fn main() { }
+//==== circle_of_types_inside_types
+syn A = Vec<B>;    //~ cycle
+syn B = Vec<A>;
+syn Z = A;
+fn f(x: A, y: B, z: Z) { }
+fn main() { }
+
+//==== nearer_name_in_a_constant
+const fn q(a: i32) -> i32 => a + 1;
+const r = 9;
+var s = 1;
+cat game { pub const N = 4; pub const fn speed(a: i32) -> i32 => a + 1; }
+cat lib { pub const q = 3; }
+cat near {
+    pub const q = 3;
+    pub const fn r(a: i32) -> i32 => a + 1;
+    pub var s = 1;
+    pub const fn Less(a: i32) -> i32 => a;
+    pub const A = q(1);    //~ type-mismatch
+    pub const B = r;    //~ not-const
+    pub const C = s + 1;    //~ not-const
+    pub const D = Less;    //~ not-const
+}
+cat brings { import lib.q; pub const E = q(1); }    //~ type-mismatch
+fn main() {
+    var game = 1;
+    const F = game.speed(3);    //~ not-const
+    const G = game.N;    //~ not-const
+    var q = 1;
+    const H = q(3);    //~ type-mismatch
+    print(game, q);
+}

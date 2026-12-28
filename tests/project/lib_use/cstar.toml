@@ -1,0 +1,6 @@
+name = "lib_use"
+
+[dependencies]
+# The name on the left is the one that this program uses.
+SUS = { path = "libs/geometry" }
+algebra = { path = "libs/algebra" }

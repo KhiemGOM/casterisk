@@ -228,7 +228,7 @@ fn lambda_lists_case() {
     people.sort.by(fn(a, b; flip) => flip && a.1 < b.1);
     print(&people);
     var count = 0;
-    var counter = mut fn(; mut count) { count += 1; count };
+    mut counter = mut fn(; mut count) { count += 1; count };
     print(counter(), counter(), count);
     var x = 100;
     print(apply(1, fn(x; bonus) => x + bonus), x);
@@ -382,6 +382,75 @@ fn get_a_part_to_change_case!() {
     print(&v);
 }
 
+// case: sort_with_a_bad_order
+class Odd impl Copy { pub x: i32; pub fn <(&self, other: &Odd) -> bool => (.x * 7919 + other.x * 31) % 3 != 0; pub fn == => default; }
+fn sort_with_a_bad_order_case() {
+    // An order that makes no sense gives some order. It never panics, and no item is lost.
+    mut odd = (0..300).map(fn(i) => Odd(i * 37 % 101)).collect();
+    var total = odd.map(fn(o) => o.x).sum();
+    odd.sort();
+    print(odd.len(), odd.map(fn(o) => o.x).sum() == total, Vec[(Odd(1), 2), (Odd(1), 1)].sorted().len());
+}
+
+// case: array_filled_with_any_value
+// `[x; n]` puts a copy of any value in each place, as `Vec[x; n]` does. `None` and `Vec[]` are made new, so they need no `Clone`.
+class FillNode { pub k: i32; pub kids: [Option<Box<FillNode>>; 3]; pub fn FillNode(k: i32) => FillNode { k, kids: [None; 3] }; }
+class FillCount { pub k: i32; fn clone(&self) -> Self => FillCount(.k + 1); fn FillCount(k: i32) => FillCount { k }; }
+class FillRows<T, const n: usize> { pub rows: [Vec<T>; n]; pub fn FillRows() => FillRows { rows: [Vec[]; n] }; }
+fn fill_two<T impl Clone>(x: T) -> [T; 2] => [x; 2];
+fn fill_size<T impl Clone, const n: usize>(x: T) -> [T; n] => [x; n];
+fn fill_loud() -> str { print("made"); "z" }
+fn fill_bad() -> Result<str, str> => Err("no");
+fn fill_try() -> Result<i32, str> { var a = [fill_bad()^; 2]; Ok(a.len() as i32) }
+fn array_filled_with_any_value_case!() {
+    mut g: [Vec<i32>; 3] = [Vec[]; 3];
+    g[1].push(4);
+    mut h = [Vec[]; 2];
+    h[0].push("a");
+    print(&g, &h);
+    mut texts = ["ab" as str; 2];
+    texts[0].push("c");
+    print(&texts, [fill_loud(); 3], [fill_loud(); 0].len());
+    mut deep = [Vec[]; 2; 3];
+    deep[1][2].push(7);
+    print(&deep);
+    mut node = FillNode(1);
+    node.kids[1] = Some(Box(FillNode(2)));
+    print(node.kids[0].some?(), node.kids[1].some?());
+    var made = [FillCount(1); 3];
+    var listed = Vec[FillCount(1); 3];
+    print(made[0].k, made[2].k, listed[0].k == made[0].k, listed[2].k == made[2].k);
+    mut rows = FillRows<i32, 2>();
+    rows.rows[1].push(3);
+    var sized: [str; 2] = fill_size("q");
+    print(&rows.rows, &sized, fill_two(Vec[1]), fill_two(5), fill_try());
+}
+
+// case: borrowed_list_in_an_array
+// `[&list..., &x]`: items that can be copied are copied, and the others stay borrows.
+class SpreadItem { pub n: i32; }
+fn spread_sum(items: &[SpreadItem; 2], more: &SpreadItem) -> i32 { var all = [&items..., more]; all.map(fn(x) => x.n).sum() }
+fn spread_numbers(items: &[i32; 2]) -> [i32; 3] => [&items..., 3];
+fn borrowed_list_in_an_array_case() {
+    var items = [SpreadItem(1), SpreadItem(2)];
+    print(spread_sum(&items, &SpreadItem(4)), items[0].n, spread_numbers(&[1, 2]));
+    var pair = ("a", "b");
+    var last = "c";
+    var texts = [&pair..., &last];
+    print(texts, &pair);
+}
+
+// case: types_in_front_of_a_list
+// A `[` after the `>` opens types too (section 6): `Vec<i32>[1, 2]`.
+class Hand<T> { items: Vec<T>; pub fn [,](items: impl Iterator<T>) -> Hand<T> => Hand { items: items.collect() }; pub fn size(&self) => .items.len(); }
+fn types_in_front_of_a_list_case!() {
+    var bytes = Vec<u8>[255];
+    print(&Vec<i32>[1, 2], &Vec<i64>[0; 3], Set<i32>[3].len(), Map<str, i32>["a": 1].len(), Hand<i64>[1, 2].size());
+    print(Vec<i32>[].len(), Map<str, i32>[:].len(), bytes[0].add.wrapping(1));
+    var (i, n, m) = (0, 3, [4]);
+    print(i < n && n > m.len() as i32 - 2);
+}
+
 fn main!() {
     list_positions_case!();
     sort_decimals_case();
@@ -394,4 +463,8 @@ fn main!() {
     index_of_the_biggest_case();
     part_of_a_list_to_change_case!();
     get_a_part_to_change_case!();
+    sort_with_a_bad_order_case();
+    array_filled_with_any_value_case!();
+    borrowed_list_in_an_array_case();
+    types_in_front_of_a_list_case!();
 }

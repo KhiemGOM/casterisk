@@ -4,15 +4,24 @@
 
 use super::*;
 
+/// The type argument of a trait body that is one function for every type with the trait (`one_for_all`).
+const ANY_SELF: &str = "Self";
+
+/// The name of such a function.
+fn body_key(trait_name: &str, function: &str) -> String {
+    format!("${trait_name}.{function}")
+}
+
 /// What a type that takes traits needs: its full name, its short name, its line, and the `cat` of its methods.
 struct Owner {
     full: String,
     short: String,
-    /// The type arguments that `Self` has in a block for a built-in type: `T` of `Vec<T>`.
-    args: Vec<String>,
+    /// What `Self` is in a block for a built-in type: `Vec<T>`, `(i32, str)`.
+    me: Option<TypeName>,
     /// The type arguments of a type of the program, as its class or its block names them. `Bag<T>` is `Self` there.
     params: Vec<String>,
     line: usize,
+    id: DeclId,
 }
 
 /// What a parent class brings to its child.
@@ -40,6 +49,11 @@ fn method_of(name: &str, owner: &str) -> String {
         Some(rest) => crate::parser::method_name(rest),
         None => name.rsplit('.').next().unwrap_or(name).to_string(),
     }
+}
+
+/// `as<i32>` for `op_as_i32`: how the program writes a conversion.
+fn conversion_shown(name: &str) -> Option<String> {
+    ["as", "cast"].iter().find_map(|word| name.strip_prefix(&format!("op_{word}_")).map(|to| format!("{word}<{to}>")))
 }
 
 impl Checker {
@@ -96,7 +110,7 @@ impl Checker {
         }
         names.sort();
         for name in names {
-            self.types.traits.push(crate::types::TraitRust { name: name.clone(), rust: super::generics::trait_rust(&name), params: Vec::new(), supers: Vec::new(), shows: false, methods: Vec::new() });
+            self.types.traits.push(crate::types::TraitRust { name: name.clone(), rust: super::generics::trait_rust(&name), params: Vec::new(), ids: Vec::new(), supers: Vec::new(), shows: false, methods: Vec::new() });
         }
     }
 
@@ -104,9 +118,10 @@ impl Checker {
     /// program's functions. Errors are noted, and the work goes on with the next type.
     pub(super) fn expand_traits(&mut self, program: &mut Program) {
         self.blocks_in_cats(program);
+        self.types_in_blocks(program);
         // A trait whose name is taken is gone from the program, so nothing later meets it (docs/critic_fix_plan.md, F1).
         program.traits.retain(|decl| {
-            let taken = self.trait_decls.get(&decl.name).is_some_and(|known| known.line != decl.line) || self.struct_ids.contains_key(&decl.name) || self.union_ids.contains_key(&decl.name);
+            let taken = self.trait_decls.get(&decl.name).is_some_and(|known| known.id != decl.id) || self.struct_ids.contains_key(&decl.name) || self.union_ids.contains_key(&decl.name);
             if taken {
                 self.errors.push(Error::new(decl.line, "name-taken", format!("there is already something called `{}`", decl.name)));
                 return false;
@@ -117,15 +132,30 @@ impl Checker {
         let mut added = self.operator_defaults();
         self.free_minus(program);
         for decl in &program.traits {
-            if let Err(error) = self.trait_bodies(decl) {
-                self.errors.push(error);
+            match self.trait_bodies(decl) {
+                Ok(gives) => gives.into_iter().for_each(|function| {
+                    let marked = function.panics;
+                    let function = self.one_for_all(decl, function, marked);
+                    self.shared_bodies.push(function);
+                }),
+                Err(error) => self.errors.push(error),
+            }
+        }
+        // The bodies that say what their method gives (`results.rs`).
+        for decl in &program.traits {
+            for (at, function) in decl.functions.iter().enumerate().filter(|(_, function)| crate::results::is_open(&function.ret)) {
+                self.open_results.push(((decl.name.clone(), at), function.id));
+                if !self.shared_bodies.iter().any(|have| have.id == function.id) {
+                    let body = self.one_for_all(decl, function.clone(), true);
+                    self.shared_bodies.push(body);
+                }
             }
         }
         for decl in program.structs.clone() {
             if decl.traits.is_empty() {
                 continue;
             }
-            let owner = Owner { short: decl.name.rsplit('.').next().unwrap_or(&decl.name).to_string(), full: decl.name.clone(), args: Vec::new(), params: decl.generics.iter().map(|generic| generic.name.clone()).collect(), line: decl.line };
+            let owner = Owner { short: decl.name.rsplit('.').next().unwrap_or(&decl.name).to_string(), full: decl.name.clone(), me: None, params: decl.generics.iter().map(|generic| generic.name.clone()).collect(), line: decl.line, id: DeclId::default() };
             let scope = decl.scope.clone();
             match self.take_traits(program, &owner, &scope, &decl.traits, None) {
                 Ok(mut copies) => added.append(&mut copies),
@@ -150,12 +180,14 @@ impl Checker {
         // A `struct` or a union has no functions of its own: a block for one holds only the methods of its traits.
         let mut allowed: HashMap<String, HashSet<String>> = HashMap::new();
         for block in &program.cond_impls {
-            let found = (0..=block.scope.len()).rev().map(|depth| Self::alias_full(&block.scope[..depth], &block.class)).find(|full| self.struct_ids.contains_key(full) || self.union_ids.contains_key(full));
+            let found = self.type_at(&block.scope, &block.class, block.line);
             // The same for a built-in type with type arguments, in a block of the program.
             let built_in = self.native_types.contains_key(&block.class) && !crate::mode::std_line(block.line);
             let found = found.or(built_in.then(|| block.class.clone()));
             let Some(full) = found.filter(|full| !self.struct_ids.get(full).is_some_and(|id| self.types.structs[*id].class)) else { continue };
+            let conversions: Vec<String> = block.traits.iter().flat_map(|(name, _)| self.conversion_methods(program, &block.scope, name)).collect();
             let methods = allowed.entry(full).or_default();
+            methods.extend(conversions);
             for (name, _) in &block.traits {
                 let Some(trait_full) = self.trait_named(&block.scope, name.split('<').next().unwrap_or(name)) else { continue };
                 for member in self.trait_family(&trait_full, block.line).unwrap_or_default() {
@@ -176,8 +208,8 @@ impl Checker {
         }
         // The same type may have a block of one trait too: `Point impl Eats { .. }`, which `impl_block` looks at.
         for block in &program.impls {
-            let Some(methods) = allowed.get_mut(&self.type_full(&block.scope, &block.ty)) else { continue };
-            methods.extend(block.functions.iter().map(|name| method_of(name, &self.type_full(&block.scope, &block.ty))));
+            let Some(methods) = allowed.get_mut(&self.type_full(&block.scope, &block.ty, block.line)) else { continue };
+            methods.extend(block.functions.iter().map(|name| method_of(name, &self.type_full(&block.scope, &block.ty, block.line))));
         }
         for function in &program.functions {
             let at = function.name.match_indices('.').map(|(at, _)| at).find(|at| allowed.contains_key(&function.name[..*at]));
@@ -188,11 +220,83 @@ impl Checker {
             }
             let short = method_of(&function.name, owner);
             if !methods.contains(&short) {
+                let short = conversion_shown(&short).unwrap_or(short);
                 let message = format!("`{short}` is not a method of a trait of this block; a block for a type that is not a class holds only the methods of its traits");
                 self.errors.push(Error::new(function.line, "wrong-kind", message));
             }
         }
+        // The bodies over the trait come first, so an error says `Self` and not the name of one class.
+        program.functions.append(&mut self.shared_bodies);
         program.functions.extend(added);
+        self.defaults_of_traits(program);
+        self.wide_blocks_win();
+    }
+
+    /// `H<T> impl Named` and `H<T impl As<str>> impl Fault`, where `Fault` builds on `Named`: the block for every `T` brings `Named`, so
+    /// the narrow one brings only `Fault`. Rust takes no two `impl`s of one trait that fit the same type.
+    fn wide_blocks_win(&mut self) {
+        // `H<T>` takes every type that `H<T impl As<str>>` takes: each type argument asks for no more.
+        let covers = |this: &Self, wide: &CondTrait, narrow: &CondTrait| {
+            wide.params.len() == narrow.params.len() && wide.params.iter().zip(&narrow.params).all(|(wide, narrow)| {
+                let (wide, narrow) = (&this.types.params[*wide], &this.types.params[*narrow]);
+                let flags = |info: &crate::types::ParamInfo| [info.copy, info.clone, info.eq, info.ord, info.key, info.int, info.float, info.send, info.sync, info.atom, info.show, info.iter_item.is_some()];
+                let same = |a: Option<Ty>, b: Option<Ty>| a.map(|ty| this.types.describe(ty)) == b.map(|ty| this.types.describe(ty));
+                (wide.is.is_none() || same(wide.is, narrow.is))
+                    && wide.bounds.iter().all(|(name, _)| narrow.bounds.iter().any(|(other, _)| other == name))
+                    && wide.bound_args.is_empty()
+                    && wide.built_in.iter().all(|name| narrow.built_in.contains(name))
+                    && flags(wide).iter().zip(flags(narrow)).all(|(wide, narrow)| !wide || narrow)
+            })
+        };
+        let conds = std::mem::take(&mut self.cond_traits);
+        let kept: Vec<bool> = conds.iter().enumerate().map(|(at, cond)| {
+            if !self.trait_decls[&cond.name].params.is_empty() {
+                return true;
+            }
+            // The type itself has the trait, with no condition.
+            if self.owner_traits.get(&cond.class).is_some_and(|traits| traits.iter().any(|(name, _)| *name == cond.name)) {
+                return false;
+            }
+            // Of two that ask for the same, the last one stays.
+            !conds.iter().enumerate().any(|(other, wide)| other != at && wide.class == cond.class && wide.name == cond.name && covers(self, wide, cond) && (other > at || !covers(self, cond, wide)))
+        }).collect();
+        self.cond_traits = conds.into_iter().zip(kept).filter_map(|(cond, kept)| kept.then_some(cond)).collect();
+    }
+
+    /// The method that a type writes for a trait has the defaults of the trait, so that a call on the object and one through the
+    /// trait give the same answer. For the same reason it cannot have another one, as an `over fn` cannot (section 3).
+    fn defaults_of_traits(&mut self, program: &mut Program) {
+        for (id, trait_name, theirs) in std::mem::take(&mut self.trait_defaults) {
+            let scope = self.trait_decls[&trait_name].scope.clone();
+            for mine in program.functions.iter_mut().filter(|function| function.id == id && function.params.len() == theirs.params.len()) {
+                let names: Vec<(String, String)> = theirs.params.iter().zip(&mine.params).map(|(theirs, mine)| (theirs.name.clone(), mine.name.clone())).collect();
+                for (at, asked) in theirs.params.iter().enumerate() {
+                    let Some(mut default) = asked.default.clone() else { continue };
+                    // The method may call its arguments something else.
+                    default.walk_mut(&mut |part| {
+                        if let ExprKind::Name(name) = &mut part.kind {
+                            if let Some((_, own)) = names[..at].iter().find(|(theirs, _)| theirs == name) {
+                                *name = own.clone();
+                            }
+                        }
+                        true
+                    });
+                    let param = &mut mine.params[at];
+                    match &param.default {
+                        None => {
+                            param.default = Some(default);
+                            self.default_scopes.insert((id, at), scope.clone());
+                        }
+                        Some(own) if super::classes::value_shape(own) != super::classes::value_shape(&default) => {
+                            let short = trait_name.rsplit('.').next().unwrap_or(&trait_name);
+                            let message = format!("`{short}.{}` gives `{}` another default, and a type cannot change it, so that every call on the same object gives the same answer; leave the default out", theirs.name, param.name);
+                            self.errors.push(Error::new(mine.line, "over-default", message));
+                        }
+                        Some(_) => {}
+                    }
+                }
+            }
+        }
     }
 
     /// A class with a `-` for two sides and a `zero()` has a `-` for one side: `fn -(&self) -> Self => zero() - self` (spec section
@@ -227,7 +331,7 @@ impl Checker {
             let borrowed = minus.params.get(1).is_none_or(|other| other.ty.borrowed);
             function.params = vec![Param { name: "self".to_string(), ty: own(borrowed, line), line, default: None, dot: true, resolved: Ty::Prim(Prim::Void), many: false }];
             function.ret = Some(minus.ret.clone().unwrap_or_else(|| own(false, line)));
-            function.body = Block { stmts: vec![start], tail: Some(Box::new(value)), line };
+            function.body = Block { stmts: vec![start], tail: Some(Box::new(value)), line, level: None };
             made.push(function);
         }
         program.functions.extend(made);
@@ -251,46 +355,59 @@ impl Checker {
                 self.trait_decls.get_mut(&name).expect("listed above").functions.push(function.clone());
                 bodies.push(function);
             }
-            for mut function in bodies {
-                let key = format!("${name}.{}", function.name);
-                self.op_defaults.insert((name.clone(), function.name.clone()), (key.clone(), function.panics));
-                let line = function.line;
-                let whole = Owner { full: String::new(), short: "$T".to_string(), args: Vec::new(), params: Vec::new(), line };
-                function.params[0].name = "it".to_string();
-                function.params[0].ty.name = "Self".to_string();
-                function.params.iter_mut().for_each(|param| fill_self(&mut param.ty, &whole));
-                function.ret.iter_mut().for_each(|ret| fill_self(ret, &whole));
-                function.body.walk_mut(&mut |expr| {
-                    if let ExprKind::Name(word) = &mut expr.kind {
-                        if word == "self" {
-                            *word = "it".to_string();
-                        }
-                    }
-                    true
-                });
-                // `trait Joined<F>`: its type arguments are ones of the function too.
-                let generic = |name: &str, bounds| crate::ast::Generic { name: name.to_string(), bounds, line, const_ty: None };
-                let mut bound = name.clone();
-                if !decl.params.is_empty() {
-                    bound = format!("{name}<{}>", decl.params.join(", "));
-                    self.trait_args.insert(bound.clone(), decl.params.iter().map(|param| TypeName { name: param.clone(), borrowed: false, mutable: false, args: Vec::new(), size: None, line }).collect());
-                }
-                function.generics = decl.params.iter().map(|param| generic(param, Vec::new())).collect();
-                function.generics.push(generic("$T", vec![(bound, function.panics)]));
-                function.name = key.clone();
-                function.key = key;
-                function.scope = decl.scope.clone();
-                function.public = true;
-                made.push(function);
+            for function in bodies {
+                self.op_defaults.insert((name.clone(), function.name.clone()), (body_key(&name, &function.name), function.panics));
+                let marked = function.panics;
+                made.push(self.one_for_all(&decl, function, marked));
             }
         }
         made
     }
 
+    /// A body of a trait as one function for every type with the trait: `fn show(&self) { log(self); }` of `Shape` is
+    /// `fn $Shape.show<Self impl Shape>($self: &Self) { log($self); }`. So it sees only the trait.
+    fn one_for_all(&mut self, decl: &TraitDecl, mut function: Function, marked: bool) -> Function {
+        let line = function.line;
+        let whole = Owner { full: String::new(), short: ANY_SELF.to_string(), me: None, params: Vec::new(), line, id: DeclId::default() };
+        if let Some(this) = function.params.first_mut().filter(|param| param.name == "self") {
+            this.name = "$self".to_string();
+            this.ty.name = "Self".to_string();
+        }
+        function.params.iter_mut().for_each(|param| fill_self(&mut param.ty, &whole));
+        function.ret.iter_mut().for_each(|ret| fill_self(ret, &whole));
+        function.body.walk_mut(&mut |expr| {
+            match &mut expr.kind {
+                ExprKind::Name(word) if word == "self" => *word = "$self".to_string(),
+                ExprKind::Lambda { captures: Some(captures), .. } => {
+                    captures.iter_mut().filter(|capture| capture.name == "self").for_each(|capture| capture.name = "$self".to_string());
+                }
+                _ => {}
+            }
+            true
+        });
+        // `trait Joined<F>`: its type arguments are ones of the function too.
+        let generic = |name: &str, bounds| crate::ast::Generic { name: name.to_string(), bounds, line, const_ty: None, is: None };
+        let mut bound = decl.name.clone();
+        if !decl.params.is_empty() {
+            bound = format!("{bound}<{}>", decl.params.join(", "));
+            self.trait_args.insert(bound.clone(), decl.params.iter().map(|param| TypeName { name: param.clone(), borrowed: false, mutable: false, args: Vec::new(), size: None, line }).collect());
+        }
+        let own = std::mem::take(&mut function.generics);
+        function.generics = decl.params.iter().map(|param| generic(param, Vec::new())).collect();
+        // With the `!` (`marked`), a type with `impl Shape!` can come here too. A body that calls what may panic needs a `!` of its own.
+        function.generics.push(generic(ANY_SELF, vec![(bound, marked)]));
+        function.generics.extend(own);
+        function.name = body_key(&decl.name, &function.name);
+        function.key = function.name.clone();
+        function.scope = decl.scope.clone();
+        function.public = true;
+        function
+    }
+
     /// The nearest trait with this name, seen from a scope.
     pub(super) fn trait_named(&self, scope: &[String], name: &str) -> Option<String> {
         let name = name.strip_prefix("glob.").unwrap_or(name);
-        let found = (0..=scope.len()).rev().map(|depth| Self::alias_full(&scope[..depth], name)).find(|full| self.trait_decls.contains_key(full))?;
+        let found = crate::files::levels(scope, name).find(|full| self.trait_decls.contains_key(full))?;
         // A trait without `pub` can be used only inside its own `cat` (section 5, "Privacy").
         let decl = &self.trait_decls[&found];
         let parent = &decl.scope;
@@ -358,11 +475,11 @@ impl Checker {
     pub(super) fn not_a_trait(&self, name: &str, scope: &[String], line: usize) -> Error {
         // A trait with type arguments only works in the header of a class for now (step C5).
         let base = name.split('<').next().unwrap_or(name).strip_prefix("glob.").unwrap_or_else(|| name.split('<').next().unwrap_or(name));
-        if (0..=scope.len()).rev().map(|depth| Self::alias_full(&scope[..depth], base)).any(|full| self.generic_traits.contains_key(&full) || self.trait_decls.get(&full).is_some_and(|decl| !decl.params.is_empty())) {
+        if crate::files::levels(scope, base).any(|full| self.generic_traits.contains_key(&full) || self.trait_decls.get(&full).is_some_and(|decl| !decl.params.is_empty())) {
             return Error::not_supported(line, &format!("the trait `{base}` with type arguments, as a bound or as `any`, is"));
         }
         let name = name.strip_prefix("glob.").unwrap_or(name);
-        let saved: Vec<String> = (0..=scope.len()).rev().map(|depth| Self::alias_full(&scope[..depth], name)).collect();
+        let saved: Vec<String> = crate::files::levels(scope, name).collect();
         if let Some(hidden) = saved.iter().find(|full| self.trait_decls.contains_key(*full)) {
             let message = format!("the trait `{hidden}` is not `pub`, so only the code inside its `cat` can use it");
             return Error::new(line, "not-visible", message);
@@ -375,8 +492,10 @@ impl Checker {
         Error::new(line, "unknown-name", format!("there is no trait called `{name}`"))
     }
 
-    /// The bodies of a trait see only the trait (section 6): no fields, and only its own methods on `self`.
-    fn trait_bodies(&self, decl: &TraitDecl) -> Result<()> {
+    /// The bodies of a trait see only the trait (section 6): no fields, and only its own methods on `self`. The ones that also give
+    /// `self` to something else come back, to be checked with a `self` that is any type with the trait.
+    fn trait_bodies(&self, decl: &TraitDecl) -> Result<Vec<Function>> {
+        let mut gives = Vec::new();
         let family = self.trait_family(&decl.name, decl.line)?;
         let methods: HashSet<String> = family.iter().flat_map(|name| self.trait_decls[name].functions.iter().map(|function| function.name.clone())).collect();
         for function in decl.functions.iter().filter(|function| !function.no_body && !self.op_defaults.contains_key(&(decl.name.clone(), function.name.clone()))) {
@@ -405,22 +524,22 @@ impl Checker {
             });
             result?;
             if selfs > receivers {
-                return Err(Error::not_supported(function.line, "using `self` in a trait for anything but its own methods is"));
+                gives.push(function.clone());
             }
         }
-        Ok(())
+        Ok(gives)
     }
 
     /// `Stack<T impl Drawable> impl Drawable { ... }`: the class has the traits when its type arguments fit the bounds of
     /// the block (section 6). The functions of the block are functions of the class already (step N6).
     fn cond_impl(&mut self, program: &Program, block: &crate::ast::CondImpl) -> Result<Vec<Function>> {
-        let found = (0..=block.scope.len()).rev().map(|depth| Self::alias_full(&block.scope[..depth], &block.class)).find(|full| self.struct_ids.contains_key(full));
+        let found = self.type_at(&block.scope, &block.class, block.line).filter(|full| self.struct_ids.contains_key(full));
         // A `struct` of the program takes a trait under a condition as a class does (section 6).
         if let Some(full) = found.as_ref().filter(|full| !self.types.structs[self.struct_ids[*full]].class) {
             self.impl_types.insert(full.clone());
         }
         // And a union of the program.
-        let found_union = if found.is_some() { None } else { (0..=block.scope.len()).rev().map(|depth| Self::alias_full(&block.scope[..depth], &block.class)).find(|full| self.union_ids.contains_key(full)) };
+        let found_union = if found.is_some() { None } else { self.type_at(&block.scope, &block.class, block.line) };
         if let Some(full) = &found_union {
             self.impl_types.insert(full.clone());
         }
@@ -431,6 +550,9 @@ impl Checker {
         }
         let Some(full) = found.or(found_union.clone()) else {
             self.header_errors += 1;
+            if !crate::files::levels(&block.scope, &block.class).any(|full| self.type_aliases.contains_key(&full)) {
+                return Err(Error::new(block.line, "unknown-name", format!("there is no type called `{}`", block.class)));
+            }
             return Err(Error::not_supported(block.line, &format!("a trait under a condition on `{}`, which is not a type of the program, is", block.class)));
         };
         let class_params = match found_union {
@@ -445,7 +567,7 @@ impl Checker {
                 return Err(error);
             }
         };
-        let owner = Owner { short: block.class.clone(), full, args: Vec::new(), params: block.generics.iter().map(|generic| generic.name.clone()).collect(), line: block.line };
+        let owner = Owner { short: block.class.clone(), full, me: None, params: block.generics.iter().map(|generic| generic.name.clone()).collect(), line: block.line, id: block.id };
         let mut copies = self.take_traits(program, &owner, &block.scope, &block.traits, Some(params))?;
         // A body that the trait brings is a function of the block.
         for function in &mut copies {
@@ -469,7 +591,7 @@ impl Checker {
             // You must own the trait or the type (section 6).
             if let Some(full) = self.trait_named(&block.scope, name.split('<').next().unwrap_or(name)).filter(|_| !library) {
                 if self.trait_decls[&full].native || crate::mode::std_line(self.trait_decls[&full].line) {
-                    let message = format!("`{}` and `{name}` both come from the library, so neither is yours to join", block.class);
+                    let message = format!("`{}` and `{name}` both come from the library, so neither is yours to join", crate::native::block_shown(&block.class));
                     return Err(Error::new(block.line, "not-owned", message));
                 }
             }
@@ -482,6 +604,14 @@ impl Checker {
                 self.types.params.len() - 1
             })
             .collect();
+        // `Option<i32> impl Named`: this place has a type already.
+        let outer = std::mem::replace(&mut self.scope, block.scope.clone());
+        let written: Result<Vec<Option<Ty>>> = block.generics.iter().map(|generic| generic.is.as_ref().map(|is| self.resolve_type(is)).transpose()).collect();
+        self.scope = outer;
+        let written = written.inspect_err(|_| self.header_errors += 1)?;
+        for (id, is) in own.iter().zip(written) {
+            self.types.params[*id].is = is;
+        }
         // The type arguments of a trait may name those of the block: `Vec<T> impl Holder<T>`.
         for (name, _) in &block.traits {
             let Some(full) = self.trait_named(&block.scope, name.split('<').next().unwrap_or(name)) else { continue };
@@ -492,7 +622,11 @@ impl Checker {
         // The bounds see the names around the block.
         let inside: Vec<String> = block.scope.iter().cloned().chain([block.class.clone()]).collect();
         let params = self.widen_generics(&block.generics, &inside, block.line, own)?;
-        let owner = Owner { short: block.class.clone(), full: block.class.clone(), args: block.generics.iter().map(|generic| generic.name.clone()).collect(), params: Vec::new(), line: block.line };
+        let args = block.generics.iter().map(|generic| generic.is.clone().unwrap_or_else(|| super::blocks::plain(&generic.name, block.line))).collect();
+        let name = crate::native::block_self(&block.class).unwrap_or(&block.class);
+        let me = TypeName { args, ..super::blocks::plain(name, block.line) };
+        let short = if name == "(" { type_text(&me) } else { block.class.clone() };
+        let owner = Owner { short, full: block.class.clone(), me: Some(me), params: Vec::new(), line: block.line, id: block.id };
         let before = self.cond_traits.len();
         let mut copies = self.take_traits(program, &owner, &block.scope, &block.traits, Some(params))?;
         for at in before..self.cond_traits.len() {
@@ -501,6 +635,9 @@ impl Checker {
         }
         for function in &mut copies {
             function.cond = block.generics.clone();
+            function.block = block.id;
+            // The bounds of the block are read where the block stands, also when a trait there has the name of one outside.
+            function.scope.splice(..1, inside.iter().cloned());
             self.trait_block_fns.insert(function.name.clone());
         }
         Ok(copies)
@@ -513,10 +650,11 @@ impl Checker {
         let mut traits = Vec::new();
         // The same with the type arguments that this type gives: one for each set (Plan D7).
         let mut asked_for: Vec<Asked> = Vec::new();
-        let block = cond.as_ref().map(|_| owner.line);
+        let block = cond.as_ref().map(|_| owner.id);
         for (name, marked) in wanted {
             // `class Guard impl Drop`: needs `fn drop(&mut self)` (step Da).
-            if cond.is_some() && self.trait_named(scope, name.split('<').next().unwrap_or(name)).is_some_and(|full| self.trait_decls[&full].native) {
+            // Under a condition Rust has no `Drop`.
+            if cond.is_some() && self.native_gives(scope, name) == Some("drop") {
                 return supplied(name);
             }
             // A trait that only a built-in type has, or a trait that builds on one: no class can take it.
@@ -543,7 +681,7 @@ impl Checker {
             // `class Point impl Copy` (section 3, "Copying", step Oa).
             if self.trait_named(scope, name).is_some_and(|full| self.trait_decls[&full].native && crate::native::trait_gives(name) == Some("copy")) {
                 if let Some(&id) = self.struct_ids.get(&owner.full).filter(|id| self.types.structs[**id].class) {
-                    self.class_copy(id, owner.line)?;
+                    self.class_copy(id, owner.line, cond.as_deref())?;
                     continue;
                 }
             }
@@ -561,7 +699,7 @@ impl Checker {
             // functions are known (`native_header_checks`). It has no Rust trait of ours.
             if let Some(key) = self.trait_decls[&full].native.then(|| crate::native::trait_key(full.rsplit('.').next().unwrap_or(&full))).flatten() {
                 for written in given {
-                    self.native_headers.push((owner.full.clone(), key, written, scope.to_vec(), owner.line, name.clone()));
+                    self.native_headers.push((owner.full.clone(), key, written, scope.to_vec(), owner.line, name.clone(), cond.clone()));
                 }
                 continue;
             }
@@ -579,13 +717,18 @@ impl Checker {
         }
         // The functions of the class, and the ones in a `cat fn` of the class: a trait may ask for those variants (step GB4).
         let deep = format!("{}.", owner.full);
+        let mine = program.cond_impls.iter().find(|block| block.id == owner.id).map(|block| block_types(&block.generics)).unwrap_or_default();
         let own: Vec<&Function> = program
             .functions
             .iter()
             .filter(|function| {
-                let scope = function.scope.join(".");
+                let scope = self.block_type(&function.scope);
                 // A built-in type has functions of std text too. They are not the ones of a block of the program.
                 if crate::mode::std_line(function.line) != crate::mode::std_line(owner.line) && !self.struct_ids.contains_key(&owner.full) && !self.union_ids.contains_key(&owner.full) {
+                    return false;
+                }
+                // `Vec<i32> impl Named { .. }` is for another type than `Vec<str> impl Named { .. }` is.
+                if owner.me.is_some() && function.block != owner.id && block_types(&function.cond) != mine {
                     return false;
                 }
                 // `cat zoo { Vec<T> impl Named { .. } }`: the methods have the name of the type in front (`blocks_in_cats`).
@@ -596,7 +739,7 @@ impl Checker {
         match cond {
             Some(params) => {
                 for (name, marked) in &traits {
-                    self.cond_traits.push(CondTrait { class: owner.full.clone(), name: name.clone(), marked: *marked, params: params.clone(), needs_vec: false, line: owner.line });
+                    self.cond_traits.push(CondTrait { class: owner.full.clone(), name: name.clone(), marked: *marked, params: params.clone(), needs_vec: false, id: owner.id });
                 }
             }
             None => self.add_traits(owner.full.clone(), &traits),
@@ -636,7 +779,7 @@ impl Checker {
     /// from it: `NamedHolder<i32>` gives `Holder<i32>`. They are kept under the name of the type, for the Rust `impl` and
     /// for the bounds: `impl Tr_Holder<i32> for S_IntBox` (step GB1). A type can give several sets to one trait (Plan D7).
     #[allow(clippy::too_many_arguments)]
-    fn give_trait_args(&mut self, owner: &Owner, key: &str, full: &str, given: Vec<TypeName>, scope: &[String], marked: bool, block: Option<usize>, asked_for: &mut Vec<Asked>) -> Result<()> {
+    fn give_trait_args(&mut self, owner: &Owner, key: &str, full: &str, given: Vec<TypeName>, scope: &[String], marked: bool, block: Option<DeclId>, asked_for: &mut Vec<Asked>) -> Result<()> {
         let texts = |args: &[TypeName]| args.iter().map(type_text).collect::<Vec<_>>();
         let mut with_args = self.family_given(full, &given);
         with_args.insert(0, (full.to_string(), given));
@@ -673,10 +816,15 @@ impl Checker {
     }
 
     /// `i32 impl Drawable { ... }` (section 6).
+    /// The methods that a block of `As<f64>` or `Cast<f64>` can write: the conversions to the type that the trait is given.
+    fn conversion_methods(&self, program: &Program, scope: &[String], trait_name: &str) -> Vec<String> {
+        let supplied = self.trait_named(scope, trait_name.split('<').next().unwrap_or(trait_name)).is_some_and(|full| self.trait_decls[&full].native && crate::native::trait_key(full.rsplit('.').next().unwrap_or(&full)).is_some());
+        let targets = program.trait_args.get(trait_name).filter(|_| supplied).cloned().unwrap_or_default();
+        targets.iter().map(|to| super::ops::mangle_type(&self.conversion_to(scope, &type_text(to)))).flat_map(|to| [format!("op_as_{to}"), format!("op_cast_{to}")]).filter(|name| name != "op_cast_str").collect()
+    }
+
     fn impl_block(&mut self, program: &Program, block: &ImplBlock) -> Result<Vec<Function>> {
-        let ours = |this: &Self| {
-            (0..=block.scope.len()).rev().map(|depth| Self::alias_full(&block.scope[..depth], &block.ty)).find(|full| this.struct_ids.contains_key(full) || this.union_ids.contains_key(full))
-        };
+        let ours = |this: &Self| this.type_at(&block.scope, &block.ty, block.line);
         // A trait that Rust supplies, for a type that is not the program's: Rust already says who has it.
         let base = block.trait_name.split('<').next().unwrap_or(&block.trait_name);
         if self.trait_named(&block.scope, base).is_some_and(|full| self.trait_decls[&full].native) && ours(self).is_none() {
@@ -711,15 +859,23 @@ impl Checker {
         let mut family = self.trait_family(&full, block.line)?;
         // A trait that this one builds on may have a block of its own for the type: that block brings it.
         let elsewhere: Vec<String> = program.impls.iter()
-            .filter(|other| self.type_full(&other.scope, &other.ty) == self.type_full(&block.scope, &block.ty))
+            .filter(|other| self.type_full(&other.scope, &other.ty, other.line) == self.type_full(&block.scope, &block.ty, block.line))
             .filter_map(|other| self.trait_named(&other.scope, other.trait_name.split('<').next().unwrap_or(&other.trait_name)))
             .collect();
         family.retain(|name| *name == full || !elsewhere.contains(name));
         let methods: HashSet<String> = family.iter().flat_map(|name| self.trait_decls[name].functions.iter().map(|function| function.name.clone())).collect();
         let own: Vec<&Function> = program.functions.iter().filter(|function| block.functions.contains(&function.name) && crate::mode::std_line(function.line) == crate::mode::std_line(block.line)).collect();
+        // `Color impl As<f64> { fn as<f64>(&self) -> f64 => .. }`: the method is the conversion to the type that the trait is given.
+        // Whether the type has it is asked when the functions are known, as for the header of a class (`native_header_checks`).
+        let supplied = self.trait_decls[&full].native.then(|| crate::native::trait_key(full.rsplit('.').next().unwrap_or(&full))).flatten();
+        let conversions = self.conversion_methods(program, &block.scope, &block.trait_name);
         for function in &own {
             let short = method_of(&function.name, &ty_full);
-            if !methods.contains(&short) {
+            if supplied.is_some() && short == "op_as_str" {
+                return Err(Error::not_supported(function.line, &format!("a text of its own for `{}`, which is no class, is", block.ty)));
+            }
+            if !methods.contains(&short) && !conversions.contains(&short) {
+                let short = conversion_shown(&short).unwrap_or(short);
                 let message = format!("`{short}` is not a method of `{}`; an `impl` of a type that exists holds only the methods of its trait", block.trait_name);
                 return Err(Error::new(function.line, "wrong-kind", message));
             }
@@ -728,7 +884,7 @@ impl Checker {
             let message = format!("no method of `{}` has a `!`, so it is written `impl {}`", block.trait_name, block.trait_name);
             return Err(Error::new(block.line, "wrong-mark", message));
         }
-        let owner = Owner { full: ty_full.clone(), short: block.ty.clone(), args: Vec::new(), params: Vec::new(), line: block.line };
+        let owner = Owner { full: ty_full.clone(), short: block.ty.clone(), me: None, params: Vec::new(), line: block.line, id: block.id };
         let mut own = own;
         let traits: Vec<(String, bool)> = family.into_iter().map(|name| (name, block.marked)).collect();
         let key = if own_type.is_some() { ty_full.clone() } else { block.ty.clone() };
@@ -739,6 +895,12 @@ impl Checker {
             let message = format!("`{base}` takes {asked} type arguments, but got {}", given.len());
             return Err(Error::new(block.line, "wrong-argument-count", message));
         }
+        if let Some(key) = supplied {
+            for written in given {
+                self.native_headers.push((ty_full.clone(), key, written, block.scope.clone(), block.line, block.trait_name.clone(), None));
+            }
+            return Ok(Vec::new());
+        }
         if asked > 0 && self.trait_decls[&full].native {
             return Err(Error::not_supported(block.line, &format!("`{}`, a trait that Rust supplies, in a block of a type that exists is", block.trait_name)));
         }
@@ -748,7 +910,7 @@ impl Checker {
         self.add_traits(key, &traits);
         // A method with this signature that another block of the type has counts for this trait too: it is written once.
         let elsewhere: Vec<&Function> = program.impls.iter()
-            .filter(|other| other.line != block.line && self.type_full(&other.scope, &other.ty) == self.type_full(&block.scope, &block.ty))
+            .filter(|other| other.id != block.id && self.type_full(&other.scope, &other.ty, other.line) == self.type_full(&block.scope, &block.ty, block.line))
             .flat_map(|other| program.functions.iter().filter(move |function| other.functions.contains(&function.name) && crate::mode::std_line(function.line) == crate::mode::std_line(other.line)))
             .collect();
         for Asked { name: trait_name, marked, args, .. } in &asked_for {
@@ -780,7 +942,7 @@ impl Checker {
                 .collect()
         };
         let mut missing = Vec::new();
-        let mut copies = Vec::new();
+        let mut copies: Vec<Function> = Vec::new();
         let mut promised_more = Vec::new();
         // The bodies that come with the traits: by name, one for each set of arguments that they take.
         let mut taken: Vec<(String, String, Function)> = Vec::new();
@@ -794,10 +956,16 @@ impl Checker {
                 let mine = written(&function.name);
                 // `fn == => default;` has no header of its own. What the class gets for free is asked for later (`free_header_checks`).
                 if decl.native && self.free_part(program, owner, &written, trait_name, &function.name) {
-                    let known = (owner.full.clone(), trait_name.clone(), owner.line);
+                    let known = (owner.full.clone(), trait_name.clone(), owner.line, self.cond_traits.iter().find(|cond| cond.id == owner.id).map(|cond| cond.params.clone()));
                     if !self.free_headers.contains(&known) {
                         self.free_headers.push(known);
                     }
+                    continue;
+                }
+                // One of the four orderings is enough (section 5, "Operators").
+                const ORDERS: [&str; 4] = ["op_lt", "op_gt", "op_le", "op_ge"];
+                if decl.native && mine.is_empty() && ORDERS.contains(&function.name.as_str())
+                    && ORDERS.iter().flat_map(|order| written(order)).any(|mine| self.compare_with_trait(owner, mine, function, *marked, trait_name).is_ok()) {
                     continue;
                 }
                 let fits = mine.iter().find(|mine| mine.chooses.is_none() && self.compare_with_trait(owner, mine, function, *marked, trait_name).is_ok());
@@ -823,6 +991,12 @@ impl Checker {
                 let spoken_for = |mine: &&Function| others.iter().any(|other| self.compare_with_trait(owner, mine, &other.functions[at], true, trait_name).is_ok());
                 match fits.or(mine.iter().find(|mine| mine.chooses.is_some() || !spoken_for(mine))).copied() {
                     Some(mine) if mine.chooses.is_none() => {
+                        if function.params.iter().any(|param| param.default.is_some()) {
+                            self.trait_defaults.push((mine.id, trait_name.clone(), function.clone()));
+                        }
+                        if function.panics && !mine.panics {
+                            promised_more.push(function.name.clone());
+                        }
                         if self.compare_with_trait(owner, mine, function, *marked, trait_name)? {
                             promised_more.push(function.name.clone());
                             let wrap = if function.ret.as_ref().is_some_and(|ret| ret.name == "Option") { "Some" } else { "Ok" };
@@ -840,6 +1014,13 @@ impl Checker {
                         }
                     }
                     None => {
+                        // The parent brings one too, and does not have the trait: the class chooses (section 6).
+                        let parents = !takes(function).is_empty() && above.iter().any(|parent| parent.methods.iter().any(|theirs| !theirs.no_body && theirs.name.rsplit('.').next() == Some(function.name.as_str()) && takes(theirs)[1..] == takes(function)[1..]));
+                        if parents {
+                            let (name, from) = (&function.name, trait_name.rsplit('.').next().unwrap_or(trait_name));
+                            let message = format!("the parent and `{from}` both bring a body for `{name}`; write your own, or take one with `fn {name} => super.{name};` or `fn {name} => {from}.{name};`");
+                            return Err(Error::new(owner.line, "choose-one", message));
+                        }
                         // The same body, for a method that does not name the type argument of the trait.
                         let same = |(name, _, have): &&(String, String, Function)| *name == function.name && takes(have) == takes(function);
                         if taken.iter().any(|item| same(&item) && item.1 == *trait_name && item.2.ret.as_ref().map(type_text) == function.ret.as_ref().map(type_text)) {
@@ -884,10 +1065,17 @@ impl Checker {
             let short = mine.name.rsplit('.').next().unwrap_or(&mine.name).to_string();
             let wanted = mine.chooses.clone().expect("checked above");
             taken.retain(|(name, _, _)| *name != short);
+            // `fn show => super.show;`: the one of the parent stays, as if nothing were written.
+            if wanted == "super" {
+                if !above.iter().any(|parent| parent.methods.iter().any(|theirs| !theirs.no_body && theirs.name.rsplit('.').next() == Some(short.as_str()))) {
+                    return Err(Error::new(mine.line, "unknown-name", format!("no parent of `{}` brings a body for `{short}`", owner.short)));
+                }
+                continue;
+            }
             for asked in traits.iter().filter(|asked| asked.name.rsplit('.').next() == Some(wanted.as_str())) {
                 let Some(body) = self.bound_decl(&asked.name, &asked.args).functions.into_iter().find(|f| f.name == short && !f.no_body) else { continue };
                 if !taken.iter().any(|(name, _, have)| *name == short && takes(have) == takes(&body)) {
-                    taken.push((short.clone(), wanted.clone(), body));
+                    taken.push((short.clone(), asked.name.clone(), body));
                 }
             }
             if !taken.iter().any(|(name, _, _)| *name == short) {
@@ -896,19 +1084,36 @@ impl Checker {
             }
         }
         taken.sort_by(|a, b| a.0.cmp(&b.0));
-        for (name, _, function) in &taken {
-            for more in &promised_more {
-                let mut calls = false;
-                function.body.walk(&mut |expr| {
-                    if let ExprKind::Method { target, path, .. } = &expr.kind {
-                        calls |= matches!(&target.kind, ExprKind::Name(this) if this == "self") && path[0] == *more;
-                    }
-                    true
-                });
-                if calls {
-                    let message = format!("the body of `{name}` from the trait calls `{more}`, where `{}` promises more", owner.short);
-                    return Err(Error::not_supported(owner.line, &format!("{message}; this is")));
+        for (name, from, function) in &taken {
+            // A method that promises more here gives another type than the body was written for. So the body stays a function over
+            // the trait, where the method gives what the trait says, and this type calls it.
+            // The same for a trait in a `cat` when the type stands somewhere else: the body reads the names around the trait.
+            // A built-in type keeps its copy: a text cannot be lent as a `&T`.
+            let ours = self.struct_ids.contains_key(&owner.full) || self.union_ids.contains_key(&owner.full);
+            let apart = ours && self.trait_decls.get(from).is_some_and(|decl| !scope.starts_with(&decl.scope));
+            let mut calls = apart && function.params.first().is_some_and(|param| param.name == "self");
+            function.body.walk(&mut |expr| {
+                if let ExprKind::Method { target, path, .. } = &expr.kind {
+                    calls |= matches!(&target.kind, ExprKind::Name(this) if this == "self") && promised_more.contains(&path[0]);
                 }
+                true
+            });
+            let mut function = function.clone();
+            if calls && !function.no_body {
+                let decl = self.trait_decls[from].clone();
+                let key = body_key(from, name);
+                if !self.shared_bodies.iter().any(|have| have.name == key && have.id == function.id) {
+                    let body = decl.functions.iter().find(|have| have.id == function.id).expect("the body came from here").clone();
+                    let body = self.one_for_all(&decl, body, true);
+                    self.shared_bodies.push(body);
+                }
+                let line = function.line;
+                let args = function.params.iter().map(|param| {
+                    let value = Expr::new(ExprKind::Name(param.name.clone()), line);
+                    Arg { name: None, value: if param.many { Expr::new(ExprKind::Spread { value: Box::new(value), how: SpreadHow::Unknown }, line) } else { value } }
+                }).collect();
+                let call = Expr::new(ExprKind::Call { name: format!("glob.{key}"), marked: function.panics, args, opens: false, fills: Vec::new() }, line);
+                function.body = Block { stmts: Vec::new(), tail: Some(Box::new(call)), line, level: None };
             }
             let mut copy = function.clone();
             copy.name = format!("{}.{name}", owner.full);
@@ -919,10 +1124,20 @@ impl Checker {
                 copy.name = format!("{}.{name}", copy.name);
             }
             copy.key = copy.name.clone();
+            for (at, _) in copy.params.iter().enumerate().filter(|(_, param)| param.default.is_some()) {
+                if let Some(decl) = self.trait_decls.get(from) {
+                    self.default_scopes.insert((copy.id, at), decl.scope.clone());
+                }
+            }
             copy.public = true;
             copy.chooses = None;
+            // `over fn show => Drawable.show;` replaces the one of the parent.
+            if let Some(mine) = own.iter().find(|mine| mine.chooses.is_some() && mine.name.rsplit('.').next() == Some(name.as_str())) {
+                (copy.over, copy.line, copy.id) = (mine.over, mine.line, mine.id);
+            }
             if let Some(param) = copy.params.first_mut().filter(|param| param.name == "self") {
                 param.ty.name = owner.short.clone();
+                param.ty.line = owner.line;
             }
             for param in &mut copy.params {
                 fill_self(&mut param.ty, owner);
@@ -974,13 +1189,22 @@ impl Checker {
     fn compare_with_trait(&self, owner: &Owner, mine: &Function, theirs: &Function, marked: bool, trait_name: &str) -> Result<bool> {
         let short_trait = trait_name.rsplit('.').next().unwrap_or(trait_name);
         if mine.panics && !theirs.panics {
-            let message = format!("`{short_trait}.{}` promises not to panic, so it is written without `!`", theirs.name);
+            let shown = match ops::op_symbol(&theirs.name) { "?" => format!("{short_trait}.{}", theirs.name), symbol => format!("{symbol}` of `{short_trait}") };
+            let message = format!("`{shown}` promises not to panic, so it is written without `!`");
             return Err(Error::new(mine.line, "broken-promise", message));
         }
         if mine.panics && !marked {
             let message = format!("`{}` may panic, so the header says `impl {short_trait}!`", theirs.name);
             return Err(Error::new(mine.line, "broken-promise", message));
         }
+        // The type arguments of the method itself may have other names: `fn both<U impl Clone>` for `fn both<T impl Clone>`.
+        let mut renamed = mine.clone();
+        if !mine.generics.is_empty() && mine.generics.len() == theirs.generics.len() {
+            let names: Vec<String> = mine.generics.iter().map(|generic| generic.name.clone()).collect();
+            let real: Vec<TypeName> = theirs.generics.iter().map(|generic| super::blocks::plain(&generic.name, mine.line)).collect();
+            renamed.params.iter_mut().map(|param| &mut param.ty).chain(renamed.ret.as_mut()).for_each(|ty| put_in_arguments(ty, &names, &real));
+        }
+        let mine = &renamed;
         let self_of = |function: &Function| function.params.first().filter(|param| param.name == "self").map(|param| (param.ty.borrowed, param.ty.mutable));
         let params_of = |function: &Function| -> Vec<String> {
             function.params.iter().filter(|param| param.name != "self").map(|param| {
@@ -1004,6 +1228,24 @@ impl Checker {
         let (own, asked) = (params_of(mine), params_of(theirs));
         if self_of(mine) != self_of(theirs) || own.len() != asked.len() || !own.iter().zip(&asked).all(|(a, b)| stands_in(a, b)) {
             return mismatch();
+        }
+        let kinds = |function: &Function| function.generics.iter().map(|generic| generic.const_ty.clone()).collect::<Vec<_>>();
+        if kinds(mine) != kinds(theirs) {
+            return mismatch();
+        }
+        // The method may ask less of a type argument than the trait does, and never more: a call knows the trait only.
+        for (own, asked) in mine.generics.iter().zip(&theirs.generics) {
+            let base = |bound: &str| bound.split('<').next().unwrap_or(bound).to_string();
+            let theirs: Vec<String> = asked.bounds.iter().filter_map(|(bound, _)| self.trait_named(&self.trait_decls[trait_name].scope, &base(bound))).flat_map(|full| self.trait_family(&full, 0).unwrap_or_default()).collect();
+            let more = own.bounds.iter().find(|(bound, _)| self.trait_named(&mine.scope, &base(bound)).is_some_and(|full| !theirs.contains(&full)));
+            if let Some((bound, _)) = more {
+                let message = format!("`{}` asks for `{bound}`, and `{short_trait}.{}` does not", mine.name.rsplit('.').next().unwrap_or(&mine.name), mine.name.rsplit('.').next().unwrap_or(&mine.name));
+                return Err(Error::new(mine.line, "type-mismatch", message));
+            }
+        }
+        // Not known yet: this is asked again when it is (`results.rs`).
+        if crate::results::is_open(&theirs.ret) {
+            return Ok(false);
         }
         let (mine_ret, theirs_ret) = (ret_of(mine), ret_of(theirs));
         // `fn zero() => Money(0)`: the type of the body is the return type, which `trait_impls` ties to the trait's.
@@ -1044,12 +1286,15 @@ fn put_in_arguments(ty: &mut TypeName, params: &[String], args: &[TypeName]) {
 /// `Self` in a type written in a trait becomes the type that takes the trait.
 fn fill_self(ty: &mut TypeName, owner: &Owner) {
     if ty.name == "Self" {
-        ty.name = owner.short.clone();
-        ty.args = owner.args.iter().map(|name| TypeName { name: name.clone(), borrowed: false, mutable: false, args: Vec::new(), size: None, line: ty.line }).collect();
+        ty.name = owner.me.as_ref().map_or_else(|| owner.short.clone(), |me| me.name.clone());
+        ty.args = owner.me.as_ref().map(|me| me.args.clone()).unwrap_or_default();
+        // The name comes from the place of the type, not from the text of the trait: `Ordering` in std is another type.
+        ty.line = owner.line;
     }
     // A class in a `cat` whose name std has too: the word has the mark, and the path of the class does not (`own.rs`).
     if ty.name.strip_prefix(crate::own::OWN) == Some(&owner.short) {
         ty.name = owner.short.clone();
+        ty.line = owner.line;
     }
     for arg in &mut ty.args {
         fill_self(arg, owner);
@@ -1064,6 +1309,11 @@ fn type_texts(args: &[TypeName]) -> Vec<String> {
     args.iter().map(type_text).collect()
 }
 
+/// The types that exist in the header of a block, at their places: `i32` of `Result<i32, E>`.
+fn block_types(generics: &[crate::ast::Generic]) -> Vec<Option<String>> {
+    generics.iter().map(|generic| generic.is.as_ref().map(type_text)).collect()
+}
+
 /// `Eats<i32>`: a trait as a header writes it.
 fn trait_text(full: &str, args: &[TypeName]) -> String {
     let short = full.rsplit('.').next().unwrap_or(full);
@@ -1076,6 +1326,10 @@ fn type_text(ty: &TypeName) -> String {
         (true, false) => "&",
         (true, true) => "&mut ",
     };
+    if ty.name == "(" {
+        let items: Vec<String> = ty.args.iter().map(type_text).collect();
+        return format!("{front}({}{})", items.join(", "), if items.len() < 2 { "," } else { "" });
+    }
     let args = if ty.args.is_empty() { String::new() } else { format!("<{}>", ty.args.iter().map(type_text).collect::<Vec<_>>().join(", ")) };
     let size = ty.size.map(|size| format!("; {size}")).unwrap_or_default();
     format!("{front}{}{args}{size}", ty.name)

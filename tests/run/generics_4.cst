@@ -339,6 +339,14 @@ cat lo_consttext {
     }
 }
 
+// case: types_in_front_of_a_case
+// The types in front of a case are those of the value: `Parcel<u8>.Full(3)`.
+union Parcel<T> { Full(T), Empty, fn ^ => Full; }
+fn types_in_front_of_a_case_case() {
+    var full = Parcel<u8>.Full(200);
+    print(Parcel<i32>.Empty.to.option(), Parcel<i32>.Empty.unwrap.or(4), full.unwrap.or(0).add.wrapping(100));
+}
+
 fn main() {
     l8_swap.run();
     l8_lit.run();
@@ -374,4 +382,5 @@ fn main() {
     lo_union_copy.run();
     lo_default3.run();
     lo_consttext.run();
+    types_in_front_of_a_case_case();
 }

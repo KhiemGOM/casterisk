@@ -194,6 +194,346 @@ cat overload_as_a_value_with_plain_numbers {
     }
 }
 
+// case: functions_on_borrowed_text
+fn one_for<T>(x: &T) -> i32 => 1;
+fn adder_of(n: i32) => fn(x: i32; n) => x + n;
+fn functions_on_borrowed_text_case() {
+    var a = "x";
+    var names = Vec[&a];
+    print(names.iter.&().filter(fn(s) => s == &a).count());
+    // `T` is a text here, and the list hands out a borrow of it.
+    print(Vec["a", "b"].map(one_for).sum());
+    var g: fn(&str) -> i32 = one_for;
+    print(g("a"));
+    // The result type of a function that gives a function is found from its body.
+    print(adder_of(2)(3));
+}
+
+// case: mut_fn_that_is_lent
+// Calling a `mut fn` from a variable needs `mut` there. An argument is lent, and is called and lent on as it is.
+class Bell { pub press: mut fn(i32) -> i32; }
+fn twice(f: mut fn(i32) -> i32) => f(1) + f(2);
+fn lent_on(f: mut fn(i32) -> i32) => twice(f) + f(10);
+fn through(f: &mut Bell) => f.press(100);
+fn mut_fn_that_is_lent_case() {
+    mut total = 0;
+    mut add = mut fn(x: i32) { total += x; total };
+    print(add(1), twice(add), lent_on(add));
+    print(total);
+    // It is only lent here, so nothing calls it from this variable.
+    var other = mut fn(x: i32) { total += x; total };
+    print(twice(other));
+    mut n = 0;
+    mut button = Bell(mut fn(x: i32; mut n) { n += x; n });
+    print(button.press(2), button.press(3), through(&mut button));
+    var plain = fn(x: i32) => x + 1;
+    print(plain(1));
+    match Some(mut fn(x: i32; mut n) { n += x; n }) { Some(mut f) => print(f(1), f(1)), None => {} }
+}
+
+// case: result_type_beside_the_same_name
+// The result type of a function that is not written comes from its body, wherever another one of the same name stands.
+fn ask19() => Near19(1).go19();
+class Far19 { x: i32; pub fn Far19(x: i32) => default; pub fn go19(&self) => ask19().unwrap.or(1); }
+class Near19 { x: i32; pub fn Near19(x: i32) => default; pub fn go19(&self) => Some(.x + 4); pub fn to19(&self) => Some(.x + 5); pub fn first19(&self) => Some(.x + 6); }
+class Step19 { x: i32; pub fn Step19(x: i32) => default; pub fn foo19(&self) => Near19(.x).to19(); }
+class Back19 { x: i32; pub fn Back19(x: i32) => default; pub fn to19(&self) => Step19(2).foo19().unwrap.or(1); }
+fn plus19() => Up19(1) + Up19(2);
+class Down19 { x: i32; pub fn Down19(x: i32) => default; pub fn +(&self, o: &Down19) => plus19().unwrap.or(1) + .x + o.x; }
+class Up19 { x: i32; pub fn Up19(x: i32) => default; pub fn +(&self, o: &Up19) => Some(.x + o.x); }
+var START19 = Near19(3).first19();
+class Late19 { x: i32; pub fn Late19(x: i32) => default; pub fn first19(&self) => START19.unwrap.or(1) + .x; }
+fn result_type_beside_the_same_name_case() {
+    print(ask19().unwrap.or(0), Far19(1).go19(), Step19(1).foo19().unwrap.or(0), Back19(1).to19());
+    print(plus19().unwrap.or(0), Down19(1) + Down19(2), START19.unwrap.or(0), Late19(1).first19());
+}
+
+// case: functions_that_give_functions
+// What a function gives back is kept, so each lambda inside takes what it uses.
+fn add40(a: i32) -> fn(i32) -> fn(i32) -> i32 => fn(b; a) => fn(c; a, b) => a * 100 + b * 10 + c;
+fn short40(a: i32) => fn(b: i32; a) => fn(c: i32; a, b) => a + b + c;
+fn twice40(f: fn(i32) -> fn(i32) -> i32) -> i32 => f(1)(2);
+fn many40() -> fn(i32) -> Vec<fn(i32) -> i32> => fn(n) => Vec[fn(x; n) => x + n, fn(x; n) => x * n];
+fn next40(x: i32) -> i32 => x + 1;
+fn pick40(plain: bool) -> fn(bool) -> fn(i32) -> i32 => fn(up; plain) => if up && plain { next40 } else { fn(x) => x };
+class Step40 {
+    make: fn(str) -> fn() -> str;
+    pub fn say(&self, name: str) -> str => .make(name)();
+}
+fn functions_that_give_functions_case() {
+    print(add40(1)(2)(3), short40(1)(2)(3), many40()(5).len(), pick40(true)(true)(1), pick40(false)(true)(1));
+    var tens = add40(4)(5);
+    print(tens(6), tens(7));
+    // In a variable, without a type and with one.
+    var mul = fn(a: i32) => fn(b: i32; a) => a * b;
+    var sub: fn(i32) -> fn(i32) -> i32 = fn(a) => fn(b; a) => a - b;
+    print(mul(3)(4), sub(3)(4), twice40(fn(a) => fn(b; a) => a * 10 + b), twice40(sub));
+    print(Step40(fn(name) => fn(; name) => f"hi {name}").say("bob"));
+    // A function that takes a function.
+    var run: fn(fn(i32) -> i32, i32) -> i32 = fn(f, x) => f(f(x));
+    print(run(fn(x) => x * 3, 2), run(next40, 2));
+}
+
+// case: functions_beside_functions
+fn once41(f: fn(i32) -> i32) -> i32 => f(1);
+fn go41(f: fn(fn(i32) -> i32) -> i32) -> i32 => f(fn(x) => x * 7);
+fn next41(x: i32) -> i32 => x + 1;
+// Each function that can panic gets a name, so that its call can have the mark.
+fn split41!(a: i32) -> fn!(i32) -> fn!(i32) -> i32 => fn!(b; a) => fn!(c; a, b) => a / b / c;
+fn functions_beside_functions_case!() {
+    // A named function that takes a function, where a function type asks for it.
+    print(go41(fn(g) => g(6)), go41(once41));
+    var run: fn(fn(i32) -> i32) -> i32 = once41;
+    print(run(fn(x) => x + 5));
+    var k = 3;
+    var free = once41;
+    print(free(fn(x) => x + k));
+    // A lambda that gives a named function.
+    var pick = fn(b: bool) => next41;
+    print(pick(true)(2));
+    var by = split41!(80);
+    var last = by!(2);
+    print(last!(4));
+}
+
+// case: lambda_is_kept_only_by_what_its_name_means
+cat hold {
+    pub class Box1 { pub f: fn(i32) -> i32; pub fn Box1 => default; }
+    pub class Many { pub all: Vec<fn(i32) -> i32>; pub fn Many => default; pub fn add(&mut self, f: fn(i32) -> i32) { .all.push(f); } }
+    pub class Sum {
+        pub n: i32;
+        pub fn Sum => default;
+        pub fn add(&mut self, f: fn(i32) -> i32) { .n = f(.n); }
+        pub fn push(&mut self, f: fn(i32) -> i32) { .n = f(.n); }
+        pub fn twice(&mut self, f: fn(i32) -> i32) { .add(f); .add(f); }
+    }
+    pub class Both { pub sum: Sum; pub many: Many; pub fn Both => default; pub fn step(&mut self, f: fn(i32) -> i32) { .sum.add(f); } }
+    pub cat box { pub fn put(f: fn(i32) -> i32) -> Box1 => Box1(f); }
+    pub class Reader { pub n: i32; pub fn Reader => default; pub fn put(&self, f: fn(i32) -> i32) -> i32 => f(.n); }
+    pub fn by_argument(box: &Reader, f: fn(i32) -> i32) -> i32 => box.put(f);
+    pub fn by_method(sum: &mut Sum, f: fn(i32) -> i32) { sum.add(f); sum.push(f); }
+    pub fn same_name(f: fn(i32) -> i32) -> i32 {
+        mut r = f(1);
+        { var f = r + 1; r = f; }
+        for f in 0..2 { r = f; }
+        if var Some(f) = Some(r) && f > 5 { return f; }
+        var list = Vec[1, 2].iter().map(fn(f) => Some(f)).collect();
+        var f = f(list.len() as i32);
+        f + r
+    }
+    pub fn chosen(first: bool, f: fn(i32) -> i32, g: fn(i32) -> i32) -> fn(i32) -> i32 => if first { f } else { g };
+    pub fn renamed(f: fn(i32) -> i32) -> Box1 { var g = f; Box1(g) }
+    pub fn to_a_value(f: fn(i32) -> i32, h: fn(fn(i32) -> i32) -> i32) -> i32 => h(f);
+}
+fn lambda_is_kept_only_by_what_its_name_means_case() {
+    mut x = 2;
+    print(hold.same_name(fn(a) => a + x));
+    var reader = hold.Reader(7);
+    print(hold.by_argument(&reader, fn(a) => a + x));
+    mut sum = hold.Sum(1);
+    hold.by_method(&mut sum, fn(a) => a + x);
+    sum.twice(fn(a) => a * x);
+    print(sum.n);
+    mut both = hold.Both(hold.Sum(3), hold.Many(Vec[]));
+    both.step(fn(a) => a + x);
+    print(both.sum.n);
+    var one = hold.chosen(true, fn(a; x) => a + x, fn(a) => a);
+    var two = hold.renamed(fn(a; x) => a * x);
+    print(hold.to_a_value(fn(a; x) => a - x, fn(g) => g(1)));
+    x += 10;
+    print(one(1), (two.f)(4), x);
+}
+
+// case: kept_lambda_that_gives_a_borrow
+struct KbView { s: &str; }
+fn kb_pick(v: &Vec<str>) -> Option<&str> { var g = fn(i: usize) => v.get(i); g(1) }
+fn kept_lambda_that_gives_a_borrow_case() {
+    var v = Vec["a", "b"];
+    var g = fn() => v.first();
+    print(g(), g(), kb_pick(&v));
+    var s = "abc";
+    var whole = fn() => &s;
+    print(whole().len(), (fn() => KbView(&s))().s);
+    // More than one argument could be what it borrows from.
+    var two = fn(p: &str, q: &str) => v.get(p.len() + q.len());
+    print(two("", "b"));
+    var last = if v.len() > 5 { fn() => v.first() } else { fn() => v.last() };
+    print(last());
+}
+
+// case: memo_fn_that_gives_a_borrow
+memo fn mb_nth(v: &Vec<str>, n: usize) -> Option<&str> { if n == 0 { return v.first(); } if n % 2 == 0 { return mb_nth(v, n / 2); } v.get(n) }
+memo fn mb_long(v: &[str], other: &str, n: usize) -> &str from v | other {
+    if n >= v.len() { return other; }
+    var rest = mb_long(v, other, n + 1);
+    if var Some(x) = v.get(n) { if x.len() > rest.len() { return x; } }
+    rest
+}
+memo fn mb_all(v: &[i32], n: usize) -> Vec<&i32> { if n == 0 { return Vec[]; } mut a = mb_all(v, n - 1); trust { a.push(&v[n - 1]); } a }
+memo fn mb_max<T impl Comparable>(v: &[T], n: usize) -> Option<&T> {
+    if n == 0 { return None; }
+    var most = mb_max(v, n - 1);
+    trust { var x = &v[n - 1]; if var Some(y) = most { if *y > *x { return most; } } return Some(x); }
+}
+class MbWords { pub words: Vec<str>; pub fn MbWords => default; pub memo fn last(&self, n: usize) -> Option<&str> { if n > 3 { return .last(n - 1); } .words.last() } }
+fn memo_fn_that_gives_a_borrow_case() {
+    var v = Vec["a", "b", "c", "d"];
+    print(mb_nth(&v, 2), mb_nth(&v, 3), mb_nth(&v, 8), mb_long(&["a", "bcd", "bb"], "", 0), mb_all(&[1, 2, 3], 3));
+    print(mb_max(&[1, 7, 3], 3), mb_max(&["a", "z"], 2), MbWords(v).last(5));
+}
+
+// case: memo_fn_with_a_const_argument
+memo fn mc_grid(const w: i32, const deep: bool, x: i32) -> i32 { if x <= 0 { return if deep { 1 } else { 0 }; } mc_grid(w, deep, x - w) + w }
+memo fn mc_only(const w: i32) -> i32 => w;
+fn memo_fn_with_a_const_argument_case() {
+    print(mc_grid(2, true, 5), mc_grid(3, false, 5), mc_only(4));
+}
+
+// case: a_kept_function_that_borrows
+class KbTimer { on_end: fn(i32); pub fn KbTimer => default; pub fn set(&mut self, action: fn(i32) from .on_end) { .on_end = action; } pub fn go(&self) { .on_end(3); } }
+class KbButton {
+    name: &str;
+    on: fn(&str);
+    off: mut fn();
+    pub fn KbButton(name: &str from .name, on: fn(&str) from .on, off: mut fn() from .off) => KbButton { name, on, off };
+    pub fn go(&mut self) { .on(.name); .off(); }
+}
+class KbBus {
+    all: Vec<fn(i32)>;
+    last: Option<fn(i32) -> i32>;
+    pub fn KbBus() => KbBus { all: Vec[], last: None };
+    pub fn add(&mut self, f: fn(i32) from .all) { .all.push(f); }
+    pub fn end(&mut self, f: fn(i32) -> i32 from .last) { .last = Some(f); }
+    pub fn fire(&self, x: i32) -> i32 { for f in &.all { f(x); } if var Some(f) = &.last { f(x) } else { 0 } }
+}
+class KbHeld<T> { v: T; f: fn(&T); pub fn KbHeld(v: T, f: fn(&T) from .f) => KbHeld { v, f }; pub fn go(&self) { .f(&.v); } }
+class KbRoom { t: KbTimer; pub fn KbRoom => default; }
+open class KbTop { f: fn(i32); pub fn KbTop(f: fn(i32) from .f) => KbTop { f }; pub fn go(&self) { .f(1); } }
+class KbLow inher KbTop { pub fn KbLow(f: fn(i32)) => KbLow { KbTop(f)... }; }
+fn a_kept_function_that_borrows_case() {
+    var s = "s".clone();
+    mut t = KbTimer(fn(x) => print(x));
+    t.go();
+    t.set(fn(x) => print(x, &s));
+    t.go();
+    KbRoom(t).t.go();
+    mut n = 0;
+    {
+        mut b = KbButton("ok", fn(x) => print(x, &s), mut fn() { n += 1; });
+        b.go();
+        b.go();
+    }
+    print(n);
+    mut bus = KbBus();
+    print(bus.fire(1));
+    bus.add(fn(x) => print(x, &s));
+    bus.add(fn(x) => print(x + 1));
+    bus.end(fn(x) => x + n);
+    print(bus.fire(1));
+    KbHeld(3, fn(x) => print(x, &s)).go();
+    KbHeld("a", fn(x) => print(x, &s)).go();
+    KbLow(fn(x) => print(x)).go();
+    KbTop(fn(x) => print(x, &s)).go();
+}
+
+// case: a_kept_function_that_gives_a_borrow_of_its_argument
+class GbField { g: fn(&str) -> &str; pub fn GbField => default; pub fn go(&self, a: &str) -> str => .g(a).clone(); }
+class GbOwn { g: fn(&Vec<str>) -> Option<&str>; pub fn GbOwn(g: fn(&Vec<str>) -> Option<&str>) => GbOwn { g }; pub fn go(&self) { print(.g(&Vec["a".clone(), "b".clone()])); } }
+fn gb_pick(n: i32) -> fn(&str) -> &str => fn(a; n) => if n > 1 { a } else { a.trim() };
+fn a_kept_function_that_gives_a_borrow_of_its_argument_case() {
+    print(GbField(fn(a) => a.trim()).go(" q "));
+    GbOwn(fn(a) => a.last()).go();
+    var f = gb_pick(1);
+    print(f(" x "), gb_pick(2)("y"));
+}
+
+// case: a_function_in_a_field_of_an_open_class
+open class OfTop { pub f: fn(i32) -> i32; n: i32; pub fn OfTop => default; pub open fn say(&self) => print("top"); pub fn go(&self) { .say(); print(.f(.n)); } }
+class OfLow inher OfTop { pub fn OfLow() => OfLow { OfTop(fn(x) => x * 2, 2)... }; over fn say(&self) => print("low"); }
+fn of_go(a: &any OfTop) { a.go(); print(a.f(5)); }
+fn a_function_in_a_field_of_an_open_class_case() {
+    of_go(&OfLow());
+    of_go(&OfTop(fn(x) => x, 1));
+}
+
+// case: a_function_in_a_variable_that_is_kept
+class KvHold { f: fn(i32) -> i32; pub fn KvHold => default; }
+class KvCount { f: mut fn() -> i32; pub fn KvCount => default; pub fn go(&mut self) -> i32 => .f(); }
+class KvText { f: fn(&str) -> &str; pub fn KvText => default; }
+fn kv_up(x: i32) -> i32 => x + 1;
+fn kv_make(n: i32) -> fn(i32) -> i32 { var f = fn(x: i32; n) => x + n; f }
+fn a_function_in_a_variable_that_is_kept_case() {
+    var f = fn(x: i32) => x + 1;
+    var a = KvHold(f.clone());
+    print(f(1), a.f(1), KvHold(f).f(2));
+    var named = kv_up;
+    print(KvHold(named).f(3), kv_make(4)(1));
+    var typed: fn(i32) -> i32 = fn(x) => x + 5;
+    print(KvHold(typed).f(1));
+    var k = 2;
+    var inner = fn(x: i32) => x * 10;
+    var outer = fn(x: i32; inner, k) => inner(x) + k;
+    print(KvHold(outer).f(1));
+    var lent = fn(x: i32) => x + 1;
+    var user = fn(x: i32; lent) => lent(x);
+    print(user(1), lent(2));
+    mut count = mut fn(; mut n = 1) { n += 1; n };
+    print(count());
+    mut held = KvCount(count);
+    print(held.go());
+    mut all = Vec[named];
+    var twice = fn(x: i32) => x * 2;
+    all.push(twice);
+    for one in &all { print(one(3)); }
+    var trims = fn(x: &str) => x.trim();
+    print(KvText(trims).f(" a "));
+    mut other = fn(x: i32) => x + 1;
+    other = fn(x) => x + 2;
+    print(KvHold(other).f(1));
+}
+
+// case: a_result_that_borrows_beside_a_function
+fn rb_ap<A>(f: fn(&A) -> &A, a: &A) -> &A => f(a);
+fn rb_num(f: fn(&i32) -> &i32, a: &i32) -> &i32 => f(a);
+fn rb_first(f: fn(i32) -> bool, a: &Vec<i32>, b: i32) -> Option<&Vec<i32>> => if f(b) { Some(a) } else { None };
+fn a_result_that_borrows_beside_a_function_case() {
+    var n = 3;
+    print(rb_ap(fn(x: &i32) => x, &n), rb_num(fn(x) => x, &n));
+    var r = rb_num(fn(x) => x, &n);
+    print(r);
+    print(rb_first(fn(x) => x > 1, &Vec[1, 2], 2).some?());
+}
+
+// case: a_kept_function_in_a_class_with_a_type_argument
+class KgHold<A> { f: fn(&A) -> A; pub fn KgHold => default; pub fn go(&self, a: &A) -> A => .f(a); }
+class KgCount<A> { f: mut fn(&A) -> i32; pub fn KgCount => default; pub fn go(&mut self, a: &A) -> i32 => .f(a); }
+fn kg_mk<A impl Clone>(a: &A) -> KgHold<A> => KgHold(fn(x: &A) => x.clone());
+fn kg_two<A impl Clone>(a: &A) -> KgHold<A> => kg_mk(a);
+fn kg_fn<A impl Clone>(a: &A) -> fn(&A) -> A => fn(x: &A) => x.clone();
+fn kg_use(f: fn(&str) -> str) -> str => f("used");
+fn a_kept_function_in_a_class_with_a_type_argument_case() {
+    print(kg_mk(&3).f(&4), kg_two(&"a".clone()).f("b"));
+    var t: KgHold<str> = KgHold(fn(x: &str) => x.clone());
+    print(t.f(&"b".clone()), t.f("c"), t.go("d"));
+    var g = t.f.clone();
+    print(g("out"), kg_use(t.f));
+    var made = kg_fn("k");
+    print(made("made"));
+    mut c: KgCount<str> = KgCount(mut fn(x: &str; mut n = 0) { n += x.len() as i32; n });
+    print(c.go("ab"));
+    print(c.go("abc"));
+}
+
+// case: a_kept_function_given_to_a_list_method
+class KlHold { f: fn(i32) -> i32; pub fn KlHold => default; pub fn go(&self) { for y in Vec[1, 2].iter().map(.f) { print(y); } } }
+fn kl_scan(f: fn(i32, i32) -> i32) { for x in Vec[1, 2, 3].iter().scan(0, f) { print(x); } }
+fn a_kept_function_given_to_a_list_method_case() {
+    var f = fn(x: i32) => x + 1;
+    for y in Vec[1, 2].iter().map(f) { print(y); }
+    KlHold(f).go();
+    kl_scan(fn(a, x) => a + x);
+}
+
 fn main!() {
     impl_argument_then_comma_case();
     method_after_typed_call_case();
@@ -203,4 +543,20 @@ fn main!() {
     map_of_functions.run();
     functions_are_copied_case!();
     overload_as_a_value_with_plain_numbers.run();
+    functions_on_borrowed_text_case();
+    mut_fn_that_is_lent_case();
+    result_type_beside_the_same_name_case();
+    functions_that_give_functions_case();
+    functions_beside_functions_case!();
+    lambda_is_kept_only_by_what_its_name_means_case();
+    kept_lambda_that_gives_a_borrow_case();
+    memo_fn_that_gives_a_borrow_case();
+    memo_fn_with_a_const_argument_case();
+    a_kept_function_that_borrows_case();
+    a_kept_function_that_gives_a_borrow_of_its_argument_case();
+    a_function_in_a_field_of_an_open_class_case();
+    a_function_in_a_variable_that_is_kept_case();
+    a_result_that_borrows_beside_a_function_case();
+    a_kept_function_in_a_class_with_a_type_argument_case();
+    a_kept_function_given_to_a_list_method_case();
 }

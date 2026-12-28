@@ -1,0 +1,17 @@
+// Traits, the types in the header of a block and the cases of a constant are found through an import, also when a library has them.
+import zoo.*;
+
+trait Go { fn go(&self) -> i32; }
+Option<Note> impl Go { fn go(&self) -> i32 => match self { var Some(x) => x.n, None => 0 }; }
+class Dog impl Named { fn called(&self) -> str => "dog"; }
+
+const FIRST: Dir = West;
+const HIT: Cmd = Hit(3, 9);
+const MAYBE: Option<Dir> = Some(Dir.East);
+
+fn show<T impl Named>(x: &T) -> str => x.twice();
+
+fn main() {
+    print(show(&7), show(&Dog { }), Some(Note { n: 4 }).go());
+    print(FIRST == Dir.West, MAYBE == Some(Dir.East), match HIT { Hit(var at, _) => at, Stop => 0 });
+}

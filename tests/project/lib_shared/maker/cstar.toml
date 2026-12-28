@@ -1,0 +1,4 @@
+name = "maker"
+
+[dependencies]
+base = { path = "../base" }

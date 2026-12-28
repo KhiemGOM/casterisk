@@ -140,9 +140,133 @@ cat variants_in_a_trait {
     }
 }
 
+// A child has every trait of its parent that does not mention `Self`, also one that Rust supplies (section 5, "Inheritance").
+cat what_a_child_has {
+    trait Tag impl As<str> { }
+    open class A impl Tag, As<f64> {
+        n: i32;
+        pub fn as<str>(&self) -> str => f"a{.n}";
+        pub open fn as<f64>(&self) -> f64 => .n as f64 + 0.5;
+        pub fn cast<i32>(&self) -> Option<i32> => Some(.n);
+        pub fn mine(&self) -> str => all(self);
+    }
+    open class B inher A impl As<f64> { m: i32; }
+    class C inher B { pub over fn as<f64>(&self) -> f64 => 9.0; }
+    fn all(x: &any Tag) -> str => x as str;
+    fn half<X impl As<f64>>(x: &X) -> f64 => x as f64 / 2.0;
+    fn maybe<X impl Cast<i32>>(x: &X) -> i32 => cast<i32>(x).unwrap.or(9);
+    // The parent with type arguments, and what the child writes itself.
+    open class Wrap<T impl Clone> { x: T; pub fn as<T>(&self) -> T => .x.clone(); }
+    class Num inher Wrap<i32> { }
+    class Two<U impl Clone> inher Wrap<Vec<U>> { }
+    class Own inher Wrap<i64> { pub fn as<bool>(&self) -> bool => true; }
+    fn out<R, X impl As<R>>(x: &X, like: &R) -> R => x as R;
+    // An iterator.
+    open class Count impl Iterator<i32> { n: i32; pub open fn next(&mut self) -> Option<i32> { .n += 1; if .n > 3 { None } else { Some(.n) } } }
+    class Named inher Count { t: str; }
+    class Once inher Count { pub over fn next(&mut self) -> Option<i32> { .n += 5; if .n > 9 { None } else { Some(.n) } } }
+    fn total(items: impl Iterator<i32>) -> i32 => items.sum();
+    pub fn run() {
+        var b = B(1, 2);
+        var x: &any Tag = &b;
+        print(x as str, b.mine(), A(3).mine(), f"{b}");
+        print(b as f64, half(&b), half(&A(3)), half(&C(5, 6)), maybe(&b), maybe(&C(7, 8)));
+        print(out(&Num(4), &0i32), out(&Two(Vec["a", "b"]), &Vec[""]), out(&Own(5), &false), out(&Own(5), &0i64));
+        mut sum = 0;
+        for x in Named(1, "b") { sum += x; }
+        print(total(Named(0, "a")), sum, total(Once(0)));
+    }
+}
+
+// A default that a trait writes for an argument is there on the object, through a type argument and behind `any` (section 3).
+cat far_names { const FAR: i32 = 3; fn four() -> i32 => 4; pub trait Far { fn far(&self, n: i32 = FAR + four()) -> i32; } }
+cat defaults_of_a_trait {
+    const BASE: i32 = 10;
+    trait Win { fn size(&self, w: i32, h: i32 = w, d: i32 = w + BASE) -> i32; fn one(&self, a: i32 = 1) -> i32 => a; }
+    class A impl Win, far_names.Far {
+        // Its own names for them.
+        fn size(&self, x: i32, y: i32, z: i32) -> i32 => x * 100 + y * 10 + z;
+        fn far(&self, n: i32) -> i32 => n;
+    }
+    struct P { x: i32; }
+    P impl Win { fn size(&self, w: i32, h: i32, d: i32) -> i32 => .x + w + h + d; }
+    fn say(t: &str, n: i32) -> i32 { print(t); n }
+    // The variables here are not the arguments of the trait.
+    fn go<T impl Win>(t: &T) {
+        var w = 7;
+        var BASE = 0;
+        print(t.size(1), t.size(1, 2), t.size(w, d: BASE), t.one(), t.one(a: 5));
+        print(t.size(h: say("h", 3), w: say("w", 1)));
+    }
+    trait Put<T> { fn put(&self, x: T, text: str = "-", many: Option<T> = None) -> str; }
+    class B impl Put<i32> { fn put(&self, x: i32, text: str, many: Option<i32>) -> str => f"{x}{text}{many}"; }
+    fn put<T impl Put<i32>>(t: &T) { print(t.put(1), t.put(1, many: Some(2)), t.put(text: "+", x: 5)); }
+    trait Make { fn make(n: i32 = 3) -> Self; fn n(&self) -> i32; }
+    class C impl Make { x: i32; fn make(n: i32) -> C => C(n); fn n(&self) -> i32 => .x; }
+    fn build<T impl Make>() -> i32 => T.make().n() * 10 + T.make(n: 4).n();
+    fn far<T impl far_names.Far>(t: &T) -> i32 => t.far();
+    pub fn run() {
+        go(&A());
+        go(&P(0));
+        var x: &any Win = &A();
+        print(x.size(d: 4, w: 2), x.one(), A().size(1), A().size(1, z: 5), P(1).size(2, d: 0));
+        put(&B());
+        print(B().put(3), build<C>(), C.make().n(), far(&A()), A().far());
+    }
+}
+
+// case: down_from_any_trait
+// The real object comes back out of an `any` of a trait, for each kind of type and each way to hold it (section 5).
+trait Fault { fn say(&self) -> str; }
+open class Net impl Fault { pub open fn say(&self) -> str => "net"; }
+class Slow inher Net { pub n: i32; over fn say(&self) -> str => f"slow {.n}"; }
+class Alone impl Fault { fn say(&self) -> str => "alone"; }
+struct Spot2 impl Fault { n: i32; fn say(&self) -> str => "spot"; }
+union Io impl Fault { Shut(str), Gone, fn say(&self) -> str => "io"; }
+i32 impl Fault { fn say(&self) -> str => "number"; }
+fn fault(which: i32) -> Box<any Fault> => match which {
+    0 => Box(Net()), 1 => Box(Slow { n: 3 }), 2 => Box(Alone()), 3 => Box(Spot2(4)), 4 => Box(Io.Shut("door")), else => Box(which),
+};
+fn owned(which: i32) -> str => match fault(which) {
+    var s: Box<Slow> => f"slow {s.n}",
+    var n: Box<any Net> => f"family {n.say()}",
+    var p: Box<Spot2> => f"spot {p.n}",
+    var i: Box<i32> => f"i32 {i}",
+    var e => f"else {e.say()}",
+};
+fn lent(e: &any Fault) -> str {
+    if var s: &Slow = e { return f"slow {s.n}"; }
+    if var Some(n) = cast<&any Net>(e) { return f"family {n.say()}"; }
+    if var io: &Io = e { return f"io {io}"; }
+    "none"
+}
+fn down_from_any_trait_case() {
+    print(owned(0), owned(1), owned(2), owned(3), owned(4), owned(9));
+    print(lent(&fault(0)), lent(&fault(1)), lent(&fault(2)), lent(&fault(4)));
+    mut held = fault(3);
+    if var p: &mut Spot2 = &mut held { p.n += 10; }
+    if var p: &Spot2 = &held { print(p.n); }
+}
+
+// case: traits_in_the_header_of_a_union
+// A union and an `enum` take traits in the header, as a class does, with functions between the cases.
+trait Sized2 { fn size(&self) -> i32; fn big?(&self) -> bool => self.size() > 5; }
+trait Tagged2 { fn tag(&self) -> str => "tag"; }
+union Form impl Sized2, Tagged2 { Dot, Line(i32), fn size(&self) -> i32 => match self { Dot => 0, Line(var n) => n }; }
+enum Step2 impl Tagged2 { Up, Down }
+union Maybe2<T impl As<str>> impl Tagged2 { Has(T), Nothing, fn tag(&self) -> str => match self { Has(var x) => f"has {x}", Nothing => "nothing" }; }
+fn traits_in_the_header_of_a_union_case() {
+    print(Form.Line(8).big?(), Form.Dot.big?(), Form.Dot.tag(), Step2.Up.tag());
+    print(Maybe2<i32>.Has(3).tag(), Maybe2<str>.Nothing.tag());
+}
+
 fn main() {
     trait_arguments_on_list_case();
     methods_that_keep_case();
     class_name_everywhere_case();
     variants_in_a_trait.run();
+    what_a_child_has.run();
+    defaults_of_a_trait.run();
+    down_from_any_trait_case();
+    traits_in_the_header_of_a_union_case();
 }

@@ -28,7 +28,7 @@ impl Checker {
         let snapshot = self.snapshot();
         let before = self.checks.len();
         let general = self.instantiate(general.clone(), 0);
-        let mut fits = general.params.iter().zip(&specific.params).skip(skip).all(|(wanted, given)| self.unify(*wanted, *given, 0, "an argument").is_ok());
+        let mut fits = general.params.iter().zip(&specific.params).skip(skip).all(|(wanted, given)| self.place_takes(*wanted, *given));
         if fits && with_bounds {
             // `V impl VecSpace<F>`: what came in for `V` says what `F` is.
             self.settle_bounds();
@@ -74,7 +74,10 @@ impl Checker {
             sig.params = sig.params.iter().map(|param| self.subst(*param, &map)).collect();
         }
         let (a, b) = (self.instantiate(a, 0), self.instantiate(b, 0));
-        let mut fits = a.params.iter().zip(&b.params).all(|(x, y)| self.unify(*x, *y, 0, "an argument").is_ok());
+        let mut fits = a.params.iter().zip(&b.params).all(|(x, y)| match self.types.parts(*y) {
+            Some((Head::Iter, _)) => self.place_takes(*y, *x),
+            _ => self.place_takes(*x, *y),
+        });
         if fits {
             self.settle_bounds();
             for check in self.checks[before..].to_vec() {
@@ -134,7 +137,7 @@ impl Checker {
                 (true, true) => {
                     let message = format!(
                         "this version of `{}` takes the same arguments as the one on line {}; versions must differ in the number or the types of their arguments",
-                        name, other.line
+                        name, crate::files::line(other.line)
                     );
                     return Err(Error::new(line, "overlap", message));
                 }
@@ -142,7 +145,7 @@ impl Checker {
                     if !over {
                         let message = format!(
                             "this version of `{}` takes fewer types than the one on line {}, so a call could fit both; write `over fn` to say that it is the more specific one",
-                            name, other.line
+                            name, crate::files::line(other.line)
                         );
                         return Err(Error::new(line, "overlap", message));
                     }
@@ -152,7 +155,7 @@ impl Checker {
                     if !old_over {
                         let message = format!(
                             "the version of `{}` on line {} takes fewer types than this one, so a call could fit both; write `over fn` on that one",
-                            name, other.line
+                            name, crate::files::line(other.line)
                         );
                         return Err(Error::new(line, "overlap", message));
                     }
@@ -163,14 +166,14 @@ impl Checker {
                     if !self.apart(&other, sig) && self.takes(&other, sig, false) && self.takes(sig, &other, false) {
                         let message = format!(
                             "this version of `{}` and the one on line {} have bounds that neither one contains, so one type could fit both; give a version for both bounds with `over fn`",
-                            name, other.line
+                            name, crate::files::line(other.line)
                         );
                         return Err(Error::new(line, "overlap", message));
                     }
                     if self.meet(&other, sig) {
                         let message = format!(
                             "this version of `{}` and the one on line {} could take the same arguments, and neither one takes fewer types in every place, so `over` cannot say which one is meant",
-                            name, other.line
+                            name, crate::files::line(other.line)
                         );
                         return Err(Error::new(line, "overlap", message));
                     }
@@ -183,7 +186,8 @@ impl Checker {
     /// Two versions where an argument is behind `any`: `&any Entity` takes every class below it, so it meets `&Boss` and
     /// `&any Boss` (section 3, rule 4). Gives whether the new one is the more specific, or nothing when no call fits both.
     fn any_check(&mut self, name: &str, old: &Sig, new: &Sig, over: bool, old_over: bool) -> Result<Option<bool>> {
-        if !old.params.iter().chain(&new.params).any(|ty| self.behind_any(*ty)) {
+        let lazy = |this: &Self, ty: Ty| matches!(this.types.parts(ty), Some((Head::Iter, _)));
+        if !old.params.iter().chain(&new.params).any(|ty| self.behind_any(*ty) || lazy(self, *ty)) {
             return Ok(None);
         }
         let needed = |sig: &Sig| sig.defaults.iter().zip(0..).filter(|(default, at)| !**default && sig.many != Some(*at)).count();
@@ -202,15 +206,15 @@ impl Checker {
         let message = match (old_wider, new_wider) {
             _ if places.contains(&Meets::Sometimes) || old_wider == new_wider || old.params.len() != new.params.len() => format!(
                 "this version of `{name}` and the one on line {} could take the same arguments, and neither one takes fewer types in every place, so `over` cannot say which one is meant",
-                old.line
+                crate::files::line(old.line)
             ),
             (true, _) if over => return Ok(Some(true)),
             (_, true) if old_over => return Ok(Some(false)),
             (true, _) => format!(
                 "this version of `{name}` takes fewer types than the one on line {}, so a call could fit both; write `over fn` to say that it is the more specific one",
-                old.line
+                crate::files::line(old.line)
             ),
-            _ => format!("the version of `{name}` on line {} takes fewer types than this one, so a call could fit both; write `over fn` on that one", old.line),
+            _ => format!("the version of `{name}` on line {} takes fewer types than this one, so a call could fit both; write `over fn` on that one", crate::files::line(old.line)),
         };
         Err(Error::new(new.line, "overlap", message))
     }
@@ -221,13 +225,76 @@ impl Checker {
             Some((Head::Ref | Head::RefMut | Head::Box, parts)) => self.types.parts(parts[0]),
             _ => None,
         };
-        matches!(held, Some((Head::AnyClass(_) | Head::AnyTrait(_), _)))
+        matches!(held, Some((Head::AnyClass(_) | Head::AnyTrait(..), _)))
+    }
+
+    /// Does a value of the one type fit where the other one is asked for? The type arguments of both are filled.
+    fn place_takes(&mut self, wanted: Ty, given: Ty) -> bool {
+        let lazy = |this: &Self, ty: Ty| match this.types.parts(ty) {
+            Some((Head::Iter, item)) => Some(item[0]),
+            _ => None,
+        };
+        // An `impl Iterator<T>` takes every list of these items (section 6).
+        if let (Some(wanted), None) = (lazy(self, wanted), lazy(self, given)) {
+            let Some(item) = self.loop_item(given) else { return false };
+            if self.unify(wanted, item, 0, "an item").is_ok() {
+                return true;
+            }
+            // A copy and its borrow stand in for each other (section 3, rule 6).
+            let copy = |this: &Self, ty: Ty| this.types.copyable(ty) || this.types.is_unbound_any(ty);
+            return match (self.types.parts(wanted), self.types.parts(item)) {
+                (_, Some((Head::Ref, inner))) if copy(self, inner[0]) => self.unify(wanted, inner[0], 0, "an item").is_ok(),
+                (Some((Head::Ref, inner)), _) if copy(self, item) => self.unify(inner[0], item, 0, "an item").is_ok(),
+                _ => false,
+            };
+        }
+        self.unify(wanted, given, 0, "an argument").is_ok()
+    }
+
+    /// Does a value of this type, given to an `impl Iterator<T>`, give these items?
+    fn loops_over(&mut self, ty: Ty, wanted: Ty) -> bool {
+        // A copy and its borrow stand in for each other (section 3, rule 6).
+        self.loop_item(ty).is_some_and(|given| self.place_overlaps(given, wanted))
+    }
+
+    /// What a loop over a value of this type gives. Nothing when it cannot be looped over.
+    fn loop_item(&mut self, ty: Ty) -> Option<Ty> {
+        let (inner, borrowed) = self.peel(ty);
+        Some(match self.types.parts(inner) {
+            Some((Head::Vec | Head::Array(_) | Head::Slice, parts)) if borrowed.is_some() && !self.types.copyable(parts[0]) => self.ref_to(parts[0]),
+            Some((Head::Vec | Head::Array(_) | Head::Slice, parts)) => parts[0],
+            // `Set`, `Map` and `Deque` of std, and a class of the program that says how it is spread: the list that it gives.
+            Some((Head::Struct(id), args)) => {
+                let spread = self.fns.get(&format!("{}.to_spread", self.types.structs[id].name)).map(|sig| (sig.params[0], sig.ret));
+                let spread = spread.and_then(|(taker, gives)| Some((self.types.parts(self.peel(taker).0)?.1, self.types.parts(gives)?)));
+                match spread {
+                    Some((own, (Head::Vec | Head::Array(_) | Head::Slice, parts))) => {
+                        // The block of the method has type arguments of its own.
+                        let own = own.into_iter().filter_map(|ty| match self.types.parts(ty) { Some((Head::Param(param), _)) => Some(param), _ => None });
+                        let map = own.zip(args).collect();
+                        self.types.subst(parts[0], &map)
+                    }
+                    _ => self.class_items(ty)?,
+                }
+            }
+            _ => match self.kind(inner) {
+                K::Str | K::RefStr => CHAR,
+                K::Ascii | K::RefAscii => ACHAR,
+                _ => self.kept_items(ty)?,
+            },
+        })
     }
 
     /// Can one value stand in both places, and which place takes more?
     fn any_place(&mut self, a: Ty, b: Ty, line: usize) -> Meets {
         if self.place_overlaps(a, b) {
             return Meets::Same;
+        }
+        // An `impl Iterator<T>` takes every list of these items (section 6).
+        match (self.types.parts(a), self.types.parts(b)) {
+            (Some((Head::Iter, item)), _) if self.loops_over(b, item[0]) => return Meets::FirstWider,
+            (_, Some((Head::Iter, item))) if self.loops_over(a, item[0]) => return Meets::SecondWider,
+            _ => {}
         }
         let (x, y) = match (self.types.parts(a), self.types.parts(b)) {
             (Some((Head::Ref | Head::RefMut, x)), Some((Head::Ref | Head::RefMut, y))) | (Some((Head::Box, x)), Some((Head::Box, y))) => (x[0], y[0]),
@@ -236,7 +303,7 @@ impl Checker {
         let snapshot = self.snapshot();
         let below = |this: &mut Self, have: Ty, want: Ty| match this.types.parts(want) {
             Some((Head::AnyClass(_), _)) => this.is_below(have, want, line),
-            Some((Head::AnyTrait(_), _)) => {
+            Some((Head::AnyTrait(..), _)) => {
                 let have = this.class_part(have).unwrap_or(have);
                 this.has_for_any(have, want, line)
             }
@@ -244,7 +311,7 @@ impl Checker {
         };
         let (second_fits, first_fits) = (below(self, y, x), below(self, x, y));
         self.restore(snapshot);
-        let open = |this: &Self, ty: Ty| match this.types.parts(ty) { Some((Head::AnyTrait(_), _)) => 2, Some((Head::AnyClass(_), _)) => 1, _ => 0 };
+        let open = |this: &Self, ty: Ty| match this.types.parts(ty) { Some((Head::AnyTrait(..), _)) => 2, Some((Head::AnyClass(_), _)) => 1, _ => 0 };
         match (second_fits, first_fits) {
             (true, _) => Meets::FirstWider,
             (_, true) => Meets::SecondWider,
@@ -293,7 +360,7 @@ impl Checker {
                         if other != key && theirs.panics == sig.panics && self.overlaps(&theirs, &moved) {
                             let message = format!(
                                 "`@{}` gives `{owner}` a `{method}` that takes the same arguments as the one on line {}; rename one of them",
-                                sig.names[at], theirs.line
+                                sig.names[at], crate::files::line(theirs.line)
                             );
                             self.errors.push(Error::new(sig.line.max(theirs.line), "overlap", message));
                         }
@@ -371,7 +438,7 @@ impl Checker {
 
     /// Does this place take more than one type: a type argument or `any`?
     fn is_open_place(&self, ty: Ty) -> bool {
-        matches!(self.types.parts(ty), Some((Head::Param(_) | Head::AnyClass(_) | Head::AnyTrait(_), _)))
+        matches!(self.types.parts(ty), Some((Head::Param(_) | Head::AnyClass(_) | Head::AnyTrait(..), _)))
     }
 
     /// Is there an argument that no type fits in both versions? `Integer`, `Float` and `Span<T>` are traits that only

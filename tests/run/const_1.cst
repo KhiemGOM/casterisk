@@ -325,6 +325,31 @@ cat const_in_the_result {
     }
 }
 
+// case: maths_in_a_size
+// A size is any constant expression, wherever a type is written (section 9).
+cat maths_in_a_size {
+    const K: usize = 3;
+    const fn twice(x: usize) -> usize => x * 2;
+    const TABLE: [i32; K + 1] = [1, 2, 3, 4];
+    struct Row { cells: [i32; K * 2 - 1]; }
+    cat inner {
+        const K: usize = 5;
+        pub fn size(a: &[i32; K * 2 - 1]) -> usize => a.len();
+    }
+    fn make() -> [i32; (K + 1) * 2] => [1; (K + 1) * 2];
+    pub fn run() {
+        var a: [i32; K * 2 - 1] = [0; K * 2 - 1];
+        var b: [[bool; K - 1]; twice(K)] = [[true; 2]; 6];
+        var c: [char; K - 1; K + 1] = ['a'; 2; 4];
+        const LOCAL: usize = 2;
+        var d: [i32; LOCAL * LOCAL] = [1, 2, 3, 4];
+        print(a.len(), b.len(), b[0].len(), c.len(), c[0].len(), d.len());
+        print(make().len(), Row { cells: a }.cells.len(), inner.size(&[1; 9]), TABLE[3]);
+        var e: Vec<[i32; 1 + 1]> = Vec[[1, 2]];
+        print(&e);
+    }
+}
+
 fn main!() {
     suffix_consts_case();
     assert_known_case!();
@@ -340,4 +365,5 @@ fn main!() {
     const_size_from_literal_case!();
     const_of_a_class_into_a_function.run();
     const_in_the_result.run();
+    maths_in_a_size.run();
 }

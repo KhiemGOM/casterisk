@@ -1,0 +1,9 @@
+fn take(v: Vec<i32>) {
+    print(v.len());
+}
+
+fn keep() {
+    var v = Vec[1, 2];
+    take(v);
+    print(v.len());   //~ moved
+}

@@ -43,6 +43,9 @@ class Heap<T> {
             var last = self.items.len() - 1;
             .sift_up(last);
         }
+        pub const fn all(&mut self, items: impl $Iter<T>) {
+            for x in items { .push(x); }
+        }
     }
     pub const fn pop(&mut self) -> Option<T> {
         if self.items.empty?() { return None; }
@@ -143,11 +146,6 @@ Heap<T impl Comparable> {
 
 
 Heap<T impl Clone> {
-    cat fn push {
-        pub const fn all(&mut self, items: &[T]) {
-            for item in items { .push(heap_copy(item)); }
-        }
-    }
     pub const fn sorted(&self) -> Vec<T> {
         mut out: Vec<T> = Vec[];
         for i in .pop_order() {

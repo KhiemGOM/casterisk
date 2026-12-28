@@ -103,7 +103,7 @@ fn case_not_a_bool() {
 }
 
 fn case_rev_of_a_filter() {
-    print(Vec[1].take(1).rev().count());    //~ no-method
+    print(Vec[1].filter(fn(x) => x > 0).take(1).rev().count());    //~ no-method
 }
 
 
@@ -418,6 +418,32 @@ fn part_that_only_looks() {
 fn part_of_something_else() {
     mut m = [1: 2];
     print(&mut m[1..2]);    //~ not-supported
+}
+
+// case: positions_of_a_variable
+
+fn a_kept_filter_has_no_positions() {
+    var kept = Vec[1, 2].filter(fn(x) => x > 1);
+    print(&kept.rev().collect());    //~ no-method
+    var part = (0..9).filter(fn(x) => x > 1).take(2);
+    print(part.find.binary.first(fn(x) => x > 1));    //~ no-method
+}
+
+fn a_range_with_no_end() {
+    var r = 3..;
+    print(&r.take(2).rev().collect());    //~ no-method
+}
+
+fn header_that_promises_no_positions(v: &[i32]) -> impl Iterator<&i32> => v.take(2);
+fn from_a_function() {
+    print(&header_that_promises_no_positions(&[1]).rev().collect());    //~ no-method
+}
+
+fn another_lazy_list_in_the_variable() {
+    var v = Vec[1, 2, 3];
+    mut some = v.take(2);
+    print(some.next());
+    some = v.map(fn(x) => x);    //~ not-supported
 }
 
 fn main() { }

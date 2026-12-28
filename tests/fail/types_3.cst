@@ -147,6 +147,8 @@ fn case_l_af_pattern_on_str() {
 fn case_l_af_str_part() {
     var name = "Robin";
     print(af"hi {name}");    //~ type-mismatch
+    print(af"{Set["a"]}");    //~ type-mismatch
+    print(name as ascii);    //~ type-mismatch
 }
 
 // case: l_assert_message_not_text
@@ -178,7 +180,7 @@ fn case_l_test_fn_called() {
 // case: lambda_param_unknown
 fn case_lambda_param_unknown() {
     var f = fn(x) => x * 2;    //~ type-unknown
-    print(f(2));    //~ type-mismatch
+    print(f(2));
 }
 
 // case: lb_lazy_wrong
@@ -377,6 +379,23 @@ fn case_lib_product_of_text() {
 // A Reader reads a text or a File, not a number (LB13b).
 fn case_lib_reader_number() {
     mut words = Reader(5);    //~ type-mismatch
+}
+
+// case: l_fixed_map_type_with_a_size
+class LfmType<T> { pub m: FixedMap<str, i32, T>; }    //~ type-mismatch
+class LfmSmall<const n: i32> { pub m: FixedMap<str, i32, n>; }    //~ type-mismatch
+class LfmHold<const n: usize> { pub m: FixedMap<str, i32, n>; pub fn LfmHold => default; }
+fn case_l_fixed_map_type_with_a_size() {
+    var a: FixedMap<str, i32, 3> = ["a": 1];    //~ type-mismatch
+    var b: FixedMap<str, i32> = ["a": 1];    //~ wrong-argument-count
+    var c: FixedMap<str, i32, 1, 2> = ["a": 1];    //~ wrong-argument-count
+    var d: FixedMap<str, i32, i32> = ["a": 1];    //~ type-mismatch
+    var e: FixedMap<str, i32, -1> = ["a": 1];    //~ type-mismatch
+    var f: FixedMap<str, i32, Nowhere> = ["a": 1];    //~ unknown-name
+    var g: FixedMap<str, i32, 1> = ["a": "x"];    //~ type-mismatch
+    var h: FixedMap<str, i32, 1> = [1: 1];    //~ type-mismatch
+    var i: LfmHold<3> = LfmHold(["a": 1]);    //~ type-mismatch
+    var j = [1i64: 2, 1: 3];    //~ bad-key
 }
 
 fn main() { }

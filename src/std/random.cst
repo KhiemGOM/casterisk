@@ -357,7 +357,7 @@ Vec<T impl Clone> {
         out.shuffle(rng);
         return out;
     }
-    shuffle~ syn shuffled;
+    syn shuffled = shuffle~;
     // The first k of a partial shuffle of the positions.
     pub fn sample<R impl Draw>(&self, k: usize, rng: &mut R) -> Vec<T> {
         var n = self.len();

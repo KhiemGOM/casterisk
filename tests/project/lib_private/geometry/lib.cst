@@ -1,0 +1,4 @@
+cat geometry;
+
+fn secret() -> i32 => 1;
+pub fn open_one() -> i32 => secret();

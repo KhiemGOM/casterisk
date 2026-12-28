@@ -68,7 +68,7 @@ fn positions_stay_checked_case() {
     d.push.first(0);
     print(d.get(usize.MAX), d.swap(usize.MAX, 0));
     var g = Grid[1; 2; 2];
-    print(g.neighbors(usize.MAX, 0).len(), g.neighbors(2, 1).len(), g.get(usize.MAX, 1));
+    print(g.neighbors(usize.MAX, 0).count(), g.neighbors(2, 1).count(), g.get(usize.MAX, 1));
 }
 
 // case: whole_ranges_of_numbers

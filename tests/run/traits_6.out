@@ -27,3 +27,23 @@ Point
 7 2 3 14 15
 1 5
 4 8
+a1 a1 a3 a1
+1.5 0.75 1.75 4.5 1 7
+4 ["a", "b"] true 5
+6 5 5
+121 131 770 1 5
+h
+w
+141
+13 14 14 1 5
+h
+w
+15
+224 1 121 115 5
+1-None 1-Some(2) 5+None
+3-None 34 3 7 7
+family net slow 3 else alone spot 4 else io i32 9
+family net slow 3 none io Shut("door")
+14
+true false tag tag
+has 3 nothing

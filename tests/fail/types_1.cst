@@ -371,7 +371,7 @@ class Wrong {
     pub fn class_name(&self) -> i32 => 1;    //~ type-mismatch
 }
 trait Tagged {
-    fn tag(&self) -> str => default;    //~ not-supported
+    fn tag(&self) -> str => default;    //~ wrong-place
 }
 fn case_cn_class_name_wrong() {
     print(&Plain2().class_name(1));    //~ wrong-argument-count
@@ -420,5 +420,13 @@ fn uses() {
     var typed: i32 = SMALL_ONE;    //~ type-mismatch
 }
 const SMALL_ONE = small3(3);
+
+// case: a borrowed `ascii` out of a map or a lambda is no `&str`
+fn mao_kind(x: &str) -> str => "text";
+fn mao_case!() {
+    var m = Map["a": a"abc"];
+    print(mao_kind(&m["a"]));    //~ type-mismatch
+    for y in Vec[a"abc"].map(fn(x) => mao_kind(&x)) { print(&y); }    //~ type-mismatch
+}
 
 fn main() { }

@@ -113,10 +113,184 @@ cat own_types_with_built_in_names {
     }
 }
 
+// case: second_names_of_traits
+// A second name for one trait is that trait, wherever a trait may stand.
+cat second_names_of_traits {
+    trait Named8 { fn title(&self) -> str; fn cry_out(&self) -> str => self.title().to.upper(); }
+    trait Holder8<K, V> { fn held(&self, key: &K) -> Option<V>; }
+    syn Titled8 = impl Named8;
+    syn Again8 = impl Titled8;
+    syn Items8<T> = impl Iterator<T>;
+    syn Turned8<V, K> = impl Holder8<K, V>;
+    syn ByText8<V> = impl Holder8<str, V>;
+    cat zoo8 { pub trait Wild { fn cry(&self) -> str; } pub syn Free = impl Wild; pub class Lion impl Free { fn cry(&self) -> str => "roar"; } }
+    class Cup8 impl Titled8 { fn title(&self) -> str => "cup"; }
+    i32 impl Again8 { fn title(&self) -> str => f"int {self}"; }
+    class Case8 impl Turned8<i32, str> { fn held(&self, key: &str) -> Option<i32> => if key == "a" { Some(1) } else { None }; }
+    class Up8 impl Items8<i32> { n: i32; fn next(&mut self) -> Option<i32> { if .n >= 3 { return None; } .n += 1; Some(.n) } }
+    trait Shape8 impl Titled8 { fn area(&self) -> i32; }
+    class Sq8 impl Shape8 { fn title(&self) -> str => "sq"; fn area(&self) -> i32 => 4; }
+    fn one<T impl Titled8>(x: &T) -> str => x.cry_out();
+    fn two(x: &impl Again8) -> str => x.title();
+    fn three(x: &any Titled8) -> str => x.title();
+    fn four(x: Box<any Again8>) -> str => x.cry_out();
+    fn total(x: impl Items8<i32>) -> i32 => x.map(fn(n) => n * 2).sum();
+    fn total2<P impl Items8<i32>>(x: P) -> i32 { mut all = 0; for n in x { all += n; } all }
+    fn find(x: &impl ByText8<i32>) -> Option<i32> => x.held("a");
+    fn find2(x: &any Turned8<i32, str>) -> Option<i32> => x.held("b");
+    fn cry(x: &any zoo8.Free) -> str => x.cry();
+    class Rack8<T impl Titled8> { pub items: Vec<T>; fn all(&self) -> str { mut out = "".clone(); for x in &.items { out.push(&x.title()); } out } }
+    pub fn run() {
+        print(one(&Cup8()), two(&5), three(&Cup8()), four(Box(Sq8())), one(&Sq8()));
+        print(total(&Vec[1, 2]), total(Up8(0)), total2(Up8(1)), total(1..=3));
+        print(find(&Case8()), find2(&Case8()), cry(&zoo8.Lion()));
+        print(Rack8(Vec[Cup8(), Cup8()]).all());
+        var many: Vec<Box<any Titled8>> = Vec[Box(Cup8()), Box(Sq8()), Box(7)];
+        for x in &many { print(x.title()); }
+    }
+}
+
+// case: tuples_with_a_trait
+// A trait on a tuple, and on one filled type such as `Option<i32>`.
+cat tuples_with_a_trait {
+    trait Named { fn label(&self) -> str; fn shout(&self) -> str => f"{self.label()}!"; }
+    trait Swaps { fn swapped(&self) -> Self; }
+    i32 impl Named { fn label(&self) -> str => f"i{self}"; }
+    class Dog impl Named { fn label(&self) -> str => "dog"; }
+    class Cat { n: i32; }
+    (A impl Named, B impl Named) impl Named { fn label(&self) -> str => f"<{self.0.label()} {self.1.label()}>"; }
+    (_, _, _) impl Named { fn label(&self) -> str => "three"; }
+    (T impl Named,) impl Named { fn label(&self) -> str => f"one {self.0.label()}"; }
+    (i32, i32) impl Swaps { fn swapped(&self) -> Self => (self.1, self.0); }
+    Option<i32> impl Swaps { fn swapped(&self) -> Option<i32> => match self { Some(var n) => Some(-n), None => None }; }
+    Vec<(i32, str)> impl Named { fn label(&self) -> str { mut out = ""; for (n, s) in self { out.push(f"{n}{s};"); } out } }
+    fn show(x: &impl Named) -> str => x.shout();
+    fn all(xs: &[Box<any Named>]) { for x in xs { print(x.label()); } }
+    pub fn run() {
+        print((1, 2).label(), (1, Dog()).label(), ((1, 2), 3).label());
+        print((1, 2, "x").label(), (Dog(),).label());
+        print((1, 2).swapped(), Some(3).swapped());
+        print(show(&(4, Dog())), show(&(1, "a", 2.5)));
+        print(Vec[(1, "a".clone()), (2, "b".clone())].label());
+        var pair = (Dog(), 7);
+        var r = &pair;
+        print(r.label(), pair.shout());
+        all(&[Box((1, 2)), Box(Dog())]);
+    }
+}
+
+// case: traits_on_filled_types
+// The same trait on two filled types of one kind, and a class with the name `T`.
+cat traits_on_filled_types {
+    trait Eats { fn eat(&mut self, n: i32); fn new_one() -> Self; }
+    trait Holds<T> { fn held(&self) -> T; }
+    class T { n: i32; }
+    syn Pair = (i32, i32);
+    (i32, i32) impl Eats { fn eat(&mut self, n: i32) { self.0 += n; } fn new_one() -> (i32, i32) => (7, 8); }
+    (A impl Clone, B) impl Holds<A> { fn held(&self) -> A => self.0.clone(); }
+    Option<T> impl Holds<i32> { fn held(&self) -> i32 => match self { Some(var t) => t.n, None => 0 }; }
+    Vec<str> impl Holds<str> { fn held(&self) -> str => self.join("+"); }
+    Vec<i32> impl Holds<i32> { fn held(&self) -> i32 => self.sum(); }
+    Result<Pair, str> impl Holds<Pair> { fn held(&self) -> Pair => match self { Ok(var p) => *p, Err(_) => (0, 0) }; }
+    fn get<X, H impl Holds<X>>(h: &H) -> X => h.held();
+    fn feed(e: &mut impl Eats) { e.eat(5); }
+    Option<str> impl Holds<str> { fn held(&self) -> str => "text"; }
+    trait Named { fn kind_of(&self) -> str; }
+    Option<i32> impl Named { fn kind_of(&self) -> str => "num"; }
+    Option<str> impl Named { fn kind_of(&self) -> str => "txt"; }
+    (i32, i32) impl Named { fn kind_of(&self) -> str => "ii"; }
+    (i32, str) impl Named { fn kind_of(&self) -> str => "is"; }
+    pub fn run() {
+        print(Some(1).kind_of(), Some("a".clone()).kind_of(), (1, 2).kind_of(), (1, "a".clone()).kind_of(), Some("b".clone()).held());
+        mut p = (1, 2);
+        p.eat(3); feed(&mut p); print(p);
+        print((5, "x").held(), get(&("s".clone(), 1)));
+        print(Some(T(4)).held(), Vec["a".clone()].held(), Vec[9].held(), get(&Vec[3]));
+        var r: Result<Pair, str> = Ok((1, 2)); print(r.held());
+        var big: (i64, i64) = (1, 2); print(big);
+    }
+}
+
+// case: methods_with_type_arguments
+// A method of a trait with type arguments of its own.
+cat methods_with_type_arguments {
+    trait Named { fn name(&self) -> str; }
+    class Dog impl Named { fn name(&self) -> str => "dog"; }
+    class Cat impl Named { fn name(&self) -> str => "cat"; }
+    trait Maker {
+        fn id(&self) -> i32;
+        fn both<T impl Clone>(&self, x: &T) -> (T, T);
+        fn call(&self, x: &impl Named) -> str;
+        fn pick<A, B>(&mut self, a: A, b: B) -> (B, A);
+        fn make<T impl Default>(&self) -> T;
+        fn thrice<T impl Clone>(&self, x: &T) -> Vec<T> { Vec[x.clone(), x.clone(), x.clone()] }
+    }
+    class A impl Maker { n: i32;
+        fn id(&self) -> i32 => .n;
+        fn both<U impl Clone>(&self, x: &U) -> (U, U) => (x.clone(), x.clone());
+        fn call(&self, x: &impl Named) -> str => f"{.n} {x.name()}";
+        fn pick<A, B>(&mut self, a: A, b: B) -> (B, A) { .n += 1; (b, a) }
+        fn make<T impl Default>(&self) -> T => T.default();
+    }
+    class B impl Maker {
+        fn id(&self) -> i32 => 0;
+        fn both<T impl Clone>(&self, x: &T) -> (T, T) => (x.clone(), x.clone());
+        fn call(&self, x: &impl Named) -> str => f"B {x.name()}";
+        fn pick<X, Y>(&mut self, a: X, b: Y) -> (Y, X) => (b, a);
+        fn make<T impl Default>(&self) -> T => T.default();
+        fn thrice<T impl Clone>(&self, x: &T) -> Vec<T> => Vec[x.clone()];
+    }
+    trait Holds<T> { fn map_to<U>(&self, f: fn(&T) -> U) -> U; }
+    class Box2 impl Holds<i32> { n: i32; fn map_to<U>(&self, f: fn(&i32) -> U) -> U => f(&.n); }
+    i32 impl Holds<i32> { fn map_to<U>(&self, f: fn(&i32) -> U) -> U => f(self); }
+    fn f(m: &impl Maker) -> (i32, i32) => m.both(&3);
+    fn g<M impl Maker>(m: &mut M) {
+        print(m.id(), m.both("a"), m.call(&Dog()), m.call(&Cat()), m.pick(1, "z"));
+        var d: i32 = m.make();
+        print(d, m.make<str>().len(), m.thrice(&2.5));
+    }
+    fn h(x: &impl Holds<i32>) -> str => x.map_to(fn(n) => f"<{n}>");
+    pub fn run() {
+        print(A(1).both(&1), f(&A(1)), f(&B()));
+        mut a = A(5); mut b = B(); g(&mut a); g(&mut b);
+        print(h(&Box2(4)), h(&7));
+    }
+}
+
+// case: methods_with_harder_bounds
+// Such a method whose bound names a type argument of the trait, one without `self`, and an inherited one.
+cat methods_with_harder_bounds {
+    trait Holds<T> { fn held(&self) -> T; }
+    trait Eats<T> { fn eat<H impl Holds<T>>(&mut self, h: &H) -> T; fn each<const n: usize>(&self, xs: &[i32; n]) -> usize; }
+    trait Mk { fn mk<T impl Default>(n: i32) -> (Self, T); fn sum(&self, I: &[i32]) -> i32; }
+    class Bag<T impl Clone> impl Holds<T> { v: T; fn held(&self) -> T => .v.clone(); }
+    class Cell5<T impl Clone> impl Eats<T> { last: Option<T>;
+        fn eat<H impl Holds<T>>(&mut self, h: &H) -> T { .last = Some(h.held()); h.held() }
+        fn each<const n: usize>(&self, xs: &[i32; n]) -> usize => n;
+    }
+    class One impl Mk { n: i32; fn mk<U impl Default>(n: i32) -> (Self, U) => (One(n), U.default()); fn sum(&self, I: &[i32]) -> i32 => .n; }
+    open class Up impl Show2 { fn show2<T impl As<str>>(&self, x: T) -> str => f"up {x as str}"; }
+    class Down inher Up { }
+    trait Show2 { fn show2<T impl As<str>>(&self, x: T) -> str; }
+    fn feed<E impl Eats<str>>(e: &mut E) -> str => e.eat(&Bag("fed"));
+    fn make<M impl Mk>() -> (M, str) => M.mk<str>(3);
+    fn s(x: &impl Show2) -> str => f"{x.show2(4)} {x.show2("t")}";
+    pub fn run() {
+        mut c = Cell5<str>(None);
+        print(feed(&mut c), c.last, c.each(&[1, 2, 3]));
+        var (o, t) = make<One>(); print(o.n, t.len(), s(&Up()), s(&Down()));
+    }
+}
+
 fn main() {
     trait_on_generic_struct_and_union_case();
     trait_on_borrowed_text_case();
     block_inside_a_cat.run();
     block_for_every_built_in_type.run();
     own_types_with_built_in_names.run();
+    second_names_of_traits.run();
+    tuples_with_a_trait.run();
+    traits_on_filled_types.run();
+    methods_with_type_arguments.run();
+    methods_with_harder_bounds.run();
 }

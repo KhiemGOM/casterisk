@@ -1,0 +1,6 @@
+cat game {
+    pub class Boss inher Entity {
+        pub fn Boss(name: str) => default;
+        pub fn shout(&self) -> str => f"{.name}!";
+    }
+}

@@ -93,7 +93,7 @@ Row<U impl Ring impl Copy> impl Sub {
 fn case_cb_wrong_names() { }
 
 // case: ga_wrong_count
-Map<str, T> syn Names<T>;
+syn Names<T> = Map<str, T>;
 
 fn case_ga_wrong_count() {
     var a: Names<i32, i32> = ["a": 1];  //~ wrong-argument-count
@@ -456,4 +456,31 @@ class Pen3 { pub fn Pen3() => default; pub fn put(&self, @pad: &mut Pad3) { prin
 fn case_mark_with_wrong_arguments() {
     mut pad = Pad3();
     pad.put(&5);    //~ no-match
+}
+
+//==== in_place_part_functions_not_on_a_deque
+fn main() {
+    mut d = Deque[1, 2];
+    d.chunks.&mut(2).count();    //~ no-method
+}
+
+//==== chain_uses_the_other_list_up
+fn main() {
+    var a = Vec["a"];
+    var b = Vec["b"];
+    print(a.iter().chain(b).count());
+    print(&b);    //~ moved
+}
+
+//==== zip_of_an_owned_list
+fn main() {
+    var own = Vec["a"];
+    print(Vec[1].zip(&own).count());
+    print(Vec[1].zip(own).count());
+    print(own.len());    //~ moved
+}
+
+//==== map_flat_wants_something_to_loop_over
+fn main() {
+    print(&Vec[1].map.flat(fn(x) => 5).collect());    //~ type-mismatch
 }

@@ -31,7 +31,7 @@ impl Checker {
     /// The same for `base[i].full(..)`, where `base` is a class with `[]`: the item may be of a class itself.
     pub(super) fn item_changes(&mut self, slot: &Expr, full: &str) -> bool {
         let base = match &slot.kind {
-            ExprKind::Index(base, _) | ExprKind::Index2(base, _, _) => base,
+            ExprKind::Index(base, _) | ExprKind::IndexMany(base, _) => base,
             _ => return false,
         };
         let found = self.peek_type(base).map(|ty| self.peel(ty).0).and_then(|ty| self.types.parts(ty));
@@ -41,8 +41,12 @@ impl Checker {
                 Some((Head::Param(param), _)) => self.types.structs[id].params.iter().position(|own| *own == param).and_then(|at| args.get(at).copied()).unwrap_or(ty),
                 _ => ty,
             });
-            if let Some((Head::Struct(item), _)) = item.and_then(|ty| self.types.parts(self.peel(ty).0)) {
-                if let Some(keys) = self.versions.get(&format!("{}.{full}", self.types.structs[item].name)) {
+            if let Some((head, parts)) = item.and_then(|ty| self.types.parts(self.peel(ty).0)) {
+                let owner = match head {
+                    Head::Struct(item) => Some(self.types.structs[item].name.clone()),
+                    _ => self.native_name(head, parts.len()),
+                };
+                if let Some(keys) = owner.and_then(|owner| self.versions.get(&format!("{owner}.{full}"))) {
                     return keys.iter().all(|key| self.needs_place(&self.fns[key]));
                 }
             }
@@ -152,8 +156,7 @@ impl Checker {
             Ok(Receiver::List(head, elem)) => (head, elem),
             Err(error) => return Err(error),
             Ok(_) => {
-                let message = format!("the method `{full}` on {} is", self.types.describe(place.ty));
-                return Err(Error::not_supported(line, &message));
+                return Err(Error::bug(line, &format!("`{full}` changes a list, and came to {}", self.types.describe(place.ty))));
             }
         };
         if vec_only && !matches!(head, Head::Vec) {

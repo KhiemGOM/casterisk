@@ -225,4 +225,14 @@ open class Plug { pub volts: i32; pub fn Plug => default; }
 class Socket inher Plug { pub fn Socket => default; pub fn volts(&self) -> i32 => 5; }    //~ name-taken
 struct Wire { len: i32; fn len(&self) -> i32 => 1; }    //~ name-taken
 
+// case: an `import` in a block does not count outside it, and a wrong one is said
+cat inner_tools { pub fn treble(x: i32) -> i32 => x * 3; fn hidden(x: i32) -> i32 => x; }
+fn case_import_in_block() {
+    { import inner_tools.treble; print(treble(1)); }
+    print(treble(1));    //~ unknown-name
+    { import inner_tools.nothing; }    //~ unknown-name
+    { import inner_tools.hidden; }    //~ not-visible
+}
+fn case_import_in_other_function() { print(treble(2)); }    //~ unknown-name
+
 fn main() { }

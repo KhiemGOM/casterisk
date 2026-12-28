@@ -1,21 +1,21 @@
 // Generics. Each case prints its own lines, in the order of `main`.
 
 // case: syn_with_args
-// `Mod<7> syn Num;` names a type that has its type arguments filled in (spec section 4, "Aliases").
+// `syn Num = Mod<7>;` names a type that has its type arguments filled in (spec section 4, "Aliases").
 class Mod<const n: i64> impl Copy {
     pub v: i64;
     pub fn Mod(v: i64) => Mod { v: (v % n + n) % n };
     fn +(&self, other: &Self) -> Self => Mod(.v + other.v);
 }
 
-Mod<7> syn Num;
+syn Num = Mod<7>;
 
 class Box2<T impl Copy> impl Copy {
     pub item: T;
     fn Box2(item: T) => default;
 }
 
-Box2<i32> syn IntBox;
+syn IntBox = Box2<i32>;
 
 fn twice(x: &Num) -> Num => x + x;
 
@@ -74,15 +74,15 @@ fn generic_methods_case() {
 
 // case: generic_alias
 // C2: a type alias with type arguments. `Names<i32>` is `Map<str, i32>`; an alias is not a new type.
-Map<str, T> syn Names<T>;
-Vec<Vec<T>> syn Table<T>;
-(T, T) syn Twin<T>;
-Option<T> syn Maybe<T>;
-(K, V) syn Entry<K, V>;
-i32 syn Plain<T>;
+syn Names<T> = Map<str, T>;
+syn Table<T> = Vec<Vec<T>>;
+syn Twin<T> = (T, T);
+syn Maybe<T> = Option<T>;
+syn Entry<K, V> = (K, V);
+syn Plain<T> = i32;
 
 pub cat shop {
-    pub Vec<T> syn Basket<T>;
+    pub syn Basket<T> = Vec<T>;
 }
 
 fn count(m: &Names<i32>) -> usize => m.len();
@@ -128,7 +128,7 @@ cat game {
         Angry(i32),
     }
     trait Named { fn name(&self) -> str; }
-    i32 syn Level;
+    syn Level = i32;
     pub fn make() -> Boss => Boss();
     pub fn mood(angry: bool) -> Mood => if angry { Mood.Angry(3) } else { Mood.Calm };
 }

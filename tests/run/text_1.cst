@@ -58,6 +58,20 @@ fn ascii_fstrings_case() {
     print(&af"{word}!");
 }
 
+// case: as_ascii
+// `as<ascii>`: numbers, `bool`, `ascii` and what is made only of them have one, and a class can write one (section 10).
+class AsciiTag { id: i32; fn as<ascii>(&self) -> ascii => af"#{.id}"; }
+fn ascii_tag(tag: &AsciiTag) -> ascii => af"<{tag}>";
+fn ascii_of<T impl As<ascii>>(x: &T) -> ascii => x as ascii;
+fn ascii_part_of<T impl As<ascii>>(x: &T) -> ascii => af"[{x}]";
+fn as_ascii_case() {
+    print(5 as ascii, 2.0 as ascii, true as ascii, a'a' as ascii, [1, 2] as ascii);
+    var tag = AsciiTag(7);
+    print(af"{tag} {AsciiTag(8)}", af"[{tag:>4}]", ascii_tag(&tag), tag as ascii);
+    print(ascii_of(&7), ascii_of(&tag), ascii_of(&a"x"), ascii_part_of(&true), ascii_part_of(&tag));
+    print(af"{SortedSet[2, 1]} {SortedMap[1: a"x"]} {Deque[1]}");
+}
+
 // case: ascii_patterns
 // f-string patterns and `cast` on `ascii` (section 7, "Patterns for text").
 fn step(line: &ascii) -> i32 {
@@ -384,11 +398,38 @@ fn closest_ascii_case() {
     print(&name.to.ascii.or_closest().to.lower());
 }
 
+// case: ascii_like_str
+// Everything of library.md section 5 is on an `ascii` too, and a position is a number there (section 10).
+fn ascii_like_str_case() {
+    var list = a"a,b,c";
+    print(list.split.keep(a",").collect(), list.split.up_to(2, a",").collect(), list.split.up_to_last(2, a",").collect());
+    print(list.split.backwards(a",").collect(), list.split.last_once(a","), list.split.last_once(a";"), list.split.up_to(0, a",").count());
+    var spots: Vec<usize> = list.find.all(a",").collect();
+    var letters: Vec<(usize, achar)> = a"ab".iter.positions().collect();
+    print(&spots, &letters, a"ab".bytes().collect(), a"".iter.positions().count(), a"".find.all(a"x").count());
+    print(a"--a-b--".trim(a'-'), a"--a--".trim.start('-'), a"--a--".trim.end('-'), a"---".trim('-').len());
+    print(a"AbC".equals.ignore_case(a"aBc"), a"ab".equals.ignore_case(a"abc"), &a"a\tb\n".escape());
+
+    mut text = a"abcdef".clone();
+    var cut: Result<ascii, OutOfRange> = text.remove.range(1..3);
+    print(&cut, end: " ");
+    print(&text, end: " ");
+    print(text.replace.range(0..=1, a"xyz").ok?(), end: " ");
+    print(&text, end: " ");
+    print(text.replace.range(1..1, a"-").ok?(), end: " ");
+    print(&text);
+    // A bad range changes nothing.
+    mut low = 3;
+    print(text.remove.range(2..99).err?(), text.remove.range(low..1).err?(), text.replace.range(99.., a"x").err?(), &text);
+    print(text.remove.range(..), text.empty?());
+}
+
 fn main!() {
     print_case();
     fstring_names_case();
     print_error_case();
     ascii_fstrings_case();
+    as_ascii_case();
     ascii_patterns_case();
     fstrings_case();
     text_case();
@@ -404,5 +445,6 @@ fn main!() {
     letters_case!();
     text_methods_case_2!();
     ascii_methods_case();
+    ascii_like_str_case();
     closest_ascii_case();
 }

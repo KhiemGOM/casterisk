@@ -6,7 +6,7 @@ memo fn decimal(x: f64) -> f64 => x;    //~ missing-trait
 memo fn with_function(f: fn(i32) -> i32, n: i32) -> i32 => f(n);    //~ not-supported
 memo fn nothing(n: i32) { }    //~ memo-result
 memo fn unknown(n: i32) => n;    //~ memo-result
-memo fn lent(v: &[i32], n: i32) -> &i32 { trust { &v[0] } }    //~ not-supported
+memo fn lent(v: &[i32], w: &[i32], n: i32) -> &i32 { trust { &v[0] } }    //~ needs-from
 class Once { pub n: i32; pub fn Once(n: i32) => default; fn clone => delete; }
 memo fn once(n: i32) -> Once => Once(n);    //~ missing-trait
 memo fn many(n: i32...) -> i32 => 1;    //~ not-supported

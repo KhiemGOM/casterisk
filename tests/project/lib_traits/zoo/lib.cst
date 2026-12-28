@@ -1,0 +1,18 @@
+cat zoo;
+
+pub trait Named {
+    fn name(&self) -> str;
+}
+
+pub fn hello<T impl Named>(thing: &T) -> str => f"hello {thing.name()}";
+
+pub fn same<T>(thing: T) -> T => thing;
+
+pub open class Animal {
+    pub legs: i32;
+    pub fn walk(&self) -> i32 => self.legs;
+}
+
+pub enum Mood { Happy, Sad }
+
+pub fn mood(good: bool) -> Mood => if good { Mood.Happy } else { Mood.Sad };

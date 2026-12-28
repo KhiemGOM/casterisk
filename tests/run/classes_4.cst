@@ -349,6 +349,38 @@ fn property_get_look_case() {
     print(hp, pos.x, pos.y, pair.0, pair.1, best.unwrap.or(0), name, bag.len(), spot.x, mana, p.twice);
 }
 
+// case: operators_from_outside
+// Writing an operator, `as` or `cast` satisfies its trait, so it is visible wherever the class is (section 5, "Privacy")
+cat bank {
+    pub class Coins {
+        count: i64;
+        pub fn Coins(count: i64) => Coins { count };
+        fn ==(&self, other: &Self) -> bool => .count == other.count;
+        fn <(&self, other: &Self) -> bool => .count < other.count;
+        fn +(&self, other: &Self) -> Self => Coins(.count + other.count);
+        fn -(&self) -> Self => Coins(-.count);
+        fn +=(&mut self, other: &Self) { .count += other.count; }
+        fn [](&self, i: usize) -> &i64 => &.count;
+        fn as<str>(&self) -> str => f"{.count} coins";
+        fn as<i64>(&self) -> i64 => .count;
+        fn cast<bool>(&self) -> Option<bool> => if .count < 2 { Some(.count == 1) } else { None };
+    }
+    pub class Payments impl Iterator<i32> {
+        left: i32;
+        pub fn Payments(left: i32) => Payments { left };
+        fn next(&mut self) -> Option<i32> { if .left == 0 { return None; } .left -= 1; Some(.left) }
+    }
+}
+
+fn operators_from_outside_case() {
+    mut a = bank.Coins(1);
+    print(a == bank.Coins(1), a < bank.Coins(2), a >= bank.Coins(2), &cast<bool>(&a));
+    a += bank.Coins(4);
+    print(a[0], a as i64, a as str, -bank.Coins(3), bank.Coins(1) + bank.Coins(2));
+    mut pays = bank.Payments(3);
+    print(pays.next(), pays.next(), pays.next(), pays.next());
+}
+
 fn main!() {
     property_by_name_case();
     property_var_form_case();
@@ -361,4 +393,5 @@ fn main!() {
     self_borrow_result_case!();
     open_more_case!();
     property_get_look_case();
+    operators_from_outside_case();
 }

@@ -17,6 +17,11 @@ pub(super) enum Receiver {
 
 /// The functions of the operators, without their `.capped` and `.wrapping` variants.
 impl Checker {
+    /// A block of the program gave this type the method, with a mistake that was told already.
+    fn method_failed(&self, ty: Ty, name: &str) -> bool {
+        self.trait_owner(self.peel(ty).0).is_some_and(|(owner, ..)| self.poisoned_items.contains(&format!("{owner}.{name}")))
+    }
+
     /// `target.name(args)`. `path` has one name, or two for a variant such as `push.all`.
     /// `iter_ok` is true when this call is the list of a `for`, where `enumerate()` may stand.
     pub(super) fn method(
@@ -29,6 +34,7 @@ impl Checker {
         line: usize,
         iter_ok: bool,
     ) -> Result<Ty> {
+        let gives = self.call_gives.take();
         let full = path.join(".");
         // The type that the call writes is for the line, not for a call inside the target.
         let written = self.given_types.take();
@@ -74,7 +80,7 @@ impl Checker {
                 .flat_map(|sig| sig.names.iter().zip(&sig.params).zip(&sig.defaults).filter(|(_, default)| **default).map(|((name, ty), _)| (name.clone(), *ty)))
                 .collect();
             if line_sig.is_none() {
-                return Err(Error::not_supported(line, &format!("named arguments of `{full}` are")));
+                return Err(Error::bug(line, &format!("named arguments for `{full}`, which has no line in std")));
             }
             let allowed: Vec<&str> = from_line.iter().map(|(name, _)| name.as_str()).collect();
             let names: Vec<String> = named.iter().filter_map(|arg| arg.name.clone()).collect();
@@ -134,6 +140,7 @@ impl Checker {
             return self.cloned(ty, line);
         }
         // `mask.bit.set(i)`: a line for numbers that changes the number.
+        self.call_gives = gives;
         if let Some(result) = self.number_place_method(target, &full, marked, args, &given, opens, line)? {
             return Ok(result);
         }
@@ -209,6 +216,7 @@ impl Checker {
                 return Err(Error::new(line, "type-unknown", message));
             }
             self.given_types = written;
+            self.call_gives = gives;
             // `x.abs()`, `x.rem.positive(m)` and the other number methods of `docs/library.md`.
             if self.number_of(self.value_of(ty)).is_some() && self.is_number_method(&full) {
                 return self.number_method(target, ty, &full, marked, args, &given, opens, line);
@@ -237,13 +245,15 @@ impl Checker {
             let message = format!("`{full}` is for a list, and this is {}; end it with `collect()` first", self.types.describe(receiver_ty));
             return Err(Error::new(line, "no-method", message));
         }
+        if self.method_failed(receiver_ty, &full) {
+            return Err(Error::poisoned(line));
+        }
         let message = format!("{} has no method `{full}`{}", self.types.describe(receiver_ty), self.self_method_hint(receiver_ty, &full));
         // A line of std has the name, and it is for another type.
         if let Some(other) = self.only_for(receiver_ty, &full) {
             return Err(Error::new(line, "no-method", format!("{message}, it is for {other}")));
         }
-        // The spec has more methods than step C builds.
-        Err(Error::not_supported(line, &format!("{message}, it is")))
+        Err(Error::new(line, "no-method", message))
     }
 
     /// What `.clone()` gives (section 2): a copy, and on a borrow the owned thing.
@@ -261,6 +271,10 @@ impl Checker {
             }
             Some(lack) => {
                 let class = self.lack_name(&lack).unwrap_or_else(|| self.types.type_text(ty));
+                if matches!(lack, Lack::Class(id) if !self.types.tree.ops[id].copy_generics.is_empty()) {
+                    let message = format!("`{class}` has a `clone` only where its type arguments fit the bounds of the block that makes it `Copy`");
+                    return Err(Error::new(line, "missing-trait", message));
+                }
                 return Err(Error::new(line, "no-method", format!("`{class}` has no `clone`; a class has only what is written (section 5)")));
             }
             None => {}
@@ -279,7 +293,8 @@ impl Checker {
             Some((Head::Fn { mutable: true, .. }, _)) => Err(Error::not_supported(line, "copying a `mut fn` is")),
             Some((Head::Iter, _)) => Err(Error::not_supported(line, "copying a lazy list is")),
             Some((Head::Ref | Head::RefMut, parts)) => match self.types.parts(parts[0]) {
-                Some((Head::Slice, _)) => Err(Error::not_supported(line, "copying a borrowed slice is")),
+                // The owned list of a part of a list, or of the `self` of a `Vec` block, is a `Vec`.
+                Some((Head::Slice, items)) => Ok(self.types.con(Head::Vec, items)),
                 _ => Ok(parts[0]),
             },
             _ => Ok(ty),
@@ -348,21 +363,28 @@ impl Checker {
         }
         // A type that is declared, in the program or in std text, has only what is written.
         if matches!(self.types.parts(peeled), Some((Head::Struct(_) | Head::Union(_) | Head::AnyClass(_), _))) {
-            if let Some((rest, long)) = self.chain_after(peeled, name) {
-                let message = format!("`{name}(..)` is the first part of a call such as `{name}(..).{rest}(..)`");
-                // With more than two parts, what stands in the middle is a value of its own (`entry(key)`, section 9).
-                return Err(if long { Error::not_supported(line, &format!("{message}; alone, or with something else after it, it is")) } else { Error::new(line, "no-method", format!("{message}, it gives nothing by itself")) });
+            if let Some(rest) = self.chain_after(peeled, name) {
+                let message = format!("`{name}(..)` is the first part of a call such as `{name}(..).{rest}(..)`, it gives nothing by itself");
+                return Err(Error::new(line, "no-method", message));
+            }
+            // The method is there, with a mistake that was told already.
+            if let Some((Head::Struct(id) | Head::AnyClass(id), _)) = self.types.parts(peeled) {
+                let mut at = Some(id);
+                while let Some(id) = at {
+                    if self.poisoned_items.contains(&format!("{}.{name}", self.types.structs[id].name)) {
+                        return Err(Error::poisoned(line));
+                    }
+                    at = self.parent_of(id);
+                }
             }
             return Err(Error::new(line, "no-method", format!("{} has no method `{name}`{}", self.types.describe(peeled), self.self_method_hint(ty, &name))));
+        }
+        if self.method_failed(ty, name) {
+            return Err(Error::poisoned(line));
         }
         // A line of std has the name, and it is for another type.
         if let Some(other) = self.only_for(ty, name) {
             return Err(Error::new(line, "no-method", format!("{} has no method `{name}`, it is for {other}", self.types.describe(ty))));
-        }
-        // Text, `Option` and the like have methods in the spec that are not built yet.
-        if !matches!(self.kind(self.value_of(ty)), K::Int | K::Float | K::Bool | K::Char | K::Achar | K::Void | K::Never) {
-            let message = format!("the method `{name}` on {} is", self.types.describe(ty));
-            return Err(Error::not_supported(line, &message));
         }
         let message = format!("{} has no method `{name}`{}", self.types.describe(ty), self.self_method_hint(ty, &name));
         Err(Error::new(line, "no-method", message))
@@ -385,7 +407,7 @@ impl Checker {
                 // The widest kind that fits is asked for: `fn!`, and `mut fn!` when changing things outside is allowed.
                 let mut parts = params;
                 parts.push(ret);
-                let wanted = self.types.con(Head::Fn { panics: true, mutable, owned: false }, parts);
+                let wanted = self.types.con(Head::Fn { panics: true, mutable, owned: false, lent: false, sent: false }, parts);
                 let found = self.expr(arg, Some(wanted))?;
                 self.unify(wanted, found, arg.line, &format!("the function given to `{name}`"))?;
                 self.passed_on(arg);
@@ -404,11 +426,38 @@ impl Checker {
                         return Err(Error::new(arg.line, "type-mismatch", message));
                     }
                 };
+                // The other items are owned, so an owned list is used up, as in a `for` (section 9, "What fits where").
+                let item = match self.types.parts(found) {
+                    Some((Head::Vec | Head::Array(_), parts)) if !matches!(self.kind(other), K::RefStr | K::RefAscii) && self.peel(other).1.is_none() => {
+                        let line = arg.line;
+                        let list = std::mem::replace(arg, Expr::new(ExprKind::Unit, line));
+                        let view = self.types.con(Head::Iter, vec![parts[0]]);
+                        *arg = Expr::typed(ExprKind::Method { target: Box::new(list), path: vec!["iter".to_string()], marked: false, args: Vec::new(), opens: false }, line, view);
+                        arg.line_key = self.list_sig("iter").map(|(sig, _)| sig.key.as_str().into());
+                        parts[0]
+                    }
+                    _ => item,
+                };
+                // A borrow of what can be copied stands in for the value (section 3, rule 6): `(1..3).equals(&[1, 2])`.
+                let item = match self.types.parts(item) {
+                    Some((Head::Ref, inner)) if self.types.copyable(inner[0]) && !self.types.is_unbound_any(other) && self.peel(other).1.is_none() => {
+                        let line = arg.line;
+                        let list = std::mem::replace(arg, Expr::new(ExprKind::Unit, line));
+                        let target = Box::new(Expr { kept: true, ..list });
+                        *arg = Expr::new(ExprKind::Method { target, path: vec!["copied".to_string()], marked: false, args: Vec::new(), opens: false }, line);
+                        self.place_ok = true;
+                        self.iter_ok = true;
+                        self.expr(arg, None)?;
+                        inner[0]
+                    }
+                    _ => item,
+                };
                 self.unify(other, item, arg.line, "the items of the other list")?;
             }
             Want::ListOf(elem) => {
                 let slice = self.types.con(Head::Slice, vec![elem]);
-                let found = self.expr(arg, Some(slice))?;
+                let borrows = matches!(self.kind(elem), K::RefStr | K::RefAscii) || matches!(self.types.parts(elem), Some((Head::Ref, _)));
+                let found = self.as_list(arg, Some(slice), !borrows)?;
                 let (inner, how) = self.peel(found);
                 let Some((Head::Vec | Head::Array(_) | Head::Slice, parts)) = self.types.parts(inner) else {
                     let message = format!("`{name}` takes a list, but this is {}", self.types.describe(found));
@@ -427,6 +476,33 @@ impl Checker {
     }
 
     /// The items a lazy list gives: copies of copyable items, borrows of the others, `&str` for text.
+    /// A place that takes many items takes what a `for` takes (section 9, "What fits where"). A list stays as it is. The items of a set,
+    /// a range, text or a lazy list become a new list: with `own`, borrowed items are cloned for it, as those of a borrowed list are.
+    pub(super) fn as_list(&mut self, arg: &mut Expr, expect: Option<Ty>, own: bool) -> Result<Ty> {
+        self.place_ok = true;
+        self.iter_ok = true;
+        self.for_class_iter(arg);
+        let found = self.expr(arg, expect)?;
+        if matches!(self.types.parts(self.peel(found).0), Some((Head::Vec | Head::Array(_) | Head::Slice, _))) {
+            return Ok(found);
+        }
+        // `map.flat` walks a range as it is.
+        if !own && matches!(self.types.parts(self.peel(found).0), Some((Head::Range | Head::RangeFrom, _))) {
+            return Ok(found);
+        }
+        let seen = self.lazy_view(arg, found);
+        let Ok(receiver @ (Receiver::Iter(_) | Receiver::Text | Receiver::Ascii)) = self.receiver(seen, "collect", arg.line) else { return Ok(found) };
+        let item = self.item_of(receiver).expect("a loop has items");
+        let lent = matches!(self.kind(item), K::RefStr | K::RefAscii) || matches!(self.types.parts(item), Some((Head::Ref, _)));
+        arg.kept = true;
+        for name in if own && lent { &["cloned", "collect"][..] } else { &["collect"] } {
+            let line = arg.line;
+            let target = Box::new(std::mem::replace(arg, Expr::new(ExprKind::Unit, line)));
+            *arg = Expr::new(ExprKind::Method { target, path: vec![name.to_string()], marked: false, args: Vec::new(), opens: false }, line);
+        }
+        self.expr(arg, None)
+    }
+
     pub(super) fn item_of(&mut self, receiver: Receiver) -> Option<Ty> {
         match receiver {
             Receiver::Iter(item) => Some(item),

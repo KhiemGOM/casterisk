@@ -1,0 +1,5 @@
+name = "lib_one_cat"
+
+[dependencies]
+forgot = { path = "forgot" }
+two = { path = "two" }

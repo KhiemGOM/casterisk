@@ -255,9 +255,9 @@ fn literals_in_branches() {
 fn grid_without_cells_case() {
     var rows = Grid[0; usize.MAX; 0];
     var cols = Grid[0; 0; usize.MAX];
-    print(rows.neighbors(i64.MAX as usize, 0), rows.neighbors.diagonal(usize.MAX, 0), cols.neighbors(0, i64.MAX as usize));
+    print(rows.neighbors(i64.MAX as usize, 0).collect(), rows.neighbors.diagonal(usize.MAX, 0).collect(), cols.neighbors(0, i64.MAX as usize).collect());
     var one = Grid[0; 1; 1];
-    print(one.neighbors(0, 0), one.neighbors(1, 0), one.neighbors(1, 1), one.neighbors.diagonal(1, 1));
+    print(one.neighbors(0, 0).collect(), one.neighbors(1, 0).collect(), one.neighbors(1, 1).collect(), one.neighbors.diagonal(1, 1).collect());
 }
 
 // case: decimals_as_sorted_keys
@@ -308,6 +308,38 @@ fn decimals_as_sorted_keys() {
     print(SortedSet[3, 1, 2], SortedMap["b": 1, "a": 2], SortedSet[Some(2), None, Some(1)]);
 }
 
+// case: the_type_of_a_fixed_map_with_its_size
+const FS_TWO = 2;
+const FS_TYPED: FixedMap<i32, char, FS_TWO> = [1: 'a', 2: 'b'];
+fn fs_make() -> FixedMap<str, i32, 2> => ["a": 1, "b": 2];
+fn fs_untyped() => ["q": 7];
+fn fs_pick(s: &str) -> FixedMap<str, i32, 1> => ["a": s.len() as i32];
+fn fs_lend(s: &str) -> FixedMap<str, &str, 1> => ["a": s];
+fn fs_take(m: FixedMap<str, i32, 2>) -> usize => m.len();
+fn fs_two(m: &FixedMap<str, i32, 2>) -> usize => m.len();
+fn fs_any(m: &FixedMap<str, i32>) -> usize => m.len();
+fn fs_up(m: &mut FixedMap<str, i32, 1>) { if var Some(x) = m.get.&mut("a") { *x += 1; } }
+fn fs_size<const n: usize>(m: FixedMap<str, i32, n>) -> usize => n;
+fn fs_same<K, V, const n: usize>(m: FixedMap<K, V, n>) -> FixedMap<K, V, n> => m;
+struct FsNames { names: FixedMap<char, i64, 1>; }
+class FsHold<const n: usize> { pub m: FixedMap<str, Option<i32>, n>; pub fn FsHold => default; pub fn many(&self) -> usize => n + self.m.len(); }
+syn FsAges = FixedMap<str, i32, 1>;
+fn the_type_of_a_fixed_map_with_its_size_case() {
+    var m: FixedMap<str, i32, 2> = fs_make();
+    print(&m, fs_two(&m), fs_any(&m), fs_take(m), fs_untyped(), fs_pick("abc"), FS_TYPED[2]);
+    var text = "hey";
+    print(fs_lend(&text), fs_size(["a": 1, "b": 2]), fs_same(['a': 1.5]));
+    mut one: FsAges = ["a": 1];
+    fs_up(&mut one);
+    print(&one, FsNames { names: ['a': 4] }.names);
+    var h: FsHold<2> = FsHold(["a": None, "b": Some(2)]);
+    print(h.many(), h.m);
+    mut list: Vec<FixedMap<str, FixedMap<str, i32, 1>, 1>> = Vec[];
+    list.push(["a": ["b": 1]]);
+    var empty: FixedMap<str, i32, 0> = [:];
+    print(&list, empty.len());
+}
+
 fn main!() {
     has_takes_a_borrow();
     borrowed_pairs_are_copied();
@@ -327,4 +359,5 @@ fn main!() {
     literals_in_branches();
     grid_without_cells_case();
     decimals_as_sorted_keys();
+    the_type_of_a_fixed_map_with_its_size_case();
 }

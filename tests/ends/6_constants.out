@@ -40,3 +40,9 @@ exit 1
 //==== by_the_helper --release
 6_constants.cst:47: error[const-panic]: this panics while compiling `A`: attempt to multiply with overflow
 exit 1
+//==== by_the_helper_in_a_sum
+6_constants.cst:51: error[const-panic]: this panics while compiling `A`: attempt to add with overflow
+exit 1
+//==== by_the_helper_in_a_sum --release
+6_constants.cst:55: error[const-panic]: this panics while compiling `A`: attempt to add with overflow
+exit 1

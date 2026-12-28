@@ -19,7 +19,9 @@ A test in tests/ends holds several programs, each after a line '//==== NAME'. FI
 what `cstar run` writes on both outputs, in the order in which it comes, and then `exit CODE` (`exit stopped` when the program
 stopped itself, which has another number on each system).
 A test in tests/release is a run test for a release build: `cstar run --release FILE`.
---goals also runs tests/goals, the real programs that each slice works towards.
+tests/project holds projects of several files. They have a runner of their own, `tests/project/run.py`, which runs here too.
+`tests/project/git_libs.py` tests the libraries from git, and runs here too.
+--goals also runs tests/goals, the real programs that each slice works towards, and the game in docs/game.
 --core-only runs the compiler with its flag `--core-only` (every std name is unknown), runs tests/core_only too, and
 sorts every failure of the other tests: STD when the program names a std word (the failure comes from std, so it
 is expected until the C* version is loaded), WRONG when it names none (something of core or sys was cut).
@@ -95,7 +97,7 @@ def check_one(test):
         if done.stdout != want:
             return f"wanted {want!r}, got {done.stdout!r} {done.stderr.strip()[:300]!r}"
         return None if done.returncode == code else f"exit {done.returncode}, wanted {code}"
-    if test.parent.name in ("run", "goals", "release"):
+    if test.parent.name in ("run", "goals", "game", "release"):
         want = test.with_suffix(".out").read_text(encoding="utf-8")
         if done.returncode != 0:
             return f"exit {done.returncode}: {done.stderr.strip()[:300]}"
@@ -121,6 +123,8 @@ def check_one(test):
 own = [t for kind in ("run", "fail") for t in sorted((here / "core_only" / kind).glob("*.cst"))] if core_only else []
 own += [t for kind in ("run", "fail", "panic") for t in sorted((here / "native" / kind).glob("*.cst"))]
 tests = own + [t for kind in kinds for t in sorted((here / kind).glob("*.cst"))]
+if "goals" in kinds:
+    tests += sorted((here.parent / "docs" / "game").glob("*.cst"))
 std_failed, wrong = [], []
 for test in tests:
     try:
@@ -134,6 +138,13 @@ for test in tests:
     if problem:
         (std_failed if label == "STD " else wrong if label == "WRONG" else failed).append(test)
 print(f"{len(tests) - len(failed) - len(std_failed) - len(wrong)} of {len(tests)} passed")
+projects_failed = 0
+if not core_only:
+    # Projects, and libraries from git.
+    for runner in ("run.py", "git_libs.py"):
+        done = subprocess.run([sys.executable, str(here / "project" / runner), compiler[0]], capture_output=True, text=True, encoding="utf-8")
+        print(done.stdout + done.stderr, end="")
+        projects_failed |= done.returncode
 if core_only:
     print(f"{len(std_failed)} fail with a std word (expected until C* std is loaded), {len(wrong)} WRONG (must be 0)")
-sys.exit(bool(failed or wrong))
+sys.exit(bool(failed or wrong or projects_failed))

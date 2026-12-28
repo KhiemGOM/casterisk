@@ -84,3 +84,22 @@ inverse
 inverse
 2 0
 0.25 0
+2 10 11 1 11
+0 true false 1 true
+3 11 5
+0 false None
+1 true Some(1)
+2 false None
+3 false None
+4 false None
+5 true Some(5)
+2 None
+9223372036854775806 1 9223372036854775805 1
+1 0 0 6
+0 0 Some(0)
+2 11 1000000006 9223372036854775806 30
+976371285 1 4 1000000006
+None false None
+1 1
+5
+Some([1, 3])

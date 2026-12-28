@@ -1,0 +1,3 @@
+cat game;
+
+fn secret() -> i32 => 1;

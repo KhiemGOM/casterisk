@@ -46,3 +46,32 @@ Ok(1e308) Err(NotANumber) Err(NotANumber) Err(NotANumber) Ok(1e38) Ok(0.0)
 Err(NotANumber) Ok(1.5)
 Err(WrongValue("1e999")) Ok("1e999") Ok(2.5)
 not a number
+25 -2 25
+Ok('c') Err(OutOfRange) Ok('b')
+Some("abc") None
+Some([1, 2, 3]) None 15 -1
+bob ann
+Some([]) Some([[1], [2, 3]])
+Some([1, 2]) None Some([3, 4])
+true true
+6 6 82 6
+2.5 3.5 4.5 4.5
+1 5 5 <3>
+3 7 8
+4 -1 true 4
+3 -1 true 3
+2.5 3.5 3.5 4 3
+4 2 [1, 2] 1 -1 7
+4 6 true 12 2
+text 4 text 7 7 7
+4 text text
+1 0
+1 2
+4 2
+12 12
+7
+8
+9 9 3
+hound woof
+true true
+3 hound 4

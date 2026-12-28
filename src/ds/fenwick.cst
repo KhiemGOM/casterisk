@@ -38,6 +38,8 @@
             pub fn sum!(&self, a: usize, b: usize) -> T {
                 var high = .prefix!(b);
                 var low = .prefix!(a);
+                // A range that ends before it starts is empty, as in `SegTree`.
+                if b < a { return T.zero(); }
                 return high - low;
             }
             pub fn prefix!(&self, i: usize) -> T {

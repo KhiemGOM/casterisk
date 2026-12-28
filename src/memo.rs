@@ -46,34 +46,30 @@ fn refused(param: &Param) -> Result<()> {
 pub fn split(function: Function, number: usize) -> Result<Vec<Function>> {
     let line = function.line;
     function.params.iter().try_for_each(refused)?;
-    if function.generics.iter().any(|generic| generic.const_ty.is_some()) {
-        return Err(Error::not_supported(line, "a `const` argument of a `memo fn` is"));
-    }
     let Some(ret) = function.ret.clone().filter(|ret| ret.name != "#infer" && ret.name != "void") else {
         let message = "a `memo fn` remembers what it gives, so write the type of that, as in `-> i32`";
         return Err(Error::new(line, "memo-result", message));
     };
-    if ret.borrowed {
-        return Err(Error::not_supported(line, "a `memo fn` that gives a borrow is"));
-    }
     let new = |kind: ExprKind| Expr::new(kind, line);
     let name = |text: &str| new(ExprKind::Name(text.to_string()));
     let borrow = |value: Expr| new(ExprKind::Unary(UnOp::Borrow, Box::new(value)));
     let clone = |text: &str| new(ExprKind::Method { target: Box::new(name(text)), path: vec!["clone".to_string()], marked: false, args: Vec::new(), opens: false });
+    // `const sides: i32` is a number of the function, and stays one in the functions that are made.
+    let fixed = |param: &Param| function.generics.iter().any(|generic| generic.const_ty.is_some() && generic.name == param.name);
     let short = |sign: &str| format!("{}{sign}{number}", function.name);
     let (look_name, work_name) = (short(LOOK), short(WORK));
     let panics = function.panics;
     let first = usize::from(function.params.first().is_some_and(|param| param.name == "self"));
     // The arguments of a call of the other function: each one as it is, and the memo after `self`.
     let pass = |memo: Expr, copied: bool| -> Vec<Arg> {
-        let mut args: Vec<Arg> = function.params.iter().map(|param| Arg { name: Some(param.name.clone()), value: if copied && !lent(param) { clone(&param.name) } else { name(&param.name) } }).collect();
+        let mut args: Vec<Arg> = function.params.iter().map(|param| Arg { name: Some(param.name.clone()), value: if copied && !lent(param) && !fixed(param) { clone(&param.name) } else { name(&param.name) } }).collect();
         args.insert(first, Arg { name: Some(MEMO.to_string()), value: memo });
         args
     };
     let call = |to: &str, args: Vec<Arg>| new(ExprKind::Call { name: format!("glob.{to}"), marked: panics, args, opens: false, fills: Vec::new() });
     let keys: Vec<&Param> = function.params.iter().filter(|param| !lent(param)).collect();
     let key = |copied: bool| {
-        let mut parts: Vec<Expr> = keys.iter().map(|param| if copied { clone(&param.name) } else { name(&param.name) }).collect();
+        let mut parts: Vec<Expr> = keys.iter().map(|param| if copied && !fixed(param) { clone(&param.name) } else { name(&param.name) }).collect();
         match parts.len() {
             0 => new(ExprKind::Int(0)),
             1 => parts.remove(0),
@@ -108,7 +104,7 @@ pub fn split(function: Function, number: usize) -> Result<Vec<Function>> {
     };
     let start = Function { body: body("fn x() { var $made = CMemo(); $hole0 }", vec![call(&look_name, pass(borrow(name("$made")), false))]), ..function.clone() };
     let look = Function {
-        body: body("fn x() { if var Some($found) = $memo.find($hole0) { return $found; } var $answer = $hole1; $memo.keep($hole2, &$answer); $answer }", vec![borrow(key(true)), call(&work_name, pass(name(MEMO), true)), key(false)]),
+        body: body("fn x() { if var Some($found) = $memo.find($hole0) { return $found; } return $memo.keep($hole1, $hole2); }", vec![borrow(key(true)), key(true), call(&work_name, pass(name(MEMO), false))]),
         // A call of `best` inside may leave out an argument that has a default.
         params: with_memo(&function.params).into_iter().map(|param| Param { default: function.params.iter().find(|old| old.name == param.name).and_then(|old| old.default.clone()), ..param }).collect(),
         name: look_name.clone(),

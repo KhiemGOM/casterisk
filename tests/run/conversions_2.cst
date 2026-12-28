@@ -227,6 +227,163 @@ cat decimal_text_too_big {
     }
 }
 
+// case: letters_and_casts
+
+fn letters_and_casts_case() {
+    print('z' - 'a', 'a' - 'c', a'z' - a'a');
+    print(cast<achar>(a'a' as i32 + 2), cast<achar>(300), cast<char>('a' as i32 + 1));
+    print(cast<ascii>("abc"), cast<ascii>("chào"));
+}
+
+// case: list_to_array
+// `cast<[T; n]>(list)`: an array when the list has exactly that many items (section 9).
+class Pair31 {
+    pub a: i32; pub b: i32;
+    fn cast<Vec<i32>>(&self) -> Option<Vec<i32>> => if .a < .b { Some(Vec[.a, .b]) } else { None };
+    fn cast<[i32; 2]>(&self) -> Option<[i32; 2]> => if .a < .b { Some([.a, .b]) } else { None };
+}
+fn sum31(xs: &[i32]) -> i32 => match xs.cast<[i32; 3]>() { Some([var a, var b, var c]) => a + b + c, None => -1 };
+fn kind31<T>(x: Option<T>) -> bool => x.none?();
+fn list_to_array_case() {
+    var scores = Vec[1, 2, 3];
+    print(&cast<[i32; 3]>(&scores), &scores.cast<[i32; 2]>(), sum31(&[4, 5, 6]), sum31(&[4]));
+    // The items move, so they need not be copied.
+    var names: Vec<str> = Vec["ann", "bob"];
+    if var Some([first, second]) = cast<[str; 2]>(names) { print(second, first); }
+    var empty: Vec<i32> = Vec[];
+    print(&empty.cast<[i32; 0]>(), &Vec[Vec[1], Vec[2, 3]].cast<[Vec<i32>; 2]>());
+    // A class may write such a `cast` too.
+    print(&Pair31(1, 2).cast<Vec<i32>>(), &Pair31(2, 1).cast<Vec<i32>>(), &cast<[i32; 2]>(Pair31(3, 4)));
+    // An array type stands between `<` and `>` of every call.
+    print(kind31<[i32; 3]>(None), kind31<Vec<[i32; 3]>>(None));
+}
+
+// case: cast_with_a_mark_everywhere
+// `cast!<T>(x)` is what `cast<T>(x)` gives, opened: also down to a class, and on a type argument.
+open class CastTop { pub n: i32; }
+class CastLow inher CastTop { pub b: i32; }
+fn cast_down!(top: &any CastTop) -> i32 => cast!<&CastLow>(top).b;
+fn cast_number!<T impl Cast<u8>>(text: &T) -> u8 => cast!<u8>(text) + text.cast!<u8>();
+fn cast_with_a_mark_everywhere_case!() {
+    mut low: Box<any CastTop> = Box(CastLow { CastTop(1)..., b: 4 });
+    low.cast!<&mut CastLow>().b = 6;
+    print(cast_down!(&low), low.cast!<&CastLow>().b, cast_number!(&"41"), cast_number!(&3));
+}
+
+// case: conversions_of_a_generic_class
+// A conversion that a class with type arguments writes gives it the trait, for every type argument that the class takes.
+class ConvDeg<T> impl As<f64> { pub n: f64; pub t: T; fn as<f64>(&self) -> f64 => .n; }
+class ConvWrap<T impl Clone> impl As<Vec<T>>, As<T> { pub t: T; fn as<Vec<T>>(&self) -> Vec<T> => Vec[.t.clone()]; fn as<T>(&self) -> T => .t.clone(); }
+class ConvShown<T impl As<str>> impl As<str> { pub t: T; fn as<str>(&self) -> str => f"<{.t}>"; }
+class ConvSize<const N: usize> impl As<usize> { pub items: [i32; N]; fn as<usize>(&self) -> usize => N; }
+class ConvHold<T impl Clone> impl As<T> { pub t: &T; fn as<T>(&self) -> T => .t.clone(); }
+class ConvMeter { pub v: i32; }
+class ConvTo<T> impl As<ConvMeter> { pub n: i32; pub t: T; fn as<ConvMeter>(&self) -> ConvMeter => ConvMeter(.n); }
+class ConvOut<U> { pub deg: ConvDeg<U>; pub fn num(&self) -> f64 => conv_num(&.deg); }
+fn conv_num<X impl As<f64>>(x: &X) -> f64 => x.as<f64>() + 1.0;
+fn conv_list<X impl As<Vec<i32>>>(x: &X) -> usize => x.as<Vec<i32>>().len();
+fn conv_int<X impl As<i32>>(x: &X) -> i32 => x.as<i32>() + 1;
+fn conv_maybe<X impl Cast<i32>>(x: &X) -> i32 => x.cast<i32>().unwrap.or(-1);
+fn conv_size<X impl As<usize>>(x: &X) -> usize => x.as<usize>();
+fn conv_meter<X impl As<ConvMeter>>(x: &X) -> i32 => x.as<ConvMeter>().v;
+fn conversions_of_a_generic_class_case() {
+    print(conv_num(&ConvDeg(1.5, "a")), conv_num(&ConvDeg(2.5, 'b')), ConvOut(ConvDeg(3.5, 1)).num(), ConvDeg(4.5, 1) as f64);
+    print(conv_list(&ConvWrap(3)), conv_int(&ConvWrap(4)), conv_maybe(&ConvWrap(5)), &ConvShown(3));
+    var number = 6;
+    print(conv_size(&ConvSize([1, 2, 3])), conv_int(&ConvHold(&number)), conv_meter(&ConvTo(8, "a")));
+}
+
+// case: cast_written_on_the_value
+// `fn cast<T>(&self)` in the class of the value: `cast<T>(x)`, `x.cast<T>()`, `cast!`, and the trait `Cast<T>`.
+class ConvText impl Cast<i32> { pub text: str; fn cast<i32>(&self) -> Result<i32, str> => if .text == "4" { Ok(4) } else { Err("no") }; }
+class ConvPair<T> impl Cast<ConvMeter> { pub n: i32; pub t: T; fn cast<ConvMeter>(&self) -> Option<ConvMeter> => if .n > 0 { Some(ConvMeter(.n)) } else { None }; }
+fn conv_there<X impl Cast<ConvMeter>>(x: &X) -> ConvMeter => x.cast<ConvMeter>().unwrap.or(ConvMeter(-1));
+fn cast_written_on_the_value_case!() {
+    var pair = ConvPair(3, "a");
+    print(conv_maybe(&ConvText("4")), conv_maybe(&ConvText("5")), cast<i32>(ConvText("4")).ok?(), ConvText("4").cast!<i32>());
+    print(conv_there(&pair).v, conv_there(&ConvPair(0, 1)).v, pair.cast<ConvMeter>().some?(), cast!<ConvMeter>(&pair).v);
+}
+
+// case: conversions_in_a_block
+// An `enum`, a union and a `struct` have no header for a trait, so a conversion stands in a block, and gives the trait.
+enum ConvColor { Red, Green = 7 }
+ConvColor impl As<f64> { fn as<f64>(&self) -> f64 => match self { Red => 1.5, Green => 2.5 }; }
+ConvColor impl As<ConvMeter> { fn as<ConvMeter>(&self) -> ConvMeter => ConvMeter(4); }
+ConvColor impl As<Vec<i32>> { fn as<Vec<i32>>(&self) -> Vec<i32> => Vec[1, 2]; }
+ConvColor impl Cast<i32> { fn cast<i32>(&self) -> Option<i32> => match self { Red => Some(1), Green => None }; }
+union ConvShape { Dot, Circle(f64) }
+ConvShape impl As<f64> { fn as<f64>(&self) -> f64 => match self { Dot => 0.0, Circle(var r) => r }; }
+struct ConvSpot { x: i32; }
+ConvSpot impl As<f64> { fn as<f64>(&self) -> f64 => .x as f64; }
+fn conversions_in_a_block_case() {
+    var color = ConvColor.Green;
+    print(color as f64, conv_num(&color), conv_num(&ConvShape.Circle(2.5)), conv_num(&ConvSpot(3)), ConvSpot(3) as f64);
+    print(conv_meter(&color), conv_list(&color), color.as<Vec<i32>>(), conv_maybe(&ConvColor.Red), conv_maybe(&color), color as i64);
+}
+
+// `X impl As<R>`: only the call says to which type (section 5).
+class ConvAim { n: i32; pub fn as<i32>(&self) -> i32 => .n; pub fn cast<bool>(&self) -> Option<bool> => Some(.n > 0); }
+fn conv_out<R, X impl As<R>>(x: &X, like: &R) -> R => x as R;
+fn conv_or<R impl As<str>, X impl Cast<R>>(x: &X, other: R) -> str { var n = cast<R>(x); f"{n.unwrap.or(other)}" }
+fn conv_through<X impl As<i32>>(x: &X) -> i32 => conv_out(x, &1i32);
+fn target_that_the_call_says_case() {
+    print(conv_out(&ConvAim(4), &0i32), conv_through(&ConvAim(6)), conv_or(&ConvAim(7), false), conv_or("12", 1i64), conv_out(&2i32, &0.0f64));
+}
+
+// case: two_conversions_in_the_bounds
+class Both2 { fn as<str>(&self) -> str => "text"; fn as<i32>(&self) -> i32 => 4; }
+fn both_ways<T impl As<str> impl As<i32>>(x: &T) -> str => f"{x as str} {x as i32} {x.as<str>()}";
+fn both_turned<T impl As<i32> impl As<str>>(x: &T) => print(x as i32, x as str, x);
+fn two_conversions_in_the_bounds_case() { print(both_ways(&Both2()), both_ways(&7)); both_turned(&Both2()); }
+
+// case: conversion_under_a_condition
+class CuBox<T> { pub x: T; }
+CuBox<T impl As<f64>> impl Cast<i32> { fn cast<i32>(&self) -> Option<i32> => if ((&.x) as f64) > 5.0 { None } else { Some(1) }; }
+struct CuSpot<T> { n: T; }
+CuSpot<T impl As<f64>> impl As<i32> { fn as<i32>(&self) -> i32 => ((&.n) as f64) as i32; }
+union CuOne<T> { CuFull(T), CuEmpty }
+CuOne<T impl As<f64>> impl As<i32> { fn as<i32>(&self) -> i32 => match self { CuFull(var x) => (x as f64) as i32, CuEmpty => 2 }; }
+fn cu_cast<T impl Cast<i32>>(t: &T) -> i32 => t.cast<i32>().unwrap.or(0);
+fn cu_as<T impl As<i32>>(t: &T) -> i32 => t as i32;
+fn conversion_under_a_condition_case() {
+    print(cu_cast(&CuBox(3)), cu_cast(&CuBox(7.5)));
+    print(CuSpot(1) as i32, cu_as(&CuSpot(2.5)));
+    print(CuOne.CuFull(4) as i32, cu_as(&CuOne.CuFull(2.5)));
+}
+
+// case: cast_only_looks
+struct GText { t: str; }
+fn g_small!(x: &i32) -> u8 => cast!<u8>(x);
+fn g_small_mut!(x: &mut i32) -> u8 => x.cast!<u8>();
+fn g_length(x: &str) -> usize => (*x).len();
+fn cast_only_looks_case!() {
+    var s = GText { t: "12" };
+    print(f"{s.t.cast<i32>().unwrap.or(0)} {s.t.cast<i32>().unwrap.or(0)}");
+    var list = Vec["7"];
+    print(list[0].cast<i32>().unwrap.or(0));
+    mut m: Map<str, str> = Map();
+    m.insert("a", "8");
+    print(m["a"].cast<i32>().unwrap.or(0));
+    mut n = 9;
+    print(f"{trust { g_small!(&n) }} {trust { g_small_mut!(&mut n) }} {g_length("abc")}");
+}
+
+// case: going_up_with_as
+// `as` to a wider `any` always works (section 5, "Going up and down").
+trait Barks { fn bark(&self) -> str; }
+open class Animal { pub legs: i32; pub open fn name(&self) -> str => "animal"; }
+class Hound inher Animal impl Barks { fn Hound() => Hound { legs: 4 }; pub over fn name(&self) -> str => "hound"; fn bark(&self) -> str => "woof"; }
+class Heron inher Animal { fn Heron() => Heron { legs: 2 }; }
+fn going_up_with_as_case() {
+    mut hound = Hound();
+    print((&hound as &any Animal).name(), (&hound as &any Barks).bark());
+    print(cast<&Heron>(&hound as &any Animal).none?(), cast<&Hound>(&hound as &any Animal).some?());
+    var up = &mut hound as &mut any Animal;
+    up.legs = 3;
+    var kept = Box(Hound()) as Box<any Animal>;
+    print(hound.legs, kept.name(), kept.legs);
+}
+
 fn main!() {
     from_arguments_case!();
     shown_in_text_case();
@@ -240,4 +397,15 @@ fn main!() {
     as_str_and_slices_case!();
     conversions_outside_a_class.run();
     decimal_text_too_big.run();
+    letters_and_casts_case();
+    list_to_array_case();
+    cast_with_a_mark_everywhere_case!();
+    conversions_of_a_generic_class_case();
+    cast_written_on_the_value_case!();
+    conversions_in_a_block_case();
+    target_that_the_call_says_case();
+    two_conversions_in_the_bounds_case();
+    conversion_under_a_condition_case();
+    cast_only_looks_case!();
+    going_up_with_as_case();
 }

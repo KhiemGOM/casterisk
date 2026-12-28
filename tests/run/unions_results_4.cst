@@ -283,9 +283,9 @@ pub cat union_holds_borrow {
 // case: joined_errors_hold_borrows
 // Errors that hold borrows, joined, and a smaller joined error that goes up into a bigger one with its parts in another order.
 cat joined_errors_hold_borrows {
-    class A1 inher Error { pub a: &str; pub fn A1 => default; over fn message(&self) -> str => f"a {self.a}"; }
-    class B1 inher Error { pub b: &str; pub c: &str; pub fn B1 => default; over fn message(&self) -> str => f"b {self.b} {self.c}"; }
-    class C1 inher Error { pub fn C1 => default; over fn message(&self) -> str => "c"; }
+    class A1 impl Error { pub a: &str; pub fn A1 => default; fn message(&self) -> str => f"a {self.a}"; }
+    class B1 impl Error { pub b: &str; pub c: &str; pub fn B1 => default; fn message(&self) -> str => f"b {self.b} {self.c}"; }
+    class C1 impl Error { pub fn C1 => default; fn message(&self) -> str => "c"; }
     fn small(t: &str) -> Result<i32, A1 | B1> { if t.starts?("a") { return Err(A1(t)); } if t.starts?("b") { return Err(B1(t, t)); } Ok(1) }
     fn big(t: &str) -> Result<i32, C1 | B1 | A1> { if t.len() == 0 { return Err(C1()); } Ok(small(t)^ + 1) }
     fn show(t: &str) -> str => match big(t) { Ok(var n) => f"{n}", Err(A1(var e)) => e.message(), Err(B1(var e)) => e.message(), Err(C1(var e)) => e.message() };
@@ -294,8 +294,8 @@ cat joined_errors_hold_borrows {
 
 // case: joined_errors_show_their_message
 // A joined error is shown with its `message()`, as each of its classes is, and `^` puts it in a `Box<any Error>` (section 8).
-class LostFile inher Error { }
-class BadLine inher Error { pub line: i32; pub fn BadLine => default; over fn message(&self) -> str => f"bad line {.line}"; }
+class LostFile impl Error { }
+class BadLine impl Error { pub line: i32; pub fn BadLine => default; fn message(&self) -> str => f"bad line {.line}"; }
 fn load(n: i32) -> Result<i32, LostFile | BadLine> {
     if n == 0 { return Err(LostFile()); }
     if n < 0 { return Err(BadLine(n)); }
@@ -319,6 +319,102 @@ fn own_union_opens_with_a_mark_case!() {
     print(f!(3));
 }
 
+// case: shapes_without_values
+union Nothing { }
+enum NoCase { }
+class Boxed<T impl Copy> {
+    pub fn Boxed() => default;
+    pub fn put(&self, x: &T) => print("one");
+}
+fn shapes_without_values_case() {
+    // A union or an enum with no case at all is a type that has no value.
+    var none: Option<Nothing> = None;
+    print(none.none?());
+    // Fixed text inside a tuple, through a borrow.
+    var pair = (Some(2), "x");
+    match &pair {
+        (Some(2), "x") => print("yes"),
+        _ => print("no"),
+    }
+    // The bound of a class whose `T` no field uses.
+    var bag: Boxed<i32> = Boxed();
+    bag.put(&1);
+}
+
+// case: a method's own type comes from what the call must give, so a case needs no `Name.` in its arguments
+union Trouble { Low(i32), Gone }
+enum Side { Left, Right }
+
+fn as_result(x: Option<i32>) -> Result<i32, Trouble> => x.to.result(Low(1));
+fn handed_up(x: Option<i32>) -> Result<i32, Trouble> {
+    var n = x.to.result(Gone)^;
+    return Ok(n * 2);
+}
+fn side_of(x: Option<i32>) -> Option<Side> => x.map(fn(n) => if n < 0 { Left } else { Right });
+
+// The class of an error is no case, although the joined type has a case for it.
+open class Lost impl Error { pub fn Lost => default; fn message(&self) -> str => "lost"; }
+open class Late impl Error { pub fn Late => default; fn message(&self) -> str => "late"; }
+fn joined(x: Option<i32>) -> Result<i32, Lost | Late> { var n = x.to.result(Late())^; Ok(n) }
+
+fn wanted_type_reaches_arguments_case() {
+    print(joined(Some(2)).ok?(), joined(None).err?());
+    print(as_result(Some(5)), as_result(None), handed_up(Some(4)), handed_up(None));
+    var said: Result<i32, Trouble> = None.to.result(Low(3));
+    print(said, side_of(Some(-1)), side_of(Some(1)));
+    // Without a wanted type the argument still decides.
+    var none: Option<i32> = None;
+    print(Some(1).to.result("none"), none.to.result(Trouble.Gone));
+}
+
+// case: union_that_keeps_a_function
+// A case of a union keeps a function, as a field of a class does.
+union UnJob { Run(fn(i32) -> i32), Both(i32, fn(str) -> str), Many(Vec<fn(i32) -> i32>), Stop }
+class UnHold { pub job: UnJob; }
+fn un_twice(x: i32) -> i32 => x * 2;
+fn un_go(job: &UnJob) -> i32 => match job { Run(var f) => f(4), Many(var all) => all.len() as i32, else => 0 };
+fn un_made() -> UnJob { var k = Vec[1]; return UnJob.Run(fn(x; k) => x + k.len() as i32); }
+fn union_that_keeps_a_function_case() {
+    print(un_go(&UnJob.Run(un_twice)), un_go(&un_made()), un_go(&UnJob.Many(Vec[un_twice, fn(x) => x])), un_go(&UnJob.Stop));
+    var hold = UnHold(UnJob.Both(3, fn(s) => s));
+    match &hold.job { Both(var n, var f) => print(n, f("x")), else => print("no") }
+}
+
+// case: every_kind_of_error
+// `Error` is a trait (section 8), so a class, a `struct`, a union and an `enum` can be an error, and a class can have a parent too.
+open class Thing { pub id: i32; }
+class LostThing inher Thing impl Error { fn message(&self) -> str => f"thing {.id} is lost"; }
+struct AtLine impl Error { line: i32; }
+union Trouble2 impl Error { Low(i32), Gone, fn message(&self) -> str => match self { Low(var n) => f"low {n}", Gone => "gone" }; }
+enum Quiet impl Error { Soft, Softer }
+union Later { Tomorrow }
+Later impl Error { fn message(&self) -> str => "later"; fn as<str>(&self) -> str => "text of its own"; }
+fn fails(n: i32) -> Result<i32, Box<any Error>> {
+    if n == 0 { return Err(Box(LostThing(4))); }
+    if n == 1 { return Err(Box(AtLine(7))); }
+    if n == 2 { return Err(Box(Trouble2.Low(3))); }
+    if n == 3 { return Err(Box(Quiet.Softer)); }
+    Err(Box(Later.Tomorrow))
+}
+fn every_kind_of_error_case() {
+    for n in 0..5 { if var Err(e) = fails(n) { print(e, "/", e.message(), "/", e.class_name()); } }
+}
+
+// case: errors_of_std_in_a_box
+// The errors of std have `Error` too, so `^` puts them into the box, and they are shown as before.
+fn sum_of(line: &str) -> Result<i32, Box<any Error>> {
+    mut sum = 0;
+    for word in line.split(" ") { sum += cast<i32>(word)^; }
+    var small = cast<u8>(sum)^;
+    Ok(small as i32)
+}
+fn errors_of_std_in_a_box_case() {
+    print(sum_of("1 2 3"), sum_of("1 x"), sum_of("200 100"));
+    if var Err(e) = sum_of("1 x") { print(e.message(), e.class_name()); }
+    if var Err(e) = sum_of("1 x") { if var Some(_) = cast<&NotANumber>(&e) { print("no number"); } }
+    if var Err(e) = sum_of("200 100") { if var o: &OutOfRange = &e { print("too big", o); } }
+}
+
 fn main!() {
     option_sig_methods_case();
     option_or_zip_case!();
@@ -332,4 +428,9 @@ fn main!() {
     joined_errors_hold_borrows.run();
     joined_errors_show_their_message_case();
     own_union_opens_with_a_mark_case!();
+    shapes_without_values_case();
+    wanted_type_reaches_arguments_case();
+    union_that_keeps_a_function_case();
+    every_kind_of_error_case();
+    errors_of_std_in_a_box_case();
 }

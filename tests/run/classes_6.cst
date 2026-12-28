@@ -134,6 +134,399 @@ fn size_of(it: &any Twin) -> i32 => it.size();
 fn alike<T impl Twin>(it: &T) -> bool => it.twin().same?(it);
 fn a_trait_that_names_self_case() { print(size_of(&Cell(3)), alike(&Cell(4))); }
 
+// case: small_type_names
+class spot { pub x: i32; pub y: i32 = 0; pub fn up(&self) -> spot => spot { x: .x + 1, y: .y }; }
+struct couple { a: i32; b: i32; }
+class crate_of<T> { pub inside: T; fn crate_of => default; pub fn zero() -> i32 => 0; pub const SIX = 6; }
+cat yard { pub class shed { pub size: i32; } }
+import yard.shed;
+import yard.shed as hut;
+open class beast { pub hp: i32; }
+class wolf inher beast { pub teeth: i32; }
+trait talks { fn say(&self) -> i32; }
+class parrot impl talks { pub n: i32; pub fn say(&self) -> i32 => .n; }
+fn heard(who: &impl talks) -> i32 => who.say();
+fn at_five() -> spot { return spot { x: 5 }; }
+fn sum(p: spot) -> i32 => p.x + p.y;
+const EDGE = 5;
+const PEAK = 9;
+fn both(a: bool, b: bool) -> bool => a && b;
+fn small_type_names_case() {
+    var x = 3;
+    var y = 4;
+    var spot = spot { x, y };
+    print(spot.x + spot.y, spot.up().x, at_five().x, sum(spot { x: 1, y: 2 }), [spot { x: 8 }][0].x);
+    print(couple { a: 1, b: 2 }.b, shed { size: 7 }.size, yard.shed { size: 6 }.size, hut { size: 5 }.size, heard(&parrot { n: 4 }));
+    var crate_of = crate_of<i32>(4);
+    print(crate_of.inside, crate_of<i32>.zero(), crate_of<spot>.zero(), crate_of<i32>.SIX, crate_of<str>("a").inside);
+    var grey = wolf { hp: 10, teeth: 42 };
+    var seen: &any beast = &grey;
+    // A block after a name is still a block.
+    var on = true;
+    if on { print(x); }
+    if x == y { print(0); } else { print(y); }
+    for n in [x, y] { n; }
+    match x { 3 => { print("three"); } else => {} }
+    // `<` still compares, also with a constant in capitals.
+    print(both(x < y, y > (x)), both(EDGE < PEAK, PEAK > (x)), both(EDGE < x, y > (x)), both(spot.x < y, y > (x)));
+}
+
+// case: borrow_field_of_a_generic_class
+class Lent<T> { r: &T; }
+class Boxed<T> { r: Box<T>; }
+open class Upper<T> { r: &T; }
+class Lower inher Upper<str> { n: i32; }
+fn borrow_field_of_a_generic_class_case() {
+    var n: i32 = 4;
+    var v = Lent(&n);
+    print(*v.r + 1, Boxed(Box(3)).r.clone());
+    var s = f"abc";
+    var w = Lent(&s);
+    print(w.r.len(), w.r, Lent("xy").r, Lower(&s, 1).r);
+}
+
+// case: static_functions_of_the_parent
+open class Upper2 { fn count() -> i32 => 1; const MOST = 4; fn twice(n: i32) -> i32 => n * 2; }
+open class Middle2 inher Upper2 { fn count() -> i32 => 10; }
+class Lower2 inher Middle2 { }
+fn static_functions_of_the_parent_case() {
+    print(Lower2.count(), Lower2.MOST, Lower2.twice(4), Middle2.count(), Upper2.count());
+}
+
+// case: named_constructor_of_a_generic_class
+class Shelf6<K> {
+    a: i32; k: Option<K>;
+    fn Shelf6(a: i32) => Shelf6 { a, k: None };
+    fn Shelf6.two() => Shelf6 { a: 2, k: None };
+    fn Shelf6.three() => Shelf6(3);
+    fn Shelf6.four() => Shelf6 { Shelf6(4)..., k: None };
+    fn Shelf6.five() { var a = 5; Shelf6 { a, k: None } }
+    fn Shelf6.count() => 6;
+    fn Shelf6.maybe(k: K) => Some(Shelf6 { a: 7, k: Some(k) });
+}
+fn named_constructor_of_a_generic_class_case() {
+    var two: Shelf6<i32> = Shelf6.two();
+    var three: Shelf6<str> = Shelf6.three();
+    var four: Shelf6<i32> = Shelf6.four();
+    var five: Shelf6<bool> = Shelf6.five();
+    print(two.a, three.a, four.a, five.a, Shelf6<i32>.count());
+    print(Shelf6.maybe(1).unwrap.or(two).a);
+}
+
+// case: start_values_in_any_order
+// The value of a field may need a class, a function or a global that is written below it, and a global may need the class.
+class Desk { pub slot: Slot = Slot { }; pub first: i32 = Desk.usual(); pub list: Vec<i32> = START.clone(); pub low: LowSlot = LowSlot(); fn usual() -> i32 => 7; }
+struct Slot { at: i32 = plus_one(2); }
+fn plus_one(x: i32) -> i32 => x + 1;
+var FIRST_DESK = Desk();
+var START = Vec[1, 2];
+class LowSlot inher HighSlot { pub more: usize = LENGTH; }
+open class HighSlot { pub at: i32 = 5; }
+var LENGTH = FIRST_LIST.len() + 1;
+var FIRST_LIST = Vec[1, 2, 3];
+fn start_values_in_any_order_case() {
+    var desk = Desk();
+    print(desk.slot.at, desk.first, &desk.list, desk.low.at, desk.low.more);
+    print(FIRST_DESK.slot.at, &FIRST_DESK.list, FIRST_DESK.low.more);
+}
+
+// case: class_name_beside_a_parent_with_the_name
+// `M23` is below the `N23` of its own `cat`, and not below the one outside, which has a parent with type arguments.
+open class P23<T> { pub x: T; }
+open class N23 inher P23<i32> { }
+cat inner23 {
+    open class N23 { pub x: i32; }
+    class M23 inher N23 { }
+    class Far23 inher Near23 { }
+    open class Near23 inher N23 { }
+    pub fn all23() { print(M23(1).class_name(), Near23(1).class_name(), Far23(1).class_name()); }
+}
+fn class_name_beside_a_parent_with_the_name_case() {
+    inner23.all23();
+}
+
+// case: self_is_the_real_object
+// In a method of an `open class`, `self` is an `&any`: the function it goes to sees the child (section 5).
+trait Wide { fn area(&self) -> i32; }
+fn any_class(s: &any Tile) -> i32 => s.area();
+fn any_trait(s: &any Wide) -> i32 => s.area();
+fn any_bound<T impl Wide>(s: &T) -> i32 => s.area();
+fn any_inner(s: &impl Wide) -> i32 => any_bound(s);
+fn any_change(s: &mut any Tile) -> i32 { s.n += 1; s.area() }
+fn any_change_trait(s: &mut any Wide) -> i32 => s.area();
+open class Tile impl Wide impl As<str> {
+    pub n: i32;
+    pub open fn area(&self) -> i32 => 1;
+    pub open fn as<str>(&self) -> str => "tile";
+    pub open fn nested(&self) -> i32 => any_class(self);
+    pub cat size: i32 { fn get => any_class(self); }
+    pub fn me(&self) -> &any Tile => self;
+    pub fn change(&mut self) { print(any_change(self), any_change_trait(self), any_bound(self), .n); }
+    pub fn all(&self) {
+        print(any_class(self), any_trait(self), any_bound(self), any_inner(self), end: " ");
+        var me = self;
+        var f = fn() => any_class(self);
+        var list: Vec<&any Tile> = Vec[self, me];
+        print(any_trait(me), f(), list.map(fn(x) => x.area()).sum(), .nested(), .size, .me().area(), end: " ");
+        print(self, f"<{self}>");
+    }
+    pub fn down(&self) -> i32 { if var big: &BigTile = self { return big.extra; } 0 }
+}
+open class BigTile inher Tile {
+    pub extra: i32;
+    pub over fn area(&self) -> i32 => 10;
+    pub over fn nested(&self) -> i32 => super.nested() + 1;
+    pub over fn as<str>(&self) -> str => "big";
+}
+class HugeTile inher BigTile { pub over fn area(&self) -> i32 => 100; }
+// The same with type arguments, and with a borrow in a field.
+open class Cell1<T impl Copy> { pub v: T; pub open fn kind(&self) -> i32 => 1; pub fn t(&self) -> i32 => cell_kind(self); }
+class Cell2<T impl Copy> inher Cell1<T> { pub over fn kind(&self) -> i32 => 2; }
+fn cell_kind<T impl Copy>(c: &any Cell1<T>) -> i32 => c.kind();
+open class Lent1 { pub v: &str; pub open fn kind(&self) -> i32 => 1; pub fn t(&self) -> i32 => lent_kind(self); }
+class Lent2 inher Lent1 { pub over fn kind(&self) -> i32 => 2; }
+fn lent_kind(c: &any Lent1) -> i32 => c.kind();
+fn self_is_the_real_object_case() {
+    mut a = Tile(0);
+    mut b = BigTile { Tile(0)..., extra: 7 };
+    mut c = HugeTile { BigTile { Tile(0)..., extra: 8 }... };
+    a.all();
+    b.all();
+    c.all();
+    a.change();
+    b.change();
+    c.change();
+    print(a.down(), b.down());
+    print(Cell1(1).t(), Cell2 { Cell1(1)... }.t(), Lent1("a").t(), Lent2 { Lent1("a")... }.t());
+}
+
+// case: type_on_a_name_in_every_pattern
+// `b: &Boss` in a pattern goes down from `any` in every place where a pattern can stand (section 7). Elsewhere it only says the type.
+open class Goer { pub n: i32; pub open fn hi(&self) -> i32 => .n; }
+open class GoerB inher Goer { pub b: i32; }
+class GoerC inher GoerB { pub over fn hi(&self) -> i32 => 33; }
+fn goer_b(b: i32) -> GoerB => GoerB { Goer(1)..., b };
+fn goer_box(k: i32) -> Box<any Goer> => if k == 0 { Box(Goer(4)) } else if k == 1 { Box(GoerC { goer_b(8)... }) } else { Box(goer_b(k)) };
+fn goer_match(a: Box<any Goer>) -> i32 => match a { var b: Box<GoerB> if b.b > 5 && b.hi() > 0 => b.b, var b: Box<GoerB> => -b.b, var b: Box<any GoerB> => b.hi(), var other => other.n + 100 };
+fn goer_keeps(a: Box<any Goer>) -> i32 { match a { var b: Box<GoerB> => return b.b, else => return a.n } }
+fn goer_change(a: &mut any Goer) { match a { var b: &mut GoerB if b.b > 5 => b.b += 1, var b: &mut GoerB => b.b -= 1, var o => o.n = 0 } if var b: &mut any GoerB = a { b.n += 10; } a.n += 1; }
+fn goer_find(k: i32) -> Result<Box<any Goer>, str> => if k < 0 { Err("no") } else { Ok(goer_box(k)) };
+fn goer_inside(k: i32) -> i32 => match goer_find(k) { Ok(var b: Box<GoerB>) => b.b * 10, Ok(var a) => a.n, Err(_) => -1 };
+fn goer_pair(p: (&any Goer, i32)) -> i32 => match p { (var b: &GoerB, 1) => b.b, (var b: &GoerB, var n) => n, else => 0 };
+fn goer_lent(o: &Option<&any Goer>) -> i32 => match o { Some(var b: &GoerB) => b.b, Some(var a) => a.n, None => 0 };
+fn goer_lent_box(o: &mut Option<Box<any Goer>>) { match o { Some(var b: &mut GoerB) => b.b += 1, Some(var a) => a.n += 1, None => { } } }
+fn goer_else(a: Option<&any Goer>) -> i32 { var Some(b: &GoerB) = a else { return -1; }; b.b }
+fn goer_list(v: &Vec<Box<any Goer>>) -> i32 => match v { Vec[var b: &GoerB, _] => b.b, else => 0 };
+fn goer_type(k: i32) -> Result<i32, str> => if k > 0 { Ok(k) } else { Err("bad") };
+fn goer_types(k: i32) -> str { var Ok(n: i32) = goer_type(k) else { return "none"; }; f"{n}" }
+fn type_on_a_name_in_every_pattern_case() {
+    print(goer_match(goer_box(9)), goer_match(goer_box(2)), goer_match(goer_box(1)), goer_match(goer_box(0)));
+    print(goer_keeps(goer_box(0)), goer_keeps(goer_box(3)), goer_inside(-1), goer_inside(0), goer_inside(2));
+    mut changed = goer_b(9);
+    goer_change(&mut changed);
+    mut parent = Goer(3);
+    goer_change(&mut parent);
+    print(changed.b, changed.n, parent.n);
+    print(goer_pair((&changed, 1)), goer_pair((&changed, 5)), goer_pair((&parent, 1)));
+    print(goer_lent(&Some(&changed)), goer_lent(&Some(&parent)), goer_else(Some(&changed)), goer_else(Some(&parent)));
+    if var b: Box<GoerB> = goer_box(6) { print(b.b); }
+    var kept = goer_box(0);
+    if kept.n > 1 && var b: Box<GoerB> = kept { print(b.b); } else { print("kept"); }
+    mut maybe: Option<Box<any Goer>> = Some(goer_box(7));
+    goer_lent_box(&mut maybe);
+    if var Some(b: Box<GoerB>) = maybe && b.b > 7 { print("row", b.b); }
+    mut many = Vec[goer_box(0), goer_box(5), goer_box(6)];
+    while var Some(b: Box<GoerB>) = many.pop() { print(b.b); }
+    print(many.len(), goer_list(&Vec[goer_box(5), goer_box(0)]), goer_list(&Vec[goer_box(0), goer_box(0)]));
+    match Some(5) { Some(var x: i64) => print(x * 3000000000), None => print(0) }
+    var (first: i32, second: str) = (1, "x");
+    print(goer_types(3), goer_types(0), first, &second);
+}
+
+// case: field_of_a_borrow_in_front_of_a_method
+// `(&a).items.len()`: a field and then a method, after any value that is not a name.
+class FrontOf { pub items: Vec<i32>; }
+fn field_of_a_borrow_in_front_of_a_method_case() {
+    var one = FrontOf(Vec[5]);
+    var two = FrontOf(Vec[]);
+    print((&one).items.len(), (if one.items.len() > 3 { &one } else { &two }).items.len());
+}
+
+// case: fields_in_a_group
+// `cat var stats { hp: i32; }` in a class: the group is a part of the name, `enemy.stats.hp` (section 5, "Properties").
+cat fields_in_a_group {
+    cat g {
+        pub open class Enemy {
+            pub name: str;
+            pub cat var stats {
+                pub;
+                hp: i32;
+                speed: i32 = BASE * 2;
+                const BASE = 4;
+                tags: Vec<str> = Vec[];
+                cat mana: i32 = 10 { fn get => default; fn set(value) => mana = max(value, 0); }
+                cat heat: f64 = 0.0 { fn get => default; fn set => default; cat fahrenheit: f64 { fn get => heat * 1.8 + 32.0; } }
+                cat twice: i32 { fn get => .stats.hp * 2 + BASE - BASE; }
+                cat var deep { pub; x: i32 = 1; at: (i32, i32) = (5, 6); }
+            }
+            cat var hidden { pub seen: i32 = 7; }
+            pub fn hit(&mut self, by: i32) { .stats.hp -= by; .stats.tags.push("hit"); .hidden.seen += 1; }
+            pub fn Enemy(name: str, hp: i32) -> Enemy => Enemy { name, stats.hp: hp };
+            pub fn seen(&self) -> i32 => .hidden.seen;
+        }
+        pub class Boss inher Enemy { pub cat var stats { pub armor: i32 = 3; } pub fn Boss(name: str) -> Boss => Boss { Enemy(name, 50)..., stats.armor: 4 }; pub fn all(&self) -> i32 => .stats.hp + .stats.armor; }
+    }
+    class Pair<T> { cat var both { a: T; b: T; } fn first(&self) -> &T => &.both.a; }
+    struct Dot { cat var at { x: i32; y: i32; } fn sum(&self) -> i32 => .at.x + .at.y; }
+    class Made { name: str; cat var stats { hp: i32 = 5; mp: i32; } fn Made(name: str, mp: i32) -> Made => Made { name, stats.mp: mp }; }
+    class Every { cat var stats { hp: i32; cat mp: i32 = 2 { fn get => default; fn set(value) => mp = min(value, 9); } } fn Every => default; }
+    class Holder { pair: Pair<str>; each: Vec<Dot>; }
+    fn grow(n: &mut i32) { n += 1; }
+    pub fn run!() {
+        mut e = Made("Rex", 4);
+        e.stats.hp += 1;
+        grow(&mut e.stats.hp);
+        print(e.name, e.stats.hp, e.stats.mp, Made { name: "A", stats.hp: 1, stats.mp: 2 }.stats.hp);
+        mut p = Pair("x", both.b: "y");
+        p.both.b = "z";
+        print(p.first(), p.both.b.len(), p.both.b, Pair(both.a: 1, both.b: 2).both.b);
+        mut h = Holder(p, Vec[Dot(1, 2), Dot(at.y: 5, at.x: 3)]);
+        h.each[1].at.x = 30;
+        h.pair.both.a.push("!");
+        print(h.pair.both.a, h.pair.both.a.len(), h.each[1].at.x, h.each[1].sum(), h.each.map(fn(d) => d.at.y).sum());
+        mut v = Every(stats.hp: 3, stats.mp: 50);
+        print(v.stats.hp, v.stats.mp, Every(1).stats.mp);
+        v.stats.mp = 4; v.stats.mp += 1; print(v.stats.mp, v.stats.mp.get());
+            mut boss = g.Boss("Zed");
+        boss.hit(8);
+        boss.stats.mana = -5;
+        boss.stats.heat = 100.0;
+        boss.stats.deep.x += 1;
+        boss.stats.deep.at.1 = 9;
+        print(boss.stats.hp, boss.stats.speed, boss.stats.tags.len(), boss.stats.tags[0], boss.stats.mana, boss.stats.heat.fahrenheit, boss.stats.twice);
+        print(boss.stats.armor, boss.all(), boss.seen(), boss.stats.deep.x, boss.stats.deep.at.1, g.Enemy.stats.BASE);
+        var lent: &any g.Enemy = &boss;
+        var kept: Box<any g.Enemy> = Box(g.Enemy("Al", 2));
+        print(lent.stats.hp, kept.stats.hp, kept.stats.mana);
+    }
+}
+cat group_prot { pub open class Up { prot cat var v { pub x: i32 = 2; y: i32 = 3; pub cat z: i32 = 4 { fn get => default; } } pub fn Up() => default; } }
+class GroupDown inher group_prot.Up { fn all(&self) -> i32 => .v.x + .v.z; fn GroupDown() -> GroupDown => GroupDown { group_prot.Up()... }; }
+open class GroupBase<T> { cat var s { list: Vec<T>; cat top: i32 = 1 { fn get => default; fn set => default; } } fn add(&mut self, x: T) { .s.list.push(x); .s.top += 1; } }
+class GroupKid<T> inher GroupBase<T> { cat var s { more: Option<T>; } }
+fn group_count<T>(b: &GroupBase<T>) -> usize => b.s.list.len();
+class GroupView { cat var at { text: &str; } fn len(&self) -> usize => .at.text.len(); }
+class GroupAct { cat var on { go: fn(i32) -> i32; } }
+fn fields_in_a_group_more_case!() {
+    print(GroupDown().all());
+    mut k = GroupKid(Vec["a"], s.more: Some("b"));
+    k.add("c");
+    print(group_count(&GroupBase(Vec[1, 2])), k.s.list.len(), k.s.top, k.s.more);
+    var t = "hello";
+    print(GroupView(&t).len(), GroupAct(fn(x) => x + 1).on.go(4));
+    var f = fn(b: &GroupKid<str>) => b.s.list.len();
+    print(f(&k));
+    if var Some(m) = &k.s.more { print(m); }
+    match k.s.top { 2 => print("two"), else => print("no") }
+}
+class GroupTank { cat var gun { shell: str; count: i32; } hull: Vec<i32>; fn fire!(&mut self) -> i32 { if .gun.count == 0 { panic!("empty"); } .gun.count -= 1; return .gun.count; } fn name(&self) -> &str => &.gun.shell; }
+class GroupFleet { cat var main { tank: GroupTank; cat var more { others: Vec<GroupTank>; } } }
+fn fields_in_a_group_places_case!() {
+    mut f = GroupFleet(GroupTank("ap", 2, Vec[1]), Vec[GroupTank("he", 1, Vec[])]);
+    print(f.main.tank.fire!(), f.main.more.others[0].gun.shell, f.main.tank.gun.shell.len());
+    f.main.more.others.push(GroupTank("x", 9, Vec[4]));
+    for t in &f.main.more.others { print(t.gun.count, t.name()); }
+    f.main.more.others[1].gun.count += 5;
+    print(f.main.more.others.map(fn(t) => t.gun.count).sum(), f.main.more.others[1].hull[0]);
+    var shell = f.main.tank.gun.shell;
+    print(&shell, f.main.tank.gun.count);
+}
+
+// case: one_more_version_of_any_method
+// A child may add one more version of any method of its parent (spec 825), also of one that takes `self` itself, or that has a default
+// with names in it. The default reads the names around the class that wrote it.
+cat more_place {
+    fn help() -> i32 => 7;
+    const PLUS = 3;
+    pub open class MoreA {
+        prot n: i32 = 5; pub text: str = "own";
+        pub fn MoreA => default;
+        pub fn take(self, x: i32) -> str => f"{.text}{x}";
+        pub fn near(&self, a: i32, x: i32 = help() + PLUS + a + .n) -> i32 => x;
+        pub fn gone(self, x: i32 = help()) -> i32 => x + .n;
+    }
+}
+open class MoreB inher more_place.MoreA {
+    pub fn MoreB => default;
+    pub fn take(&self, x: str) -> str => f"B{x}";
+    pub fn near(&self, x: str) -> str => x;
+    pub fn gone(&self, x: str) -> str => x;
+}
+class MoreC inher MoreB { pub fn MoreC => default; pub fn take(&self, x: str, y: str) -> str => x; pub fn gone(&self, x: bool) -> bool => x; }
+fn one_more_version_of_any_method_case() {
+    print(MoreB().take("a"), MoreB().take(3), MoreB().near("n"), MoreB().near(1), MoreB().near(1, 2), MoreB().gone("g"), MoreB().gone(), MoreB().gone(1));
+    print(MoreC().take("a", "b"), MoreC().take("a"), MoreC().take(4), MoreC().near(1), MoreC().gone(true), MoreC().gone("g"), MoreC().gone());
+}
+
+// case: property_that_is_a_list
+class GRow {
+    pub cat items: Vec<i32> { fn get => default; }
+    pub fn GRow(items: Vec<i32>) => GRow { items };
+}
+class GSize { pub cat size: i32 = 3 { fn get => size * 2; } pub fn GSize() => default; }
+class GOuter { pub cat inner: GSize { fn get => default; } pub fn GOuter(inner: GSize) => GOuter { inner }; }
+fn g_first(x: &Vec<i32>) -> i32 => x.len() as i32;
+fn property_that_is_a_list_case() {
+    var row = GRow(Vec[1, 2]);
+    print(f"{g_first(row.items)} {g_first(&row.items)} {row.items.clone()} {row.items == Vec[1, 2]}");
+    print(GOuter(GSize()).inner.size.get());
+}
+
+// case: change_deep_in_a_child
+class GIn { pub n: i32; }
+class GMid { pub i: GIn; }
+open class GTop { pub w: GMid; }
+class GLow inher GTop { }
+fn g_change(x: &mut any GTop) { x.w.i.n += 1; }
+fn change_deep_in_a_child_case() {
+    mut b = GLow { w: GMid { i: GIn { n: 1 } } };
+    b.w.i.n += 2;
+    b.w.i = GIn { n: b.w.i.n * 2 };
+    g_change(&mut b);
+    print(b.w.i.n);
+}
+
+// case: drop_with_an_arrow
+// With `=>` a function that gives nothing needs no result type (section 3), and `drop` is one of them.
+open class Lamp impl Drop { name: str; fn drop(&mut self) => print("off", &.name); }
+class Torch inher Lamp impl Drop { fn drop(&mut self) => print("cold"); }
+fn drop_with_an_arrow_case() {
+    var lamp = Lamp("desk");
+    var torch = Torch("red");
+    print("lit");
+}
+
+// case: ignored_value_goes_at_once
+class GGone impl Drop { pub n: i32; pub fn GGone(n: i32) => default; fn drop(&mut self) { print(f"gone {.n}"); } }
+fn ignored_value_goes_at_once_case() {
+    // `_` ignores a value (section 7), so nothing holds it.
+    var _ = GGone(1);
+    var (_, b) = (GGone(2), GGone(3));
+    var _ = &b;
+    print("end");
+}
+
+// case: catalog_that_a_trait_asks_for
+// A method that a trait asks for needs no `pub`, also in a catalog (section 5, "Privacy"), and an `impl` block can write the catalog.
+trait Tidy { cat fn tidy { fn tidy(&self) -> str; fn twice(&self) -> str; } }
+class Shelf impl Tidy { cat fn tidy { fn tidy(&self) => "shelf"; fn twice(&self) => "shelf shelf"; } }
+i32 impl Tidy { cat fn tidy { fn tidy(&self) => f"{self}"; fn twice(&self) => f"{self} {self}"; } }
+fn tidied<T impl Tidy>(x: &T) => f"{x.tidy()} {x.tidy.twice()}";
+fn catalog_that_a_trait_asks_for_case() {
+    print(Shelf().tidy(), Shelf().tidy.twice(), 5.tidy(), 5.tidy.twice());
+    print(tidied(&Shelf()), tidied(&5));
+}
+
 fn main!() {
     constructor_catalog_case();
     fields_with_words_case();
@@ -148,4 +541,22 @@ fn main!() {
     default_arguments_case();
     borrow_a_new_value_case();
     a_trait_that_names_self_case();
+    small_type_names_case();
+    borrow_field_of_a_generic_class_case();
+    static_functions_of_the_parent_case();
+    named_constructor_of_a_generic_class_case();
+    start_values_in_any_order_case();
+    class_name_beside_a_parent_with_the_name_case();
+    self_is_the_real_object_case();
+    type_on_a_name_in_every_pattern_case();
+    field_of_a_borrow_in_front_of_a_method_case();
+    fields_in_a_group.run!();
+    fields_in_a_group_more_case!();
+    fields_in_a_group_places_case!();
+    one_more_version_of_any_method_case();
+    property_that_is_a_list_case();
+    change_deep_in_a_child_case();
+    drop_with_an_arrow_case();
+    ignored_value_goes_at_once_case();
+    catalog_that_a_trait_asks_for_case();
 }

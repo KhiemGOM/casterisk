@@ -30,8 +30,8 @@ fn case_const_not_known() { }
 
 
 // case: ec_not_covered
-class A inher Error { }
-class B inher Error { }
+class A impl Error { }
+class B impl Error { }
 
 fn f(flag: bool) -> Result<i32, A | B> {
     if flag { return Err(A()); }

@@ -268,6 +268,22 @@ fn nan_order_case() {
     print(v.sorted.by_key(fn(x) => x, desc?: true));
 }
 
+// case: equal_items_when_sorting_down
+// `desc?: true` keeps the old order of equal items, for `sort` and `sort.by_key` alike.
+class Ranked { rank: i32; name: str; fn == (&self, other: &Ranked) -> bool => .rank == other.rank; fn < (&self, other: &Ranked) -> bool => .rank < other.rank; fn clone => default; }
+fn ranked() -> Vec<Ranked> => Vec[Ranked(1, "a"), Ranked(0, "b"), Ranked(1, "c"), Ranked(0, "d"), Ranked(2, "e")];
+fn names_of(items: &Vec<Ranked>) -> str => items.iter.&().map(fn(item) => item.name.clone()).join("");
+fn equal_items_when_sorting_down_case() {
+    mut up = ranked();
+    up.sort();
+    mut down = ranked();
+    down.sort(desc?: true);
+    mut by_key = ranked();
+    by_key.sort.by_key(fn(item) => item.rank, desc?: true);
+    print(names_of(&up), names_of(&down), names_of(&by_key));
+    print(names_of(&ranked().sorted(desc?: true)), names_of(&ranked().sorted.by_key(fn(item) => item.rank, desc?: true)));
+}
+
 // case: decisions
 // The decisions on spec issues 1 to 15 (Draft 0.23), one line or two for each.
 fn safe!() -> i32 => 1;
@@ -298,7 +314,7 @@ fn decisions_case!() {
     print(&Vec["Rex"], "Rex", &Vec['a'], 'a');
     // 13: `neighbors` of a cell outside the grid
     var g = Grid[0; 2; 2];
-    print(&g.neighbors(2, 0), &g.neighbors(5, 5));
+    print(g.neighbors(2, 0).collect(), g.neighbors(5, 5).collect());
     // 14: `a ^ -1` on an Option hands up, then subtracts; a space does not matter
     print(minus_one(Some(5)), minus_one(None));
 }
@@ -412,4 +428,5 @@ fn main!() {
     draft_27_case();
     range_ends_changed_case();
     deep_recursion_case();
+    equal_items_when_sorting_down_case();
 }

@@ -171,18 +171,6 @@ i32 impl Comparable {    //~ not-owned
 
 fn case_t_impl_not_owned() { }
 
-// case: t_default_calls_promised_more
-trait Sized2 {
-    fn size(&self) -> Option<i32>;
-    fn bigger(&self) -> Option<i32> => .size();
-}
-
-class A impl Sized2 {    //~ not-supported
-    fn size(&self) -> i32 => 1;
-}
-
-fn case_t_default_calls_promised_more() { }
-
 // case: t_library_trait_not_yet
 class Point impl Reader {    //~ wrong-kind
     x: i32;

@@ -25,10 +25,9 @@ impl Expr {
                 value.walk_mut(visit);
                 parts.iter_mut().for_each(|part| part.walk_mut(visit));
             }
-            ExprKind::Index2(base, row, col) => {
+            ExprKind::IndexMany(base, at) => {
                 base.walk_mut(visit);
-                row.walk_mut(visit);
-                col.walk_mut(visit);
+                at.iter_mut().for_each(|at| at.walk_mut(visit));
             }
             ExprKind::ClassLit { items, values, counts, .. } => {
                 items.iter_mut().for_each(|item| item.walk_mut(visit));
@@ -87,7 +86,10 @@ impl Expr {
                     value.walk_mut(visit);
                 }
             }
-            ExprKind::BoundStatic { args, .. } => {
+            ExprKind::BoundStatic { args, first, .. } => {
+                for (_, value) in first.iter_mut().flat_map(|first| first.written.iter_mut().chain(&mut first.defaults)) {
+                    value.walk_mut(visit);
+                }
                 for arg in args {
                     arg.walk_mut(visit);
                 }

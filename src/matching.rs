@@ -71,6 +71,15 @@ fn literal(expr: &Expr) -> Ctor {
     }
 }
 
+/// The number of an end of a range pattern, when it is written out.
+pub fn whole(expr: &Expr) -> Option<i128> {
+    match (&expr.kind, literal(expr)) {
+        (ExprKind::Unary(crate::ast::UnOp::Neg, inner), _) => whole(inner).map(|value| -value),
+        (_, Ctor::Range(low, high)) if low == high => Some(low),
+        _ => None,
+    }
+}
+
 fn point(expr: &Expr) -> i128 {
     match literal(expr) {
         Ctor::Range(v, _) => v,
@@ -84,7 +93,7 @@ fn convert(pat: &Pattern, types: &Types) -> Sp {
         // `Ok()`: the only value of `void` is always there.
         PatKind::Nothing => Sp::Any,
         // The compare name is checked at run time, so it is not a case we can count on.
-        PatKind::Same(_) => Sp::Any,
+        PatKind::Same(_) | PatKind::Equal(..) => Sp::Any,
         // The real class is checked at run time (step Ab).
         PatKind::Down { .. } => Sp::Any,
         PatKind::Lit(value) => Sp::Ctor(literal(value), Vec::new()),
@@ -130,7 +139,8 @@ fn convert(pat: &Pattern, types: &Types) -> Sp {
 /// True when the pattern has a plain name that is compared at run time.
 fn compares(pat: &Pattern) -> bool {
     match &pat.kind {
-        PatKind::Same(_) | PatKind::FStr { .. } | PatKind::Down { .. } => true,
+        PatKind::Down { how: crate::ast::DownHow::Joined, .. } => false,
+        PatKind::Same(_) | PatKind::Equal(..) | PatKind::FStr { .. } | PatKind::Down { .. } => true,
         PatKind::Some(inner) | PatKind::Ok(inner) | PatKind::Err(inner) => compares(inner),
         PatKind::Tuple(items) | PatKind::Or(items) | PatKind::List { items, .. } | PatKind::Case { items, .. } => items.iter().any(compares),
         _ => false,

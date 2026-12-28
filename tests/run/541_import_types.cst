@@ -1,8 +1,8 @@
-// An `import` brings every kind of type from a `cat`: `struct`, `class`, `union` and `enum`, by name, with `*` and with `syn`.
+// An `import` brings every kind of type from a `cat`: `struct`, `class`, `union` and `enum`, by name, with `*` and with `as`.
 import geo.*;
 import tools.Saw;
 import tools.Mode;
-import tools.Pair syn Two;
+import tools.Pair as Two;
 
 pub cat geo {
     pub struct Out { text: str; n: i32; }
@@ -29,6 +29,67 @@ fn left?(d: Dir) -> bool => d == Dir.L;
 fn sum(p: Two<i32>) -> i32 => p.a + p.b;
 fn make() -> Out => Out { text: "abc".clone(), n: 3 };
 
+// case: syn_in_a_function
+// A `syn` in a function lives in its block, also above its line.
+cat syn_in_a_function {
+    trait Named { fn name(&self) -> str; }
+    trait Loud { fn loud(&self) -> str => "LOUD"; }
+    class Dog impl Named, Loud { fn name(&self) -> str => "dog"; }
+    cat geo { pub class Point { pub x: i32; } pub cat deep { pub fn two() -> i32 => 2; } }
+    syn Row = str;
+    fn show<T impl Copy>(x: T) -> i64 {
+        syn List = Vec<T>;
+        var xs: List = Vec[x, x];
+        xs.len() as i64
+    }
+    pub fn run() {
+        var early: Grid = Vec[Vec[1]];
+        syn Grid = Vec<Vec<i32>>;
+        syn Names<T> = Map<str, T>;
+        syn P = geo.Point;
+        syn d = geo.deep;
+        syn say = show;
+        syn Titled = impl Named;
+        var m: Names<i32> = Map["a": 1];
+        print(&early, &m, P(3).x, d.two(), say(4));
+        var t: Box<any Titled> = Box(Dog()); print(t.name());
+        {
+            syn Row = Vec<i32>;
+            var r: Row = Vec[5];
+            { syn Titled = impl Loud; var q: Box<any Titled> = Box(Dog()); print(q.loud()); }
+            print(&r);
+        }
+        var s: Row = "outer"; print(&s);
+        var f = fn(n: i32) { syn N = i64; var k: N = 5; k + (n as N) };
+        print(f(1));
+        if true { syn Row = bool; var r: Row = true; print(r); }
+    }
+}
+
+// case: second_names_of_types
+// A second name of a class makes objects and calls its functions too. `n as Num` is a cast to the real type.
+cat second_names_of_types {
+    class Dk { pub n: i32; pub fn two() -> Dk => Dk(2); }
+    class Bag<T> { pub v: T; }
+    enum Dir { Up, Down }
+    syn Third = Pile;
+    syn Pile = Dk;
+    syn B = Bag;
+    syn IB = Bag<i32>;
+    syn D = Dir;
+    syn Num = i64;
+    syn Small = u8;
+    syn Word = str;
+    cat near { syn Dk = i32; pub fn plain() -> i32 { var x: Dk = 1; x } }
+    pub fn run() {
+        var c: IB = B(3); var t: Third = Pile(4);
+        print(Pile(1).n, Pile.two().n, t.n, Third(5).n, B(2).v, c.v, near.plain());
+        var d: D = D.Up; match d { D.Up => print("up"), Down => print("down") }
+        var n = 7; var k: Num = 5;
+        print(k + (n as Num), n as Word, n as Num as Small, 300.cast<Small>(), 30.cast<Small>());
+    }
+}
+
 fn main() {
     print(text_of(&Out { text: "x".clone(), n: 4 }), kid(Kid.of(5)));
     print(steps(&Way.Up), steps(&Way.Down(8)), left?(Dir.L), left?(Dir.R));
@@ -38,4 +99,6 @@ fn main() {
     print(&Hidden { b: "own".clone() }.b, hidden());
     // A field of what a call gives, and then a method.
     print(make().text.len(), make().text.starts?("a"), &make().text.to.upper());
+    syn_in_a_function.run();
+    second_names_of_types.run();
 }

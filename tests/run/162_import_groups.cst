@@ -8,7 +8,7 @@ cat geometry {
     }
 }
 
-import geometry.{area, perimeter syn around,};
+import geometry.{area, perimeter as around,};
 import geometry.{shapes.dot as one};
 import geometry.shapes.{SIDES};
 

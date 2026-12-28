@@ -9,10 +9,21 @@ class Bag {
 
 fn second(xs: &[i32]) -> i32 { xs[1] }
 
+// Also a global, a start value, a default and a property.
+var LIST = Vec[6, 7];
+var LAST = LIST[1];
+class Start {
+    a: i32 = [8, 9][0];
+    cat age: i32 { fn get => LIST[0]; }
+    fn Start() => default;
+}
+fn with_default(n: i32 = LIST[1]) -> i32 => n;
+
 fn main() {
     var v = Vec[3, 4, 5];
     var b = Bag(v.clone());
     print(b.top());
     print(second(&v));
     print(v[2]);
+    print(LAST, Start().a, Start().age, with_default());
 }

@@ -1,0 +1,8 @@
+// The normal case: one `cat` over several files, `cat game;` and `pub;` that end with their file, and an import per file.
+import std.math.sqrt;
+
+fn main() {
+    var boss = game.Boss("Rex");
+    print(boss.shout(), game.count(), plain());
+    print(sqrt(16.0), root(9.0));
+}

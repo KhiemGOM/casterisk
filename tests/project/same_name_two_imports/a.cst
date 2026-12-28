@@ -1,0 +1,11 @@
+// The same names as in b.cst, from another `cat`.
+import zoo.*;
+
+const WIDE = LEGS * 2;
+fn loud(lion: &Lion) -> str => lion.sound();
+fn from_zoo() -> str {
+    var lion = Lion();
+    var rows: [i32; LEGS] = [1; LEGS];
+    var map = Map { rooms: 9 };
+    return f"{loud(&lion)} {size()} {LEGS} {WIDE} {rows.len()} {map.rooms}";
+}

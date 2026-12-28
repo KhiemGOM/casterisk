@@ -13,7 +13,7 @@ compiler = next((a for a in sys.argv[1:] if not a.startswith("--")), None) or sy
 native_text = (root / "src/native.rs").read_text(encoding="utf-8")
 problems = []
 
-# D5: `sort~ syn sorted;` in a block gives a method a second name. Its row says `syn` and the row of the first name. Each such row
+# D5: `syn sorted = sort~;` in a block gives a method a second name. Its row says `syn` and the row of the first name. Each such row
 # needs its line, and each line whose first name has a row needs a row. After this, only the first names are looked at.
 SYN_ROW = r'\("([^"]+)", "syn ([^"]+)"\),?'
 syn_rows = set(re.findall(SYN_ROW, native_text))
@@ -26,8 +26,8 @@ for file in sorted((root / "src/std").glob("*.cst")):
             block = header.group(1)
         elif line.startswith("}"):
             block = None
-        elif (m := re.match(r"\s+([\w.?]+~?) syn ([\w.?]+~?);\s*$", line)) and f'("{block}.{m.group(1)}",' in native_text:
-            syn_lines.add((f"{block}.{m.group(2)}", f"{block}.{m.group(1)}"))
+        elif (m := re.match(r"\s+syn ([\w.?]+~?) = ([\w.?]+~?);\s*$", line)) and f'("{block}.{m.group(2)}",' in native_text:
+            syn_lines.add((f"{block}.{m.group(1)}", f"{block}.{m.group(2)}"))
 for new, old in sorted(syn_rows - syn_lines):
     problems.append(f"{new}: a second name of {old} in native.rs, no `syn` line in std text")
 for new, old in sorted(syn_lines - syn_rows):
@@ -66,7 +66,7 @@ def ask(name, ty, count):
         path = pathlib.Path(folder) / "t.cst"
         start = f"mut x: {ty} = {one};\n    " if name in changing else f"var x: {ty} = {one};\n    var y = "
         path.write_text(f"fn main() {{\n    {start}x.{name}{written}({', '.join([one] * count)});\n}}\n", encoding="utf-8")
-        return subprocess.run([compiler, "rust", str(path)], capture_output=True, text=True).stderr.strip()
+        return subprocess.run([compiler, "rust", str(path)], capture_output=True, text=True, encoding="utf-8").stderr.strip()
 
 def check_number(name):
     found = []
@@ -94,6 +94,8 @@ OWN_BLOCKS = re.findall(r'\("(\$\w+)", "\w+"\)', native_text.split("const BUILT_
 core_text = (root / "src/std/core_text.cst").read_text(encoding="utf-8")
 rows = set(re.findall(r'\("((?:(?:str|ascii|char|achar)\.|\$)[^"]+)",', (root / "src/native.rs").read_text(encoding="utf-8")))
 rows = {name for name in rows - set(OWN_BLOCKS) if not name.startswith(("$Iter", "$Num", *(f"{block}." for block in OWN_BLOCKS)))}
+# `str.push~text` is a second row of the line `push`, as `~back` is for the blocks below.
+rows = {re.sub(r"~\w+$", "", name) for name in rows}
 # A `native trait` has its entry in the same file, and no Rust of its own.
 rows -= set(re.findall(r"native trait (\$\w+)", (root / "src/std/core_traits.cst").read_text(encoding="utf-8")))
 text_declared = set()

@@ -99,9 +99,38 @@ fn const_dotted_case() {
     print(S1);
 }
 
+// case: fixed_maps_of_any_known_value
+class FkBoss { pub name: str; pub hp: i32; pub fn FkBoss => default; }
+enum FkColor { Red, Green }
+const FK_IN = ["a": ["b": 1, "c": 2], "d": ["b": 3, "c": 4]];
+const FK_PAIR = (["x": 1], [["y": 'a'], ["y": 'b']]);
+const FK_BOSS = ["troll": FkBoss("Troll", 5), "orc": FkBoss("Orc", 3)];
+const fn fk_square(x: i32) -> i32 => x * x;
+const fn fk_none() -> Option<i64> => None;
+const FK_MADE = [1: Some(fk_square(3)), -2: None];
+const FK_EMPTY = ["a": fk_none()];
+const FK_LONG = [1i64: 'a', -2i64: 'b'];
+const FK_COLOR = [true: FkColor.Red, false: FkColor.Green];
+const FK_AGAIN = FK_IN;
+class FkHold { pub const ALL = ['a': [FkBoss("g", 9)]]; }
+fn fk_sum(m: &FixedMap<str, FkBoss>) -> i32 { mut s = 0; for (_, b) in m { s += b.hp; } s }
+fn fixed_maps_of_any_known_value_case() {
+    trust {
+        print(FK_IN["a"]["c"], FK_IN["d"]["b"], FK_IN.len(), FK_AGAIN["d"]["c"]);
+        for (k, v) in &FK_IN { print(k, v["b"]); }
+        print(FK_PAIR.0["x"], FK_PAIR.1[1]["y"]);
+        print(FK_BOSS["orc"].name, FK_BOSS["troll"].hp, fk_sum(&FK_BOSS), FkHold.ALL['a'][0].hp);
+        print(FK_MADE[1], FK_MADE[-2], FK_EMPTY["a"].none?());
+    }
+    // A key with a type is written out as well.
+    print(FK_LONG[1], FK_LONG[-2i64]);
+    match FK_COLOR[false] { FkColor.Red => print("red"), FkColor.Green => print("green") }
+}
+
 fn main() {
     const_std_numbers_case();
     const_std_text_case();
     const_std_places_case();
     const_dotted_case();
+    fixed_maps_of_any_known_value_case();
 }

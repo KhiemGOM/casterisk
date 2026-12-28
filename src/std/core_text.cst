@@ -82,9 +82,13 @@ str {
 
 const native fn $text_trim_start(t: &str, c: char) -> &str;
 const native fn $text_trim_end(t: &str, c: char) -> &str;
+const native fn $text_quoted(t: &str) -> str;
 const native fn $text_push(t: &mut str, c: char);
 const native fn $text_insert(t: &mut str, at: StrPos, c: char) -> Result<void, OutOfRange>;
+const native fn $ascii_trim_start(t: &ascii, c: achar) -> &ascii;
+const native fn $ascii_trim_end(t: &ascii, c: achar) -> &ascii;
 const native fn $ascii_push(t: &mut ascii, c: achar);
+const native fn $ascii_insert(t: &mut ascii, at: usize, c: achar) -> Result<void, OutOfRange>;
 const native fn $ascii_text(t: &ascii) -> &str;
 const native fn $ascii_cut<R impl Span<usize>>(t: &ascii, r: R) -> Option<&ascii>;
 const native fn $letter(c: achar) -> char;
@@ -96,6 +100,7 @@ ascii {
     pub const fn len.bytes(&self) -> usize => .len();
     pub const fn empty?(&self) -> bool => .len() == 0;
     pub const native fn has?(&self, part: &ascii) -> bool;
+    pub const fn has?(&self, letter: achar) -> bool => .iter().any?(fn(own; letter) => own == letter);
     pub const native fn starts?(&self, part: &ascii) -> bool;
     pub const native fn ends?(&self, part: &ascii) -> bool;
     // A position in an ascii text is a number.
@@ -103,19 +108,32 @@ ascii {
     pub const fn get<R impl Span<usize>>(&self, r: R) -> Option<&ascii> => $ascii_cut(self, r);
     pub const native fn find(&self, part: &ascii) -> Option<usize>;
     pub const native fn find.last(&self, part: &ascii) -> Option<usize>;
+    pub const native fn find.all(&self, part: &ascii) -> impl $Iter<usize>;
+    pub const native fn iter.positions(&self) -> impl $Iter<(usize, achar)>;
+    pub const native fn bytes(&self) -> impl $Iter<u8>;
+    pub const fn equals.ignore_case(&self, other: &ascii) -> bool => .to.lower() == other.to.lower();
     pub const native fn trim(&self) -> &ascii;
     pub const native fn trim.start(&self) -> &ascii;
     pub const native fn trim.end(&self) -> &ascii;
+    pub const fn trim(&self, c: achar) -> &ascii => .trim.start(c).trim.end(c);
+    pub const fn trim.start(&self, c: achar) -> &ascii => $ascii_trim_start(self, c);
+    pub const fn trim.end(&self, c: achar) -> &ascii => $ascii_trim_end(self, c);
     pub const native fn cut.prefix(&self, part: &ascii) -> Option<&ascii>;
     pub const native fn cut.suffix(&self, part: &ascii) -> Option<&ascii>;
     pub const native fn split(&self, sep: &ascii) -> impl $Iter<&ascii>;
     pub const native fn split.words(&self) -> impl $Iter<&ascii>;
     pub const native fn split.lines(&self) -> impl $Iter<&ascii>;
+    pub const native fn split.keep(&self, sep: &ascii) -> impl $Iter<&ascii>;
+    pub const native fn split.backwards(&self, sep: &ascii) -> impl $Iter<&ascii>;
+    pub const native fn split.up_to(&self, n: usize, sep: &ascii) -> impl $Iter<&ascii>;
+    pub const native fn split.up_to_last(&self, n: usize, sep: &ascii) -> impl $Iter<&ascii>;
     pub const native fn split.once(&self, sep: &ascii) -> Option<(&ascii, &ascii)>;
+    pub const native fn split.last_once(&self, sep: &ascii) -> Option<(&ascii, &ascii)>;
     pub const native fn split.at<N impl Integer>(&self, at: N) -> Option<(&ascii, &ascii)>;
     pub const native fn replace(&self, old: &ascii, new: &ascii) -> ascii;
     pub const native fn replace.first(&self, old: &ascii, new: &ascii) -> ascii;
     pub const native fn repeat(&self, n: usize) -> ascii;
+    pub const native fn escape(&self) -> ascii;
     pub const native fn to.upper(&self) -> ascii;
     pub const native fn to.lower(&self) -> ascii;
     pub const native fn to.alphanumeric(&self) -> ascii;
@@ -131,7 +149,16 @@ ascii {
     pub const fn hex?(&self) -> bool => !.empty?() && .iter().all?(fn(c) => c.hex?());
     pub const native fn push(&mut self, text: &ascii);
     pub const fn push(&mut self, c: achar) { $ascii_push(self, c); }
+    pub const native fn pop(&mut self) -> Option<achar>;
+    pub const native fn clear(&mut self);
     pub const native fn reverse(&mut self);
+    pub const native fn insert(&mut self, at: usize, text: &ascii) -> Result<void, OutOfRange>;
+    pub const fn insert(&mut self, at: usize, c: achar) -> Result<void, OutOfRange> => $ascii_insert(self, at, c);
+    pub const native fn remove(&mut self, at: usize) -> Result<achar, OutOfRange>;
+    pub const native fn truncate(&mut self, at: usize) -> Result<void, OutOfRange>;
+    pub const native fn remove.range<R impl Span<usize>>(&mut self, r: R) -> Result<ascii, OutOfRange>;
+    pub const native fn replace.range<R impl Span<usize>>(&mut self, r: R, text: &ascii) -> Result<void, OutOfRange>;
+    pub const native fn remove.where(&mut self, f: mut fn(achar) -> bool);
 }
 
 char {

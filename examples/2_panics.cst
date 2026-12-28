@@ -1,0 +1,17 @@
+// `!` marks everything that can panic, so you can see it in the code.
+
+// No `!`: this function always gives an answer.
+fn safe_half(numbers: &[i32], at: usize) -> Option<i32> {
+    var found = numbers.get(at)^;       // `^` opens the `Some`, or returns the `None`
+    Some(found / 2)
+}
+
+// This one can panic, so its name says so, and so does every call.
+fn half!(numbers: &[i32], at: usize) -> i32 => numbers[at] / 2;
+
+fn main!() {
+    var numbers = [10, 20, 30];
+    print(safe_half(&numbers, 1));      // Some(10)
+    print(safe_half(&numbers, 9));      // None
+    print(half!(&numbers, 2));          // 15
+}

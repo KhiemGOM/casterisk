@@ -46,3 +46,76 @@ Left(right: Some(Right(left: None)))
 T1[T2[]] T1[T2[]]
 4
 12 abababab true (4, 5)
+1 2 3 4 5 list
+7
+8
+1 2
+2 20
+1 10
+7 70
+1 2 20
+1 7
+5 by 6 5 to a i32
+number 1 text a text a
+3 4 2
+1
+bird 2 5 beast 4 1
+1 2
+bird
+8 4 -4 6 4 21
+8 8
+208 4
+223 117
+10 5 5
+6
+1400 700
+22 11 11
+a [a] 1
+5 12 4
+Some(8) 4 None 1
+None Some(14) 7 7 1
+5 Ok(6) Ok(("a", 6))
+8 10
+hi bob 3 6 false bob 5
+yo 40 80 true ("lara", "lara", 1.5) hi n7
+bob
+hi bob yo 9 120 10 [1, 2]
+17 17
+(5, 5) ('c', 'c') a b true false
+[3] [q] [1.5]
+4 true c a
+2
+4 4 15 22 6
+["a", "b", "z"] 4 712
+1
+4 x 2 2 1 4 5 3
+12u 12u 17u [1, 1, 1] [7, 7]
+8 1 0 7 7 1c5 1d2
+a
+a
+b
+b
+[2, 2, 3, 3] 6 6 7788
+Some(1) 1 1
+1 2 1 (1, 2) 2
+1 2 a
+cat 5 n 2 b true
+4 x! 2 3
+2 3
+cat 7 b false
+None None
+Some(Some(2)) Some(Err(2))
+Some(Some(3)) Some(Ok("c"))
+Some(Some(3)) Some(Ok("c"))
+Some(2) Err(2)
+Some(3) Ok("c")
+3 c
+3
+int 3 any c int 4 int 3
+int 3
+any c
+v3 6
+v1
+[1, 2, 3]
+[2, 3]
+copy

@@ -197,6 +197,16 @@ fn as_str_on_list() {
     print(&(nums as str));
 }
 
+// case: empty_tuple_shows
+// `(,)` is a tuple with no items (section 3), and it shows as it is written.
+fn nothing_kept() -> Result<void, str> => Ok();
+fn empty_tuple_shows_case() {
+    var none = (,);
+    print(none, f"<{none}>", Some((,)), (1, (,)), (5,));
+    print(Vec[(,), (,)], none == (,), nothing_kept());
+    match none { (,) => print("empty") }
+}
+
 fn main!() {
     l10_any.run();
     l10_a2.run();
@@ -218,4 +228,5 @@ fn main!() {
     c10_gen.run();
     c10_unit.run();
     as_str_on_list();
+    empty_tuple_shows_case();
 }

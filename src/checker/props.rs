@@ -4,6 +4,7 @@
 //! finds them, and turns `p.hp`, `p.hp = 5` and `p.hp += 1` into calls of them.
 
 use super::*;
+use crate::own::GROUP;
 
 impl Checker {
     /// The properties of each class, from the methods the parser made; and a property may not take the name of a
@@ -66,7 +67,7 @@ impl Checker {
                         Some(view) => *field == *view && matches!(&base.kind, ExprKind::Dot(inner, middle) if *middle == outer && is_self(inner)),
                     };
                     if own {
-                        let message = format!("`.{shown}` inside the `get` or `set` of `{shown}` would call it again for ever; the stored value is `{outer}` with no dot");
+                        let message = format!("`.{shown}` inside the `get` or `set` of `{shown}` would call it again for ever; the stored value is `{outer}` with no dot", outer = outer.rsplit(crate::own::GROUP).next().unwrap_or_default());
                         self.errors.push(Error::new(expr.line, "recursive-property", message));
                     }
                 }
@@ -97,13 +98,149 @@ impl Checker {
                 }
                 let field_clash = decl.fields.iter().any(|field| field.name == name);
                 let method_clash = program.functions.iter().any(|function| function.scope.join(".") == decl.name && function.name.rsplit('.').next() == Some(name.as_str()));
-                if field_clash || method_clash {
+                let group_clash = !stores && self.has_group(id, &name);
+                if field_clash || method_clash || group_clash {
                     let message = format!("`{name}` is already a name in `{}`, so it cannot be a property too", decl.name);
                     let line = program.functions.iter().find(|function| function.scope.join(".") == decl.name && function.name.rsplit('.').next().is_some_and(|short| short == format!("$get${name}") || short == format!("$set${name}"))).map_or(decl.line, |function| function.line);
                     self.errors.push(Error::new(line, "name-taken", message));
                 }
             }
         }
+    }
+
+    /// The `cat var`s of each class that hold fields: `stats`, and `stats.deep` for one inside it. None has the name of a field.
+    pub(super) fn collect_groups(&mut self) {
+        self.groups = vec![Vec::new(); self.types.structs.len()];
+        for decl in self.struct_decls.clone() {
+            let Some(&id) = self.struct_ids.get(&decl.name) else { continue };
+            for field in &decl.fields {
+                let name = field.name.trim_start_matches('#');
+                for (at, _) in name.match_indices(GROUP) {
+                    if !self.groups[id].iter().any(|group| group == &name[..at]) {
+                        self.groups[id].push(name[..at].to_string());
+                    }
+                }
+                let full = format!("{}.{}", decl.name, name.replace(GROUP, "."));
+                if name.contains(GROUP) && (self.const_index.contains_key(&full) || self.globals.contains_key(&full) || self.cats.contains_key(&full)) {
+                    self.errors.push(Error::new(field.line, "name-taken", format!("`{name}` is a name in `{}` already", decl.name)));
+                }
+            }
+        }
+        for (id, decl) in self.struct_decls.clone().iter().enumerate() {
+            // `cat var stats` in a child of a class with a field `stats`.
+            for group in self.groups[id].clone() {
+                let mut above = self.parent_of(id);
+                while let Some(at) = above {
+                    if self.types.structs[at].fields.iter().any(|(field, _)| field.trim_start_matches('#') == group) {
+                        self.errors.push(Error::new(decl.line, "name-taken", format!("`{}` has the field `{group}` from its parent, so it cannot have a `cat var {group}`", decl.name)));
+                        break;
+                    }
+                    above = self.parent_of(at);
+                }
+            }
+            for field in &decl.fields {
+                let name = field.name.trim_start_matches('#');
+                let mut above = Some(id);
+                while let Some(at) = above {
+                    if self.groups[at].iter().any(|group| group == name) {
+                        self.errors.push(Error::new(field.line, "name-taken", format!("`{}` has a `cat var {name}`, so no field can have that name", decl.name)));
+                        break;
+                    }
+                    above = self.parent_of(at);
+                }
+            }
+        }
+        self.group_names = self.groups.iter().flatten().filter_map(|group| group.rsplit(GROUP).next()).map(str::to_string).collect();
+    }
+
+    /// Has the class, or a parent, a `cat var` with this path that holds fields?
+    pub(super) fn has_group(&self, mut id: usize, group: &str) -> bool {
+        loop {
+            if self.groups[id].iter().any(|known| known == group) {
+                return true;
+            }
+            let Some(parent) = self.parent_of(id) else { return false };
+            id = parent;
+        }
+    }
+
+    /// The class of an object, also in a `Box`.
+    pub(super) fn class_id(&mut self, object: &Expr) -> Option<usize> {
+        let ty = match self.peek_type(object) {
+            Some(ty) => ty,
+            None if matches!(&object.kind, ExprKind::Name(name) if self.lookup(name).is_some()) => return None,
+            None => {
+                let snapshot = self.snapshot();
+                let mut probe = object.clone();
+                self.place_ok = true;
+                // Only the number of the class is kept, because the types made while checking the copy go away.
+                let found = self.expr(&mut probe, None).ok().and_then(|ty| self.class_in(ty));
+                self.restore(snapshot);
+                return found;
+            }
+        };
+        self.class_in(ty)
+    }
+
+    fn class_in(&self, ty: Ty) -> Option<usize> {
+        match self.types.parts(self.peel(ty).0)? {
+            (Head::Struct(id) | Head::AnyClass(id), _) => Some(id),
+            (Head::Box, parts) => self.class_in(parts[0]),
+            _ => None,
+        }
+    }
+
+    /// `unit.stats.hp` is one field of `unit`, and in `unit.stats.name.len()` the method is called on that field. Looks at the
+    /// place that `expr` starts with too.
+    pub(super) fn join_groups(&mut self, expr: &mut Expr) {
+        if self.group_names.is_empty() {
+            return;
+        }
+        match &mut expr.kind {
+            ExprKind::Dot(..) => {
+                let mut names: Vec<String> = Vec::new();
+                let mut at = &*expr;
+                while let ExprKind::Dot(root, name) = &at.kind {
+                    if !names.is_empty() && !self.group_names.contains(name) {
+                        break;
+                    }
+                    names.insert(0, name.clone());
+                    at = root;
+                    if names.len() < 2 {
+                        continue;
+                    }
+                    let root = (**root).clone();
+                    if self.class_id(&root).is_some_and(|id| self.has_group(id, &names[..names.len() - 1].join(&GROUP.to_string()))) {
+                        expr.kind = ExprKind::Dot(Box::new(root), names.join(&GROUP.to_string()));
+                        break;
+                    }
+                }
+                if let ExprKind::Dot(inner, _) = &mut expr.kind {
+                    self.join_groups(inner);
+                }
+            }
+            ExprKind::Method { target, path, .. } => {
+                self.join_groups(target);
+                if path.len() >= 2 && self.group_names.contains(&path[0]) {
+                    if let Some(id) = self.class_id(target) {
+                        crate::parser::join_path(path, |front| self.has_group(id, front));
+                    }
+                }
+            }
+            ExprKind::Assign { target: inner, .. } | ExprKind::Field(inner, _) | ExprKind::Index(inner, _) | ExprKind::IndexMany(inner, _) | ExprKind::Unary(_, inner) => self.join_groups(inner),
+            _ => {}
+        }
+    }
+
+    /// `unit.stats` alone is no value.
+    pub(super) fn no_field(&self, id: usize, name: &str, line: usize) -> Error {
+        let class = &self.types.structs[id].name;
+        let message = if self.has_group(id, name) {
+            format!("`{name}` of `{class}` is a `cat var`, a name for the fields in it and not a value; write the field too, as in `.{name}.x`")
+        } else {
+            format!("`{class}` has no field `{name}`")
+        };
+        Error::new(line, "no-field", message)
     }
 
     /// The class of `base` and what it has as the property `name`: (class, has get, has set).
@@ -142,9 +279,10 @@ impl Checker {
             let ty = self.peel(sig.ret).0;
             let user = match self.types.parts(ty) {
                 Some((Head::Struct(id), _)) => self.method_with_self(&format!("{}.{own}", self.types.structs[id].name)),
-                _ => false,
+                // A text, a number, or a type that took a trait in a block.
+                _ => self.impl_owner(ty).is_some_and(|owner| self.method_with_self(&format!("{owner}.{own}"))),
             };
-            if user || self.has_built_in(ty, own) {
+            if user || self.library_method(ty, own) {
                 let message = format!("{} has a `{own}` already, so `{}.{own}` would mean two things", self.types.describe(ty), name.replace('$', "."));
                 self.errors.push(Error::new(function.line, "name-taken", message));
             }
@@ -161,7 +299,7 @@ impl Checker {
 
     /// In `.items[0].x = 5`, the `.items` is the stored value itself. Looks behind the place that is assigned to.
     fn stored_behind(&mut self, target: &mut Expr) {
-        let (ExprKind::Index(inner, _) | ExprKind::Index2(inner, ..) | ExprKind::Dot(inner, _)) = &mut target.kind else { return };
+        let (ExprKind::Index(inner, _) | ExprKind::IndexMany(inner, _) | ExprKind::Dot(inner, _)) = &mut target.kind else { return };
         if let Some((base, name)) = self.property_target(inner) {
             if self.property_of(&base, &name).is_some_and(|(class, _, _)| self.stored_here(&class, &name)) {
                 inner.kind = ExprKind::Dot(Box::new(base), format!("#{name}"));
@@ -240,7 +378,7 @@ impl Checker {
                     let value = Expr::new(ExprKind::Name(local.clone()), line);
                     let tail = call(base, format!("$set${name}"), vec![value], marked);
                     let stmt = Stmt::Let { mutable: false, constant: false, name: local, ty: None, init, line, var_ty: Ty::Prim(Prim::Void) };
-                    *expr = Expr::new(ExprKind::Block(Block { stmts: vec![stmt], tail: Some(Box::new(tail)), line }), line);
+                    *expr = Expr::new(ExprKind::Block(Block { stmts: vec![stmt], tail: Some(Box::new(tail)), line, level: None }), line);
                 } else {
                     *expr = call(base, format!("$set${name}"), vec![new], marked);
                 }
@@ -267,12 +405,9 @@ impl Checker {
             }
             // `p.age.get()` and `p.age.set(5)`: the property called by name, as `p.age` and `p.age = 5` are its short way (spec
             // section 5, "Properties"). The call then goes on as a call of the method the parser made.
-            ExprKind::Method { target, path, .. } if path.len() >= 2 && matches!(path.last().map(String::as_str), Some("get" | "set")) => {
+            ExprKind::Method { target, path, .. } if path.len() >= 2 && matches!(path.last().map(String::as_str), Some("get" | "set")) && self.property_of(target, &path[..path.len() - 1].join("$")).is_some() => {
                 let which = path.last().cloned().unwrap_or_default();
                 let name = path[..path.len() - 1].join("$");
-                if path.len() > 3 {
-                    return Ok(());
-                }
                 let base = (**target).clone();
                 let Some((class, get, set)) = self.property_of(&base, &name) else { return Ok(()) };
                 let short = class.rsplit('.').next().unwrap_or(&class).to_string();
@@ -308,11 +443,13 @@ impl Checker {
                 if used == 1 && self.stored_here(&class, &name) {
                     **target = Expr::new(ExprKind::Dot(Box::new(base), format!("#{name}")), line);
                     path.drain(..used);
-                    return Ok(());
+                    // `h.v.size.get()`: what is left may name a property again.
+                    return self.property_calls(expr);
                 }
                 let marked = self.accessor_panics(&class, "get", &name);
                 **target = call(base, format!("$get${name}"), Vec::new(), marked);
                 path.drain(..used);
+                return self.property_calls(expr);
             }
             ExprKind::Dot(..) => {
                 let place = expr.clone();

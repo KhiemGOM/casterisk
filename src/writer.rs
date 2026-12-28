@@ -6,7 +6,7 @@
 use crate::ast::*;
 use crate::names::{case_name, fn_name, method_name, test_name, trait_name, var_name};
 use crate::asks::Ask;
-use crate::types::{Head, Types, K};
+use crate::types::{ANY_LIFE, Head, Types, K};
 use std::cell::Cell;
 
 pub struct RustCode {
@@ -21,1249 +21,18 @@ pub struct RustCode {
     pub lost: Vec<(String, usize)>,
 }
 
-const PRELUDE: &str = concat!(r#"#![forbid(unsafe_code)]
+/// The start of every program. The fixed helpers are in the crate (`rt/src/helpers.rs`), compiled once. What stands here cannot be there:
+/// `main` calls the program, and the program writes `CAs` and `CCast` for types that are not its own.
+const START: &str = r#"#![forbid(unsafe_code)]
 #![allow(warnings)]
 #![allow(arithmetic_overflow, unconditional_panic)]
-trait CArith: Sized {
-    fn cdiv(self, other: Self) -> Self;
-    fn crem(self, other: Self) -> Self;
-}
-macro_rules! carith {
-    ($($t:ty),*) => {$(
-        impl CArith for $t {
-            #[track_caller]
-            fn cdiv(self, other: Self) -> Self {
-                if other == 0 { panic!("attempt to divide by zero"); }
-                self.wrapping_div(other)
-            }
-            #[track_caller]
-            fn crem(self, other: Self) -> Self {
-                if other == 0 { panic!("attempt to calculate the remainder with a divisor of zero"); }
-                self.wrapping_rem(other)
-            }
-        }
-    )*};
-}
-carith!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
-/// The functions of one object that Rust calls by itself (printing, `clone`, `==`, `drop`, `next`), for a class with type
-/// arguments where they are not the same for all types. Two objects are not different because of it.
-#[derive(Clone, Copy)]
-struct CLate<F>(F);
-impl<F> PartialEq for CLate<F> { fn eq(&self, _: &Self) -> bool { true } }
-impl<F> Eq for CLate<F> {}
-impl<F> PartialOrd for CLate<F> { fn partial_cmp(&self, _: &Self) -> Option<std::cmp::Ordering> { Some(std::cmp::Ordering::Equal) } }
-impl<F> Ord for CLate<F> { fn cmp(&self, _: &Self) -> std::cmp::Ordering { std::cmp::Ordering::Equal } }
-impl<F> std::hash::Hash for CLate<F> { fn hash<H: std::hash::Hasher>(&self, _: &mut H) {} }
-trait CShow {
-    fn show(&self, out: &mut String, top: bool);
-}
-macro_rules! cshow_plain {
-    ($($t:ty),*) => {$(
-        impl CShow for $t {
-            fn show(&self, out: &mut String, _top: bool) { out.push_str(&format!("{}", self)); }
-        }
-    )*};
-}
-cshow_plain!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, bool);
-macro_rules! cshow_float {
-    ($($t:ty),*) => {$(
-        impl CShow for $t {
-            fn show(&self, out: &mut String, top: bool) {
-                if top { out.push_str(&format!("{}", self)); } else { out.push_str(&format!("{:?}", self)); }
-            }
-        }
-    )*};
-}
-cshow_float!(f32, f64);
-/// The error of `cast<T>(x)`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-struct COutOfRange;
-impl std::fmt::Display for COutOfRange {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "OutOfRange") }
-}
-impl CShow for std::cmp::Ordering {
-    fn show(&self, out: &mut String, _top: bool) { out.push_str(&format!("{:?}", self)); }
-}
-/// The error of `cast<T>(text)` when the text is not a number that fits.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-struct CNotANumber;
-impl std::fmt::Display for CNotANumber {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "NotANumber") }
-}
-impl CShow for CNotANumber {
-    fn show(&self, out: &mut String, _top: bool) { out.push_str("NotANumber"); }
-}
-/// The error of `cast<str>(bytes)`: the position of the first bad byte, Rust's `valid_up_to`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-struct CUtf8Error(usize);
-impl std::fmt::Display for CUtf8Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "Utf8Error({})", self.0) }
-}
-impl CShow for CUtf8Error {
-    fn show(&self, out: &mut String, _top: bool) { out.push_str(&format!("Utf8Error({})", self.0)); }
-}
-/// What a text can be read as. `1e999` is too big for a decimal, and Rust reads it as `inf`.
-trait CParse: std::str::FromStr {
-    fn c_fits(&self) -> bool { true }
-}
-impl CParse for f32 { fn c_fits(&self) -> bool { self.is_finite() } }
-impl CParse for f64 { fn c_fits(&self) -> bool { self.is_finite() } }
-macro_rules! cparse_plain { ($($t:ty),*) => {$( impl CParse for $t {} )*}; }
-cparse_plain!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize, bool, char, String);
-/// Text to number (section 5): Rust's reading of numbers.
-fn cparse<T: CParse>(text: &str) -> Result<T, CNotANumber> {
-    // `inf` and `NaN` are not numbers that a person types (spec issue 32).
-    // Only `inf`, `infinity` and `nan` have these letters, so there is no need to look further.
-    if text.bytes().any(|b| matches!(b, b'i' | b'I' | b'n' | b'N')) { return Err(CNotANumber); }
-    text.parse::<T>().ok().filter(T::c_fits).ok_or(CNotANumber)
-}
-impl CShow for COutOfRange {
-    fn show(&self, out: &mut String, _top: bool) { out.push_str("OutOfRange"); }
-}
-/// `cast<T>(x)` between numbers: the value, when `T` can hold exactly this number.
-trait CNum: Copy {
-    fn cwhole(self) -> Option<i128>;
-    fn cdec(self) -> f64;
-}
-macro_rules! cnum_int {
-    ($($t:ty),*) => {$(
-        impl CNum for $t {
-            fn cwhole(self) -> Option<i128> { Some(self as i128) }
-            fn cdec(self) -> f64 { self as f64 }
-        }
-        impl CTarget for $t {
-            fn cmake<F: CNum>(x: F) -> Option<Self> { x.cwhole().and_then(|i| <$t>::try_from(i).ok()) }
-        }
-    )*};
-}
-macro_rules! cnum_float {
-    ($($t:ty),*) => {$(
-        impl CNum for $t {
-            fn cwhole(self) -> Option<i128> {
-                if self.is_finite() && self.fract() == 0.0 && self.abs() < 1e38 { Some(self as i128) } else { None }
-            }
-            fn cdec(self) -> f64 { self as f64 }
-        }
-        impl CTarget for $t {
-            fn cmake<F: CNum>(x: F) -> Option<Self> {
-                match x.cwhole() {
-                    Some(i) => { let f = i as $t; if f as i128 == i { Some(f) } else { None } }
-                    None => { let d = x.cdec(); let f = d as $t; if f as f64 == d { Some(f) } else { None } }
-                }
-            }
-        }
-    )*};
-}
-trait CTarget: Sized {
-    fn cmake<F: CNum>(x: F) -> Option<Self>;
-}
-cnum_int!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
-cnum_float!(f32, f64);
-fn ccast<F: CNum, T: CTarget>(x: F) -> Result<T, COutOfRange> {
-    T::cmake(x).ok_or(COutOfRange)
-}
-impl CShow for char {
-    fn show(&self, out: &mut String, top: bool) {
-        if top { out.push(*self); } else { out.push_str(&format!("{:?}", self)); }
-    }
-}
-impl CShow for str {
-    fn show(&self, out: &mut String, top: bool) {
-        if top { out.push_str(self); } else { out.push_str(&format!("{:?}", self)); }
-    }
-}
-impl CShow for String {
-    fn show(&self, out: &mut String, top: bool) { self.as_str().show(out, top); }
-}
-impl<T: CShow + ?Sized> CShow for &T {
-    fn show(&self, out: &mut String, top: bool) { (**self).show(out, top); }
-}
-impl<T: CShow + ?Sized> CShow for &mut T {
-    fn show(&self, out: &mut String, top: bool) { (**self).show(out, top); }
-}
-impl<T: CShow + ?Sized> CShow for Box<T> {
-    fn show(&self, out: &mut String, top: bool) { (**self).show(out, top) }
-}
-/// `Shared` and `Weak`: several names for one object, checked while running.
-struct CShared<T: ?Sized>(std::rc::Rc<std::cell::RefCell<T>>);
-struct CWeak<T: ?Sized>(std::rc::Weak<std::cell::RefCell<T>>);
-/// `Hasher`. A written `hash` runs inside the hasher of Rust too, which may be any type. Then the bytes are kept, and handed on.
-#[derive(Clone)]
-enum CHasher { Own(std::collections::hash_map::DefaultHasher), Kept(Vec<u8>) }
-impl std::hash::Hasher for CHasher {
-    fn write(&mut self, bytes: &[u8]) {
-        match self {
-            CHasher::Own(own) => own.write(bytes),
-            CHasher::Kept(kept) => kept.extend_from_slice(bytes),
-        }
-    }
-    fn finish(&self) -> u64 {
-        match self {
-            CHasher::Own(own) => own.finish(),
-            CHasher::Kept(kept) => {
-                let mut own = std::collections::hash_map::DefaultHasher::new();
-                own.write(kept);
-                own.finish()
-            }
-        }
-    }
-}
-/// The `Hash` of Rust for a class with a written `hash`.
-fn chash<H: std::hash::Hasher>(state: &mut H, hash: impl FnOnce(&mut CHasher)) {
-    let mut into = CHasher::Kept(Vec::new());
-    hash(&mut into);
-    if let CHasher::Kept(bytes) = into { state.write(&bytes); }
-}
-impl<T: CShow> CShow for Option<T> {
-    fn show(&self, out: &mut String, _top: bool) {
-        match self {
-            Some(value) => { out.push_str("Some("); value.show(out, false); out.push(')'); }
-            None => out.push_str("None"),
-        }
-    }
-}
-impl<T: CShow, E: CShow> CShow for Result<T, E> {
-    fn show(&self, out: &mut String, _top: bool) {
-        match self {
-            Ok(value) => { out.push_str("Ok("); value.show(out, false); out.push(')'); }
-            Err(error) => { out.push_str("Err("); error.show(out, false); out.push(')'); }
-        }
-    }
-}
-/// A borrowed item of a list of texts, as `&str`: the list may hold `str` (a `String`) or `&str`.
-trait CText {
-    fn ctext(&self) -> &str;
-}
-impl CText for String {
-    fn ctext(&self) -> &str { self.as_str() }
-}
-impl CText for &str {
-    fn ctext(&self) -> &str { self }
-}
-"#, include_str!("numbers_rust.rs"), r#"/// `x!` on an `Option` or a `Result`: the good value, or a panic at the C* line.
-/// The part of a list that a range names, when it is inside the list (library.md section 2).
-fn cbounds(range: impl CEnds<usize>, len: usize) -> Option<(usize, usize)> {
-    let (low, high, inclusive) = range.c_ends();
-    let start = low.unwrap_or(0);
-    let end = match high { Some(b) if inclusive => b.checked_add(1)?, Some(b) => b, None => len };
-    if start <= end && end <= len { Some((start, end)) } else { None }
-}
-fn cswap<T>(items: &mut [T], a: usize, b: usize) -> Result<(), COutOfRange> {
-    if a < items.len() && b < items.len() { items.swap(a, b); Ok(()) } else { Err(COutOfRange) }
-}
-fn cinsert<T>(items: &mut Vec<T>, at: usize, item: T) -> Result<(), COutOfRange> {
-    if at <= items.len() { items.insert(at, item); Ok(()) } else { Err(COutOfRange) }
-}
-fn cfill_from<T: Clone>(items: &mut [T], from: &[T]) -> Result<(), COutOfRange> {
-    if items.len() == from.len() { items.clone_from_slice(from); Ok(()) } else { Err(COutOfRange) }
-}
-/// `remove.where(f)`: Rust's `retain_mut` keeps the items that fit, so the answer of `f` is turned around.
-fn cnot<T, F: FnMut(&mut T) -> bool>(mut f: F) -> impl FnMut(&mut T) -> bool { move |x| !f(x) }
-fn cdrain<T>(items: &mut Vec<T>, range: impl CEnds<usize>) -> Option<Vec<T>> {
-    let (start, end) = cbounds(range, items.len())?;
-    Some(items.drain(start..end).collect())
-}
-fn csplice<T: Clone>(items: &mut Vec<T>, range: impl CEnds<usize>, new: &[T]) -> Option<Vec<T>> {
-    let (start, end) = cbounds(range, items.len())?;
-    Some(items.splice(start..end, new.iter().cloned()).collect())
-}
-// A position in a `str` (section 10): the byte offset, and the place of its text in memory. A position of
-// another text, or of a text that has moved since, finds nothing.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-struct CStrPos { byte: usize, text: usize }
-impl CShow for CStrPos { fn show(&self, out: &mut String, _top: bool) { out.push_str(&self.byte.to_string()); } }
-impl std::fmt::Display for CStrPos { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "{}", self.byte) } }
-// Grapheme clusters (`len.graphemes()` and `split.graphemes()`, spec section 9): the rules of Unicode UAX 29 with small
-// tables. The marks, the emoji and the Hangul parts are the common ones; a new Unicode mark may be missing.
-fn cg_in(c: u32, table: &[(u32, u32)]) -> bool { table.iter().any(|&(a, b)| c >= a && c <= b) }
-const CG_EXTEND: &[(u32, u32)] = &[(0x300, 0x36F), (0x483, 0x489), (0x591, 0x5BD), (0x5BF, 0x5BF), (0x5C1, 0x5C2), (0x5C4, 0x5C5), (0x5C7, 0x5C7), (0x610, 0x61A), (0x64B, 0x65F), (0x670, 0x670), (0x6D6, 0x6DC), (0x6DF, 0x6E4), (0x6E7, 0x6E8), (0x6EA, 0x6ED), (0x900, 0x903), (0x93A, 0x93C), (0x93E, 0x94F), (0x951, 0x957), (0x962, 0x963), (0xE31, 0xE31), (0xE34, 0xE3A), (0xE47, 0xE4E), (0x1AB0, 0x1AFF), (0x1DC0, 0x1DFF), (0x200C, 0x200C), (0x20D0, 0x20FF), (0x302A, 0x302F), (0x3099, 0x309A), (0xFE00, 0xFE0F), (0xFE20, 0xFE2F), (0x1F3FB, 0x1F3FF), (0xE0020, 0xE007F), (0xE0100, 0xE01EF)];
-const CG_PICT: &[(u32, u32)] = &[(0xA9, 0xA9), (0xAE, 0xAE), (0x203C, 0x203C), (0x2049, 0x2049), (0x2122, 0x2122), (0x2139, 0x2139), (0x2194, 0x21AA), (0x231A, 0x23FF), (0x24C2, 0x24C2), (0x25AA, 0x25FE), (0x2600, 0x27BF), (0x2934, 0x2935), (0x2B05, 0x2B55), (0x3030, 0x3030), (0x303D, 0x303D), (0x3297, 0x3299), (0x1F000, 0x1FAFF)];
-// 1 leading, 2 vowel, 3 trailing, 4 syllable LV, 5 syllable LVT, 0 not Hangul.
-fn cg_hangul(c: u32) -> u8 {
-    match c {
-        0x1100..=0x115F | 0xA960..=0xA97C => 1,
-        0x1160..=0x11A7 | 0xD7B0..=0xD7C6 => 2,
-        0x11A8..=0x11FF | 0xD7CB..=0xD7FB => 3,
-        0xAC00..=0xD7A3 => if (c - 0xAC00) % 28 == 0 { 4 } else { 5 },
-        _ => 0,
-    }
-}
-fn cgraphemes(text: &str) -> std::vec::IntoIter<&str> {
-    let mut pieces: Vec<&str> = Vec::new();
-    let mut start = 0usize;
-    let mut prev: Option<char> = None;
-    let mut regional = 0usize;
-    let mut in_pict = false;
-    let mut pict_joined = false;
-    let control = |x: char| x == '\r' || x == '\n' || (x.is_control());
-    for (at, c) in text.char_indices() {
-        let cu = c as u32;
-        if let Some(p) = prev {
-            let pu = p as u32;
-            let (a, b) = (cg_hangul(pu), cg_hangul(cu));
-            let joined = if p == '\r' && c == '\n' {
-                true
-            } else if control(p) || control(c) {
-                false
-            } else if (a == 1 && matches!(b, 1 | 2 | 4 | 5)) || (matches!(a, 2 | 4) && matches!(b, 2 | 3)) || (matches!(a, 3 | 5) && b == 3) {
-                true
-            } else if cu == 0x200D || cg_in(cu, CG_EXTEND) {
-                true
-            } else if pict_joined && cg_in(cu, CG_PICT) {
-                true
-            } else if (0x1F1E6..=0x1F1FF).contains(&pu) && (0x1F1E6..=0x1F1FF).contains(&cu) {
-                regional % 2 == 1
-            } else {
-                false
-            };
-            if !joined {
-                pieces.push(&text[start..at]);
-                start = at;
-            }
-        }
-        regional = if (0x1F1E6..=0x1F1FF).contains(&cu) { regional + 1 } else { 0 };
-        if cg_in(cu, CG_PICT) {
-            in_pict = true;
-            pict_joined = false;
-        } else if cg_in(cu, CG_EXTEND) {
-            pict_joined = false;
-        } else if cu == 0x200D {
-            pict_joined = in_pict;
-        } else {
-            in_pict = false;
-            pict_joined = false;
-        }
-        prev = Some(c);
-    }
-    if prev.is_some() {
-        pieces.push(&text[start..]);
-    }
-    pieces.into_iter()
-}
-fn cpos(text: &str, byte: usize) -> CStrPos { CStrPos { byte, text: text.as_ptr() as usize } }
-fn cpos_at(text: &str, pos: CStrPos) -> Option<usize> {
-    if pos.text == text.as_ptr() as usize && text.is_char_boundary(pos.byte) { Some(pos.byte) } else { None }
-}
-fn cpos_letter(text: &str, n: usize) -> Option<CStrPos> {
-    text.char_indices().map(|(at, _)| at).chain(std::iter::once(text.len())).nth(n).map(|at| cpos(text, at))
-}
-// The methods that change a text (library.md section 5): a position of another text is OutOfRange.
-fn cstr_insert(s: &mut String, at: CStrPos, part: &str) -> Result<(), COutOfRange> {
-    let at = cpos_at(s, at).ok_or(COutOfRange)?;
-    s.insert_str(at, part);
-    Ok(())
-}
-fn cstr_remove(s: &mut String, at: CStrPos) -> Result<char, COutOfRange> {
-    let at = cpos_at(s, at).ok_or(COutOfRange)?;
-    if at >= s.len() { return Err(COutOfRange); }
-    Ok(s.remove(at))
-}
-fn cstr_truncate(s: &mut String, at: CStrPos) -> Result<(), COutOfRange> {
-    let at = cpos_at(s, at).ok_or(COutOfRange)?;
-    s.truncate(at);
-    Ok(())
-}
-fn cstr_bounds(s: &str, low: Option<CStrPos>, high: Option<CStrPos>, inclusive: bool) -> Result<(usize, usize), COutOfRange> {
-    let start = match low { Some(pos) => cpos_at(s, pos).ok_or(COutOfRange)?, None => 0 };
-    let mut end = match high { Some(pos) => cpos_at(s, pos).ok_or(COutOfRange)?, None => s.len() };
-    if inclusive { end += s[end..].chars().next().ok_or(COutOfRange)?.len_utf8(); }
-    if start > end { return Err(COutOfRange); }
-    Ok((start, end))
-}
-fn cstr_drain(s: &mut String, low: Option<CStrPos>, high: Option<CStrPos>, inclusive: bool) -> Result<String, COutOfRange> {
-    let (start, end) = cstr_bounds(s, low, high, inclusive)?;
-    Ok(s.drain(start..end).collect())
-}
-fn cstr_splice(s: &mut String, low: Option<CStrPos>, high: Option<CStrPos>, inclusive: bool, new: &str) -> Result<(), COutOfRange> {
-    let (start, end) = cstr_bounds(s, low, high, inclusive)?;
-    s.replace_range(start..end, new);
-    Ok(())
-}
-fn crepeat<T: Clone>(items: &[T], times: usize) -> Vec<T> {
-    let mut out = Vec::with_capacity(items.len().saturating_mul(times));
-    for _ in 0..times { out.extend_from_slice(items); }
-    out
-}
-/// `combinations(k)`, `pairs()` and `permutations()` (spec section 9) are C* classes (src/std/combos.cst): this gives the lazy list of their `next`.
-fn clazy<S, T>(mut state: S, next: fn(&mut S) -> Option<T>) -> impl Iterator<Item = T> {
-    std::iter::from_fn(move || next(&mut state))
-}
-/// `unwrap!("why")`: the good value, or a panic with that message at the C* line.
-trait CExpect<T> {
-    fn cexpect(self, why: &str) -> T;
-}
-impl<T> CExpect<T> for Option<T> {
-    #[track_caller]
-    fn cexpect(self, why: &str) -> T {
-        match self { Some(value) => value, None => panic!("{why}") }
-    }
-}
-impl<T, E: CShow> CExpect<T> for Result<T, E> {
-    #[track_caller]
-    fn cexpect(self, why: &str) -> T {
-        match self { Ok(value) => value, Err(error) => panic!("{why}: {}", cshow(&error)) }
-    }
-}
-trait COpen<T> {
-    fn copen(self) -> T;
-}
-impl<T> COpen<T> for Option<T> {
-    #[track_caller]
-    fn copen(self) -> T {
-        match self { Some(value) => value, None => panic!("there is no value, it is None") }
-    }
-}
-impl<T, E: CShow> COpen<T> for Result<T, E> {
-    #[track_caller]
-    fn copen(self) -> T {
-        match self { Ok(value) => value, Err(error) => panic!("the result is an error: {}", cshow(&error)) }
-    }
-}
-/// `Unwrap<T>` as a bound: the good value, or nothing. A union of the program with `fn ^` gets an `impl` too.
-trait CUnwrap<T> {
-    fn c_opt(self) -> Option<T>;
-}
-impl<T> CUnwrap<T> for Option<T> {
-    fn c_opt(self) -> Option<T> { self }
-}
-impl<T, E> CUnwrap<T> for Result<T, E> {
-    fn c_opt(self) -> Option<T> { self.ok() }
-}
+use cstar_rt::helpers::*;
 /// `As<T>` and `Cast<T>` as bounds. The `impl`s are written for the types the bounds of the program name.
 trait CAs<T> {
     fn c_as(&self) -> T;
 }
 trait CCast<T> {
     fn c_cast(&self) -> Option<T>;
-}
-/// The nothing inside `Ok()` shows as nothing.
-impl CShow for () {
-    fn show(&self, _out: &mut String, _top: bool) {}
-}
-/// Calls a macro once for each length that a tuple may have (`types::TUPLE_MAX`).
-macro_rules! ctuples {
-    ($m:ident) => {
-        $m!(A: 0);
-        $m!(A: 0, B: 1);
-        $m!(A: 0, B: 1, C: 2);
-        $m!(A: 0, B: 1, C: 2, D: 3);
-        $m!(A: 0, B: 1, C: 2, D: 3, E: 4);
-        $m!(A: 0, B: 1, C: 2, D: 3, E: 4, F: 5);
-        $m!(A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6);
-        $m!(A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7);
-        $m!(A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7, I: 8);
-        $m!(A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7, I: 8, J: 9);
-        $m!(A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7, I: 8, J: 9, K: 10);
-        $m!(A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7, I: 8, J: 9, K: 10, L: 11);
-    };
-}
-macro_rules! cshow_tuple {
-    ($($n:ident : $i:tt),+) => {
-        impl<$($n: CShow),+> CShow for ($($n,)+) {
-            fn show(&self, out: &mut String, _top: bool) {
-                out.push('(');
-                let mut count = 0;
-                $( if count > 0 { out.push_str(", "); } count += 1; self.$i.show(out, false); )+
-                if count == 1 { out.push(','); }
-                out.push(')');
-            }
-        }
-    };
-}
-ctuples!(cshow_tuple);
-impl<T: CShow> CShow for [T] {
-    fn show(&self, out: &mut String, _top: bool) {
-        out.push('[');
-        for (index, item) in self.iter().enumerate() {
-            if index > 0 { out.push_str(", "); }
-            item.show(out, false);
-        }
-        out.push(']');
-    }
-}
-impl<T: CShow, const N: usize> CShow for [T; N] {
-    fn show(&self, out: &mut String, top: bool) { self[..].show(out, top); }
-}
-impl<T: CShow> CShow for Vec<T> {
-    fn show(&self, out: &mut String, top: bool) { self[..].show(out, top); }
-}
-trait CList<T> {
-    fn cget_wrapping(&self, i: i128) -> Option<&T>;
-    fn cget_capped(&self, i: i128) -> Option<&T>;
-    fn cget<I: TryInto<usize>>(&self, i: I) -> Option<&T>;
-    fn cget_mut<I: TryInto<usize>>(&mut self, i: I) -> Option<&mut T>;
-}
-impl<T> CList<T> for [T] {
-    fn cget_wrapping(&self, i: i128) -> Option<&T> {
-        if self.is_empty() { None } else { self.get(i.rem_euclid(self.len() as i128) as usize) }
-    }
-    fn cget_capped(&self, i: i128) -> Option<&T> {
-        if self.is_empty() { None } else { self.get(i.clamp(0, self.len() as i128 - 1) as usize) }
-    }
-    fn cget<I: TryInto<usize>>(&self, i: I) -> Option<&T> {
-        match i.try_into() { Ok(i) => self.get(i), Err(_) => None }
-    }
-    fn cget_mut<I: TryInto<usize>>(&mut self, i: I) -> Option<&mut T> {
-        match i.try_into() { Ok(i) => self.get_mut(i), Err(_) => None }
-    }
-}
-trait CVec<T> {
-    fn cremove<I: TryInto<usize>>(&mut self, i: I) -> Option<T>;
-}
-impl<T> CVec<T> for Vec<T> {
-    fn cremove<I: TryInto<usize>>(&mut self, i: I) -> Option<T> {
-        match i.try_into() { Ok(i) if i < self.len() => Some(self.remove(i)), _ => None }
-    }
-}
-impl<K: CShow, V: CShow> CShow for std::collections::HashMap<K, V> {
-    fn show(&self, out: &mut String, _top: bool) {
-        out.push('{');
-        for (index, (key, value)) in self.iter().enumerate() {
-            if index > 0 { out.push_str(", "); }
-            key.show(out, false);
-            out.push_str(": ");
-            value.show(out, false);
-        }
-        out.push('}');
-    }
-}
-/// A fixed map (section 9): exactly the keys that are written, in that order, with no heap.
-#[derive(Clone, Debug)]
-struct CFixed<K, V, const N: usize>([(K, V); N]);
-/// What every fixed map can do. `&FixedMap<K, V>` is an `&dyn CFixedMap<K, V>`, so it takes any size.
-trait CFixedMap<K, V> {
-    fn cpairs(&self) -> &[(K, V)];
-    fn cpairs_mut(&mut self) -> &mut [(K, V)];
-    fn len(&self) -> usize { self.cpairs().len() }
-    fn is_empty(&self) -> bool { self.cpairs().is_empty() }
-    fn cfget<'a>(&'a self, key: &K) -> Option<&'a V> where K: PartialEq + 'a, V: 'a {
-        self.cpairs().iter().find(|(k, _)| k == key).map(|(_, v)| v)
-    }
-    fn cfget_mut<'a>(&'a mut self, key: &K) -> Option<&'a mut V> where K: PartialEq + 'a, V: 'a {
-        self.cpairs_mut().iter_mut().find(|(k, _)| k == key).map(|(_, v)| v)
-    }
-    fn cfhas(&self, key: &K) -> bool where K: PartialEq { self.cfget(key).is_some() }
-    #[track_caller]
-    fn cfat<'a>(&'a self, key: &K) -> &'a V where K: PartialEq + 'a, V: 'a {
-        match self.cfget(key) { Some(value) => value, None => panic!("the key is not in the FixedMap") }
-    }
-    #[track_caller]
-    fn cfat_mut<'a>(&'a mut self, key: &K) -> &'a mut V where K: PartialEq + 'a, V: 'a {
-        match self.cfget_mut(key) { Some(value) => value, None => panic!("the key is not in the FixedMap") }
-    }
-}
-impl<K, V, const N: usize> CFixedMap<K, V> for CFixed<K, V, N> {
-    fn cpairs(&self) -> &[(K, V)] { &self.0 }
-    fn cpairs_mut(&mut self) -> &mut [(K, V)] { &mut self.0 }
-}
-fn cshow_pairs<K: CShow, V: CShow>(pairs: &[(K, V)], out: &mut String) {
-    out.push('{');
-    for (index, (key, value)) in pairs.iter().enumerate() {
-        if index > 0 { out.push_str(", "); }
-        key.show(out, false);
-        out.push_str(": ");
-        value.show(out, false);
-    }
-    out.push('}');
-}
-impl<K: CShow, V: CShow, const N: usize> CShow for CFixed<K, V, N> {
-    fn show(&self, out: &mut String, _top: bool) { cshow_pairs(&self.0, out); }
-}
-impl<K: CShow, V: CShow> CShow for dyn CFixedMap<K, V> + '_ {
-    fn show(&self, out: &mut String, _top: bool) { cshow_pairs(self.cpairs(), out); }
-}
-impl<T: CShow> CShow for std::collections::HashSet<T> {
-    fn show(&self, out: &mut String, _top: bool) {
-        out.push('{');
-        for (index, item) in self.iter().enumerate() {
-            if index > 0 { out.push_str(", "); }
-            item.show(out, false);
-        }
-        out.push('}');
-    }
-}
-impl<K: CShow, V: CShow> CShow for std::collections::BTreeMap<K, V> {
-    fn show(&self, out: &mut String, _top: bool) {
-        out.push('{');
-        for (index, (key, value)) in self.iter().enumerate() {
-            if index > 0 { out.push_str(", "); }
-            key.show(out, false);
-            out.push_str(": ");
-            value.show(out, false);
-        }
-        out.push('}');
-    }
-}
-impl<T: CShow> CShow for std::collections::BTreeSet<T> {
-    fn show(&self, out: &mut String, _top: bool) {
-        out.push('{');
-        for (index, item) in self.iter().enumerate() {
-            if index > 0 { out.push_str(", "); }
-            item.show(out, false);
-        }
-        out.push('}');
-    }
-}
-// `Range<T>` (spec issue 95): `a..b` or `a..=b` kept as a value. It runs as a lazy list of its numbers.
-#[derive(Clone, Copy)]
-struct CRange<T> { start: T, end: T, inclusive: bool }
-macro_rules! crange_impl {
-    ($($t:ty),*) => {$(
-        impl CRange<$t> {
-            fn c_iter(self) -> impl DoubleEndedIterator<Item = $t> + Clone {
-                (self.start..self.end).chain((self.inclusive && self.start <= self.end).then_some(self.end))
-            }
-        }
-        /// A range that is kept in a `mut` place: what is taken moves its ends.
-        impl Iterator for CRange<$t> {
-            type Item = $t;
-            fn next(&mut self) -> Option<$t> {
-                let mut open = self.start..self.end;
-                let item = open.next();
-                self.start = open.start;
-                if item.is_none() && self.inclusive && self.start == self.end { self.inclusive = false; return Some(self.end); }
-                item
-            }
-            fn nth(&mut self, n: usize) -> Option<$t> {
-                let mut open = self.start..self.end;
-                let before = open.size_hint().0;
-                let item = open.nth(n);
-                self.start = open.start;
-                if item.is_some() { return item; }
-                let last = self.inclusive && self.start == self.end;
-                self.inclusive = false;
-                if last && n == before { Some(self.end) } else { None }
-            }
-            fn size_hint(&self) -> (usize, Option<usize>) { self.c_iter().size_hint() }
-        }
-        impl DoubleEndedIterator for CRange<$t> {
-            fn next_back(&mut self) -> Option<$t> {
-                if self.inclusive && self.start <= self.end { self.inclusive = false; return Some(self.end); }
-                let mut open = self.start..self.end;
-                let item = open.next_back();
-                self.end = open.end;
-                item
-            }
-        }
-    )*}
-}
-crange_impl!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
-impl<T: CShow> CShow for CRange<T> {
-    fn show(&self, out: &mut String, _top: bool) {
-        self.start.show(out, false);
-        out.push_str(if self.inclusive { "..=" } else { ".." });
-        self.end.show(out, false);
-    }
-}
-// `RangeFrom<T>`, `RangeTo<T>` and `RangeFull` (spec issue 95), and a kept range as a part of a list.
-#[derive(Clone, Copy)]
-struct CRangeFrom<T> { start: T }
-#[derive(Clone, Copy)]
-struct CRangeTo<T> { end: T, inclusive: bool }
-#[derive(Clone, Copy)]
-struct CRangeFull;
-macro_rules! crange_from_impl {
-    ($($t:ty),*) => {$(
-        impl CRangeFrom<$t> {
-            fn c_iter(self) -> impl Iterator<Item = $t> + Clone { self.start.. }
-        }
-        impl Iterator for CRangeFrom<$t> {
-            type Item = $t;
-            fn next(&mut self) -> Option<$t> { let mut open = self.start..; let item = open.next(); self.start = open.start; item }
-            fn nth(&mut self, n: usize) -> Option<$t> { let mut open = self.start..; let item = open.nth(n); self.start = open.start; item }
-            fn size_hint(&self) -> (usize, Option<usize>) { (usize::MAX, None) }
-        }
-    )*}
-}
-crange_from_impl!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
-impl<T: CShow> CShow for CRangeFrom<T> {
-    fn show(&self, out: &mut String, _top: bool) { self.start.show(out, false); out.push_str(".."); }
-}
-impl<T: CShow> CShow for CRangeTo<T> {
-    fn show(&self, out: &mut String, _top: bool) { out.push_str(if self.inclusive { "..=" } else { ".." }); self.end.show(out, false); }
-}
-impl CShow for CRangeFull {
-    fn show(&self, out: &mut String, _top: bool) { out.push_str(".."); }
-}
-/// `Span<T>`: the two ends of a range, and whether the last one is part of it.
-trait CEnds<T> { fn c_ends(self) -> (Option<T>, Option<T>, bool); }
-impl<T> CEnds<T> for CRange<T> { fn c_ends(self) -> (Option<T>, Option<T>, bool) { (Some(self.start), Some(self.end), self.inclusive) } }
-impl<T> CEnds<T> for CRangeFrom<T> { fn c_ends(self) -> (Option<T>, Option<T>, bool) { (Some(self.start), None, false) } }
-impl<T> CEnds<T> for CRangeTo<T> { fn c_ends(self) -> (Option<T>, Option<T>, bool) { (None, Some(self.end), self.inclusive) } }
-impl<T> CEnds<T> for CRangeFull { fn c_ends(self) -> (Option<T>, Option<T>, bool) { (None, None, false) } }
-trait CSpan { fn c_span(self, len: usize) -> std::ops::Range<usize>; }
-impl CSpan for CRange<usize> {
-    fn c_span(self, _len: usize) -> std::ops::Range<usize> { self.start..(if self.inclusive { self.end.saturating_add(1) } else { self.end }) }
-}
-impl CSpan for CRangeFrom<usize> {
-    fn c_span(self, len: usize) -> std::ops::Range<usize> { self.start..len }
-}
-impl CSpan for CRangeTo<usize> {
-    fn c_span(self, _len: usize) -> std::ops::Range<usize> { 0..(if self.inclusive { self.end.saturating_add(1) } else { self.end }) }
-}
-impl CSpan for CRangeFull {
-    fn c_span(self, len: usize) -> std::ops::Range<usize> { 0..len }
-}
-/// `&arr[r]` for a range that is kept: the list is worked out once.
-#[track_caller]
-fn cpart<T>(items: &[T], r: impl CSpan) -> &[T] { &items[r.c_span(items.len())] }
-/// `&mut arr[r]` for a range that is kept: the length is read before the list is borrowed to change it.
-#[track_caller]
-fn cpart_mut<T>(items: &mut [T], r: impl CSpan) -> &mut [T] { let len = items.len(); &mut items[r.c_span(len)] }
-/// `&ascii`: text of one byte per letter. A letter is a `char`.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-struct CARef<'a>(&'a [u8]);
-impl<'a> CARef<'a> {
-    fn len(self) -> usize { self.0.len() }
-    fn is_empty(self) -> bool { self.0.is_empty() }
-    #[track_caller]
-    fn at(self, i: i128) -> char {
-        match usize::try_from(i).ok().and_then(|i| self.0.get(i)) {
-            Some(byte) => *byte as char,
-            None => panic!("index out of bounds: the len is {} but the index is {}", self.0.len(), i),
-        }
-    }
-    fn letters(self) -> impl DoubleEndedIterator<Item = char> + ExactSizeIterator + 'a { self.0.iter().map(|byte| *byte as char) }
-    /// The same text as `&str`. Ascii text is always valid UTF-8, so this never fails.
-    fn s(self) -> &'a str { std::str::from_utf8(self.0).unwrap_or("") }
-}
-/// Text that is known to be ascii, as `&ascii`.
-fn ca(text: &str) -> CARef<'_> { CARef(text.as_bytes()) }
-/// New text that is known to be ascii, as `ascii`.
-fn cown(text: String) -> CAscii { CAscii(text.into_bytes()) }
-/// `to.ascii()`: `None` when a letter is not ascii.
-fn cto_ascii(text: &str) -> Option<CAscii> {
-    if text.is_ascii() { Some(CAscii(text.as_bytes().to_vec())) } else { None }
-}
-/// `to.ascii.or_replace(r)`: each letter that is not ascii becomes the ascii letters of `r`.
-fn cto_ascii_replace(text: &str, r: &str) -> CAscii {
-    let mut out = String::new();
-    for c in text.chars() {
-        if c.is_ascii() { out.push(c); } else { out.extend(r.chars().filter(|c| c.is_ascii())); }
-    }
-    CAscii(out.into_bytes())
-}
-impl std::fmt::Display for CARef<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.pad(self.s()) }
-}
-impl CShow for CARef<'_> {
-    fn show(&self, out: &mut String, top: bool) { self.to_string().show(out, top); }
-}
-/// `ascii`: owned text of one byte per letter.
-#[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-struct CAscii(Vec<u8>);
-/// The text of a `str`, an `&str` or an `&&str`, for text patterns.
-fn cs<T: AsRef<str> + ?Sized>(text: &T) -> &str { text.as_ref() }
-/// An f-string pattern (section 7): the fixed texts are `texts`, with a part between each two.
-/// A part takes as little as possible up to the next fixed text, and the last one takes the rest.
-fn cfmatch<'a>(text: &'a str, texts: &[&str]) -> Option<Vec<&'a str>> {
-    let mut rest = text.strip_prefix(texts[0])?;
-    let mut parts = Vec::new();
-    let last = texts.len() - 1;
-    for (index, fixed) in texts.iter().enumerate().skip(1) {
-        if index == last {
-            let part = rest.strip_suffix(*fixed)?;
-            parts.push(part);
-            return Some(parts);
-        }
-        let at = rest.find(*fixed)?;
-        parts.push(&rest[..at]);
-        rest = &rest[at + fixed.len()..];
-    }
-    if rest.is_empty() { Some(parts) } else { None }
-}
-impl CAscii {
-    fn r(&self) -> CARef<'_> { CARef(&self.0) }
-    fn len(&self) -> usize { self.0.len() }
-    fn is_empty(&self) -> bool { self.0.is_empty() }
-    #[track_caller]
-    fn at(&self, i: i128) -> char { self.r().at(i) }
-    #[track_caller]
-    fn put(&mut self, i: i128, letter: char) {
-        let len = self.0.len();
-        match usize::try_from(i).ok().and_then(|i| self.0.get_mut(i)) {
-            Some(byte) => *byte = letter as u8,
-            None => panic!("index out of bounds: the len is {len} but the index is {i}"),
-        }
-    }
-    fn letters(&self) -> impl DoubleEndedIterator<Item = char> + ExactSizeIterator + '_ { self.r().letters() }
-    fn s(&self) -> &str { self.r().s() }
-}
-impl std::fmt::Display for CAscii {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { self.r().fmt(f) }
-}
-impl CShow for CAscii {
-    fn show(&self, out: &mut String, top: bool) { self.r().show(out, top); }
-}
-/// `Comparable`: the order of `cmp` and `sort()`. It is what `<` says, and `NaN` is the biggest and equal to itself, also in a part of
-/// a tuple, a list or a class.
-trait COrd: PartialOrd { fn c_ord(&self, other: &Self) -> std::cmp::Ordering; }
-macro_rules! cord_whole { ($($t:ty),*) => {$( impl COrd for $t { #[inline] fn c_ord(&self, other: &Self) -> std::cmp::Ordering { self.cmp(other) } } )*}; }
-cord_whole!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize, bool, char, str, String, (), std::cmp::Ordering, CStrPos, CAscii, CARef<'_>);
-macro_rules! cord_float { ($($t:ty),*) => {$( impl COrd for $t {
-    #[inline]
-    fn c_ord(&self, other: &Self) -> std::cmp::Ordering { self.partial_cmp(other).unwrap_or_else(|| self.is_nan().cmp(&other.is_nan())) }
-} )*}; }
-cord_float!(f32, f64);
-macro_rules! cord_inner { ($($t:ty),*) => {$( impl<T: COrd + ?Sized> COrd for $t { #[inline] fn c_ord(&self, other: &Self) -> std::cmp::Ordering { T::c_ord(self, other) } } )*}; }
-cord_inner!(&T, &mut T, Box<T>);
-impl<T: COrd> COrd for [T] {
-    fn c_ord(&self, other: &Self) -> std::cmp::Ordering {
-        for (a, b) in self.iter().zip(other) {
-            let order = a.c_ord(b);
-            if order.is_ne() { return order; }
-        }
-        self.len().cmp(&other.len())
-    }
-}
-impl<T: COrd> COrd for Vec<T> { fn c_ord(&self, other: &Self) -> std::cmp::Ordering { self[..].c_ord(&other[..]) } }
-impl<T: COrd, const N: usize> COrd for [T; N] { fn c_ord(&self, other: &Self) -> std::cmp::Ordering { self[..].c_ord(&other[..]) } }
-impl<T: COrd> COrd for Option<T> {
-    fn c_ord(&self, other: &Self) -> std::cmp::Ordering {
-        match (self, other) { (Some(a), Some(b)) => a.c_ord(b), _ => self.is_some().cmp(&other.is_some()) }
-    }
-}
-impl<T: COrd, E: COrd> COrd for Result<T, E> {
-    fn c_ord(&self, other: &Self) -> std::cmp::Ordering {
-        match (self, other) { (Ok(a), Ok(b)) => a.c_ord(b), (Err(a), Err(b)) => a.c_ord(b), _ => self.is_err().cmp(&other.is_err()) }
-    }
-}
-macro_rules! cord_tuple { ($($t:ident $n:tt),*) => {
-    impl<$($t: COrd),*> COrd for ($($t,)*) {
-        fn c_ord(&self, other: &Self) -> std::cmp::Ordering {
-            $( let order = self.$n.c_ord(&other.$n); if order.is_ne() { return order; } )*
-            std::cmp::Ordering::Equal
-        }
-    }
-}; }
-cord_tuple!(A 0);
-cord_tuple!(A 0, B 1);
-cord_tuple!(A 0, B 1, C 2);
-cord_tuple!(A 0, B 1, C 2, D 3);
-cord_tuple!(A 0, B 1, C 2, D 3, E 4);
-cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5);
-cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6);
-cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7);
-cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8);
-cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
-cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
-cord_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
-fn c_order<T: COrd + ?Sized>(a: &T, b: &T) -> std::cmp::Ordering { a.c_ord(b) }
-fn c_before<T: COrd>(a: &T, b: &T) -> bool { c_order(a, b).is_lt() }
-/// `sort()`: Rust's sort, with the order of `c_order`. With an item that is not equal to itself (a `NaN` inside), that
-/// order may make no sense for Rust's sort, so our own sort does it.
-fn c_sort<T: COrd>(items: &mut [T]) {
-    #[allow(clippy::eq_op)]
-    if items.iter().any(|item| item != item) { items.csort_by(c_before) } else { items.sort_by(c_order) }
-}
-/// `sort.nth(k)`: item `k` in its place, with the smaller ones before it.
-fn c_nth<T: COrd>(items: &mut [T], k: usize) {
-    if k >= items.len() { return; }
-    #[allow(clippy::eq_op)]
-    if items.iter().any(|item| item != item) { items.csort_by(c_before) } else { items.select_nth_unstable_by(k, c_order); }
-}
-/// `sort.by` and `sort.by_key`: our own stable merge sort. It never panics and never loses an item,
-/// even when `first` gives an order that makes no sense.
-trait CSortBy<T> {
-    fn csort_by<F: FnMut(&T, &T) -> bool>(&mut self, first: F);
-}
-impl<T> CSortBy<T> for [T] {
-    fn csort_by<F: FnMut(&T, &T) -> bool>(&mut self, mut first: F) {
-        let n = self.len();
-        let mut order: Vec<usize> = (0..n).collect();
-        let mut next = order.clone();
-        let mut width = 1;
-        while width < n {
-            let mut start = 0;
-            while start < n {
-                let middle = (start + width).min(n);
-                let end = (start + 2 * width).min(n);
-                let (mut i, mut j) = (start, middle);
-                for k in start..end {
-                    let right = i >= middle
-                        || (j < end && first(&self[order[j]], &self[order[i]]) && !first(&self[order[i]], &self[order[j]]));
-                    if right { next[k] = order[j]; j += 1; } else { next[k] = order[i]; i += 1; }
-                }
-                start = end;
-            }
-            std::mem::swap(&mut order, &mut next);
-            width *= 2;
-        }
-        // Put the items where `order` says, by following each cycle of the order.
-        let mut done = vec![false; n];
-        for start in 0..n {
-            if done[start] { continue; }
-            let mut k = start;
-            loop {
-                done[k] = true;
-                let from = order[k];
-                if from == start { break; }
-                self.swap(k, from);
-                k = from;
-            }
-        }
-    }
-}
-/// `sum()`: `+` for every item. An overflow does what it does there, and shows the C* line.
-trait CAdd: Copy {
-    fn czero() -> Self;
-    fn cadd(self, other: Self) -> Self;
-    fn cone() -> Self;
-    fn cmul(self, other: Self) -> Self;
-}
-macro_rules! cadd_int {
-    ($($t:ty),*) => {$(
-        impl CAdd for $t {
-            fn czero() -> Self { 0 }
-            #[track_caller]
-            fn cadd(self, other: Self) -> Self {
-                self + other
-            }
-            fn cone() -> Self { 1 }
-            #[track_caller]
-            fn cmul(self, other: Self) -> Self {
-                self * other
-            }
-        }
-    )*};
-}
-cadd_int!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
-impl CAdd for f32 { fn czero() -> Self { 0.0 } fn cadd(self, other: Self) -> Self { self + other } fn cone() -> Self { 1.0 } fn cmul(self, other: Self) -> Self { self * other } }
-impl CAdd for f64 { fn czero() -> Self { 0.0 } fn cadd(self, other: Self) -> Self { self + other } fn cone() -> Self { 1.0 } fn cmul(self, other: Self) -> Self { self * other } }
-/// `product()`: `*` for every item, as `sum()`.
-#[track_caller]
-fn cproduct<T: CAdd, I: Iterator<Item = T>>(items: I) -> T {
-    let mut total = T::cone();
-    for item in items { total = total.cmul(item); }
-    total
-}
-#[track_caller]
-fn csum<T: CAdd, I: Iterator<Item = T>>(items: I) -> T {
-    let mut total = T::czero();
-    for item in items { total = total.cadd(item); }
-    total
-}
-/// Binary search (section 9). `partition_point` never panics, also when the answers are in the wrong order.
-fn cside<T>(before: &mut impl FnMut(&T, &T) -> bool, a: &T, b: &T) -> std::cmp::Ordering {
-    if before(a, b) { std::cmp::Ordering::Less } else if before(b, a) { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal }
-}
-fn cmin_by<T>(items: impl Iterator<Item = T>, mut before: impl FnMut(&T, &T) -> bool) -> Option<T> { items.min_by(|a, b| cside(&mut before, a, b)) }
-fn cmax_by<T>(items: impl Iterator<Item = T>, mut before: impl FnMut(&T, &T) -> bool) -> Option<T> { items.max_by(|a, b| cside(&mut before, a, b)) }
-/// The key of each item is worked out once, as in Rust.
-fn cmin_key<T, K: COrd>(items: impl Iterator<Item = T>, mut key: impl FnMut(&T) -> K) -> Option<T> {
-    items.map(|item| (key(&item), item)).min_by(|a, b| c_order(&a.0, &b.0)).map(|pair| pair.1)
-}
-fn cmax_key<T, K: COrd>(items: impl Iterator<Item = T>, mut key: impl FnMut(&T) -> K) -> Option<T> {
-    items.map(|item| (key(&item), item)).max_by(|a, b| c_order(&a.0, &b.0)).map(|pair| pair.1)
-}
-/// `group.by_key`: the key looks at the item, which then goes into its group.
-fn cgroup<T, K: std::hash::Hash + Eq, V>(items: impl Iterator<Item = T>, mut key: impl FnMut(&T) -> K, own: impl Fn(T) -> V) -> std::collections::HashMap<K, Vec<V>> {
-    let mut groups = std::collections::HashMap::new();
-    for item in items { groups.entry(key(&item)).or_insert_with(Vec::new).push(own(item)); }
-    groups
-}
-fn csorted_by<T>(items: impl Iterator<Item = T>, mut before: impl FnMut(&T, &T) -> bool) -> bool { items.is_sorted_by(|a, b| !(before(b, a) && !before(a, b))) }
-fn corder_of<T: COrd>(a: impl Iterator<Item = T>, b: impl Iterator<Item = T>) -> std::cmp::Ordering {
-    let (mut a, mut b) = (a, b);
-    loop {
-        match (a.next(), b.next()) {
-            (None, None) => return std::cmp::Ordering::Equal,
-            (None, _) => return std::cmp::Ordering::Less,
-            (_, None) => return std::cmp::Ordering::Greater,
-            (Some(x), Some(y)) => { let order = c_order(&x, &y); if order.is_ne() { return order; } }
-        }
-    }
-}
-/// The last item that fits, of a loop that cannot be walked from the back: it is collected first, and the search stops at
-/// the first match from the end.
-fn clast<T>(items: impl Iterator<Item = T>, mut fits: impl FnMut(&T) -> bool) -> Option<T> { items.collect::<Vec<T>>().into_iter().rfind(|item| fits(item)) }
-fn clast_index<T>(items: impl Iterator<Item = T>, fits: impl FnMut(T) -> bool) -> Option<usize> { items.collect::<Vec<T>>().into_iter().rposition(fits) }
-fn csplit<T>(items: impl Iterator<Item = T>, fits: impl FnMut(&T) -> bool) -> (Vec<T>, Vec<T>) { items.partition::<Vec<T>, _>(fits) }
-/// `v.has?(x)` and `v.has?(&x)`: an item, a borrow of one, or a text for a `str`.
-trait CSought<T> { fn within(&self, items: &[T]) -> bool; }
-impl<T: PartialEq> CSought<T> for T { fn within(&self, items: &[T]) -> bool { items.contains(self) } }
-impl<T: PartialEq> CSought<T> for &T { fn within(&self, items: &[T]) -> bool { items.contains(self) } }
-impl CSought<CAscii> for CARef<'_> { fn within(&self, items: &[CAscii]) -> bool { items.iter().any(|item| item.r() == *self) } }
-impl CSought<String> for &str { fn within(&self, items: &[String]) -> bool { items.iter().any(|item| item == self) } }
-fn cbin_first<T>(items: &[T], mut yes: impl FnMut(&T) -> bool) -> Option<&T> {
-    let at = items.partition_point(|item| !yes(item));
-    items.get(at)
-}
-fn cbin_last<T>(items: &[T], mut yes: impl FnMut(&T) -> bool) -> Option<&T> {
-    let at = items.partition_point(|item| yes(item));
-    if at == 0 { None } else { items.get(at - 1) }
-}
-fn cbin_split<T>(items: &[T], mut yes: impl FnMut(&T) -> bool) -> usize {
-    items.partition_point(|item| !yes(item))
-}
-/// Binary search on the numbers from `low` up to `high` (not included), with nothing stored.
-fn crange_split(low: i128, high: i128, mut yes: impl FnMut(i128) -> bool) -> i128 {
-    let (mut a, mut b) = (low, high.max(low));
-    while a < b {
-        let middle = a + (b - a) / 2;
-        if yes(middle) { b = middle; } else { a = middle + 1; }
-    }
-    a
-}
-/// How many numbers that is. More than a `usize` holds is an overflow, as in a sum.
-#[track_caller]
-fn ccount(count: i128) -> usize { if count > 0 { (count - 1) as usize + 1 } else { 0 } }
-/// `step(n)`: every n-th item. `step(0)` gives nothing, where Rust's `step_by(0)` panics.
-fn cstep<I: Iterator>(items: I, n: usize) -> std::iter::Take<std::iter::StepBy<I>> {
-    items.step_by(n.max(1)).take(if n == 0 { 0 } else { usize::MAX })
-}
-/// Running out of memory stops the program, as in Rust. It is not a panic, so it needs no `!` (section 8).
-/// Output is buffered (section 10). It is written out at the end, before a panic message, before reading, and
-/// after every `print` when the output is a terminal.
-struct COut { buffer: std::io::BufWriter<std::io::Stdout>, terminal: bool }
-thread_local! { static C_OUT: std::cell::RefCell<Option<COut>> = const { std::cell::RefCell::new(None) }; }
-fn cout(args: std::fmt::Arguments) {
-    use std::io::{IsTerminal, Write};
-    C_OUT.with(|out| {
-        let Ok(mut out) = out.try_borrow_mut() else { return };
-        let out = out.get_or_insert_with(|| COut {
-            buffer: std::io::BufWriter::with_capacity(1 << 16, std::io::stdout()),
-            terminal: std::io::stdout().is_terminal(),
-        });
-        let _ = out.buffer.write_fmt(args);
-        if out.terminal { let _ = out.buffer.flush(); }
-    });
-}
-fn cflush() {
-    use std::io::Write;
-    C_OUT.with(|out| {
-        if let Ok(mut out) = out.try_borrow_mut() {
-            if let Some(out) = out.as_mut() { let _ = out.buffer.flush(); }
-        }
-    });
-}
-/// Why nothing was read: the input ended (`None`), or this text does not fit. `src/std/read.cst` makes a `ReadError` of it.
-type CReadError = Option<String>;
-/// The input, read line by line. A value that does not fit is not taken. A `Reader` is one too (LB13b): over a
-/// text, which is all there from the start, or over a file (`src`). A line with a byte that is no text stands in `text` with `U+FFFD`
-/// for that byte, and in `bad` with its place, so that whoever reads it gets an error and not the end of the input.
-struct CIn { text: String, at: usize, done: bool, src: Option<Box<dyn std::io::BufRead>>, bad: Vec<(usize, usize)> }
-thread_local! { static C_IN: std::cell::RefCell<CIn> = const { std::cell::RefCell::new(CIn { text: String::new(), at: 0, done: false, src: None, bad: Vec::new() }) }; }
-/// What `print(..., to: &mut x)` writes to (LB13b).
-impl CIn {
-    fn text(text: &str) -> CIn { CIn { text: text.to_string(), at: 0, done: true, src: None, bad: Vec::new() } }
-    /// Reads one more line. The output is written out first, so a question shows before the wait.
-    fn fill(&mut self) -> bool {
-        use std::io::BufRead;
-        if self.done { return false; }
-        let mut line = Vec::new();
-        let read = match &mut self.src {
-            Some(src) => src.read_until(b'\n', &mut line),
-            None => { cflush(); std::io::stdin().lock().read_until(b'\n', &mut line) }
-        };
-        if read.is_err() || line.is_empty() { self.done = true; return false; }
-        let start = self.text.len();
-        match String::from_utf8(line) {
-            Ok(line) => self.text.push_str(&line),
-            Err(error) => {
-                self.text.push_str(&String::from_utf8_lossy(error.as_bytes()));
-                self.bad.push((start, self.text.len()));
-            }
-        }
-        true
-    }
-    /// Is this piece of the text from a line with a bad byte, and is that byte in it?
-    fn broken(&self, start: usize, end: usize) -> bool {
-        self.bad.iter().any(|(from, to)| start < *to && end > *from) && self.text[start..end].contains('\u{FFFD}')
-    }
-    /// Drops what was read, but only when it is most of the text, so that reading a long line stays fast.
-    fn compact(&mut self) {
-        if self.at > 4096 && self.at * 2 > self.text.len() {
-            self.text.drain(..self.at);
-            self.bad.retain(|(_, to)| *to > self.at);
-            for (from, to) in &mut self.bad { *from = from.saturating_sub(self.at); *to -= self.at; }
-            self.at = 0;
-        }
-    }
-    /// The next word, after spaces and new lines.
-    fn word(&mut self) -> Option<(usize, usize)> {
-        loop {
-            let rest = &self.text[self.at..];
-            let skipped = rest.len() - rest.trim_start().len();
-            self.at += skipped;
-            if self.at < self.text.len() { break; }
-            if !self.fill() { return None; }
-        }
-        let rest = &self.text[self.at..];
-        let length = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        Some((self.at, self.at + length))
-    }
-    /// A value takes the spaces after it, up to the end of its line.
-    fn after_value(&mut self) {
-        let rest = &self.text[self.at..];
-        let spaces = rest.len() - rest.trim_start_matches([' ', '\t', '\r']).len();
-        self.at += spaces;
-        if self.text[self.at..].starts_with('\n') { self.at += 1; }
-    }
-    fn line(&mut self) -> Result<String, CReadError> {
-        while !self.text[self.at..].contains('\n') {
-            if !self.fill() { break; }
-        }
-        if self.at == self.text.len() { return Err(None); }
-        let rest = &self.text[self.at..];
-        let end = rest.find('\n').unwrap_or(rest.len());
-        let line = rest[..end].trim_end_matches('\r').to_string();
-        let broken = self.broken(self.at, self.at + end);
-        self.at += (end + 1).min(rest.len());
-        if broken { Err(Some(line)) } else { Ok(line) }
-    }
-}
-trait CRead: Sized {
-    fn cread(input: &mut CIn) -> Result<Self, CReadError>;
-}
-fn cread_word<T>(input: &mut CIn, make: impl Fn(&str) -> Option<T>) -> Result<T, CReadError> {
-    let Some((start, end)) = input.word() else { return Err(None) };
-    match make(&input.text[start..end]) {
-        Some(value) if !input.broken(start, end) => { input.at = end; input.after_value(); Ok(value) }
-        _ => Err(Some(input.text[start..end].to_string())),
-    }
-}
-macro_rules! cread_parse {
-    ($($t:ty),*) => {$(
-        impl CRead for $t {
-            fn cread(input: &mut CIn) -> Result<Self, CReadError> { cread_word(input, |word| cparse::<$t>(word).ok()) }
-        }
-    )*};
-}
-cread_parse!(bool);
-/// A number takes as much of the word as is a number, and leaves the rest, as in C++ (spec issue 49). When the
-/// word does not start with a number, or the number does not fit, nothing is taken.
-fn cread_number<T: CParse>(input: &mut CIn, whole: bool) -> Result<T, CReadError> {
-    let Some((start, end)) = input.word() else { return Err(None) };
-    let word = &input.text[start..end];
-    let b = word.as_bytes();
-    let digits = |from: usize| from + b[from.min(b.len())..].iter().take_while(|c| c.is_ascii_digit()).count();
-    let mut i = if matches!(b.first(), Some(b'+' | b'-')) { 1 } else { 0 };
-    let first = i;
-    i = digits(i);
-    let mut any = i > first;
-    if !whole {
-        if b.get(i) == Some(&b'.') && (any || digits(i + 1) > i + 1) {
-            i = digits(i + 1);
-            any = true;
-        }
-        if any && matches!(b.get(i), Some(b'e' | b'E')) {
-            let sign = if matches!(b.get(i + 1), Some(b'+' | b'-')) { i + 2 } else { i + 1 };
-            if digits(sign) > sign { i = digits(sign); }
-        }
-    }
-    let wrong = || Some(word.to_string());
-    if !any { return Err(wrong()); }
-    let value = word[..i].parse::<T>().ok().filter(T::c_fits).ok_or_else(wrong)?;
-    input.at = start + i;
-    input.after_value();
-    Ok(value)
-}
-macro_rules! cread_number {
-    ($whole:expr; $($t:ty),*) => {$(
-        impl CRead for $t {
-            fn cread(input: &mut CIn) -> Result<Self, CReadError> { cread_number(input, $whole) }
-        }
-    )*};
-}
-cread_number!(true; i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
-cread_number!(false; f32, f64);
-impl CRead for String {
-    fn cread(input: &mut CIn) -> Result<Self, CReadError> { cread_word(input, |word| Some(word.to_string())) }
-}
-/// `read<ascii>()`: a word, but only when every letter is ascii; otherwise nothing is taken (step C11).
-impl CRead for CAscii {
-    fn cread(input: &mut CIn) -> Result<Self, CReadError> {
-        cread_word(input, |word| if word.is_ascii() { Some(CAscii(word.as_bytes().to_vec())) } else { None })
-    }
-}
-/// The next letter that is not a space; the rest of the word stays (spec issue 41).
-impl CRead for char {
-    fn cread(input: &mut CIn) -> Result<Self, CReadError> {
-        let Some((start, end)) = input.word() else { return Err(None) };
-        let letter = input.text[start..].chars().next().ok_or(None)?;
-        if input.broken(start, start + letter.len_utf8()) { return Err(Some(input.text[start..end].to_string())); }
-        input.at = start + letter.len_utf8();
-        input.after_value();
-        Ok(letter)
-    }
-}
-macro_rules! cread_tuple {
-    ($($n:ident : $i:tt),+) => {
-        impl<$($n: CRead),+> CRead for ($($n,)+) {
-            fn cread(input: &mut CIn) -> Result<Self, CReadError> { Ok(($($n::cread(input)?,)+)) }
-        }
-    };
-}
-ctuples!(cread_tuple);
-/// `read<T>()`: the position is kept when the value does not fit.
-fn cread_in<T: CRead>(input: &mut CIn) -> Result<T, CReadError> {
-    input.compact();
-    let start = input.at;
-    let result = T::cread(input);
-    if result.is_err() { input.at = start; }
-    result
-}
-fn cread_many_in<T: CRead>(input: &mut CIn, count: usize) -> Result<Vec<T>, CReadError> {
-    input.compact();
-    let start = input.at;
-    let mut values = Vec::new();
-    for _ in 0..count {
-        match T::cread(input) {
-            Ok(value) => values.push(value),
-            Err(error) => { input.at = start; return Err(error); }
-        }
-    }
-    Ok(values)
-}
-fn cread_line_in(input: &mut CIn) -> Result<String, CReadError> { input.compact(); input.line() }
-fn cread_line() -> Result<String, CReadError> { C_IN.with(|input| cread_line_in(&mut input.borrow_mut())) }
-fn cread_lines_in(input: &mut CIn) -> impl Iterator<Item = String> + '_ { std::iter::from_fn(move || cread_line_in(input).ok()) }
-fn cread_all_in(input: &mut CIn) -> Result<String, CReadError> {
-    while input.fill() {}
-    let broken = input.bad.iter().map(|(from, to)| (input.at.max(*from), *to)).find(|(from, to)| from < to && input.broken(*from, *to));
-    if let Some((from, to)) = broken { return Err(Some(input.text[from..to].trim_end_matches(['\r', '\n']).to_string())); }
-    let rest = input.text[input.at..].to_string();
-    input.at = input.text.len();
-    Ok(rest)
-}
-fn cread_line_ask(question: &str) -> Result<String, CReadError> {
-    cout(format_args!("{}", question));
-    cflush();
-    cread_line()
-}
-fn cread_lines() -> impl Iterator<Item = String> { std::iter::from_fn(|| cread_line().ok()) }
-/// Writes the output out when `main` ends, also by `return`.
-struct CFlush;
-impl Drop for CFlush {
-    fn drop(&mut self) { cflush(); }
-}
-/// A panic writes the output out first, so it comes before the message.
-fn cstart() {
-    let default = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        cflush();
-        // `cstar run` gives a file with the name of the program, and the C* line of each Rust line below it.
-        let Some(map) = std::env::var_os("CSTAR_LINES").and_then(|path| std::fs::read_to_string(path).ok()) else { return default(info) };
-        let mut lines = map.lines();
-        let file = lines.next().unwrap_or("");
-        let at = info.location().filter(|at| at.file().ends_with("program.rs")).and_then(|at| lines.nth(at.line() as usize - 1)).filter(|line| *line != "0");
-        let message = match info.payload().downcast_ref::<&str>() {
-            Some(text) => text.to_string(),
-            None => info.payload().downcast_ref::<String>().cloned().unwrap_or_default(),
-        };
-        // Rust panics when a list would be bigger than any memory. That is out of memory (spec section 8).
-        if at.is_none() && message == "capacity overflow" { cout_of_memory() }
-        match at {
-            Some(line) => eprintln!("{file}:{line}: panic: {message}"),
-            None => eprintln!("{file}: panic: {message}"),
-        }
-    }));
-}
-fn cout_of_memory() -> ! {
-    cflush();
-    eprintln!("the program ran out of memory");
-    std::process::abort()
 }
 /// The program runs in a thread with a stack of 1 GB, so that deep recursion works (spec section 14). Only what is used takes memory.
 fn main() {
@@ -1273,29 +42,103 @@ fn main() {
         Err(_) => cmain(),
     }
 }
-/// `Vec[value; count]`. A count that no memory can hold stops the program, where Rust would panic.
-fn cvec<T: Clone>(value: T, count: usize) -> Vec<T> {
-    match count.checked_mul(std::mem::size_of::<T>().max(1)) {
-        Some(bytes) if bytes <= isize::MAX as usize => vec![value; count],
-        _ => cout_of_memory(),
-    }
-}
-/// `Vec[None; count]`: a new empty value for each place, so the type needs no `Clone`.
-fn cvec_with<T>(make: impl Fn() -> T, count: usize) -> Vec<T> {
-    match count.checked_mul(std::mem::size_of::<T>().max(1)) {
-        Some(bytes) if bytes <= isize::MAX as usize => (0..count).map(|_| make()).collect(),
-        _ => cout_of_memory(),
-    }
-}
-fn cshow<T: CShow + ?Sized>(value: &T) -> String {
-    let mut out = String::new();
-    value.show(&mut out, true);
-    out
-}
-"#);
+"#;
 
 /// The Rust of a program. With `tests`, its `main` runs every `test fn` instead (`cstar test`).
 pub fn write(program: &Program, types: &Types, tests: bool) -> RustCode {
+    write_with(program, types, tests, std::collections::HashSet::new())
+}
+
+/// The Rust of the helper that computes constants (`helper.rs`). It runs while compiling, so it may only compute: every function that
+/// is no `const fn` stops as soon as it starts. So it does not matter how a function is reached, by a call or by a `==` of a list.
+pub fn write_constants(program: &Program, types: &Types) -> RustCode {
+    let may_run = |function: &Function| function.constant || function.default_body || crate::helper::is_constant(&function.name);
+    write_with(program, types, false, program.functions.iter().filter(|function| !may_run(function)).map(|function| function.key.clone()).collect())
+}
+
+/// A type argument with its bounds, as Rust writes it: `P_T: Tr_Drawable + Copy`, `const P_n: usize`.
+pub fn param_decl(types: &Types, id: usize) -> String {
+    let info = &types.params[id];
+    if let Some(prim) = info.const_ty {
+        return format!("const {}: {}", info.rust, prim.name());
+    }
+    // `Tr_Holder<Vec<P_T>>`: a bound with type arguments has them here too.
+    let mut bounds: Vec<String> = info
+        .bounds
+        .iter()
+        .flat_map(|(name, _)| {
+            let mut all: Vec<String> = info.bound_args.iter().filter(|(have, _)| have == name).map(|(_, args)| format!("<{}>", args.iter().map(|arg| types.rust_type(*arg)).collect::<Vec<_>>().join(", "))).collect();
+            if all.is_empty() {
+                all.push(String::new());
+            }
+            all.into_iter().map(move |args| crate::types::for_each_life(&format!("{}{args}", trait_name(name))))
+        })
+        .collect();
+    if info.copy {
+        bounds.push("Copy".to_string());
+    }
+    if info.clone {
+        bounds.push("Clone".to_string());
+    }
+    if info.ord {
+        bounds.push("COrd".to_string());
+    }
+    if info.eq {
+        bounds.push("PartialEq".to_string());
+    }
+    if info.key {
+        bounds.push("Eq".to_string());
+        bounds.push("std::hash::Hash".to_string());
+    }
+    // `Integer` and `Float`: the number traits of the output. Only the number types have them.
+    if info.int {
+        bounds.push("CWhole".to_string());
+    }
+    if info.atom {
+        bounds.push("CAtom".to_string());
+    }
+    for kind in &info.built_in {
+        bounds.push(match *kind { "read" => "CRead", "made" => "CGen", _ => "CNumber" }.to_string());
+    }
+    // What can go to another thread can always be used by two: every type of the output that only one may use stands in a lock.
+    if info.send || info.sync {
+        bounds.push("Send + Sync".to_string());
+    }
+    if info.send {
+        bounds.push("'static".to_string());
+    }
+    if info.float {
+        bounds.push("CDecimal".to_string());
+    }
+    if info.show {
+        bounds.push("CShow".to_string());
+    }
+    // `Unwrap<T>`, `As<T>` and `Cast<T>` (step GB3). What has `As<T>` has `Cast<T>` too.
+    for (name, args) in &info.bound_args {
+        let Some(arg) = args.first().filter(|_| name.starts_with('#')) else { continue };
+        let arg = types.rust_type(*arg);
+        let rust: &[&str] = match name.as_str() {
+            "#Unwrap" => &["CUnwrap"],
+            "#As" => &["CAs", "CCast"],
+            "#Span" => &["CEnds"],
+            _ => &["CCast"],
+        };
+        for one in rust {
+            let bound = format!("{one}<{arg}>");
+            if !bounds.contains(&bound) {
+                bounds.push(bound);
+            }
+        }
+    }
+    if let Some(item) = info.iter_item {
+        bounds.push(format!("Iterator<Item = {}>", types.rust_type(item)));
+    }
+    if bounds.is_empty() { info.rust.clone() } else { format!("{}: {}", info.rust, bounds.join(" + ")) }
+}
+
+fn write_with(program: &Program, types: &Types, tests: bool, stops: std::collections::HashSet<String>) -> RustCode {
+    types.find_any_lives();
+    types.in_body.set(false);
     let plain = || program.functions.iter().filter(|function| !function.test);
     let own = plain().flat_map(|function| [function.name.clone(), function.key.clone()]).collect();
     let params = plain().map(|function| (function.key.clone(), function.params.iter().map(|param| param.resolved).collect())).collect();
@@ -1305,9 +148,9 @@ pub fn write(program: &Program, types: &Types, tests: bool) -> RustCode {
     let turbofish: std::collections::HashMap<String, Vec<Option<usize>>> = plain()
         .filter_map(|function| {
             let kinds: Vec<Option<usize>> = function
-                .generics
+                .generic_ids
                 .iter()
-                .map(|generic| if generic.const_ty.is_some() { function.params.iter().position(|param| param.name == generic.name) } else { None })
+                .map(|id| if types.params[*id].fn_const { function.params.iter().position(|param| param.name == types.params[*id].name) } else { None })
                 .collect();
             kinds.iter().any(Option::is_some).then(|| (function.key.clone(), kinds))
         })
@@ -1321,38 +164,34 @@ pub fn write(program: &Program, types: &Types, tests: bool) -> RustCode {
     let keeps = keeps_objects(program, types);
     let writer = Writer {
         types,
+        stops,
         temps: Cell::new(0),
+        at_line: Cell::new(0),
+        one_line: Cell::new(false),
         relenting: Cell::new(false),
         written: Cell::new(None),
+        by_position: Cell::new(false),
         own,
         params,
         rets,
         defaults,
         turbofish,
+        orders_sure: !types.tree.ops.iter().filter_map(|ops| ops.ord_written.as_ref()).any(|(_, key)| program.functions.iter().any(|function| function.key == *key && !crate::mode::std_line(function.line))),
         lets: std::cell::RefCell::new(Vec::new()),
+        looks: std::cell::RefCell::new(std::collections::HashMap::new()),
+        only_looks: std::cell::Cell::new(false),
         generic,
         keeps,
         bodies,
         gen_self: std::cell::RefCell::new(None),
+        lends_any: std::cell::RefCell::default(),
+        any_uses: std::cell::RefCell::new(std::collections::BTreeSet::new()),
         guards: std::cell::RefCell::new(std::collections::HashMap::new()),
+        named: std::cell::RefCell::new(std::collections::HashMap::new()),
     };
-    let mut raw = String::from(PRELUDE);
-    // The random numbers only for a program that imports `std.random` (LB10).
-    let imports = |part: &str| program.aliases.iter().any(|alias| matches!(&alias.target, crate::ast::AliasTarget::Path(path) if path.len() > 1 && path[0] == "std" && path[1] == part));
-    if imports("files") {
-        raw.push_str(FILES_PRELUDE);
-    }
-    if imports("thread") {
-        raw.push_str(THREAD_PRELUDE);
-    }
-    if program.functions.iter().any(|function| function.global) {
-        raw.push_str(GLOBAL_PRELUDE);
-    }
-    if tests || imports("random") {
-        raw.push_str(ARBITRARY_PRELUDE);
-    }
+    writer.find_lenders(program);
+    let mut raw = String::from(START);
     if tests {
-        raw.push_str(TEST_PRELUDE);
         raw.push_str(&writer.test_main(program));
     } else {
         // An error that reaches the end is printed, and the program ends with 1 (section 5, "`^`").
@@ -1371,8 +210,6 @@ pub fn write(program: &Program, types: &Types, tests: bool) -> RustCode {
     }
     // The traits of the program, and the types that have them (section 6, step Ga).
     raw.push_str(&writer.traits());
-    // The Rust trait of each `open class`, and its `impl` for every class below it (step Ib).
-    raw.push_str(&writer.class_traits(program));
     for function in &program.functions {
         // A `native fn` in a block for `Option` or `Result` is put at each call, so it is no function of its own.
         let at_call = function.native && (function.scope.last().is_some_and(|last| crate::native::at_call(last)) || crate::native::inline(&function.name).is_some());
@@ -1380,6 +217,10 @@ pub fn write(program: &Program, types: &Types, tests: bool) -> RustCode {
             raw.push_str(&writer.function(function));
         }
     }
+    // The Rust trait of each `open class`, and its `impl` for every class below it (step Ib).
+    raw.push_str(&writer.class_traits(program));
+    raw.push_str(&writer.any_impls());
+    types.any_lives.take();
     let mut code = split_markers(&raw);
     code.warnings = types.warnings.clone();
     code.no_clone = types.no_clone.clone();
@@ -1396,7 +237,7 @@ pub fn write(program: &Program, types: &Types, tests: bool) -> RustCode {
 /// The type with every borrow as one that lives as long as the program.
 fn for_ever(ty: &str) -> String {
     let mut out = String::new();
-    let ty = ty.replace("'_", "'static").replace("CARef", "CARef<'static>");
+    let ty = ty.replace("'_", "'static").replace(ANY_LIFE, "'static");
     let mut rest = ty.chars().peekable();
     while let Some(c) = rest.next() {
         out.push(c);
@@ -1421,6 +262,12 @@ fn generic_methods(program: &Program, types: &Types) -> std::collections::HashSe
             }
             let mut needs = false;
             function.body.walk(&mut |expr| {
+                // `self` that is given away is the real object. A field and a method of the class need only its own part.
+                let own = |expr: &Expr| matches!(&expr.kind, ExprKind::Name(name) if name == "self");
+                if matches!(&expr.kind, ExprKind::Upcast(inner, _) | ExprKind::Super(inner, _) | ExprKind::Field(inner, _) if own(inner)) {
+                    return false;
+                }
+                needs |= own(expr) && matches!(types.parts(expr.ty), Some((Head::Ref | Head::RefMut, parts)) if matches!(types.parts(parts[0]), Some((Head::AnyClass(_), _))));
                 if let ExprKind::Call { name, args, .. } = &expr.kind {
                     let key = name.strip_prefix("glob.").unwrap_or(name);
                     if let Some(first) = args.first() {
@@ -1443,14 +290,19 @@ fn generic_methods(program: &Program, types: &Types) -> std::collections::HashSe
     }
 }
 
-/// The generic functions that put a value with their type argument behind a `Box<any X>` which leaves the function, as
+/// `Some(Ok(x))` for the cases `Some` and `Ok`.
+fn in_cases(cases: &[&str], inner: &str) -> String {
+    cases.iter().rev().fold(inner.to_string(), |text, case| format!("{case}({text})"))
+}
+
+/// The generic functions that keep a function, or that put a value with their type argument behind a `Box<any X>` which leaves the function, as
 /// `fn wrap<T>(x: T) -> Box<any Pet> => Box(Kid(x));` does, and the functions that call them with theirs. The object may live
 /// for any time, so what it holds may not be a borrow: `T` is `'static` there.
 fn keeps_objects(program: &Program, types: &Types) -> std::collections::HashSet<String> {
     let mut keeps = std::collections::HashSet::new();
     let generic: Vec<&Function> = program.functions.iter().filter(|function| !function.generic_ids.is_empty() && !function.no_body).collect();
     for function in &generic {
-        let leaves = function.params.iter().map(|param| param.resolved).chain([function.ret_ty]).any(|ty| holds_any(types, ty, &mut Vec::new()));
+        let leaves = function.params.iter().map(|param| param.resolved).chain([function.ret_ty]).any(|ty| types.keeps_any(ty, &mut Vec::new()));
         let mut boxes = false;
         if leaves {
             function.body.walk(&mut |expr| {
@@ -1458,7 +310,9 @@ fn keeps_objects(program: &Program, types: &Types) -> std::collections::HashSet<
                 true
             });
         }
-        if boxes {
+        // A kept lambda over its type arguments is `'static` too.
+        let functions = function.params.iter().any(|param| types.rust_type(param.resolved).starts_with("std::rc::Rc<dyn Fn"));
+        if boxes || functions {
             keeps.insert(function.key.clone());
         }
     }
@@ -1482,23 +336,16 @@ fn keeps_objects(program: &Program, types: &Types) -> std::collections::HashSet<
     keeps
 }
 
-/// Does a value of this type own an object behind `any`? Not through a borrow, which has its own lifetime.
-fn holds_any(types: &Types, ty: Ty, seen: &mut Vec<usize>) -> bool {
-    match types.parts(ty) {
-        Some((Head::AnyClass(_) | Head::AnyTrait(_), _)) => true,
-        Some((Head::Ref | Head::RefMut, parts)) if matches!(types.parts(parts[0]), Some((Head::AnyClass(_) | Head::AnyTrait(_), _))) => false,
-        Some((Head::Struct(id), args)) => {
-            args.iter().any(|arg| holds_any(types, *arg, seen)) || !seen.contains(&id) && {
-                seen.push(id);
-                types.structs[id].fields.iter().any(|(_, field)| holds_any(types, *field, seen))
-            }
-        }
-        Some((_, parts)) => parts.iter().any(|part| holds_any(types, *part, seen)),
-        None => false,
+/// Is a type argument of the function somewhere in this type?
+/// The value that this is a part of: `pair` for `pair.1`.
+fn whole_of(expr: &Expr) -> &Expr {
+    match &expr.kind {
+        ExprKind::Field(inner, _) => whole_of(inner),
+        ExprKind::Index(inner, at) if matches!(at.kind, ExprKind::Int(_)) => whole_of(inner),
+        _ => expr,
     }
 }
 
-/// Is a type argument of the function somewhere in this type?
 fn has_param(types: &Types, ty: Ty) -> bool {
     types.parts(ty).is_some_and(|(head, parts)| matches!(head, Head::Param(_)) || parts.iter().any(|part| has_param(types, *part)))
 }
@@ -1529,6 +376,13 @@ fn swap_names(text: &str, names: &[String], given: &[String]) -> String {
     out
 }
 
+/// What stands behind an `any`: a class or a trait, by its place in the tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum AnyOf {
+    Class(usize),
+    Trait(usize),
+}
+
 /// Is this the object `self`, maybe as its parent part? And is it a `super` call?
 fn self_rooted(value: &Expr) -> (bool, bool) {
     match &value.kind {
@@ -1540,230 +394,22 @@ fn self_rooted(value: &Expr) -> (bool, bool) {
 }
 
 
-/// `import std.thread.*;` (LB14a). One sender type for both kinds of channel; a value sent to nobody is dropped.
-const THREAD_PRELUDE: &str = r##"
-enum CSend<T> { Free(std::sync::mpsc::Sender<T>), Sized(std::sync::mpsc::SyncSender<T>) }
-impl<T> Clone for CSend<T> {
-    fn clone(&self) -> Self { match self { CSend::Free(s) => CSend::Free(s.clone()), CSend::Sized(s) => CSend::Sized(s.clone()) } }
-}
-impl<T> CSend<T> {
-    fn send(&self, x: T) { let _ = match self { CSend::Free(s) => s.send(x), CSend::Sized(s) => s.send(x) }; }
-}
-/// The end that receives. Rust lets one thread at a time use it, so it stands in its own lock.
-struct CReceive<T>(std::sync::Mutex<std::sync::mpsc::Receiver<T>>);
-impl<T> CReceive<T> {
-    fn open(&self) -> std::sync::MutexGuard<'_, std::sync::mpsc::Receiver<T>> { self.0.lock().unwrap_or_else(|e| e.into_inner()) }
-}
-/// The error of a thread that panicked is its message.
-fn cpanic_text(e: Box<dyn std::any::Any + Send>) -> String {
-    e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_else(|| "the thread panicked".to_string())
-}
-struct CAtomic<T: CAtom>(T::Cell);
-"##;
 
-/// `var PRIMES = sieve(100);` outside every function: its value is made at the first use. A value that needs itself stops with
-/// a message (`std::sync::LazyLock` would wait for ever), also when two threads each wait for the global of the other.
-const GLOBAL_PRELUDE: &str = r##"
-struct CGlobal<T: 'static> { name: &'static str, value: std::sync::OnceLock<T>, make: fn() -> T }
-impl<T> CGlobal<T> {
-    const fn new(name: &'static str, make: fn() -> T) -> Self { CGlobal { name, value: std::sync::OnceLock::new(), make } }
-    #[cold]
-    #[track_caller]
-    fn first(&self) -> &T {
-        let me = std::thread::current().id();
-        let mut all = C_MAKING.lock().unwrap_or_else(|e| e.into_inner());
-        loop {
-            if let Some(value) = self.value.get() { return value; }
-            let Some(mut at) = all.owner(self.name) else { break };
-            loop {
-                if at == me {
-                    drop(all);
-                    panic!("`{}` needs itself to get its value", self.name);
-                }
-                match all.waits.iter().find(|wait| wait.0 == at).and_then(|wait| all.owner(wait.1)) { Some(next) => at = next, None => break }
-            }
-            all.waits.push((me, self.name));
-            all = C_MADE.wait(all).unwrap_or_else(|e| e.into_inner());
-            all.waits.retain(|wait| wait.0 != me);
-        }
-        all.owners.push((self.name, me));
-        drop(all);
-        let done = CMade(self.name);
-        let _ = self.value.set((self.make)());
-        drop(done);
-        self.value.get().expect("the value was just made")
-    }
-}
-impl<T> std::ops::Deref for CGlobal<T> {
-    type Target = T;
-    #[inline]
-    #[track_caller]
-    fn deref(&self) -> &T { match self.value.get() { Some(value) => value, None => self.first() } }
-}
-/// The globals that are being made, each with its thread, and the threads that wait for one.
-struct CMaking { owners: Vec<(&'static str, std::thread::ThreadId)>, waits: Vec<(std::thread::ThreadId, &'static str)> }
-impl CMaking {
-    fn owner(&self, name: &str) -> Option<std::thread::ThreadId> { self.owners.iter().find(|owner| owner.0 == name).map(|owner| owner.1) }
-}
-static C_MAKING: std::sync::Mutex<CMaking> = std::sync::Mutex::new(CMaking { owners: Vec::new(), waits: Vec::new() });
-static C_MADE: std::sync::Condvar = std::sync::Condvar::new();
-/// The end of the making, also by a panic: then the next use tries again.
-struct CMade(&'static str);
-impl Drop for CMade {
-    fn drop(&mut self) {
-        C_MAKING.lock().unwrap_or_else(|e| e.into_inner()).owners.retain(|owner| owner.0 != self.0);
-        C_MADE.notify_all();
-    }
-}
-"##;
 
-/// `Reader(file)` of `import std.files.*;`: the `File` is written in C* (`src/std/files.cst`); the reader takes its native part.
-const FILES_PRELUDE: &str = r##"
-impl CIn {
-    fn file(f: cstar_rt::FileOut) -> CIn {
-        let src = f.into_reader();
-        CIn { text: String::new(), at: 0, done: src.is_none(), src, bad: Vec::new() }
-    }
-}
-"##;
 
-/// `arbitrary<T>()` (std.random): made-up values. In `cstar test` the seed is the test name and the values are kept.
-const ARBITRARY_PRELUDE: &str = r#"thread_local! {
-    static C_SEED: std::cell::Cell<u64> = std::cell::Cell::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1);
-    static C_REC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static C_DRAWN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-fn cnext(s: &mut u64) -> u64 { *s ^= *s << 13; *s ^= *s >> 7; *s ^= *s << 17; *s }
-const CGEN_CHARS: &[char] = &['a', 'b', 'c', 'x', 'z', 'A', '0', '9', ' ', '_', 'é', 'あ'];
-trait CGen: Sized + Clone + CShow {
-    fn awkward() -> Vec<Self>;
-    fn random(s: &mut u64) -> Self;
-    fn shown(&self) -> String { let mut out = String::new(); self.show(&mut out, false); out }
-}
-macro_rules! cgen_int {
-    ($($t:ty),*) => {$(
-        impl CGen for $t {
-            fn awkward() -> Vec<$t> {
-                let mut v: Vec<$t> = vec![0, 1];
-                if <$t>::MIN != 0 { v.push((0 as $t).wrapping_sub(1)); }
-                v.push(<$t>::MAX);
-                if <$t>::MIN != 0 { v.push(<$t>::MIN); }
-                v
-            }
-            fn random(s: &mut u64) -> $t { let shift = (cnext(s) % (<$t>::BITS as u64)) as u32; (cnext(s) as $t) >> shift }
-        }
-    )*};
-}
-cgen_int!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
-macro_rules! cgen_float {
-    ($($t:ty),*) => {$(
-        impl CGen for $t {
-            fn awkward() -> Vec<$t> { vec![0.0, 1.0, -1.0, <$t>::MAX, <$t>::MIN] }
-            fn random(s: &mut u64) -> $t { (cnext(s) as i32 as $t) / ((1u64 << (cnext(s) % 20)) as $t) }
-        }
-    )*};
-}
-cgen_float!(f32, f64);
-impl CGen for bool {
-    fn awkward() -> Vec<bool> { vec![false, true] }
-    fn random(s: &mut u64) -> bool { cnext(s) & 1 == 1 }
-}
-impl CGen for char {
-    fn awkward() -> Vec<char> { vec!['a', '0', ' ', 'é', 'あ'] }
-    fn random(s: &mut u64) -> char { CGEN_CHARS[(cnext(s) % CGEN_CHARS.len() as u64) as usize] }
-}
-impl CGen for String {
-    fn awkward() -> Vec<String> { vec![String::new(), "a".to_string(), "aa".to_string(), "é".to_string()] }
-    fn random(s: &mut u64) -> String { let n = cnext(s) % 9; (0..n).map(|_| char::random(s)).collect() }
-}
-impl<T: CGen> CGen for Vec<T> {
-    fn awkward() -> Vec<Vec<T>> {
-        let a = T::awkward();
-        let mut out = vec![Vec::new()];
-        for x in &a { out.push(vec![x.clone()]); }
-        if a.len() > 1 { out.push(vec![a[0].clone(), a[1].clone()]); }
-        out
-    }
-    fn random(s: &mut u64) -> Vec<T> { let n = cnext(s) % 9; (0..n).map(|_| T::random(s)).collect() }
-}
-impl<T: CGen> CGen for Option<T> {
-    fn awkward() -> Vec<Option<T>> { let mut out = vec![None]; out.extend(T::awkward().into_iter().map(Some)); out }
-    fn random(s: &mut u64) -> Option<T> { if cnext(s) % 4 == 0 { None } else { Some(T::random(s)) } }
-}
-/// Every mix of the awkward values, 400 at most.
-macro_rules! cgen_mix {
-    ($out:ident ($($done:ident)*)) => { $out.push(($($done.clone(),)*)); };
-    ($out:ident ($($done:ident)*) $n:ident $($rest:ident)*) => { for $n in $n::awkward() { if $out.len() >= 400 { break; } cgen_mix!($out ($($done)* $n) $($rest)*); } };
-}
-macro_rules! cgen_tuple {
-    ($($n:ident : $i:tt),+) => {
-        impl<$($n: CGen),+> CGen for ($($n,)+) {
-            fn awkward() -> Vec<Self> { let mut out = Vec::new(); cgen_mix!(out () $($n)+); out }
-            fn random(s: &mut u64) -> Self { ($($n::random(s),)+) }
-        }
-    };
-}
-ctuples!(cgen_tuple);
-fn carbitrary<T: CGen>() -> T {
-    let mut seed = C_SEED.with(|cell| cell.get());
-    let value = if cnext(&mut seed) % 4 == 0 {
-        let all = T::awkward();
-        all[(cnext(&mut seed) % all.len() as u64) as usize].clone()
-    } else { T::random(&mut seed) };
-    C_SEED.with(|cell| cell.set(seed));
-    if C_REC.with(|cell| cell.get()) { C_DRAWN.with(|made| made.borrow_mut().push(value.shown())); }
-    value
-}
-"#;
 
-/// For `cstar test`: a panic inside a test is kept, not shown, and the next test runs.
-/// The line is the Rust line, which `cstar` turns into the C* line (see `TEST_LINE`).
-const TEST_PRELUDE: &str = r#"thread_local! {
-    static C_PANIC: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
-}
-fn ctest_start() {
-    std::panic::set_hook(Box::new(|info| {
-        let message = match info.payload().downcast_ref::<&str>() {
-            Some(text) => text.to_string(),
-            None => info.payload().downcast_ref::<String>().cloned().unwrap_or_default(),
-        };
-        let line = info.location().map_or(0, |at| at.line());
-        C_PANIC.with(|kept| *kept.borrow_mut() = Some(format!("\u{1}{line}\u{2}: {message}")));
-    }));
-}
-
-fn ctry(test: &dyn Fn() -> Result<(), String>) -> Option<String> {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(test));
-    match result {
-        Ok(Ok(())) => None,
-        Ok(Err(error)) => Some(format!("error: {error}")),
-        Err(_) => Some(C_PANIC.with(|kept| kept.borrow_mut().take()).unwrap_or_default()),
-    }
-}
-fn ctest(name: &str, test: &dyn Fn() -> Result<(), String>, failed: &mut usize) {
-    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
-    for byte in name.bytes() { seed = seed.wrapping_mul(31).wrapping_add(byte as u64) ^ 0x5555; }
-    C_SEED.with(|cell| cell.set(if seed == 0 { 1 } else { seed }));
-    C_REC.with(|cell| cell.set(true));
-    C_DRAWN.with(|made| made.borrow_mut().clear());
-    match ctry(test) {
-        None => cout(format_args!("ok   {name}\n")),
-        Some(problem) => {
-            *failed += 1;
-            let made = C_DRAWN.with(|made| made.borrow().join(", "));
-            if made.is_empty() { cout(format_args!("FAIL {name}: {problem}\n")); } else { cout(format_args!("FAIL {name}(made {made}): {problem}\n")); }
-        }
-    }
-}
-"#;
 
 /// Cuts the markers out, and pairs each Rust line with the C* line of its first marker.
-/// A line with no marker belongs to the last one before it.
+/// A line with no marker belongs to the last one before it. A marker inside a line starts a new Rust line there, so each part of a
+/// long expression has its own C* line. Markers stand between two tokens, never inside a text.
 fn split_markers(raw: &str) -> RustCode {
     let mut text = String::new();
     let mut lines = Vec::new();
     let mut carried = 0;
     let mut first_on_line = None;
+    let mut empty = true;
+    // A marker in the middle waits for the next word: a `)` or a `;` stays where it is.
+    let mut waiting = false;
     let mut start_of_line = 0;
     let mut chars = raw.chars();
     while let Some(c) = chars.next() {
@@ -1771,14 +417,27 @@ fn split_markers(raw: &str) -> RustCode {
             '\u{1}' => {
                 let digits: String = chars.by_ref().take_while(|&d| d != '\u{2}').collect();
                 carried = digits.parse().unwrap_or(0);
-                first_on_line.get_or_insert(carried);
+                if empty {
+                    first_on_line = Some(carried);
+                } else {
+                    waiting = first_on_line.unwrap_or(start_of_line) != carried;
+                }
             }
             '\n' => {
                 text.push('\n');
                 lines.push(first_on_line.take().unwrap_or(start_of_line));
                 start_of_line = carried;
+                (empty, waiting) = (true, false);
             }
-            _ => text.push(c),
+            _ => {
+                if waiting && !matches!(c, ' ' | ',' | ';' | ')' | ']' | '}') {
+                    text.push('\n');
+                    lines.push(first_on_line.replace(carried).unwrap_or(start_of_line));
+                    waiting = false;
+                }
+                empty &= c == ' ';
+                text.push(c);
+            }
         }
     }
     RustCode { text: crate::own::rust(text), lines, warnings: Vec::new(), no_clone: Default::default(), lost: Vec::new() }
@@ -1792,7 +451,8 @@ fn marker(line: usize) -> String {
 fn default_names(expr: &Expr, names: &[String]) -> Vec<String> {
     let mut found = Vec::new();
     expr.walk(&mut |inner| {
-        if let ExprKind::Name(name) = &inner.kind {
+        // `f(2)` in a default, where `f` is an argument that holds a function, uses it too.
+        if let ExprKind::Name(name) | ExprKind::CallValue { name, .. } = &inner.kind {
             if names.contains(name) && !found.contains(name) {
                 found.push(name.clone());
             }
@@ -1807,7 +467,7 @@ fn rust_type(prim: Prim) -> &'static str {
         Prim::Str => "String",
         Prim::RefStr => "&str",
         Prim::Ascii => "CAscii",
-        Prim::RefAscii => "CARef",
+        Prim::RefAscii => "CARef<'_>",
         Prim::Achar => "char",
         Prim::OutOfRange => "COutOfRange",
         Prim::NotANumber => "CNotANumber",
@@ -1834,8 +494,18 @@ impl Compares {
 }
 
 /// The order of `cmp` for a type of the program (`COrd` in the output).
-fn order_impl(head: &str, whole: &str, body: &str) -> String {
-    format!("impl{head} COrd for {whole} {{ fn c_ord(&self, other: &Self) -> std::cmp::Ordering {{ {body} }} }}\n")
+/// The method of a trait that does what this one of a class does (`Writer::trait_downs`). The place of the way down says the type.
+fn trait_way(way: &str) -> &'static str {
+    match way { "dn" | "dna" => "dt", "dnm" | "dnam" => "dtm", _ => "dti" }
+}
+
+/// `dyn A + 'b` behind a borrow needs brackets.
+fn bracketed(ty: &str) -> String {
+    if ty.starts_with("dyn ") { format!("({ty})") } else { ty.to_string() }
+}
+
+fn order_impl(head: &str, whole: &str, body: &str, sure: bool) -> String {
+    format!("impl{head} COrd for {whole} {{ const SURE: bool = {sure}; fn c_ord(&self, other: &Self) -> std::cmp::Ordering {{ {body} }} }}\n")
 }
 
 /// The first pair of parts that is not equal decides.
@@ -1846,12 +516,20 @@ fn order_steps(parts: &[(String, String)]) -> String {
 
 struct Writer<'a> {
     types: &'a Types,
+    /// The functions that may not run (`write_constants`).
+    stops: std::collections::HashSet<String>,
     /// Counts the temporary names for `match` arms that compare with a variable.
     temps: Cell<usize>,
+    /// The C* line of the text that is written now.
+    at_line: Cell<usize>,
+    /// Is a default value written now?
+    one_line: Cell<bool>,
     /// The call that is written now has its result made into a `&str` already (`relent`).
     relenting: Cell<bool>,
     /// The type that the call of a line writes: `i32` in `x.to.round<i32>()`.
     written: Cell<Option<Ty>>,
+    /// The next line is written by position (`position_text`).
+    by_position: Cell<bool>,
     /// The names of the program's own functions, which win over `max`, `Map` and the like.
     own: std::collections::HashSet<String>,
     /// The argument types of the program's own functions, to know how to pass a function value.
@@ -1862,8 +540,13 @@ struct Writer<'a> {
     rets: std::collections::HashMap<String, Ty>,
     /// Functions with `const` arguments: the place of the argument for each type argument, or None for a type.
     turbofish: std::collections::HashMap<String, Vec<Option<usize>>>,
+    orders_sure: bool,
     /// The `let`s that a pattern needs at the start of its body: the parts of an f-string pattern.
     lets: std::cell::RefCell<Vec<String>>,
+    /// A `let` that takes `&mut` names out of a list, with the one that a guard can use: it only looks.
+    looks: std::cell::RefCell<std::collections::HashMap<String, Vec<String>>>,
+    /// Is a pattern written for a guard now? It gives no `&mut`.
+    only_looks: std::cell::Cell<bool>,
     /// The methods that are generic over the real object, by key (step Ib).
     generic: std::collections::HashSet<String>,
     /// The generic functions whose type arguments go into an object that is kept behind `any` (`keeps_objects`).
@@ -1872,12 +555,62 @@ struct Writer<'a> {
     bodies: std::collections::HashMap<String, String>,
     /// While a generic method is written: how `self` reaches the class's part, `cb_S_Entity()` or the `_mut` one.
     gen_self: std::cell::RefCell<Option<String>>,
+    /// The functions whose result may hold a borrow behind `any` (`find_lenders`).
+    lends_any: std::cell::RefCell<std::collections::HashSet<String>>,
+    /// Where an object behind `any` is used as one with a trait: the `any` type, the Rust trait, and whether the borrow of it stands
+    /// for a type argument, by `&` or by `&mut`. Known when the functions are written, and the Rust traits are written after them.
+    any_uses: std::cell::RefCell<std::collections::BTreeSet<(AnyOf, String, Option<bool>)>>,
     /// `var x = s.look();`: the guard is kept in its own `let` first, and the call writes this instead (B2).
     guards: std::cell::RefCell<std::collections::HashMap<*const Arg, String>>,
+    /// The positions that already ran, with the Rust names that hold them (`finish_call`).
+    named: std::cell::RefCell<std::collections::HashMap<*const Expr, String>>,
 }
 
 /// Puts the receiver and the argument into the Rust of a `native fn` (`src/native.rs`). Each word is put in once, in one
 /// pass, so a variable of the program with a name such as `v_f` is left alone.
+/// Where a word stands in a Rust text for the first time.
+fn word_at(text: &str, word: &str) -> Option<usize> {
+    let part_of_name = |letter: char| letter.is_alphanumeric() || letter == '_';
+    text.match_indices(word).map(|(at, _)| at).find(|at| !text[..*at].ends_with(part_of_name) && !text[at + word.len()..].starts_with(part_of_name))
+}
+
+/// The positions in a place that run something, in the order in which they are written.
+fn moving_positions(place: &Expr) -> Vec<&Expr> {
+    let mut found = Vec::new();
+    let mut root = place;
+    while let ExprKind::Field(inner, _) | ExprKind::Dot(inner, _) | ExprKind::Index(inner, _) | ExprKind::Unary(UnOp::BorrowMut | UnOp::Deref, inner)
+        | ExprKind::Upcast(inner, _) | ExprKind::Super(inner, _) | ExprKind::Unbox(inner) | ExprKind::AnyUp(inner) = &root.kind
+    {
+        if let ExprKind::Index(_, index) = &root.kind {
+            if !crate::checker::still(index) && !matches!(index.kind, ExprKind::Range { .. } | ExprKind::OpenRange { .. }) {
+                found.push(&**index);
+            }
+        }
+        root = inner;
+    }
+    found.reverse();
+    found
+}
+
+/// Arguments run in the order of the call. When the Rust line has them in another order, this gives the values and the names of a
+/// `match` around the line. A `match` keeps what is made for them until the end, as a call does.
+/// `runs` has each argument that runs something: its place in the call, its place in the line, and which of `with` it is.
+fn in_call_order(body: &str, with: &mut [(String, String)], mut runs: Vec<(usize, usize, usize)>) -> Option<(String, String)> {
+    runs.sort();
+    if runs.is_sorted_by_key(|(_, place, _)| *place) {
+        return None;
+    }
+    let names: Vec<String> = (0..runs.len()).map(|at| format!("__o{at}")).collect();
+    let mut texts = Vec::new();
+    for ((_, _, which), name) in runs.iter().zip(&names) {
+        // A list that the line only borrows stays where it is made, so what the line gives may borrow from it.
+        let lent = with[*which].0 == "v_self" && body.contains("(v_self)[..]");
+        let text = std::mem::replace(&mut with[*which].1, if lent { format!("(*{name})") } else { name.clone() });
+        texts.push(if lent { format!("&{text}") } else { text });
+    }
+    Some((texts.join(", "), names.join(", ")))
+}
+
 fn fill_body(body: &str, with: &[(String, String)]) -> String {
     let mut out = String::new();
     let mut rest = body;
@@ -1928,37 +661,51 @@ impl Writer<'_> {
         text
     }
 
+    /// `fn tr_eat(&self, __a0: &str) -> i32`, for a Rust trait or an `impl` of it.
+    fn trait_method(&self, method: &crate::types::MethodRust, declared: &crate::types::MethodRust, names: bool) -> String {
+        // `declared`: the method as the trait has it, with its own type arguments.
+        let own_life = |ty: Ty, of: Ty, text: String| if self.types.names_any_life(of) { self.trait_life(ty, text) } else { text };
+        let (mut parts, mut lent_items) = (Vec::new(), false);
+        match method.self_kind {
+            Some((true, true)) => parts.push("&mut self".to_string()),
+            Some((true, false)) => parts.push("&self".to_string()),
+            Some((false, _)) => parts.push("self".to_string()),
+            None => {}
+        }
+        for (at, ty) in method.params.iter().enumerate() {
+            let name = if names { format!("__a{at}") } else { "_".to_string() };
+            // `impl Iterator<i32>`, as in the header of a function: borrowed items get the lifetime `'a`.
+            if let Some((Head::Iter, items)) = self.types.parts(*ty) {
+                let raw = self.types.rust_raw(items[0]);
+                let item = crate::types::with_lifetime(&raw, "'a");
+                lent_items |= item != raw;
+                parts.push(format!("{name}: impl Iterator<Item = {item}>"));
+                continue;
+            }
+            parts.push(format!("{name}: {}", own_life(*ty, declared.params[at], self.types.rust_raw(*ty))));
+        }
+        let ret = match self.types.resolved(method.ret) {
+            Ty::Prim(Prim::Void) | Ty::Never => String::new(),
+            _ => format!(" -> {}", own_life(Ty::Prim(Prim::Void), declared.ret, self.types.rust_raw(method.ret))),
+        };
+        // A function without `self`, or one that names `Self`, needs a `Sized` type (it is not called through `dyn`).
+        let names_self = |text: &str| text.split(|letter: char| !letter.is_alphanumeric() && letter != '_').any(|word| word == "Self");
+        let sized = if method.self_kind.is_none() || !method.generics.is_empty() || self.takes_items(method) || names_self(&ret) || method.params.iter().any(|ty| names_self(&self.types.rust_raw(*ty))) { " where Self: Sized" } else { "" };
+        let own: Vec<String> = lent_items.then(|| "'a".to_string()).into_iter().chain(method.generics.iter().map(|id| self.param_decl(*id))).collect();
+        let own = if own.is_empty() { String::new() } else { format!("<{}>", own.join(", ")) };
+        format!("fn {}{own}({}){ret}{sized}", method.rust, parts.join(", "))
+    }
+
     /// The Rust traits of the program, and an `impl` for each type that has one. The methods of an `impl` call
     /// the functions of the class, and wrap the value when the class promises more (section 6).
     fn traits(&self) -> String {
         let mut text = String::new();
-        let header = |method: &crate::types::MethodRust, names: bool| {
-            let mut parts = Vec::new();
-            match method.self_kind {
-                Some((true, true)) => parts.push("&mut self".to_string()),
-                Some((true, false)) => parts.push("&self".to_string()),
-                Some((false, _)) => parts.push("self".to_string()),
-                None => {}
-            }
-            for (at, ty) in method.params.iter().enumerate() {
-                let name = if names { format!("__a{at}") } else { "_".to_string() };
-                parts.push(format!("{name}: {}", self.types.rust_raw(*ty)));
-            }
-            let ret = match self.types.resolved(method.ret) {
-                Ty::Prim(Prim::Void) | Ty::Never => String::new(),
-                _ => format!(" -> {}", self.types.rust_raw(method.ret)),
-            };
-            // A function without `self`, or one that names `Self`, needs a `Sized` type (it is not called through `dyn`).
-            let names_self = |text: &str| text.split(|letter: char| !letter.is_alphanumeric() && letter != '_').any(|word| word == "Self");
-            let sized = if method.self_kind.is_none() || names_self(&ret) || method.params.iter().any(|ty| names_self(&self.types.rust_raw(*ty))) { " where Self: Sized" } else { "" };
-            format!("fn {}({}){ret}{sized}", method.rust, parts.join(", "))
-        };
         // The function that is called may be one of std, which shows the line of its caller.
         for item in self.types.traits.iter() {
             let supers = if item.supers.is_empty() { String::new() } else { format!(": {}", item.supers.iter().map(|name| crate::types::for_each_life(name)).collect::<Vec<_>>().join(" + ")) };
-            let methods: Vec<String> = item.methods.iter().map(|method| format!("    #[track_caller]\n    {};\n", header(method, false))).collect();
+            let methods: Vec<String> = item.methods.iter().map(|method| format!("    #[track_caller]\n    {};\n", self.trait_method(method, method, false))).collect();
             let params = if item.params.is_empty() { String::new() } else { format!("<{}>", item.params.join(", ")) };
-            text.push_str(&format!("#[allow(dead_code)]\ntrait {}{params}{supers} {{\n{}}}\n", item.rust, methods.concat()));
+            text.push_str(&format!("#[allow(dead_code)]\ntrait {}{params}{supers} {{\n{}{}}}\n", item.rust, methods.concat(), self.trait_downs(&item.rust, &params, None)));
         }
         for item in &self.types.impls {
             // An unfinished class is never built, and lacks methods (step Ib).
@@ -1989,21 +736,106 @@ impl Writer<'_> {
                 let asked = &def.methods[*index].params;
                 args.extend((0..method.params.len()).map(|at| format!("{}{}", fronts.get(at).copied().unwrap_or(""), {
                     // A function that takes a `&T` itself takes the `&String` as it is.
-                    let raw = self.params.get(key).and_then(|params| params.get(at + method.self_kind.is_some() as usize)).is_some_and(|own| self.types.lent_text(*own, method.params[at]));
-                    if raw { format!("__a{at}") } else { self.relent(format!("__a{at}"), asked[at], method.params[at]) }
+                    let own = self.params.get(key).and_then(|params| params.get(at + method.self_kind.is_some() as usize)).copied();
+                    let raw = own.is_some_and(|own| self.types.lent_text(own, method.params[at]));
+                    // The trait keeps a function that this method only calls.
+                    let only_called = own.is_some_and(|own| self.types.parts(own).is_some_and(|(head, _)| matches!(head, Head::Fn { owned: false, .. })));
+                    if only_called && self.owned_fn(method.params[at]) {
+                        let lend = if self.owned_wrap(method.params[at]) == "Box::new" { "&mut *" } else { "&*" };
+                        format!("{lend}{{ __a{at} }}")
+                    } else if raw { format!("__a{at}") } else { self.relent(format!("__a{at}"), asked[at], method.params[at]) }
                 })));
-                let call = format!("{}({})", fn_name(key), args.join(", "));
+                // `fn roll(&self, const sides: i32)`: the number stands in the type arguments, and not beside the other arguments.
+                let mut fill = String::new();
+                if let Some(kinds) = self.turbofish.get(key) {
+                    let first = usize::from(method.self_kind.is_some());
+                    let number = |at: usize| method.numbers.iter().find(|(place, _)| place + first == at).map(|(_, id)| self.types.params[method.generics[*id]].rust.clone());
+                    let given: Vec<String> = kinds.iter().map(|kind| kind.and_then(number).map_or("_".to_string(), |name| format!("{{ {name} }}"))).collect();
+                    fill = format!("::<{}>", given.join(", "));
+                    args = args.into_iter().enumerate().filter(|(at, _)| !kinds.contains(&Some(*at))).map(|(_, arg)| arg).collect();
+                }
+                let call = format!("{}{fill}({})", fn_name(key), args.join(", "));
                 let body = match wrap {
                     Some(wrap) => format!("{wrap}({call})"),
                     None => call,
                 };
-                methods.push(format!("    {} {{ {body} }}\n", header(method, true)));
+                // `H impl Holder<T>` of the method: `T` is what this type gives to the trait.
+                let filled = def.ids.iter().copied().zip(item.args.iter().map(|arg| self.types.rust_type(*arg))).collect();
+                let before = self.types.filled.replace(filled);
+                methods.push(format!("    {} {{ {body} }}\n", self.trait_method(method, &def.methods[*index], true)));
+                self.types.filled.replace(before);
             }
             let trait_args = if item.args.is_empty() { String::new() } else { format!("<{}>", item.args.iter().map(|arg| self.types.rust_type(*arg)).collect::<Vec<_>>().join(", ")) };
-            text.push_str(&format!("impl{} {}{trait_args} for {} {{\n{}}}\n", self.impl_generics(item.owner), item.trait_rust, self.types.rust_type(item.owner), methods.concat()));
+            let downs = self.trait_downs(&item.trait_rust, &trait_args, Some(item.owner));
+            let (mut generics, mut rest) = (self.impl_generics(item.owner), format!("{}{trait_args} for {} {{\n{}{downs}}}\n", item.trait_rust, self.types.rust_type(item.owner), methods.concat()));
+            if crate::types::has_life(&rest, ANY_LIFE) {
+                if self.gives_objects(&item.trait_rust) {
+                    rest = rest.replace(ANY_LIFE, "'static");
+                } else {
+                    generics = generics.strip_prefix('<').map_or("<'y>".to_string(), |more| format!("<'y, {more}"));
+                }
+            }
+            text.push_str(&format!("impl{generics} {rest}"));
         }
         text.push_str(&self.conversion_impls());
         text
+    }
+
+    /// The methods that go down from `any` of this trait: in the trait itself they say `None`, and a type that is asked for says
+    /// `Some`. `args`: the type arguments of the trait, as `<i32>`. A `Box` that is of another type comes back.
+    fn trait_downs(&self, rust: &str, args: &str, owner: Option<Ty>) -> String {
+        let mut text = String::new();
+        for (at, down) in self.types.trait_downs.iter().enumerate().filter(|(_, down)| self.types.traits[down.of].rust == rust) {
+            let (target, held) = match self.types.parts(down.target) {
+                Some((Head::AnyClass(id), _)) => (format!("dyn K{}", self.types.structs[id].rust), format!("dyn K{} + 's", self.types.structs[id].rust)),
+                _ => (self.types.rust_type(down.target), self.types.rust_type(down.target)),
+            };
+            let is_it = owner.is_some_and(|owner| match (self.types.parts(down.target), self.types.parts(owner)) {
+                (Some((Head::AnyClass(above), _)), Some((Head::Struct(id), _))) => self.below(above, id),
+                (Some((Head::Struct(wanted), _)), Some((Head::Struct(id), _))) => wanted == id,
+                (Some((Head::Union(wanted), _)), Some((Head::Union(id), _))) => wanted == id,
+                (None, None) => self.types.resolved(down.target) == self.types.resolved(owner),
+                _ => false,
+            });
+            if owner.is_none() || is_it {
+                let answer = if is_it { "Some(self)" } else { "None" };
+                text.push_str(&format!("    fn dt{at}(&self) -> Option<&{}> {{ {answer} }}\n    fn dtm{at}(&mut self) -> Option<&mut {}> {{ {answer} }}\n", bracketed(&target), bracketed(&target)));
+            }
+            if down.boxed {
+                let answer = match owner { None => ";".to_string(), Some(_) => format!(" {{ {}(self) }}", if is_it { "Ok" } else { "Err" }) };
+                text.push_str(&format!("    fn dti{at}<'s>(self: Box<Self>) -> Result<Box<{held}>, Box<dyn {rust}{args} + 's>> where Self: 's{answer}\n"));
+            }
+        }
+        text
+    }
+
+    /// The type of an argument or a result in the header of a `trait`, where `'y` has no class to belong to: a borrowed object may
+    /// hold a borrow, and one that is given away holds none.
+    fn trait_life(&self, ty: Ty, text: String) -> String {
+        let lent = matches!(self.types.parts(ty), Some((Head::Ref, _)));
+        text.replace(ANY_LIFE, if lent { "'_" } else { "'static" })
+    }
+
+    /// Has the trait a method that gives an object behind `any` away, or changes a list of them? It says that they hold no borrow,
+    /// so a class has this trait only while its own objects hold none.
+    fn gives_objects(&self, rust: &str) -> bool {
+        let gives = |method: &crate::types::MethodRust| {
+            let changed = method.params.iter().filter(|ty| matches!(self.types.parts(**ty), Some((Head::RefMut, _))));
+            changed.chain([&method.ret]).any(|ty| self.types.names_any_life(*ty))
+        };
+        self.types.traits.iter().any(|def| def.rust == rust && def.methods.iter().any(gives))
+    }
+
+    /// Writes a body, or a part of one.
+    fn in_body<T>(&self, write: impl FnOnce() -> T) -> T {
+        let before = self.types.in_body.replace(true);
+        let text = write();
+        self.types.in_body.set(before);
+        text
+    }
+
+    fn takes_items(&self, method: &crate::types::MethodRust) -> bool {
+        method.params.iter().any(|ty| matches!(self.types.parts(*ty), Some((Head::Iter, _))))
     }
 
     /// The `impl`s of `CAs` and `CCast` for the types that the `As<T>` and `Cast<T>` bounds of the program name (step GB3):
@@ -2011,19 +843,34 @@ impl Writer<'_> {
     fn conversion_impls(&self) -> String {
         let mut text = String::new();
         let mut done: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let mut put = |text: &mut String, name: &str, from: &str, to: &str, body: String| {
+        let mut put = |text: &mut String, name: &str, head: &str, from: &str, to: &str, body: String| {
             if !done.insert(format!("{name} {from} {to}")) {
                 return;
             }
             let (method, ret) = if name == "CAs" { ("c_as", to.to_string()) } else { ("c_cast", format!("Option<{to}>")) };
-            text.push_str(&format!("impl {name}<{to}> for {from} {{\n    fn {method}(&self) -> {ret} {{ {body} }}\n}}\n"));
+            let named = [from, to].iter().any(|text| crate::types::has_life(text, ANY_LIFE));
+            let head = match head.strip_prefix('<') {
+                _ if !named => head.to_string(),
+                Some(rest) => format!("<{ANY_LIFE}, {rest}"),
+                None => format!("<{ANY_LIFE}>"),
+            };
+            text.push_str(&format!("impl{head} {name}<{to}> for {from} {{\n    fn {method}(&self) -> {ret} {{ {body} }}\n}}\n"));
         };
         // A written `as` first: it also is the `Cast`, before a written `cast` of the same two types.
         for cast in [false, true] {
             for conv in self.types.conversions.iter().filter(|conv| (conv.kind >= 2) == cast) {
                 let (from, to) = (self.types.rust_type(conv.from), self.types.rust_type(conv.to));
                 let name = fn_name(&conv.key);
-                let call = if conv.kind == 0 { format!("{name}(self)") } else { format!("{name}(self.clone())") };
+                let call = if conv.above { self.parent_text(&conv.key) } else if matches!(conv.kind, 0 | 4 | 5) { format!("{name}(self)") } else { format!("{name}(self.clone())") };
+                // `impl<T: Clone> CAs<Vec<T>> for Wrap<T>`: a type with type arguments, with the bounds of the class and of the block.
+                let head = match self.types.parts(conv.from) {
+                    Some((Head::Struct(id), args)) => {
+                        let block: Vec<usize> = args.iter().filter_map(|arg| self.types.parts(*arg).and_then(|(head, _)| if let Head::Param(id) = head { Some(id) } else { None })).collect();
+                        self.bounded_head(id, &[], &block)
+                    }
+                    Some((Head::Union(_), _)) => self.impl_generics(conv.from),
+                    _ => String::new(),
+                };
                 let mut froms = vec![(from, call)];
                 // A conversion that takes a borrowed text holds for the owned text too: it is lent.
                 match self.kind(conv.from) {
@@ -2034,11 +881,11 @@ impl Writer<'_> {
                 for (from, call) in froms {
                     match conv.kind {
                         0 | 1 => {
-                            put(&mut text, "CAs", &from, &to, call.clone());
-                            put(&mut text, "CCast", &from, &to, format!("Some({call})"));
+                            put(&mut text, "CAs", &head, &from, &to, call.clone());
+                            put(&mut text, "CCast", &head, &from, &to, format!("Some({call})"));
                         }
-                        2 => put(&mut text, "CCast", &from, &to, format!("{call}.ok()")),
-                        _ => put(&mut text, "CCast", &from, &to, call),
+                        2 | 4 => put(&mut text, "CCast", &head, &from, &to, format!("{call}.ok()")),
+                        _ => put(&mut text, "CCast", &head, &from, &to, call),
                     }
                 }
             }
@@ -2046,10 +893,18 @@ impl Writer<'_> {
         const SIMPLE: [Prim; 18] = [Prim::Str, Prim::RefStr, Prim::Ascii, Prim::RefAscii, Prim::I8, Prim::I16, Prim::I32, Prim::I64, Prim::Isize, Prim::U8, Prim::U16, Prim::U32, Prim::U64, Prim::Usize, Prim::F32, Prim::F64, Prim::Bool, Prim::Char];
         for target in &self.types.conv_targets {
             let Ty::Prim(to) = self.types.resolved(*target) else { continue };
+            if to == Prim::Ascii {
+                for from in SIMPLE.into_iter().chain([Prim::Achar]).filter(|from| crate::types::free_ascii(*from)) {
+                    let a = if from == Prim::RefAscii { "CARef<'_>" } else { rust_type(from) };
+                    put(&mut text, "CAs", "", a, rust_type(to), "cown(self.to_string())".to_string());
+                    put(&mut text, "CCast", "", a, rust_type(to), "Some(cown(self.to_string()))".to_string());
+                }
+                continue;
+            }
             for from in SIMPLE {
                 let (a, b) = (rust_type(from), rust_type(to));
                 if crate::types::number_as(from, to) {
-                    put(&mut text, "CAs", a, b, if from == to { "*self".to_string() } else { format!("*self as {b}") });
+                    put(&mut text, "CAs", "", a, b, if from == to { "*self".to_string() } else { format!("*self as {b}") });
                 }
                 if crate::types::number_cast(from, to) {
                     let body = match (from, from.is_int() && to.is_int()) {
@@ -2061,7 +916,7 @@ impl Writer<'_> {
                         _ if from == to => "Some(*self)".to_string(),
                         _ => format!("Some(*self as {b})"),
                     };
-                    put(&mut text, "CCast", if from == Prim::RefAscii { "CARef<'_>" } else { a }, b, body);
+                    put(&mut text, "CCast", "", if from == Prim::RefAscii { "CARef<'_>" } else { a }, b, body);
                 }
             }
         }
@@ -2073,9 +928,7 @@ impl Writer<'_> {
         let Some((head, args)) = self.types.parts(owner) else { return String::new() };
         let mut ids: Vec<usize> = args.iter().filter_map(|arg| match self.types.parts(*arg) { Some((Head::Param(id), _)) => Some(id), _ => None }).collect();
         // `[P_T; P___N]`: the size is an argument of the `impl` too.
-        if let Head::Array(size) = head {
-            ids.extend(size.checked_sub(crate::types::SIZE_PARAM));
-        }
+        ids.extend(head.size().and_then(|size| size.checked_sub(crate::types::SIZE_PARAM)));
         if ids.is_empty() {
             return String::new();
         }
@@ -2088,97 +941,35 @@ impl Writer<'_> {
         if args.is_empty() { String::new() } else { format!("<{}>", args.iter().map(|arg| self.types.rust_type(*arg)).collect::<Vec<_>>().join(", ")) }
     }
 
+    /// `::<i32, _>`: the type arguments of the method itself. Rust finds the ones that cannot be written.
+    fn own_fills(&self, fills: &[Fill]) -> String {
+        if fills.is_empty() {
+            return String::new();
+        }
+        let shown: Vec<String> = fills.iter().map(|fill| match fill {
+            Fill::Type(ty) if matches!(self.types.parts(*ty), Some((Head::Fn { .. } | Head::Iter, _))) => "_".to_string(),
+            Fill::Type(ty) => self.types.rust_type(*ty),
+            Fill::Number(value) => format!("{{ {} }}", self.expr(value)),
+        }).collect();
+        format!("::<{}>", shown.join(", "))
+    }
+
     /// `P_T: Tr_Drawable + Copy`: one type argument with its bounds.
     fn param_decl(&self, id: usize) -> String {
-        let info = &self.types.params[id];
-        if let Some(prim) = info.const_ty {
-            return format!("const {}: {}", info.rust, prim.name());
-        }
-        // `Tr_Holder<Vec<P_T>>`: a bound with type arguments has them here too.
-        let mut bounds: Vec<String> = info
-            .bounds
-            .iter()
-            .flat_map(|(name, _)| {
-                let mut all: Vec<String> = info.bound_args.iter().filter(|(have, _)| have == name).map(|(_, args)| format!("<{}>", args.iter().map(|arg| self.types.rust_type(*arg)).collect::<Vec<_>>().join(", "))).collect();
-                if all.is_empty() {
-                    all.push(String::new());
-                }
-                all.into_iter().map(move |args| crate::types::for_each_life(&format!("{}{args}", trait_name(name))))
-            })
-            .collect();
-        if info.copy {
-            bounds.push("Copy".to_string());
-        }
-        if info.clone {
-            bounds.push("Clone".to_string());
-        }
-        if info.ord {
-            bounds.push("COrd".to_string());
-        }
-        if info.eq {
-            bounds.push("PartialEq".to_string());
-        }
-        if info.key {
-            bounds.push("Eq".to_string());
-            bounds.push("std::hash::Hash".to_string());
-        }
-        // `Integer` and `Float`: the number traits of the output. Only the number types have them.
-        if info.int {
-            bounds.push("CWhole".to_string());
-        }
-        if info.atom {
-            bounds.push("CAtom".to_string());
-        }
-        for kind in &info.built_in {
-            bounds.push(match *kind { "read" => "CRead", "made" => "CGen", _ => "CNumber" }.to_string());
-        }
-        // What can go to another thread can always be used by two: every type of the output that only one may use stands in a lock.
-        if info.send || info.sync {
-            bounds.push("Send + Sync".to_string());
-        }
-        if info.send {
-            bounds.push("'static".to_string());
-        }
-        if info.float {
-            bounds.push("CDecimal".to_string());
-        }
-        if info.show {
-            bounds.push("CShow".to_string());
-        }
-        // `Unwrap<T>`, `As<T>` and `Cast<T>` (step GB3). What has `As<T>` has `Cast<T>` too.
-        for (name, args) in &info.bound_args {
-            let Some(arg) = args.first().filter(|_| name.starts_with('#')) else { continue };
-            let arg = self.types.rust_type(*arg);
-            let rust: &[&str] = match name.as_str() {
-                "#Unwrap" => &["CUnwrap"],
-                "#As" => &["CAs", "CCast"],
-                "#Span" => &["CEnds"],
-                _ => &["CCast"],
-            };
-            for one in rust {
-                let bound = format!("{one}<{arg}>");
-                if !bounds.contains(&bound) {
-                    bounds.push(bound);
-                }
-            }
-        }
-        if let Some(item) = info.iter_item {
-            bounds.push(format!("Iterator<Item = {}>", self.types.rust_type(item)));
-        }
-        if bounds.is_empty() { info.rust.clone() } else { format!("{}: {}", info.rust, bounds.join(" + ")) }
+        param_decl(self.types, id)
     }
 
     /// `<P_T: Tr_Drawable + Copy>` for a generic function (section 6).
     fn generics(&self, function: &Function) -> String {
         // `impl Iterator<&str>`: the items are borrowed for `'a` (step Gc).
-        let borrowed_items = function.params.iter().any(|param| matches!(self.types.parts(param.resolved), Some((Head::Iter, items)) if self.types.rust_type(items[0]).starts_with('&')));
+        let borrowed_items = function.params.iter().any(|param| matches!(self.types.parts(param.resolved), Some((Head::Iter, items)) if crate::types::with_lifetime(&self.types.rust_type(items[0]), "'a") != self.types.rust_type(items[0])));
         let lifetime = if borrowed_items { "'a" } else { "" };
         if function.generic_ids.is_empty() {
             return if borrowed_items { format!("<{lifetime}>") } else { String::new() };
         }
         // A function that keeps a lambda (a `Box<dyn Fn>`) may build another lambda over its type arguments, which is
         // `'static`; so the type arguments are `'static` too (a `Heap<T>.by_key(f)` written in C*).
-        let keeps_fn = function.params.iter().any(|param| self.types.rust_type(param.resolved).starts_with("std::rc::Rc<dyn Fn")) || self.keeps.contains(&function.key);
+        let keeps_fn = self.keeps.contains(&function.key);
         let parts: Vec<String> = function
             .generic_ids
             .iter()
@@ -2202,7 +993,7 @@ impl Writer<'_> {
 
     fn function(&self, function: &Function) -> String {
         // A copy for known types (`checker/copies.rs`): the text of the general function with those types in it.
-        let filled = function.fills.iter().map(|(id, ty)| (*id, self.types.rust_type(*ty))).collect();
+        let filled = function.fills.iter().map(|(id, ty)| (*id, if function.raw_fills.contains(id) { self.types.rust_raw(*ty) } else { self.types.rust_type(*ty) })).collect();
         *self.types.filled.borrow_mut() = filled;
         let text = self.function_text(function);
         self.types.filled.borrow_mut().clear();
@@ -2214,10 +1005,8 @@ impl Writer<'_> {
         if !function.global {
             return text;
         }
-        // Worked out on first use. What it borrows, such as a fixed text, lives as long as the program.
+        // Worked out on first use.
         let ty = for_ever(&self.types.rust_type(function.ret_ty));
-        let header = format!("{}() -> ", fn_name(&function.key));
-        let text = text.replacen(&format!("{header}{}", self.types.rust_type(function.ret_ty)), &format!("{header}{ty}"), 1);
         format!("static {}: CGlobal<{ty}> = CGlobal::new({:?}, {});\n{text}", crate::names::global_name(&function.name), function.name, fn_name(&function.key))
     }
 
@@ -2231,7 +1020,7 @@ impl Writer<'_> {
                 // Borrowed items get the lifetime `'a`, which `generics` adds.
                 Some((Head::Iter, items)) => {
                     let item = self.types.rust_type(items[0]);
-                    let item = item.strip_prefix('&').map_or(item.clone(), |rest| format!("&'a {rest}"));
+                    let item = crate::types::with_lifetime(&item, "'a");
                     format!("{}: impl Iterator<Item = {item}>", var_name(&param.name))
                 }
                 _ => format!("{}: {}", var_name(&param.name), self.types.rust_type(param.resolved)),
@@ -2245,6 +1034,8 @@ impl Writer<'_> {
                 let Some((_, items)) = self.types.parts(function.ret_ty) else { unreachable!() };
                 format!(" -> impl Iterator<Item = {}>", self.types.rust_type(items[0]))
             }
+            // What a global borrows, such as a fixed text, lives as long as the program.
+            _ if function.global => format!(" -> {}", for_ever(&self.types.rust_type(function.ret_ty))),
             _ => format!(" -> {}", self.types.rust_type(function.ret_ty)),
         };
         let name = if function.test { test_name(&function.name) } else { fn_name(&function.key) };
@@ -2278,26 +1069,32 @@ impl Writer<'_> {
         // `from a | b`: these arguments and the result get one lifetime (section 13).
         if function.from.iter().any(|name| name.starts_with('=')) {
             result_has_borrow = false;
+            let (answer, lives) = (format!("{}>", ret.trim_start_matches(" -> ")), crate::types::with_lifetime(ret.trim_start_matches(" -> "), "'r"));
             for param in params.iter_mut() {
+                // The answers of a `memo fn` live as long as the result.
+                if let Some(start) = param.strip_suffix(&answer).filter(|start| start.starts_with(&format!("{}: ", var_name(crate::memo::MEMO)))) {
+                    *param = format!("{start}{lives}>");
+                }
                 if function.from.iter().any(|name| param.starts_with(&format!("{}: ", var_name(&name[1..])))) {
                     // A result with one borrow needs only the outer `&` of `t: &mut T`. With the borrows inside `T` tied to it
                     // too, `t` could not be used again after the call.
                     let outer = param.find(": &").filter(|_| self.types.borrow_count(function.ret_ty, &mut Vec::new()) == 1);
                     *param = match outer {
                         Some(at) => format!("{}: &'r {}", &param[..at], &param[at + 3..]),
-                        None => with_lifetime(param, "'r"),
+                        None => crate::types::with_lifetime(param, "'r"),
                     };
                 }
             }
-            ret = with_lifetime(&ret, "'r");
+            ret = crate::types::with_lifetime(&ret, "'r");
             generics = match generics.strip_prefix('<') {
                 Some(rest) => format!("<'r, {rest}"),
                 None => "<'r>".to_string(),
             };
         }
         // `fn Names() => default` of a class that holds borrows: they come from nowhere yet, so the caller chooses how long they live.
-        if function.from.is_empty() && ret.contains("'_") && !params.iter().any(|param| param.contains('&') || param.contains("'_")) {
-            ret = ret.replace("'_", "'n");
+        let nowhere = crate::types::with_lifetime(&ret, "'n");
+        if function.from.is_empty() && nowhere != ret && function.params.iter().all(|param| self.types.borrow_count(param.resolved, &mut Vec::new()) == 0) {
+            ret = nowhere;
             generics = match generics.strip_prefix('<') {
                 Some(rest) => format!("<'n, {rest}"),
                 None => "<'n>".to_string(),
@@ -2359,8 +1156,8 @@ impl Writer<'_> {
                 None => format!("<{}>", lifetimes.join(", ")),
             };
         } else if result_has_borrow {
-            params[0] = params[0].replacen("&", "&'s ", 1).replace("CARef", "CARef<'s>");
-            ret = ret.replace("'_", "'s").replace("CARef", "CARef<'s>");
+            params[0] = if params[0].contains("CARef<'_>") { params[0].replace("CARef<'_>", "CARef<'s>") } else { params[0].replacen("&", "&'s ", 1) };
+            ret = ret.replace("'_", "'s");
             let mut named = String::new();
             let chars: Vec<char> = ret.chars().collect();
             for (at, c) in chars.iter().enumerate() {
@@ -2461,8 +1258,9 @@ impl Writer<'_> {
             params[0] = format!("v_self: &{}X_", if mutable { "mut " } else { "" });
             // The class may hold borrows itself: `<'x0, X_: KS_Named<'x0>>`.
             let lives: Vec<String> = (0..self.types.struct_lifetimes(class)).map(|at| format!("'x{at}")).collect();
+            let all: Vec<String> = lives.iter().cloned().chain(self.types.any_life(class)).collect();
             let args = self.types.parts(self.peel(function.params[0].resolved).0).map_or(Vec::new(), |(_, args)| args.iter().map(|arg| self.types.rust_type(*arg)).collect());
-            let bound = format!("X_: K{rust}{} + ?Sized", angle(&[lives.clone(), args].concat()));
+            let bound = format!("X_: K{rust}{} + ?Sized", angle(&[all, args].concat()));
             let first = lives.into_iter().chain([bound]).collect::<Vec<_>>().join(", ");
             generics = match generics.strip_prefix('<') {
                 Some(rest) => format!("<{first}, {rest}"),
@@ -2472,14 +1270,94 @@ impl Writer<'_> {
         }
         let body = match function.native.then(|| crate::native::body(&function.key).or_else(|| crate::native::body(&function.name))).flatten() {
             Some(text) => text.to_string(),
-            None => self.block(&function.body),
+            None => {
+                self.in_body(|| self.block(&function.body))
+            }
         };
+        let body = self.stopped(&function.key, body);
         if generic {
             *self.gen_self.borrow_mut() = None;
         }
+        self.any_life_in(function, &mut params, &mut ret, &mut generics);
         // What stops in the std text, a `!` or an overflow, shows the line of its caller, as the built-in functions do.
         let track = if crate::mode::std_line(function.line) { "#[track_caller] " } else { "" };
         format!("{}{track}fn {}{}({}){} {}\n", marker(function.line), name, generics, params.join(", "), ret, body)
+    }
+
+    /// The lifetime `'y` in the header of a function: all objects behind `any` in it live at least that long. A result that
+    /// comes `from` an argument lives as long as that argument. So does one with no `from`, when the function puts an object
+    /// that holds a borrow into it and only one argument is a borrow (section 13).
+    fn any_life_in(&self, function: &Function, params: &mut [String], ret: &mut String, generics: &mut String) {
+        let named = |text: &str| crate::types::has_life(text, ANY_LIFE);
+        let at_start = |generics: &str, life: &str| match generics.strip_prefix('<') {
+            Some(rest) => format!("<{life}, {rest}"),
+            None => format!("<{life}>"),
+        };
+        if named(ret) && !params.iter().any(|param| named(param)) {
+            let from = function.from.iter().any(|name| name.starts_with('='));
+            let borrows: Vec<usize> = (0..params.len()).filter(|at| params[*at].contains('&') || params[*at].contains("'_")).collect();
+            if from {
+                *ret = ret.replace(ANY_LIFE, "'r");
+            } else if let ([only], true) = (&borrows[..], self.lends_any.borrow().contains(&function.key)) {
+                let life = ["'s", "'r"].into_iter().find(|life| crate::types::has_life(&params[*only], life)).unwrap_or_else(|| {
+                    *generics = at_start(generics, "'r");
+                    "'r"
+                });
+                params[*only] = crate::types::with_lifetime(&params[*only], life);
+                *ret = crate::types::with_lifetime(&ret.replace(ANY_LIFE, life), life);
+            }
+        }
+        // Rust finds the borrow of a result by itself only when the arguments name no other lifetime.
+        let unnamed = |text: &str| text.contains("'_") || text.split('&').skip(1).any(|rest| !rest.starts_with("'"));
+        if unnamed(ret) && params.iter().any(|param| named(param)) {
+            let of_self = function.params.first().is_some_and(|param| param.name == "self") && params[0].contains(": &") && unnamed(&params[0]);
+            let source = if of_self { Some(0) } else { (0..params.len()).find(|at| unnamed(&params[*at])) };
+            if let Some(at) = source {
+                params[at] = if of_self { params[0].replacen('&', "&'s ", 1) } else { crate::types::with_lifetime(&params[at], "'s") };
+                *ret = crate::types::with_lifetime(ret, "'s");
+                *generics = at_start(generics, "'s");
+            }
+        }
+        let declared = generics.trim_start_matches('<').split([',', '>']).map(str::trim).take_while(|part| part.starts_with("'")).any(|part| part == ANY_LIFE);
+        if (named(ret) || named(generics) || params.iter().any(|param| named(param))) && !declared {
+            *generics = at_start(generics, ANY_LIFE);
+        }
+    }
+
+    /// The functions that put an object with a borrow behind `any` into their result, also through a call of another one.
+    fn find_lenders(&self, program: &Program) {
+        let mut calls = Vec::new();
+        for function in program.functions.iter().filter(|function| self.types.names_any_life(function.ret_ty)) {
+            let (mut lends, mut called) = (!function.from.is_empty(), Vec::new());
+            function.body.walk(&mut |expr| {
+                match &expr.kind {
+                    ExprKind::AnyUp(inner) => lends |= !matches!(self.types.parts(expr.ty), Some((Head::Ref | Head::RefMut, _))) && self.types.borrow_count(inner.ty, &mut Vec::new()) > 0,
+                    ExprKind::Call { name, .. } => called.push(name.strip_prefix("glob.").unwrap_or(name).to_string()),
+                    _ => {}
+                }
+                true
+            });
+            if lends {
+                self.lends_any.borrow_mut().insert(function.key.clone());
+            }
+            calls.push((function.key.clone(), called));
+        }
+        loop {
+            let mut lenders = self.lends_any.borrow_mut();
+            let more: Vec<String> = calls.iter().filter(|(key, called)| !lenders.contains(key) && called.iter().any(|name| lenders.contains(name))).map(|(key, _)| key.clone()).collect();
+            if more.is_empty() {
+                return;
+            }
+            lenders.extend(more);
+        }
+    }
+
+    /// The Rust text of this function, or of its line at a call, with a stop in front when it may not run (`write_constants`).
+    fn stopped(&self, key: &str, text: String) -> String {
+        if !self.stops.contains(key) {
+            return text;
+        }
+        format!("{{ if true {{ cdump_stop({:?}) }} {text} }}", crate::own::plain(key))
     }
 
     /// The call of an `as<str>` that the class of an object or a parent wrote. It takes the real object, or that part of it.
@@ -2502,7 +1380,7 @@ impl Writer<'_> {
     /// The hidden lifetimes of a class by name: `["'l0", "'l1"]`. The part of the parent comes first in a class, so the
     /// lifetimes of the parent are the first ones of every class below it, with the same names.
     fn lives(&self, id: usize) -> Vec<String> {
-        (0..self.types.struct_lifetimes(id)).map(|at| format!("'l{at}")).collect()
+        self.types.life_names(id)
     }
 
     /// `S_Pair<'l0, P_T>`: a class with its hidden lifetimes by name and these type arguments.
@@ -2517,7 +1395,7 @@ impl Writer<'_> {
 
     /// Has the class, or one below it, type arguments or a borrow in a field? Then an object of it may hold a borrow.
     fn lives_as_args(&self, id: usize) -> bool {
-        (0..self.types.structs.len()).any(|below| self.below(id, below) && (!self.types.structs[below].params.is_empty() || self.types.struct_lifetimes(below) > 0))
+        (0..self.types.structs.len()).any(|below| self.below(id, below) && (!self.types.structs[below].params.is_empty() || !self.lives(below).is_empty()))
     }
 
     /// `<P_T: Copy>` for the `trait` or the `impl` of a class, with the bounds of the class.
@@ -2544,7 +1422,11 @@ impl Writer<'_> {
             let function = program.functions.iter().find(|function| function.key == key)?;
             let self_kind = if matches!(self.types.parts(function.params[0].resolved), Some((Head::RefMut, _))) { "&mut self" } else { "&self" };
             let names: Vec<String> = self.types.parts(self.peel(function.params[0].resolved).0).map(|(_, args)| args.iter().map(|arg| self.types.rust_type(*arg)).collect()).unwrap_or_default();
-            let put = |ty: Ty| swap_names(&self.types.rust_type(ty), &names, given);
+            let has_life = tree.methods.get(key).is_some_and(|(class, _)| self.types.any_life(*class).is_some());
+            let put = |ty: Ty| {
+                let text = swap_names(&self.types.rust_type(ty), &names, given);
+                if has_life { text } else { self.trait_life(ty, text) }
+            };
             let rest: Vec<(String, String)> = function.params[1..].iter().map(|param| (var_name(&param.name), put(param.resolved))).collect();
             let ret = match self.types.resolved(function.ret_ty) {
                 Ty::Prim(Prim::Void) | Ty::Never => String::new(),
@@ -2578,7 +1460,18 @@ impl Writer<'_> {
             let (head, generic) = (self.class_head(id), self.lives_as_args(id));
             let parent = tree.above[id].first().filter(|(parent, _)| tree.open.get(*parent).copied().unwrap_or(false)).map(|(parent, args)| format!(": K{}", self.class_part(*parent, &args.iter().map(|arg| self.types.rust_type(*arg)).collect::<Vec<_>>()))).unwrap_or_default();
             let part = self.class_part(id, &own);
-            let mut methods = vec![format!("fn cb_{rust}(&self) -> &{part};"), format!("fn cbm_{rust}(&mut self) -> &mut {part};")];
+            // `&any Entity` where `&any Shape` is asked for: Rust goes up from a trait to one that it builds on.
+            let mut builds: Vec<String> = parent.strip_prefix(": ").map(str::to_string).into_iter().collect();
+            for (_, rust, _) in self.any_uses.borrow().iter().filter(|(of, _, _)| *of == AnyOf::Class(id)) {
+                for item in self.types.impls.iter().filter(|item| item.trait_rust == *rust && self.class_of(item.owner) == Some(id)) {
+                    let name = format!("{rust}{}", angle(&item.args.iter().map(|arg| self.types.rust_type(*arg)).collect::<Vec<_>>()));
+                    if !builds.contains(&name) {
+                        builds.push(name);
+                    }
+                }
+            }
+            let parent = if builds.is_empty() { String::new() } else { format!(": {}", builds.join(" + ")) };
+            let mut methods = vec![format!("fn up_{rust}(&self) -> &dyn K{part};"), format!("fn upm_{rust}(&mut self) -> &mut dyn K{part};"), format!("fn cb_{rust}(&self) -> &{part};"), format!("fn cbm_{rust}(&mut self) -> &mut {part};")];
             // Each method once: the one declared in this class.
             for (key, root) in &virtuals {
                 if **root == id && tree.methods.get(*key).is_some_and(|(class, _)| *class == id) {
@@ -2600,9 +1493,15 @@ impl Writer<'_> {
                     methods.push(format!("{};", taken_any(&format!("dina_{theirs}"), &format!("K{target}"), &format!("K{part}"), generic)));
                 }
             }
-            text.push_str(&format!("trait K{rust}{head}{parent} {{ {} }}\n", methods.join(" ")));
+            // A class below may keep objects behind `any` that this one does not know: they hold no borrow then.
+            let known = |text: String| if self.types.any_life(id).is_some() { text } else { text.replace(ANY_LIFE, "'static") };
+            text.push_str(&known(format!("trait K{rust}{head}{parent} {{ {} }}\n", methods.join(" "))));
             // `&any Entity` and `Box<any Entity>` are shown by the function that the class or a parent wrote.
-            if let Some(key) = self.types.shown_by(id) {
+            // Not where the trait of the class builds on a trait that says `As<str>`: that brings it, and shows the real object.
+            let brought = self.any_uses.borrow().iter().any(|(of, rust, _)| {
+                matches!(of, AnyOf::Class(above) if self.below(*above, id)) && self.types.traits.iter().any(|item| item.rust == *rust && item.shows)
+            });
+            if let Some(key) = self.types.shown_by(id).filter(|_| !brought) {
                 let shown: Vec<String> = self.lives(id).into_iter().chain(self.types.structs[id].params.iter().map(|param| self.show_param_bounded(*param))).collect();
                 text.push_str(&format!("impl{} CShow for dyn K{part} + '_ {{ fn show(&self, out: &mut String, _top: bool) {{ out.push_str(&{}); }} }}\n", angle(&shown), self.any_text(key)));
             }
@@ -2630,6 +1529,8 @@ impl Writer<'_> {
                         format!("fn cbm_{theirs}(&mut self) -> &mut {part} {{ &mut self{path} }}"),
                     ]
                 };
+                methods.push(format!("fn up_{theirs}(&self) -> &dyn K{part} {{ self }}"));
+                methods.push(format!("fn upm_{theirs}(&mut self) -> &mut dyn K{part} {{ self }}"));
                 for (key, root) in &virtuals {
                     if **root != class || tree.methods.get(*key).is_none_or(|(owner, _)| *owner != class) {
                         continue;
@@ -2645,7 +1546,7 @@ impl Writer<'_> {
                     };
                     let call_args = std::iter::once(me).chain(args).collect::<Vec<_>>().join(", ");
                     let call = format!("{}({call_args})", fn_name(&target));
-                    let call = tree.wraps.get(&target).map_or(call.clone(), |good| format!("{good}({call})"));
+                    let call = tree.wraps.get(&target).map_or(call.clone(), |good| in_cases(good, &call));
                     methods.push(format!("{} {{ {call} }}", sig(&name, &self_kind, &rest, &ret)));
                 }
                 // Going down: this object is of its own class, and below each `open` class above it.
@@ -2668,7 +1569,14 @@ impl Writer<'_> {
                         methods.push(format!("{} {{ {answer}(self) }}", taken_any(&format!("dina_{short}"), &format!("K{target}"), &format!("K{part}"), generic)));
                     }
                 }
-                text.push_str(&format!("impl{head} K{part} for {whole} {{ {} }}\n", methods.join(" ")));
+                let (mut head, mut rest) = (head.clone(), format!("K{part} for {whole} {{ {} }}\n", methods.join(" ")));
+                // The Rust trait of the class, or of one above it, may build on a trait that gives such objects away.
+                let gives = self.any_uses.borrow().iter().any(|(of, rust, _)| matches!(of, AnyOf::Class(above) if self.below(*above, class)) && self.gives_objects(rust));
+                if self.types.any_life(class).is_none() || gives {
+                    head = head.replace("<'y>", "").replace("'y, ", "").replace(", 'y>", ">");
+                    rest = rest.replace(ANY_LIFE, "'static");
+                }
+                text.push_str(&format!("impl{head} {rest}"));
             }
         }
         text
@@ -2685,6 +1593,106 @@ impl Writer<'_> {
                 None => return false,
             }
         }
+    }
+
+    /// An object behind `any` with one borrow in front of it, as a method takes it: `&**x` for an `&&any Entity`.
+    fn one_borrow(&self, value: &Expr) -> String {
+        if self.any_class(value.ty).is_none() || self.ref_depth(value.ty) < 2 {
+            return self.expr(value);
+        }
+        self.down_view(value, false)
+    }
+
+    /// Notes that an object behind `any` goes up to `any` of a trait.
+    fn any_use(&self, from: Ty, to: Ty) {
+        let inside = |ty: Ty| self.types.parts(ty).and_then(|(_, parts)| parts.first().and_then(|part| self.types.parts(*part)));
+        if let (Some((Head::AnyClass(id), _)), Some((Head::AnyTrait(index, _), _))) = (inside(from), inside(to)) {
+            self.any_uses.borrow_mut().insert((AnyOf::Class(id), self.types.traits[index].rust.clone(), None));
+        }
+    }
+
+    /// `bound(shape)`, where `shape` is an `&any Shape` and `bound` takes a `&T`: the borrow itself is the `T`.
+    fn lend_any(&self, value: &Expr, target: Ty) -> Option<String> {
+        let (Head::Ref | Head::RefMut, wanted) = self.types.parts(target)? else { return None };
+        let (Head::Param(id), _) = self.types.parts(wanted[0])? else { return None };
+        let (head @ (Head::Ref | Head::RefMut), held) = self.types.parts(value.ty)? else { return None };
+        let of = match self.types.parts(held[0])? {
+            (Head::AnyClass(class), _) => AnyOf::Class(class),
+            (Head::AnyTrait(index, _), _) => AnyOf::Trait(index),
+            _ => return None,
+        };
+        let changes = matches!(self.types.parts(target), Some((Head::RefMut, _)));
+        for (bound, _) in &self.types.params[id].bounds {
+            let mut left: Vec<String> = self.types.traits.iter().filter(|def| def.name == *bound).map(|def| def.rust.clone()).collect();
+            while let Some(rust) = left.pop() {
+                let Some(def) = self.types.traits.iter().find(|def| def.rust == rust) else { continue };
+                left.extend(def.supers.iter().map(|name| name.split('<').next().unwrap_or(name).to_string()));
+                self.any_uses.borrow_mut().insert((of, rust, Some(changes)));
+            }
+        }
+        let text = self.expr(value);
+        Some(match (changes, head) {
+            (true, _) => format!("&mut &mut *({text})"),
+            (false, Head::RefMut) => format!("&&*({text})"),
+            (false, _) => format!("&({text})"),
+        })
+    }
+
+    /// The Rust traits of a borrow of an `any`, where one stands for a type argument (`lend_any`).
+    fn any_impls(&self) -> String {
+        let mut text = String::new();
+        for (of, rust, changes) in self.any_uses.borrow().iter() {
+            let Some(changes) = changes else { continue };
+            let def = self.types.traits.iter().find(|def| def.rust == *rust).expect("a trait");
+            // The object, the generics of the `impl`, and the trait with its type arguments: one for each set of the class.
+            let mut sets = Vec::new();
+            match of {
+                AnyOf::Class(id) => {
+                    let part = self.class_part(*id, &self.own_args(*id));
+                    for item in self.types.impls.iter().filter(|item| item.trait_rust == *rust && self.class_of(item.owner) == Some(*id)) {
+                        let args: Vec<String> = item.args.iter().map(|arg| self.types.rust_type(*arg)).collect();
+                        sets.push((format!("K{part}"), self.class_head(*id), format!("{rust}{}", angle(&args)), Some(item)));
+                    }
+                }
+                AnyOf::Trait(index) => {
+                    let params: Vec<String> = self.types.traits[*index].ids.iter().map(|id| self.param_decl(*id)).collect();
+                    let own = format!("{}{}", self.types.traits[*index].rust, angle(&self.types.traits[*index].params));
+                    let asked = if self.types.traits[*index].rust == *rust { own.clone() } else { rust.clone() };
+                    sets.push((own, angle(&params), asked, None));
+                }
+            }
+            for (object, head, asked, item) in sets {
+                let head = match head.strip_prefix('<') { Some(rest) => format!("<'q, 'r, {rest}"), None => "<'q, 'r>".to_string() };
+                let mut methods = String::new();
+                for (at, method) in def.methods.iter().enumerate() {
+                    let mut method = method.clone();
+                    let mut filled = std::collections::HashMap::new();
+                    if let Some(item) = item {
+                        if let Some((params, ret)) = item.shapes.get(at) {
+                            method.params = params.clone();
+                            method.ret = *ret;
+                        }
+                        filled = def.ids.iter().copied().zip(item.args.iter().map(|arg| self.types.rust_type(*arg))).collect();
+                    }
+                    let writes = method.self_kind == Some((true, true));
+                    let args: Vec<String> = (0..method.params.len()).map(|at| format!(", __a{at}")).collect();
+                    // A `&T` cannot change, so nothing calls a method with `&mut self` on it. And a function that only borrows its
+                    // `T` has no value to give to a method with `self`.
+                    let uses_up = matches!(method.self_kind, Some((false, _)));
+                    let body = if uses_up || writes && !changes { "unreachable!()".to_string() } else { format!("{rust}::{}({}**self{})", method.rust, if writes { "&mut " } else { "&" }, args.concat()) };
+                    let before = self.types.filled.replace(filled);
+                    methods.push_str(&format!("    {} {{ {body} }}\n", self.trait_method(&method, &def.methods[at], true)));
+                    self.types.filled.replace(before);
+                }
+                methods.push_str(&self.trait_downs(rust, asked.strip_prefix(rust.as_str()).unwrap_or_default(), Some(Ty::Never)));
+                text.push_str(&format!("#[allow(unused_variables)]\nimpl{head} {asked} for &'q {}(dyn {object} + 'r) {{\n{methods}}}\n", if *changes { "mut " } else { "" }));
+            }
+        }
+        text
+    }
+
+    fn class_of(&self, ty: Ty) -> Option<usize> {
+        match self.types.parts(ty) { Some((Head::Struct(id), _)) => Some(id), _ => None }
     }
 
     /// The object behind a value of `any` as `&dyn` (or `&mut dyn`): past its borrows and its `Box` (step Ab).
@@ -2707,7 +1715,11 @@ impl Writer<'_> {
             DownHow::RefAny => "dna",
             DownHow::RefMutAny => "dnam",
             DownHow::BoxAny => "dina",
+            DownHow::Joined => unreachable!("a joined error has a `From`"),
         };
+        if root == crate::types::TRAIT_ROOT {
+            return format!("{}::{}{class}({arg})", self.types.traits[self.types.trait_downs[class].of].rust, trait_way(method));
+        }
         format!("K{}::{method}_{}({arg})", self.types.structs[root].rust, self.types.structs[class].rust)
     }
 
@@ -2732,6 +1744,10 @@ impl Writer<'_> {
     /// What a field is read from: the object, or through `any` the class's part of it (step A).
     fn field_base(&self, inner: &Expr, place: bool) -> String {
         let text = if place { self.place_text(inner) } else { self.expr(inner) };
+        if matches!(&inner.kind, ExprKind::Name(name) if name == "self") && self.any_class(inner.ty).is_some() {
+            // The class's own part, whatever the real object is.
+            return self.gen_self.borrow().clone().unwrap_or("v_self".to_string());
+        }
         match self.any_class(inner.ty) {
             Some(id) => {
                 let mutable = place || matches!(self.types.parts(inner.ty), Some((Head::RefMut, _)));
@@ -2768,18 +1784,18 @@ impl Writer<'_> {
         let virtual_root = self.types.tree.virtuals.get(key).copied();
         // Through `any` the real class is not known, so a replaceable method goes through the trait (step A).
         if let (ExprKind::Upcast(inner, _), Some(root)) = (&first.kind, virtual_root) {
-            if self.any_class(inner.ty).is_some() {
+            if self.any_class(inner.ty).is_some() && !on_self {
                 let short = &self.types.tree.methods[key].1;
                 let callee = format!("K{}::o{}", self.types.structs[root].rust, fn_name(short));
                 let mut changed = args.to_vec();
-                changed[caller].value = Expr::new(ExprKind::Name(format!("\u{1}{}", self.expr(inner))), first.line);
+                changed[caller].value = Expr::new(ExprKind::Name(format!("\u{1}{}", self.one_borrow(inner))), first.line);
                 let text = self.call(name, &changed);
                 let plain = fn_name(name);
                 return Some(self.good_of_call(key, renamed(text, &plain, &callee)));
             }
         }
         let whole = |this: &Self| match &first.kind {
-            ExprKind::Upcast(inner, _) | ExprKind::Super(inner, _) if !(on_self && in_generic) => this.expr(inner),
+            ExprKind::Upcast(inner, _) | ExprKind::Super(inner, _) if !(on_self && in_generic) => this.one_borrow(inner),
             _ if on_self && in_generic => "v_self".to_string(),
             ExprKind::Name(_) => this.expr(first),
             _ => this.expr(first),
@@ -2804,7 +1820,7 @@ impl Writer<'_> {
     /// every class from here on gives the good case.
     fn good_of_call(&self, key: &str, call: String) -> String {
         match self.types.tree.wraps.get(key) {
-            Some(good) => format!("match {call} {{ {good}(value) => value, _ => unreachable!() }}"),
+            Some(good) => format!("match {call} {{ {} => value, _ => unreachable!() }}", in_cases(good, "value")),
             None => call,
         }
     }
@@ -2816,13 +1832,22 @@ impl Writer<'_> {
             text.push_str(&self.stmt(stmt));
         }
         if let Some(tail) = &block.tail {
-            text.push_str(&format!("{}{}\n", marker(tail.line), self.expr(tail)));
+            text.push_str(&format!("{}{}\n", self.mark(tail.line), self.expr(tail)));
         }
         text.push('}');
         text
     }
 
     fn stmt(&self, stmt: &Stmt) -> String {
+        let text = self.stmt_text(stmt);
+        match stmt {
+            // `var _ = lock.edit();` ignores the value. In a block of its own, all that the value holds goes away with it.
+            Stmt::Let { constant: false, name, .. } if name == "_" => format!("{{ {} }}\n", text.trim_end()),
+            _ => text,
+        }
+    }
+
+    fn stmt_text(&self, stmt: &Stmt) -> String {
         // `var x = s.look();` and `var Some(x) = s.edit() else`: Rust drops the guard at the end of the statement,
         // so it gets its own `let` first (B2).
         let init = match stmt {
@@ -2841,29 +1866,52 @@ impl Writer<'_> {
                 return format!("{hoist}{text}");
             }
         }
+        self.at_line.set(match stmt {
+            Stmt::Let { line, .. } | Stmt::LetPat { line, .. } => *line,
+            Stmt::Expr { expr, .. } => expr.line,
+        });
         match stmt {
             Stmt::Let { constant: true, .. } => String::new(),
             // A kept lazy list has no Rust type to write; Rust works it out (LB4a).
             Stmt::Let { mutable, name, init, line, var_ty, .. } if matches!(self.types.parts(*var_ty), Some((Head::Iter, _))) => {
-                format!("{}let {}{} = {};\n", marker(*line), if *mutable { "mut " } else { "" }, var_name(name), self.expr(init))
+                format!("{}let {}{} = {};\n", self.mark(*line), if *mutable && name != "_" { "mut " } else { "" }, let_name(name), self.kept_text(init, init.kept_loop.as_deref()))
             }
             Stmt::Let { mutable, name, init, line, var_ty, .. } => {
+                // `var x = &make();`: Rust keeps the value as long as `x`, but not that of `make().as_str()`. So it gets a line first.
+                // So does the guard of `var x = shared.look!();` with an `ascii` in it.
+                let looked = std_line_of(init) && self.prim(*var_ty) == Prim::RefAscii;
+                let lent = match &init.kind {
+                    ExprKind::Unary(UnOp::Borrow, inner) => Some(&**inner),
+                    _ => looked.then_some(init),
+                };
+                if let (Some(inner), Prim::RefStr | Prim::RefAscii) = (lent, self.prim(*var_ty)) {
+                    let made = looked || matches!(whole_of(inner).kind, ExprKind::Call { .. } | ExprKind::Method { .. } | ExprKind::CallValue { .. } | ExprKind::CallField { .. } | ExprKind::FStr(_) | ExprKind::AFStr(_));
+                    let mark = self.mark(*line);
+                    let text = self.kept_as(init, *var_ty);
+                    if let Some((owner, lend)) = [".as_str()", ".r()"].into_iter().find_map(|lend| Some((text.strip_suffix(lend)?, lend))).filter(|_| made) {
+                        let id = self.temps.get();
+                        self.temps.set(id + 1);
+                        let (mutable, name) = (if *mutable && name != "_" { "mut " } else { "" }, let_name(name));
+                        return format!("{mark}let __k{id} = &{owner}; let {mutable}{name}: {} = __k{id}{lend};\n", self.types.rust_type(*var_ty));
+                    }
+                    return format!("{mark}let {}{}: {} = {text};\n", if *mutable && name != "_" { "mut " } else { "" }, let_name(name), self.types.rust_type(*var_ty));
+                }
                 format!(
                     "{}let {}{}: {} = {};\n",
-                    marker(*line),
-                    if *mutable { "mut " } else { "" },
-                    var_name(name),
+                    self.mark(*line),
+                    if *mutable && name != "_" { "mut " } else { "" },
+                    let_name(name),
                     self.types.rust_type(*var_ty),
-                    self.passed(init, *var_ty)
+                    self.kept_as(init, *var_ty)
                 )
             }
             Stmt::LetPat { pat, init, otherwise, line } => {
                 let mut conds = Vec::new();
-                let pattern = self.pattern(pat, &mut conds);
+                let pattern = self.whole_pattern(pat, &mut conds);
                 let lets = self.take_lets();
                 let value = self.match_value(init, &[pat]);
                 // A guard: the names come out of a `match`.
-                if let (true, Some(block)) = (Self::guarded(pat) || matches!(pat.kind, PatKind::List { .. }), otherwise) {
+                if let (true, Some(block)) = (self.guarded(pat) || pat.is_list(), otherwise) {
                     let mut names = Vec::new();
                     Self::pattern_names(pat, &mut names);
                     let outer: Vec<String> =
@@ -2872,23 +1920,23 @@ impl Writer<'_> {
                     let guard = if conds.is_empty() { String::new() } else { format!(" if {}", conds.join(" && ")) };
                     return format!(
                         "{}let ({}) = match {value} {{ {pattern}{guard} => {{ {lets} ({}) }} _ => {} }};\n",
-                        marker(*line),
+                        self.mark(*line),
                         outer.concat(),
                         inner.concat(),
                         self.block(block)
                     );
                 }
-                if matches!(pat.kind, PatKind::List { .. }) {
-                    return format!("{}let {pattern} = {value};\n", marker(*line));
+                if pat.is_list() {
+                    return format!("{}let {pattern} = {value};{lets}\n", self.mark(*line));
                 }
                 match otherwise {
                     Some(block) => {
-                        format!("{}let {pattern} = ({}) else {};\n", marker(*line), self.expr(init), self.block(block))
+                        format!("{}let {pattern} = ({}) else {};\n", self.mark(*line), self.expr(init), self.block(block))
                     }
-                    None => format!("{}let {pattern} = {};\n", marker(*line), self.expr(init)),
+                    None => format!("{}let {pattern} = {};{lets}\n", self.mark(*line), self.expr(init)),
                 }
             }
-            Stmt::Expr { expr, .. } => format!("{}{};\n", marker(expr.line), self.expr_statement(expr)),
+            Stmt::Expr { expr, .. } => format!("{}{};\n", self.mark(expr.line), self.expr_statement(expr)),
         }
     }
 
@@ -2904,7 +1952,31 @@ impl Writer<'_> {
         }
     }
 
+    /// An expression with its place: when it stands on another C* line than the text around it, it says so, and so does the text after it.
     fn expr(&self, expr: &Expr) -> String {
+        let around = self.at_line.get();
+        let plain = matches!(expr.kind, ExprKind::Name(_) | ExprKind::Str(_) | ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Char(_) | ExprKind::None | ExprKind::Unit);
+        // What std puts into a call of the program runs on the line of the call, too.
+        let of_std = crate::mode::std_line(expr.line) && !crate::mode::std_line(around);
+        if plain || of_std || self.one_line.get() || expr.line == 0 || expr.line == around {
+            let text = self.placed(expr);
+            self.at_line.set(around);
+            return text;
+        }
+        let text = format!("{}{}", self.mark(expr.line), self.placed(expr));
+        if around == 0 { text } else { format!("{text}{}", self.mark(around)) }
+    }
+
+    /// The marker of a line, and from here on the text is on it.
+    fn mark(&self, line: usize) -> String {
+        self.at_line.set(line);
+        marker(line)
+    }
+
+    fn placed(&self, expr: &Expr) -> String {
+        if let Some(name) = self.named.borrow().get(&(expr as *const Expr)) {
+            return name.clone();
+        }
         match &expr.kind {
             ExprKind::If { .. } | ExprKind::Block(_) | ExprKind::While { .. } | ExprKind::Loop { .. }
             | ExprKind::For { .. } | ExprKind::IfVar { .. } | ExprKind::WhileVar { .. } | ExprKind::Match { .. }
@@ -2933,38 +2005,14 @@ impl Writer<'_> {
             ExprKind::Block(block) | ExprKind::Trust(block) => self.block(block),
             ExprKind::ForEach { id, pat, iter, body } => {
                 let mut conds = Vec::new();
-                let pattern = self.pattern(pat, &mut conds);
-                format!("'l{id}: for {pattern} in {} {}", self.for_each_iter(iter), self.block(body))
+                let pattern = self.whole_pattern(pat, &mut conds);
+                let lets = self.take_lets();
+                let body = if lets.is_empty() { self.block(body) } else { format!("{{ {lets} {} }}", self.block(body)) };
+                format!("'l{id}: for {pattern} in {} {body}", self.for_each_iter(iter))
             }
-            // `if var boss: &Boss = e`: a test that goes down (step Ab).
-            ExprKind::IfVar { pat: Pattern { kind: PatKind::Down { name, mutable, class, root, how, .. }, .. }, value, then, otherwise } => {
-                let binding = format!("{}{}", if *mutable { "mut " } else { "" }, var_name(name));
-                let otherwise = match otherwise {
-                    Some(otherwise) => match &otherwise.kind {
-                        ExprKind::Block(block) => self.block(block),
-                        _ => format!("{{ {} }}", self.expr(otherwise)),
-                    },
-                    None => "{}".to_string(),
-                };
-                match how {
-                    DownHow::Box | DownHow::BoxAny => {
-                        let back = match &value.kind {
-                            ExprKind::Name(back) => var_name(back),
-                            _ => "_".to_string(),
-                        };
-                        let call = self.down_call(*root, *class, *how, &self.expr(value));
-                        format!("match {call} {{ Ok({binding}) => {} Err({back}) => {otherwise} }}", self.block(then))
-                    }
-                    _ => {
-                        let mutable = matches!(how, DownHow::RefMut | DownHow::RefMutAny);
-                        let call = self.down_call(*root, *class, *how, &self.down_view(value, mutable));
-                        format!("if let Some({binding}) = {call} {} else {otherwise}", self.block(then))
-                    }
-                }
-            }
-            ExprKind::IfVar { pat, value, then, otherwise } if Self::guarded(pat) => {
+            ExprKind::IfVar { pat, value, then, otherwise } if self.guarded(pat) => {
                 let mut conds = Vec::new();
-                let pattern = self.pattern(pat, &mut conds);
+                let pattern = self.whole_pattern(pat, &mut conds);
                 let lets = self.take_lets();
                 let otherwise = match otherwise {
                     Some(otherwise) => match &otherwise.kind {
@@ -2982,7 +2030,7 @@ impl Writer<'_> {
             }
             ExprKind::IfVar { pat, value, then, otherwise } => {
                 let mut conds = Vec::new();
-                let pattern = self.pattern(pat, &mut conds);
+                let pattern = self.whole_pattern(pat, &mut conds);
                 let mut text = format!("if let {pattern} = {} {}", self.match_value(value, &[pat]), self.block(then));
                 if let Some(otherwise) = otherwise {
                     text.push_str(" else ");
@@ -2994,9 +2042,9 @@ impl Writer<'_> {
                 }
                 text
             }
-            ExprKind::WhileVar { id, pat, value, body } if Self::guarded(pat) => {
+            ExprKind::WhileVar { id, pat, value, body } if self.guarded(pat) => {
                 let mut conds = Vec::new();
-                let pattern = self.pattern(pat, &mut conds);
+                let pattern = self.whole_pattern(pat, &mut conds);
                 let lets = self.take_lets();
                 format!(
                     "'l{id}: loop {{ match {} {{ {pattern} if {} => {{ {lets} {} }} _ => break 'l{id}, }} }}",
@@ -3007,47 +2055,24 @@ impl Writer<'_> {
             }
             ExprKind::WhileVar { id, pat, value, body } => {
                 let mut conds = Vec::new();
-                let pattern = self.pattern(pat, &mut conds);
+                let pattern = self.whole_pattern(pat, &mut conds);
                 format!("'l{id}: while let {pattern} = {} {}", self.match_value(value, &[pat]), self.block(body))
-            }
-            // A `match` that goes down: one test after the other, then `else` (step Ab).
-            ExprKind::Match { scrutinee, arms } if arms.iter().any(|arm| matches!(arm.pat.kind, PatKind::Down { .. })) => {
-                let mutable = arms.iter().any(|arm| matches!(arm.pat.kind, PatKind::Down { how: DownHow::RefMut | DownHow::RefMutAny, .. }));
-                let mut text = format!("{{ let __m = {}; ", self.down_view(scrutinee, mutable));
-                let again = if mutable { "&mut *__m" } else { "&*__m" };
-                let mut closed = false;
-                for (index, arm) in arms.iter().enumerate() {
-                    let joint = if index == 0 { "" } else { " else " };
-                    match &arm.pat.kind {
-                        PatKind::Down { name, mutable, class, root, how, .. } => {
-                            let binding = format!("{}{}", if *mutable { "mut " } else { "" }, var_name(name));
-                            let call = self.down_call(*root, *class, *how, again);
-                            text.push_str(&format!("{joint}if let Some({binding}) = {call} {{ {} }}", self.expr(&arm.body)));
-                        }
-                        _ => {
-                            text.push_str(&format!("{joint}{{ {} }}", self.expr(&arm.body)));
-                            closed = true;
-                            break;
-                        }
-                    }
-                }
-                if !closed {
-                    text.push_str(" else { unreachable!() }");
-                }
-                text.push_str(" }");
-                text
             }
             ExprKind::Match { scrutinee, arms } => {
                 let pats: Vec<&Pattern> = arms.iter().map(|arm| &arm.pat).collect();
                 let mut text = format!("match {} {{\n", self.match_value(scrutinee, &pats));
+                let slice = Pattern::all_lists(&pats);
                 let mut kept = String::new();
+                let around = self.at_line.get();
                 for arm in arms {
+                    self.at_line.set(arm.line);
                     let mut conds = Vec::new();
-                    let pattern = self.pattern(&arm.pat, &mut conds);
+                    let pattern = if slice { self.whole_pattern(&arm.pat, &mut conds) } else { self.pattern(&arm.pat, &mut conds) };
                     let parts = self.lets.borrow_mut().drain(..).collect::<Vec<_>>();
                     let mut lets = parts.join(" ");
+                    let looks: Vec<String> = parts.iter().flat_map(|part| self.looks.borrow().get(part).cloned().unwrap_or_else(|| vec![part.clone()])).collect();
                     if let Some(guard) = arm.guard.as_ref().filter(|guard| guard.has_pattern()) {
-                        conds.extend(Self::lets_in_row(&parts));
+                        conds.extend(Self::lets_in_row(&looks));
                         conds.push(self.condition(guard));
                         let (test, take) = self.pattern_guard(guard, &conds.join(" && "), &mut kept);
                         conds = vec![test];
@@ -3057,12 +2082,17 @@ impl Writer<'_> {
                         if lets.is_empty() {
                             conds.push(self.expr(guard));
                         } else {
-                            conds.push(format!("{{ {lets} {} }}", self.expr(guard)));
+                            conds.push(format!("{{ {} {} }}", looks.join(" "), self.expr(guard)));
                         }
                     }
                     let guard = if conds.is_empty() { String::new() } else { format!(" if {}", conds.join(" && ")) };
                     let body = if lets.is_empty() { self.expr(&arm.body) } else { format!("{{ {lets} {} }}", self.expr(&arm.body)) };
                     text.push_str(&format!("{}{pattern}{guard} => {body},\n", marker(arm.line)));
+                }
+                self.at_line.set(around);
+                // A list inside a pattern is checked by a guard, and Rust does not count those. The checker did.
+                if arms.iter().any(|arm| self.guarded(&arm.pat) || !slice && arm.pat.needs_slot(&self.types)) && !arms.iter().any(|arm| matches!(arm.pat.kind, PatKind::Else)) {
+                    text.push_str("_ => unreachable!(),\n");
                 }
                 text.push('}');
                 if kept.is_empty() { text } else { format!("{{ {kept}{text} }}") }
@@ -3117,45 +2147,17 @@ impl Writer<'_> {
             }
             // `af"..."` is made as text, then kept as the bytes of an `ascii`.
             ExprKind::AFStr(parts) => format!("cown({})", self.expr(&Expr::new(ExprKind::FStr(parts.clone()), expr.line))),
-            ExprKind::FStr(parts) => {
-                let mut format = String::new();
-                let mut args = Vec::new();
-                for part in parts {
-                    match part {
-                        FPart::Text(text) => {
-                            format.push_str("{}");
-                            args.push(format!("{text:?}"));
-                        }
-                        FPart::Code(code) => {
-                            format.push_str(self.placeholder(code));
-                            args.push(self.show(code));
-                        }
-                        FPart::Format(code, spec) if spec.starts_with('=') => {
-                            format.push_str("{}{}");
-                            args.push(format!("{:?}", format!("{}=", &spec[1..])));
-                            args.push(self.show(code));
-                        }
-                        FPart::Format(code, spec) => {
-                            // A format works on the text of a value that Rust cannot show by itself.
-                            format.push_str(&format!("{{:{spec}}}"));
-                            args.push(if self.is_plain(code.ty) || self.whole_number(self.peel(code.ty).0).is_some() { self.expr(code) } else { format!("cshow(&{})", self.expr(code)) });
-                        }
-                    }
-                }
-                format!("format!(\"{format}\", {})", args.join(", "))
-            }
+            ExprKind::FStr(_) => self.f_str_text(expr),
             // Text written as it is, for a call that the class tree changes (step Ib).
             ExprKind::Name(name) if name.starts_with('\u{1}') => name[1..].to_string(),
             // `self` in a method that is generic over the real object: the class's part of it.
-            ExprKind::Name(name) if name == "self" && self.gen_self.borrow().is_some() => self.gen_self.borrow().clone().unwrap_or_default(),
+            ExprKind::Name(name) if name == "self" && self.gen_self.borrow().is_some() => match self.any_class(expr.ty) {
+                // The real object, as an `&any`.
+                Some(class) => format!("v_self.up{}_{}()", if matches!(self.types.parts(expr.ty), Some((Head::RefMut, _))) { "m" } else { "" }, self.types.structs[class].rust),
+                None => self.gen_self.borrow().clone().unwrap_or_default(),
+            },
             ExprKind::Name(name) => var_name(name),
-            ExprKind::Unary(UnOp::Borrow, inner) if matches!(&inner.kind, ExprKind::Index(_, index) if matches!(self.types.parts(index.ty), Some((Head::Range | Head::RangeFrom | Head::RangeTo | Head::RangeFull, _)))) => {
-                let ExprKind::Index(base, index) = &inner.kind else { unreachable!("checked above") };
-                if matches!(self.kind(inner.ty), K::RefAscii) {
-                    return format!("CARef(cpart(&({}).0[..], {}))", self.expr(base), self.expr(index));
-                }
-                format!("cpart(&({})[..], {})", self.expr(base), self.expr(index))
-            }
+            ExprKind::Unary(UnOp::Borrow, inner) if matches!(&inner.kind, ExprKind::Index(_, index) if matches!(self.types.parts(index.ty), Some((Head::Range | Head::RangeFrom | Head::RangeTo | Head::RangeFull, _)))) => self.unary_borrow_text(expr),
             ExprKind::Unary(UnOp::Borrow, inner) if matches!(&inner.kind, ExprKind::Index(_, index) if matches!(index.kind, ExprKind::Range { .. } | ExprKind::OpenRange { .. })) => {
                 let ExprKind::Index(base, index) = &inner.kind else { unreachable!("checked above") };
                 if matches!(self.kind(inner.ty), K::RefAscii) {
@@ -3164,86 +2166,16 @@ impl Writer<'_> {
                     format!("&({})[{}]", self.expr(base), self.slice_range(index))
                 }
             }
-            ExprKind::Unary(op, inner) => {
-                // Borrowing what is already borrowed borrows again through it.
-                if *op == UnOp::Borrow && self.prim(inner.ty) == Prim::RefAscii {
-                    return self.expr(inner);
-                }
-                // `&t` of a `t: &mut str` or a `t: &&str`, as a borrowed text.
-                if *op == UnOp::Borrow && matches!(self.prim(expr.ty), Prim::RefStr | Prim::RefAscii) && self.types.lent_kind(inner.ty).is_some() {
-                    return self.expr(inner);
-                }
-                if *op == UnOp::Borrow && matches!(self.prim(expr.ty), Prim::RefStr | Prim::RefAscii) {
-                    let (mut inside, mut stars) = (inner.ty, String::new());
-                    while let Some((Head::Ref | Head::RefMut, parts)) = self.types.parts(inside).filter(|_| self.types.lent_kind(inside).is_none()) {
-                        inside = parts[0];
-                        stars.push('*');
-                    }
-                    match self.prim(inside) {
-                        _ if stars.is_empty() => {}
-                        Prim::Str => return format!("({}).as_str()", self.expr(inner)),
-                        Prim::Ascii => return format!("({}).r()", self.expr(inner)),
-                        _ => return format!("({stars}{})", self.expr(inner)),
-                    }
-                }
-                // `&text` is an `&str`, also where Rust would not turn an `&String` into one by itself.
-                // ... except for the `&T` of a generic function, where `T` is the owned text (step Ga).
-                if *op == UnOp::Borrow && matches!(self.prim(inner.ty), Prim::Str | Prim::Ascii) && matches!(self.types.parts(expr.ty), Some((Head::Ref, _))) {
-                    return format!("(&{})", self.expr(inner));
-                }
-                if *op == UnOp::Borrow && self.prim(inner.ty) == Prim::Str {
-                    return format!("({}).as_str()", self.expr(inner));
-                }
-                if *op == UnOp::Borrow && self.prim(inner.ty) == Prim::Ascii {
-                    return format!("{}.r()", self.expr(inner));
-                }
-                // `*m.get_it()` gives the text itself, so its `&String` stays one.
-                if *op == UnOp::Deref && matches!(inner.kind, ExprKind::Call { .. }) {
-                    self.relenting.set(true);
-                }
-                // `(&mut it)` on a kept lazy list: Rust's `by_ref` (LB4c).
-                if *op == UnOp::BorrowMut && matches!(self.types.parts(self.peel(inner.ty).0), Some((Head::Iter | Head::DynIter, _))) {
-                    return format!("{}.by_ref()", self.place_text(inner));
-                }
-                let through = matches!(self.types.parts(inner.ty), Some((Head::Ref | Head::RefMut, _)));
-                let symbol = match op {
-                    UnOp::Neg => "-",
-                    UnOp::Not => "!",
-                    UnOp::Borrow if through => "&*",
-                    UnOp::Borrow => "&",
-                    UnOp::BorrowMut if through => "&mut *",
-                    UnOp::BorrowMut => return format!("(&mut {})", self.place_text(inner)),
-                    UnOp::Deref => "*",
-                };
-                format!("({symbol}{})", self.expr(inner))
-            }
+            ExprKind::Unary(_, _) => self.unary_text(expr),
             ExprKind::Binary(op, left, right) => self.binary(*op, left, right, prim),
             ExprKind::Assign { op: None, target, value } if matches!(target.kind, ExprKind::Tuple(_)) => {
-                let ExprKind::Tuple(items) = &target.kind else { unreachable!("a tuple") };
-                let places: Vec<String> = items.iter().map(|item| self.place_text(item)).collect();
-                let comma = if places.len() == 1 { "," } else { "" };
-                format!("(({}{comma}) = {})", places.join(", "), self.expr(value))
+                format!("({} = {})", self.place_text(target), self.expr(value))
             }
             ExprKind::Assign { op: None, target, value } if matches!(&target.kind, ExprKind::Index(base, _) if self.kind(self.peel(base.ty).0) == K::Ascii) => {
                 let ExprKind::Index(base, index) = &target.kind else { unreachable!("a letter") };
                 format!("{}.put(({}) as i128, {})", self.place_text(base), self.expr(index), self.passed(value, target.ty))
             }
-            ExprKind::Assign { op, target, value } => {
-                let mut name = self.place_text(target);
-                let mut ty = target.ty;
-                // `a += 1` on an `&mut` changes what it points to.
-                if let (Some(_), Some((Head::RefMut, parts))) = (op, self.types.parts(target.ty)) {
-                    name = format!("(*{name})");
-                    ty = parts[0];
-                }
-                match op {
-                    None => format!("({name} = {})", self.passed(value, ty)),
-                    Some(op @ (BinOp::Div | BinOp::Rem)) if self.prim(ty).is_int() => {
-                        format!("({name} = {})", self.binary_text(*op, &name, &self.value_text(value), self.prim(ty)))
-                    }
-                    Some(op) => format!("({name} {}= {})", symbol(*op), self.value_text(value)),
-                }
-            }
+            ExprKind::Assign { .. } => self.assign_text(expr),
             ExprKind::Suffixed(inner, _) => self.expr(inner),
             ExprKind::Cast(inner, name) if name.name == "str" && matches!(self.kind(inner.ty), K::Ascii | K::RefAscii) => {
                 format!("({}).s().to_string()", self.expr(inner))
@@ -3274,15 +2206,28 @@ impl Writer<'_> {
             }
             ExprKind::CaseLit { union, case, args } => {
                 let values: Vec<String> = args.iter().map(|arg| self.expr(arg)).collect();
-                self.case_text(*union, *case, values, "std::marker::PhantomData")
+                let text = self.case_text(*union, *case, values, "std::marker::PhantomData");
+                // `U::<String>::Two`: what the values of the case do not say.
+                let info = &self.types.unions[*union];
+                let open = !self.unused(&info.params, &mut info.cases[*case].fields.iter().map(|(_, ty)| *ty)).is_empty();
+                match text.strip_prefix(info.rust.as_str()) {
+                    Some(rest) if open => format!("{}{rest}", self.with_args(&info.rust, &self.types.rust_type(expr.ty))),
+                    _ => text,
+                }
             }
-            ExprKind::BoundStatic { owner, trait_rust, trait_args, method, args } => {
-                let method = method_name(method);
+            ExprKind::BoundStatic { owner, trait_rust, trait_args, method, fills, args, first } => {
+                let method = format!("{}{}", method_name(method), self.own_fills(fills));
                 let values: Vec<String> = args.iter().map(|arg| self.expr(arg)).collect();
-                format!("<{} as {trait_rust}{}>::{method}({})", self.types.rust_type(*owner), self.trait_args(trait_args), values.join(", "))
+                let call = format!("<{} as {trait_rust}{}>::{method}({})", self.types.rust_type(*owner), self.trait_args(trait_args), values.join(", "));
+                let Some(first) = first else { return call };
+                // A `match` keeps what the values borrow from until the call is done.
+                let names: Vec<String> = first.written.iter().map(|(name, _)| var_name(name)).collect();
+                let written: Vec<String> = first.written.iter().map(|(_, value)| self.expr(value)).collect();
+                let lets: Vec<String> = first.defaults.iter().map(|(name, value)| format!("let {} = {}; ", var_name(name), self.expr(value))).collect();
+                format!("(match ({},) {{ ({},) => {{ {}{call} }} }})", written.join(", "), names.join(", "), lets.concat())
             }
-            ExprKind::BoundCall { target, method, args, by } => {
-                let method = method_name(method);
+            ExprKind::BoundCall { target, method, fills, args, by } => {
+                let method = format!("{}{}", method_name(method), self.own_fills(fills));
                 let values: Vec<String> = args.iter().map(|arg| self.expr(arg)).collect();
                 if let Some(by) = by.as_ref().filter(|_| !self.types.filled.borrow().is_empty()) {
                     let all: Vec<String> = std::iter::once(format!("{}{}", by.lend, self.expr(target))).chain(values).collect();
@@ -3294,6 +2239,13 @@ impl Writer<'_> {
                 let info = &self.types.unions[*union];
                 let cases: Vec<String> = info.cases.iter().map(|case| format!("{}::{}", info.rust, case_name(&case.name))).collect();
                 format!("[{}]", cases.join(", "))
+            }
+            // A `&T` that is the borrow of a list: said twice, so Rust takes `T` from the arguments and not from the `&[i32]` around it.
+            ExprKind::Call { name, opens, .. } if !self.relenting.get() && self.lent_list(self.declared(name, *opens), expr.ty) => {
+                self.relenting.set(true);
+                let text = self.expr(expr);
+                self.relenting.set(false);
+                format!("(&{}*{text})", if matches!(self.types.parts(expr.ty), Some((Head::RefMut, _))) { "mut " } else { "" })
             }
             // A std function with `!` (LB13a): the plain call, then opened.
             ExprKind::Call { name, opens, .. } if !self.relenting.replace(false) && self.types.lent_text(self.declared(name, *opens), expr.ty) => {
@@ -3316,72 +2268,38 @@ impl Writer<'_> {
                 if *opens { format!("{call}.copen()") } else { call }
             }
             // A kept function is boxed (B1); the types of the arguments are written, as Rust cannot find them.
-            ExprKind::FnName(name) if self.owned_fn(expr.ty) => format!("({}({}) as {})", self.owned_wrap(expr.ty), fn_name(name), self.types.rust_type(expr.ty)),
-            ExprKind::FnName(name) => format!("&{}", fn_name(name)),
-            ExprKind::Broken => unreachable!("a program with an error is never written"),
+            ExprKind::FnName(name) if self.text_for_param(name, expr.ty).is_some() && !self.owned_fn(expr.ty) => format!("&{}", self.text_for_param(name, expr.ty).unwrap_or_default()),
+            ExprKind::FnName(name) if self.owned_fn(expr.ty) => format!("({}({}) as {})", self.owned_wrap(expr.ty), self.text_for_param(name, expr.ty).unwrap_or_else(|| fn_name(name)), self.types.rust_type(expr.ty)),
+            ExprKind::FnName(name) => format!("&{}", self.text_for_param(name, expr.ty).map_or_else(|| fn_name(name), |closure| format!("({closure})"))),
+            ExprKind::ConstAssert { .. } | ExprKind::Broken => unreachable!("a program with an error is never written"),
             // With its type, because Rust reads the type of a `Map` from its first values, and there it would be the one closure.
-            ExprKind::Lambda { .. } if self.owned_fn(expr.ty) => format!("({}({}) as {})", self.owned_wrap(expr.ty), self.typed_callable(expr), self.types.rust_type(expr.ty)),
-            ExprKind::Lambda { .. } => format!("&{}", self.closure(expr)),
+            ExprKind::Lambda { .. } if self.owned_fn(expr.ty) => {
+                format!("({}({}) as {})", self.owned_wrap(expr.ty), self.lending(expr, self.typed_callable(expr)), self.types.rust_type(expr.ty))
+            }
+            // No place asks for the function by its type here (`x: T`), so its own type is written.
+            ExprKind::Lambda { mutable, .. } => format!("(&{}({}) as {})", if *mutable { "mut " } else { "" }, self.lending(expr, self.typed_callable(expr)), self.types.rust_type(expr.ty)),
             // `timer.on_end(3)` (B1).
-            ExprKind::CallField { field, args, .. } => {
-                let params = self.types.parts(self.peel(field.ty).0).map(|(_, mut parts)| {
-                    parts.pop();
-                    parts
-                });
-                let texts: Vec<String> = args
-                    .iter()
-                    .enumerate()
-                    .map(|(index, arg)| match params.as_ref().and_then(|params| params.get(index)) {
-                        Some(param) => self.passed(&arg.value, *param),
-                        None => self.expr(&arg.value),
-                    })
-                    .collect();
-                format!("({})({})", self.expr(field), texts.join(", "))
-            }
-            ExprKind::Call { name, args, .. } => {
-                if name == "print" {
-                    return format!("cout({})", self.print(args));
-                }
-                // The text of `print(.., to: &mut out)`, handed to `out.write` (`Checker::print_to`).
-                if name == "print.text" {
-                    return format!("&std::fmt::format({})", self.print(args));
-                }
-                if let Some(text) = self.class_call(name, args) {
-                    return text;
-                }
-                // `Box(x)` (step A).
-                if name == "Box" && args.len() == 1 && !self.own.contains("Box") {
-                    return format!("Box::new({})", self.expr(&args[0].value));
-                }
-                // stdout is written out first, so the order stays right on a terminal.
-                if name == "print.error" {
-                    return format!("{{ cflush(); eprint!(\"{{}}\", {}); }}", self.print(args));
-                }
-                if name == "assert" && !self.own.contains(name) {
-                    return self.assert(args);
-                }
-                self.call(name, args)
-            }
+            ExprKind::CallField { .. } => self.call_field_text(expr),
+            ExprKind::Call { .. } => self.call_text(expr),
+            ExprKind::Tuple(items) if items.is_empty() => "CEmpty".to_string(),
             ExprKind::Tuple(items) => {
                 let parts: Vec<String> = items.iter().map(|item| self.expr(item)).collect();
                 if parts.len() == 1 { format!("({},)", parts[0]) } else { format!("({})", parts.join(", ")) }
             }
-            ExprKind::Field(inner, index) => format!("{}.{}", self.field_base(inner, false), index % STRUCT_FIELD),
+            ExprKind::Field(inner, index) => {
+                let place = format!("{}.{}", self.field_base(inner, false), index % STRUCT_FIELD);
+                match self.field_function(expr).filter(|own| self.types.lent_text(*own, expr.ty)) {
+                    // Rust keeps it with `&String`, so the rest of the program gets one around it that takes a `&str`.
+                    Some(own) => self.relent(if self.owned_wrap(expr.ty) == "Box::new" { place } else { format!("{place}.clone()") }, own, expr.ty),
+                    None => place,
+                }
+            }
             // What a `Box` holds, behind its borrows: `(**v_b)` (step A).
             // `Mod<7>(5)`: Rust cannot find a number that only the result type holds, so the type is written.
             // `G<i32>()` builds a class, and nothing else may say what `T` is: `G<i32>().cap()`.
             ExprKind::Typed(inner, _, given) if self.has_const_arg(expr.ty) || !given.iter().any(Option::is_some) && matches!(self.types.parts(expr.ty), Some((Head::Struct(_), parts)) if !parts.is_empty()) => format!("{{ let __t: {} = {}; __t }}", self.types.rust_type(expr.ty), self.expr(inner)),
             // `make<i32>()` is `f_make::<i32>()`: the type may stand nowhere else.
-            ExprKind::Typed(inner, _, given) => {
-                self.written.set(given.iter().flatten().next().copied());
-                let text = self.expr(inner);
-                let ExprKind::Call { name, .. } = &inner.kind else { return text };
-                let front = fn_name(name);
-                match text.strip_prefix(&front).filter(|rest| given.iter().any(Option::is_some) && rest.starts_with('(')) {
-                    Some(rest) => format!("{front}::<{}>{rest}", given.iter().map(|ty| ty.map_or_else(|| "_".to_string(), |ty| self.types.rust_type(ty))).collect::<Vec<_>>().join(", ")),
-                    None => text,
-                }
-            }
+            ExprKind::Typed(_, _, _) => self.typed_text(expr),
             ExprKind::Unbox(inner) => format!("({}{})", "*".repeat(self.ref_depth(inner.ty) + 1), self.expr(inner)),
             // `cast<&Boss>(e)`: the test that goes down (step Ab).
             ExprKind::DownCast { value, class, root, how } => {
@@ -3392,38 +2310,29 @@ impl Writer<'_> {
             // `Shared<Boss>` as `Shared<any Entity>`: the Rust pointer inside goes up.
             ExprKind::AnyUp(inner) if matches!(self.types.parts(expr.ty), Some((Head::Struct(_), _))) => {
                 let Some((Head::Struct(id), parts)) = self.types.parts(expr.ty) else { unreachable!("matched above") };
+                self.any_use(inner.ty, expr.ty);
                 let name = &self.types.structs[id].name;
                 let pointer = crate::native::pointer(name).expect("a pointer of std").replace("{}", &self.types.rust_type(parts[0]));
                 format!("{}({{ let __p: {pointer} = ({}).0; __p }})", crate::native::class_path(name).expect("a native class"), self.expr(inner))
             }
-            ExprKind::Fit(value, parts) => {
-                let text = self.expr(value);
-                let made = |at: usize| match &parts[at].kind {
-                    ExprKind::Name(_) => None,
-                    _ => Some(format!("|__p{at}| {}", self.expr(&parts[at]))),
-                };
-                let step = |name: &str, at: usize| made(at).map_or(String::new(), |f| format!(".{name}({f})"));
-                match self.types.parts(expr.ty) {
-                    Some((Head::Optional, _)) => format!("({text}){}", step("map", 0)),
-                    Some((Head::Result, _)) => format!("({text}){}{}", step("map", 0), step("map_err", 1)),
-                    _ => {
-                        let names: Vec<String> = (0..parts.len()).map(|at| format!("__p{at}")).collect();
-                        let items: Vec<String> = parts.iter().map(|part| self.expr(part)).collect();
-                        format!("(match {text} {{ ({},) => ({},) }})", names.join(", "), items.join(", "))
-                    }
-                }
+            ExprKind::Fit(_, _) => self.fit_text(expr),
+            ExprKind::AnyUp(inner) => {
+                self.any_use(inner.ty, expr.ty);
+                format!("({} as {})", self.expr(inner), self.types.rust_type(expr.ty))
             }
-            ExprKind::AnyUp(inner) => format!("({} as {})", self.expr(inner), self.types.rust_type(expr.ty)),
             // The parent part of a child, for a method of the parent (step I).
-            ExprKind::Upcast(inner, levels) | ExprKind::Super(inner, levels) if self.any_class(inner.ty).is_some() => {
+            ExprKind::Upcast(inner, levels) | ExprKind::Super(inner, levels) if self.any_class(inner.ty).is_some() && (self.gen_self.borrow().is_some() || !self_rooted(expr).0) => {
                 // Through `any`: the class's part of the real object (step A).
                 let mut class = self.any_class(inner.ty).expect("checked");
                 for _ in 0..*levels {
                     class = self.types.tree.parents[class].expect("a parent");
                 }
                 let mutable = matches!(self.types.parts(inner.ty), Some((Head::RefMut, _)));
-                format!("({}).cb{}_{}()", self.expr(inner), if mutable { "m" } else { "" }, self.types.structs[class].rust)
+                let object = if self_rooted(expr).0 { "v_self".to_string() } else { format!("({})", self.expr(inner)) };
+                format!("{object}.cb{}_{}()", if mutable { "m" } else { "" }, self.types.structs[class].rust)
             }
+            // `self` as the object of its own class, which it is here.
+            ExprKind::Upcast(inner, 0) if self_rooted(expr).0 => self.expr(inner),
             ExprKind::Upcast(inner, levels) | ExprKind::Super(inner, levels) => {
                 let path = ".0".repeat(*levels);
                 match self.types.parts(inner.ty) {
@@ -3436,18 +2345,7 @@ impl Writer<'_> {
             ExprKind::StructLit { fields, id, spread, own, .. } if self.has_parent(*id) => self.child_lit(*id, fields, spread.as_deref(), &self.types.rust_type(*own)),
             ExprKind::StructLit { fields, id, spread: None, own, .. } => self.struct_lit(*id, fields, &self.types.rust_type(*own)),
             // `Boss { other..., hp: 30 }`: Rust's own update form, with the places of the fields.
-            ExprKind::StructLit { fields, id, spread: Some(base), .. } => {
-                let info = &self.types.structs[*id];
-                let mut parts: Vec<String> = fields
-                    .iter()
-                    .map(|init| {
-                        let at = info.fields.iter().position(|(name, _)| *name == init.name).expect("a checked field");
-                        format!("{at}: {}", self.expr(&init.value))
-                    })
-                    .collect();
-                parts.push(format!("..{}", self.expr(base)));
-                format!("{} {{ {} }}", info.rust, parts.join(", "))
-            }
+            ExprKind::StructLit { spread: Some(_), .. } => self.struct_lit_text(expr),
             ExprKind::DefaultOf => match self.types.parts(expr.ty) {
                 // A class has no Rust `Default`: its empty one is the `default()` that it wrote.
                 Some((Head::Struct(id), _)) => {
@@ -3466,21 +2364,7 @@ impl Writer<'_> {
                 format!("{variant}::<{types}>({})", self.expr(inner))
             }
             // `x^` on a union of your own with `fn ^ => Done;`: the good value, or the other cases are returned (C18).
-            ExprKind::HandUp(inner) if self.good_case(inner.ty).is_some() => {
-                let Some((Head::Union(id), _)) = self.types.parts(inner.ty) else { unreachable!("a union") };
-                let good = self.good_case(inner.ty).expect("a good case");
-                let info = &self.types.unions[id];
-                let mut arms = Vec::new();
-                for (at, case) in info.cases.iter().enumerate() {
-                    if at == good {
-                        arms.push(format!("{} => __good", self.case_text(id, at, vec!["__good".to_string()], "_")));
-                    } else {
-                        let names: Vec<String> = (0..case.fields.len()).map(|i| format!("__a{i}")).collect();
-                        arms.push(format!("{} => return {}", self.case_text(id, at, names.clone(), "_"), self.case_text(id, at, names, "std::marker::PhantomData")));
-                    }
-                }
-                format!("match {} {{ {} }}", self.expr(inner), arms.join(", "))
-            }
+            ExprKind::HandUp(inner) if self.good_case(inner.ty).is_some() => self.hand_up_text(expr),
             ExprKind::HandUp(inner) => format!("{}?", self.expr(inner)),
             ExprKind::Discard(inner) => format!("drop({})", self.expr(inner)),
             ExprKind::OutOfRange => "COutOfRange".to_string(),
@@ -3500,11 +2384,11 @@ impl Writer<'_> {
                 format!("(({}){}({}))", self.expr(from), if *inclusive { "..=" } else { ".." }, self.expr(to))
             }
             ExprKind::OpenRange { from: Some(from), to: None, .. } if matches!(self.types.parts(expr.ty), Some((Head::RangeFrom, _))) => {
-                format!("CRangeFrom {{ start: {} }}", self.expr(from))
+                format!("CRangeFrom {{ start: {}, over: false }}", self.expr(from))
             }
             ExprKind::OpenRange { from: None, to: Some(to), inclusive } => format!("CRangeTo {{ end: {}, inclusive: {inclusive} }}", self.expr(to)),
             ExprKind::OpenRange { from: None, to: None, .. } => "CRangeFull".to_string(),
-            ExprKind::OpenRange { from: Some(from), to: None, .. } => format!("(({})..)", self.expr(from)),
+            ExprKind::OpenRange { from: Some(from), to: None, .. } => format!("cup({})", self.expr(from)),
             ExprKind::OpenRange { .. } => unreachable!("an open range is only a part of a list"),
             // `1.cast<Direction>()`: the case with that number, or `None` (section 7).
             ExprKind::CheckedCast { value, marked, .. }
@@ -3514,25 +2398,17 @@ impl Writer<'_> {
                 let call = format!("{}::c_from(({}) as i128)", self.types.rust_type(union), self.expr(value));
                 if *marked { format!("{call}.copen()") } else { call }
             }
-            ExprKind::CheckedCast { value, marked, .. } => {
-                let to = if *marked { self.types.rust_type(expr.ty) } else {
-                    self.types.parts(expr.ty).map_or_else(String::new, |(_, parts)| self.types.rust_type(parts[0]))
-                };
-                let call = if self.kind(if *marked { expr.ty } else { self.types.parts(expr.ty).map_or(expr.ty, |(_, parts)| parts[0]) }) == K::Char {
-                    // `cast<char>(97)`: a whole number to a letter.
-                    format!("{{ let __n = {}; u32::try_from(__n).ok().and_then(char::from_u32).ok_or(COutOfRange) }}", self.expr(value))
-                } else if matches!(self.types.parts(self.peel(value.ty).0), Some((Head::Vec | Head::Slice | Head::Array(_), parts)) if parts[0] == Ty::Prim(Prim::U8)) {
-                    // `cast<str>(bytes)`: Rust's `from_utf8`, with the position of the first bad byte.
-                    format!("std::str::from_utf8(&({})[..]).map(|__s| __s.to_string()).map_err(|__e| CUtf8Error(__e.valid_up_to()))", self.expr(value))
-                } else if matches!(self.kind(self.peel(value.ty).0), K::Str | K::RefStr) {
-                    format!("cparse::<{to}>(&({}))", self.expr(value))
-                } else if matches!(self.kind(self.peel(value.ty).0), K::Ascii | K::RefAscii) {
-                    format!("cparse::<{to}>(({}).s())", self.expr(value))
-                } else {
-                    format!("ccast::<{}, {to}>({})", self.types.rust_type(value.ty), self.expr(value))
-                };
+            // `cast<[i32; 3]>(scores)`: `None` when the list has another number of items.
+            ExprKind::CheckedCast { value, marked, .. }
+                if matches!(self.types.parts(if *marked { expr.ty } else { self.types.parts(expr.ty).map_or(expr.ty, |(_, parts)| parts[0]) }), Some((Head::Array(_), _))) =>
+            {
+                let array = if *marked { expr.ty } else { self.types.parts(expr.ty).map_or(expr.ty, |(_, parts)| parts[0]) };
+                let owned = matches!(self.types.parts(value.ty), Some((Head::Vec, _)));
+                let list = if owned { self.expr(value) } else { format!("&({})[..]", self.expr(value)) };
+                let call = format!("<{}>::try_from({list}).ok()", self.types.rust_type(array));
                 if *marked { format!("{call}.copen()") } else { call }
             }
+            ExprKind::CheckedCast { .. } => self.checked_cast_text(expr),
             ExprKind::None => {
                 let inner = match self.types.parts(expr.ty) {
                     Some((_, parts)) => self.types.rust_type(parts[0]),
@@ -3552,22 +2428,12 @@ impl Writer<'_> {
             ExprKind::Spread { .. } => self.spread_source(expr),
             ExprKind::Limit { prim, name } if name == "PI" => format!("std::{}::consts::PI", prim.name()),
             ExprKind::Limit { prim, name } => format!("{}::{name}", prim.name()),
-            ExprKind::ConstParam { id } => self.types.param_rust(*id),
-            ExprKind::Chain { ops, items } => {
-                // The middle is worked out once, and the rest only when the parts before are true.
-                let id = self.temps.get();
-                self.temps.set(id + 1);
-                let name = |at: usize| format!("__k{id}_{at}");
-                let mut text = format!("{{ let {} = {}; let {} = {}; {} {} {}", name(0), self.expr(&items[0]), name(1), self.expr(&items[1]), name(0), symbol(ops[0]), name(1));
-                for at in 2..items.len() {
-                    text.push_str(&format!(" && {{ let {} = {}; {} {} {}", name(at), self.expr(&items[at]), name(at - 1), symbol(ops[at - 1]), name(at)));
-                }
-                for _ in 2..items.len() {
-                    text.push_str(" }");
-                }
-                text.push_str(" }");
-                text
-            }
+            // In a copy it is a number, which says its type: `(3usize)`.
+            ExprKind::ConstParam { id, .. } => match self.types.params[*id].const_ty {
+                Some(prim) if prim.is_int() && self.types.filled.borrow().contains_key(id) => format!("({}{})", self.types.param_rust(*id), prim.name()),
+                _ => self.types.param_rust(*id),
+            },
+            ExprKind::Chain { .. } => self.chain_text(expr),
             ExprKind::MapLit { keys, values, .. } if matches!(self.types.parts(expr.ty), Some((Head::FixedMap(_), _))) => {
                 let pairs: Vec<String> = keys
                     .iter()
@@ -3576,48 +2442,8 @@ impl Writer<'_> {
                     .collect();
                 format!("CFixed([{}])", pairs.join(", "))
             }
-            ExprKind::MapLit { keys, values, .. } => {
-                let mut text = format!("{{ let mut __built: {} = Default::default(); ", self.types.rust_type(expr.ty));
-                let key_ty = self.types.parts(expr.ty).map(|(_, parts)| parts[0]);
-                for (key, value) in keys.iter().zip(values) {
-                    match value {
-                        Some(value) => {
-                            let key = match key_ty {
-                                Some(ty) => self.passed(key, ty),
-                                None => self.expr(key),
-                            };
-                            text.push_str(&format!("__built.insert({key}, {}); ", self.expr(value)));
-                        }
-                        None => text.push_str(&format!("__built.extend({}); ", self.spread_source(key))),
-                    }
-                }
-                text.push_str("__built }");
-                text
-            }
-            ExprKind::ArrayLit(items) if items.iter().any(|item| matches!(item.kind, ExprKind::Spread { .. })) => {
-                let mut lets = String::new();
-                let mut parts = Vec::new();
-                for (index, item) in items.iter().enumerate() {
-                    let ExprKind::Spread { value, how: SpreadHow::Fixed { size, tuple, borrowed } } = &item.kind else {
-                        parts.push(self.expr(item));
-                        continue;
-                    };
-                    let names: Vec<String> = (0..*size).map(|at| format!("__s{index}_{at}")).collect();
-                    let (open, close) = if *tuple { ("(", ")") } else { ("[", "]") };
-                    let source = match &value.kind {
-                        ExprKind::Unary(UnOp::Borrow, inner) => self.expr(inner),
-                        _ => self.expr(value),
-                    };
-                    let tail = if *tuple && names.len() == 1 { "," } else { "" };
-                    if *borrowed {
-                        lets.push_str(&format!("let &{open}{}{tail}{close} = &{source}; ", names.join(", ")));
-                    } else {
-                        lets.push_str(&format!("let {open}{}{tail}{close} = {source}; ", names.join(", ")));
-                    }
-                    parts.extend(names);
-                }
-                format!("{{ {lets}[{}] }}", parts.join(", "))
-            }
+            ExprKind::MapLit { .. } => self.map_lit_text(expr),
+            ExprKind::ArrayLit(items) if items.iter().any(|item| matches!(item.kind, ExprKind::Spread { .. })) => self.array_lit_text(expr),
             ExprKind::ArrayLit(items) => {
                 let parts: Vec<String> = items.iter().map(|item| self.expr(item)).collect();
                 if parts.is_empty() {
@@ -3625,7 +2451,9 @@ impl Writer<'_> {
                 }
                 format!("[{}]", parts.join(", "))
             }
-            ExprKind::ArrayFill { value, len } => format!("[{}; {}]", self.expr(value), self.known_size(len)),
+            ExprKind::ArrayFill { value, len } if self.types.copyable(value.ty) => format!("[{}; {}]", self.expr(value), self.known_size(len)),
+            ExprKind::ArrayFill { value, len } if value.kind.empty() => format!("carray_with::<_, {{ {} }}>(|| {})", self.known_size(len), self.expr(value)),
+            ExprKind::ArrayFill { value, len } => format!("carray::<_, {{ {} }}>({})", self.known_size(len), self.expr(value)),
             ExprKind::VecLit(items) if items.iter().any(|item| matches!(item.kind, ExprKind::Spread { .. })) => {
                 self.built_list(expr, items, "push")
             }
@@ -3637,7 +2465,7 @@ impl Writer<'_> {
                 format!("vec![{}]", parts.join(", "))
             }
             // `Vec[None; n]` and `Vec[Vec[]; n]` make a new empty value for each place, so they need no `Clone`.
-            ExprKind::VecFill { value, count } if matches!(&value.kind, ExprKind::None) || matches!(&value.kind, ExprKind::VecLit(items) if items.is_empty()) => {
+            ExprKind::VecFill { value, count } if value.kind.empty() => {
                 format!("cvec_with(|| {}, {})", self.expr(value), self.expr(count))
             }
             ExprKind::VecFill { value, count } => format!("cvec({}, {})", self.expr(value), self.expr(count)),
@@ -3649,7 +2477,7 @@ impl Writer<'_> {
                     _ => format!("{}[({}) as usize]", self.expr(base), self.expr(index)),
                 }
             }
-            ExprKind::Index2(..) | ExprKind::ClassLit { .. } => unreachable!("the `[]` of a class and `Name[..]` are calls"),
+            ExprKind::IndexMany(..) | ExprKind::ClassLit { .. } => unreachable!("the `[]` of a class and `Name[..]` are calls"),
             ExprKind::Method { target, path, args, opens, .. } => {
                 let name = path.join(".");
                 let text = self.method(expr, target, &name, args, *opens);
@@ -3665,6 +2493,383 @@ impl Writer<'_> {
             | ExprKind::Loop { .. } | ExprKind::For { .. } | ExprKind::IfVar { .. } | ExprKind::WhileVar { .. }
             | ExprKind::Match { .. } | ExprKind::ForEach { .. } | ExprKind::Trust(_) => unreachable!("handled by `expr`"),
         }
+    }
+
+    fn f_str_text(&self, expr: &Expr) -> String {
+        let ExprKind::FStr(parts) = &expr.kind else { unreachable!("`simple` looked at it") };
+        let mut format = String::new();
+        let mut args = Vec::new();
+        for part in parts {
+            match part {
+                FPart::Text(text) => {
+                    format.push_str("{}");
+                    args.push(format!("{text:?}"));
+                }
+                FPart::Code(code) => {
+                    format.push_str(self.placeholder(code));
+                    args.push(self.show(code));
+                }
+                FPart::Format(code, spec) if spec.starts_with('=') => {
+                    format.push_str("{}{}");
+                    args.push(format!("{:?}", format!("{}=", &spec[1..])));
+                    args.push(self.show(code));
+                }
+                FPart::Format(code, spec) => {
+                    // A format works on the text of a value that Rust cannot show by itself.
+                    format.push_str(&format!("{{:{spec}}}"));
+                    args.push(if self.is_plain(code.ty) || self.whole_number(self.peel(code.ty).0).is_some() { self.expr(code) } else { format!("cshow(&{})", self.expr(code)) });
+                }
+            }
+        }
+        format!("format!(\"{format}\", {})", args.join(", "))
+    }
+
+    fn unary_borrow_text(&self, expr: &Expr) -> String {
+        let ExprKind::Unary(UnOp::Borrow, inner) = &expr.kind else { unreachable!("`simple` looked at it") };
+        let ExprKind::Index(base, index) = &inner.kind else { unreachable!("checked above") };
+        if matches!(self.kind(inner.ty), K::RefStr) {
+            return format!("cstr_part(&({})[..], {})", self.expr(base), self.expr(index));
+        }
+        if matches!(self.kind(inner.ty), K::RefAscii) {
+            return format!("CARef(cpart(&({}).0[..], {}))", self.expr(base), self.expr(index));
+        }
+        format!("cpart(&({})[..], {})", self.expr(base), self.expr(index))
+    }
+
+    /// A value that is written out with literals only.
+    fn is_fixed(&self, expr: &Expr) -> bool {
+        match &expr.kind {
+            ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Char(_) | ExprKind::Str(_) | ExprKind::AsciiStr(_) | ExprKind::Suffixed(..) => true,
+            ExprKind::Unary(UnOp::Neg, inner) => matches!(inner.kind, ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Suffixed(..)),
+            ExprKind::Tuple(items) | ExprKind::ArrayLit(items) | ExprKind::CaseLit { args: items, .. } => items.iter().all(|item| self.is_fixed(item)),
+            ExprKind::Some(inner) => self.is_fixed(inner),
+            ExprKind::StructLit { fields, id, spread: None, .. } => !self.types.tree.ops.get(*id).is_some_and(|ops| ops.drop) && fields.iter().all(|field| self.is_fixed(&field.value)),
+            _ => false,
+        }
+    }
+
+    fn unary_text(&self, expr: &Expr) -> String {
+        let ExprKind::Unary(op, inner) = &expr.kind else { unreachable!("`simple` looked at it") };
+        if *op == UnOp::Borrow {
+            // `&limits.PAIR.1`: a value of literals only lives as long as the program, as in Rust. Rust does not do it by itself
+            // for a value with an owned text in it.
+            let base = whole_of(inner);
+            if let (ExprKind::Str(text), Prim::Str, Prim::RefStr) = (&inner.kind, self.prim(inner.ty), self.types.prim(expr.ty)) {
+                return format!("{text:?}");
+            }
+            if self.is_fixed(base) && !self.types.copyable(base.ty) && [Ask::Send, Ask::Sync].iter().all(|ask| self.types.derives(base.ty, *ask)) && !has_param(self.types, base.ty) && !self.named.borrow().contains_key(&(base as *const Expr)) {
+                let ty = self.types.rust_type(base.ty);
+                let kept = format!("(*{{ static KEPT: std::sync::LazyLock<{ty}> = std::sync::LazyLock::new(|| {}); &*KEPT }})", self.expr(base));
+                self.named.borrow_mut().insert(base as *const Expr, kept);
+                let text = self.unary_text(expr);
+                self.named.borrow_mut().remove(&(base as *const Expr));
+                return text;
+            }
+        }
+        // Borrowing what is already borrowed borrows again through it.
+        if *op == UnOp::Borrow && self.prim(inner.ty) == Prim::RefAscii {
+            return self.kept_as(inner, inner.ty);
+        }
+        // `&t` of a `t: &mut str` or a `t: &&str`, as a borrowed text.
+        if *op == UnOp::Borrow && matches!(self.prim(expr.ty), Prim::RefStr | Prim::RefAscii) && self.types.lent_kind(inner.ty).is_some() {
+            return self.expr(inner);
+        }
+        if *op == UnOp::Borrow && matches!(self.prim(expr.ty), Prim::RefStr | Prim::RefAscii) {
+            let (mut inside, mut stars) = (inner.ty, String::new());
+            while let Some((Head::Ref | Head::RefMut, parts)) = self.types.parts(inside).filter(|_| self.types.lent_kind(inside).is_none()) {
+                inside = parts[0];
+                stars.push('*');
+            }
+            match self.prim(inside) {
+                _ if stars.is_empty() => {}
+                Prim::Str => return format!("({}).as_str()", self.expr(inner)),
+                Prim::Ascii => return format!("({}).r()", self.expr(inner)),
+                _ => return format!("({stars}{})", self.expr(inner)),
+            }
+        }
+        // `&*x` where `x` is a borrow of a text.
+        if let (UnOp::Borrow, ExprKind::Unary(UnOp::Deref, from)) = (op, &inner.kind) {
+            match self.types.lent_kind(from.ty) {
+                Some(Prim::Str) if !matches!(from.kind, ExprKind::Call { .. }) => return format!("cs({})", self.expr(from)),
+                Some(Prim::Ascii) => return format!("({}).r()", self.expr(from)),
+                _ => {}
+            }
+        }
+        // `&text` is an `&str`, also where Rust would not turn an `&String` into one by itself.
+        // ... except for the `&T` of a generic function, where `T` is the owned text (step Ga).
+        if *op == UnOp::Borrow && matches!(self.prim(inner.ty), Prim::Str | Prim::Ascii) && matches!(self.types.parts(expr.ty), Some((Head::Ref, _))) {
+            return format!("(&{})", self.expr(inner));
+        }
+        if *op == UnOp::Borrow && self.prim(inner.ty) == Prim::Str {
+            return format!("({}).as_str()", self.expr(inner));
+        }
+        if *op == UnOp::Borrow && self.prim(inner.ty) == Prim::Ascii {
+            return format!("{}.r()", self.expr(inner));
+        }
+        // `*m.get_it()` gives the text itself, so its `&String` stays one.
+        if *op == UnOp::Deref && matches!(inner.kind, ExprKind::Call { .. }) {
+            self.relenting.set(true);
+        }
+        // `(&mut it)` on a kept lazy list: Rust's `by_ref` (LB4c).
+        if *op == UnOp::BorrowMut && matches!(self.types.parts(self.peel(inner.ty).0), Some((Head::Iter | Head::DynIter, _))) {
+            return format!("{}.by_ref()", self.place_text(inner));
+        }
+        let through = matches!(self.types.parts(inner.ty), Some((Head::Ref | Head::RefMut, _)));
+        let symbol = match op {
+            UnOp::Neg => "-",
+            UnOp::Not => "!",
+            UnOp::Borrow if through => "&*",
+            UnOp::Borrow => "&",
+            UnOp::BorrowMut if through => "&mut *",
+            UnOp::BorrowMut => return format!("(&mut {})", self.place_text(inner)),
+            UnOp::Deref => "*",
+        };
+        format!("({symbol}{})", self.expr(inner))
+    }
+
+    fn assign_text(&self, expr: &Expr) -> String {
+        let ExprKind::Assign { op, target, value } = &expr.kind else { unreachable!("`simple` looked at it") };
+        let mut name = self.place_text(target);
+        let mut ty = target.ty;
+        // `a += 1` on an `&mut` changes what it points to.
+        if let (Some(_), Some((Head::RefMut, parts))) = (op, self.types.parts(target.ty)) {
+            name = format!("(*{name})");
+            ty = parts[0];
+        }
+        match op {
+            None if target.kept_loop.is_some() => format!("({name} = {})", self.kept_text(value, target.kept_loop.as_deref())),
+            None => format!("({name} = {})", self.passed(value, ty)),
+            Some(op @ (BinOp::Div | BinOp::Rem)) if self.prim(ty).is_int() => {
+                format!("({name} = {})", self.binary_text(*op, &name, &self.value_text(value), self.prim(ty)))
+            }
+            Some(op) => format!("({name} {}= {})", symbol(*op), self.value_text(value)),
+        }
+    }
+
+    /// The type that the class writes for this field, with its own type arguments, when it is a function.
+    fn field_function(&self, field: &Expr) -> Option<Ty> {
+        let ExprKind::Field(inner, index) = &field.kind else { return None };
+        let Some((Head::Struct(id), _)) = self.types.parts(self.peel(inner.ty).0) else { return None };
+        let (_, own) = self.types.structs[id].fields.get(index % STRUCT_FIELD)?;
+        matches!(self.types.parts(*own), Some((Head::Fn { .. }, _))).then_some(*own)
+    }
+
+    /// `timer.on_end(3)` (B1).
+    fn call_field_text(&self, expr: &Expr) -> String {
+        let ExprKind::CallField { field, args, .. } = &expr.kind else { unreachable!("`simple` looked at it") };
+        // `f: fn(&T) -> &T` in a class where `T` is a text: Rust keeps the function with `&String`.
+        let declared = self.field_function(field).and_then(|own| self.types.parts(own)).map(|(_, parts)| parts);
+        let params = self.types.parts(self.peel(field.ty).0).map(|(_, mut parts)| {
+            parts.pop();
+            parts
+        });
+        let texts: Vec<String> = args
+            .iter()
+            .enumerate()
+            .map(|(index, arg)| match (params.as_ref().and_then(|params| params.get(index)), declared.as_ref().and_then(|parts| parts.get(index))) {
+                (Some(param), Some(own)) if self.types.lent_text(*own, *param) => self.passed(&arg.value, *own),
+                (Some(param), _) => self.passed(&arg.value, *param),
+                _ => self.expr(&arg.value),
+            })
+            .collect();
+        // `(fn() => &s)()`: called where it stands, so no place has to name its type.
+        let function = match &field.kind {
+            ExprKind::Lambda { .. } => self.lending(field, self.typed_callable(field)),
+            ExprKind::Field(inner, index) => format!("{}.{}", self.field_base(inner, false), index % STRUCT_FIELD),
+            _ => self.expr(field),
+        };
+        let text = format!("({function})({})", texts.join(", "));
+        match declared.as_ref().and_then(|parts| parts.last()) {
+            Some(own) => self.relent(text, *own, expr.ty),
+            None => text,
+        }
+    }
+
+    fn call_text(&self, expr: &Expr) -> String {
+        let ExprKind::Call { name, args, .. } = &expr.kind else { unreachable!("`simple` looked at it") };
+        if name == "print" {
+            return format!("cout({})", self.print(args));
+        }
+        // The text of `print(.., to: &mut out)`, handed to `out.write` (`Checker::print_to`).
+        if name == "print.text" {
+            return format!("&std::fmt::format({})", self.print(args));
+        }
+        if let Some(text) = self.class_call(name, args) {
+            return text;
+        }
+        // `Box(x)` (step A).
+        if name == "Box" && args.len() == 1 && !self.own.contains("Box") {
+            return format!("Box::new({})", self.expr(&args[0].value));
+        }
+        // stdout is written out first, so the order stays right on a terminal.
+        if name == "print.error" {
+            return format!("{{ cflush(); eprint!(\"{{}}\", {}); }}", self.print(args));
+        }
+        if name == "assert" && !self.own.contains(name) {
+            return self.assert(args);
+        }
+        let text = self.call(name, args);
+        // `Vec<i32>.with_capacity(1)`: no argument says what `T` is, so the type is written.
+        let name = name.strip_prefix("glob.").unwrap_or(name);
+        let mut in_ret = Vec::new();
+        self.params_named(self.declared(name, false), &mut in_ret);
+        let written = |param: &usize| self.params.get(name).is_none_or(|types| types.iter().any(|ty| self.mentions_param(*ty, *param)));
+        if in_ret.iter().all(written) || !matches!(self.types.parts(expr.ty), Some((Head::Vec | Head::Struct(_) | Head::Union(_), _))) { text } else { format!("{{ let __t: {} = {text}; __t }}", self.types.rust_type(expr.ty)) }
+    }
+
+    /// `make<i32>()` is `f_make::<i32>()`: the type may stand nowhere else.
+    fn typed_text(&self, expr: &Expr) -> String {
+        let ExprKind::Typed(inner, _, given) = &expr.kind else { unreachable!("`simple` looked at it") };
+        self.written.set(given.iter().flatten().next().copied());
+        let text = self.expr(inner);
+        let ExprKind::Call { name, .. } = &inner.kind else { return text };
+        let front = fn_name(name);
+        match text.strip_prefix(&front).filter(|rest| given.iter().any(Option::is_some) && rest.starts_with('(')) {
+            Some(rest) => format!("{front}::<{}>{rest}", given.iter().map(|ty| ty.map_or_else(|| "_".to_string(), |ty| self.types.rust_type(ty))).collect::<Vec<_>>().join(", ")),
+            None => text,
+        }
+    }
+
+    fn fit_text(&self, expr: &Expr) -> String {
+        let ExprKind::Fit(value, parts) = &expr.kind else { unreachable!("`simple` looked at it") };
+        let text = self.expr(value);
+        let made = |at: usize| match &parts[at].kind {
+            ExprKind::Name(_) => None,
+            _ => Some(format!("|__p{at}| {}", self.expr(&parts[at]))),
+        };
+        let step = |name: &str, at: usize| made(at).map_or(String::new(), |f| format!(".{name}({f})"));
+        match self.types.parts(expr.ty) {
+            Some((Head::Optional, _)) => format!("({text}){}", step("map", 0)),
+            Some((Head::Result, _)) => format!("({text}){}{}", step("map", 0), step("map_err", 1)),
+            _ => {
+                let names: Vec<String> = (0..parts.len()).map(|at| format!("__p{at}")).collect();
+                let items: Vec<String> = parts.iter().map(|part| self.expr(part)).collect();
+                format!("(match {text} {{ ({},) => ({},) }})", names.join(", "), items.join(", "))
+            }
+        }
+    }
+
+    /// `Boss { other..., hp: 30 }`: Rust's own update form, with the places of the fields.
+    fn struct_lit_text(&self, expr: &Expr) -> String {
+        let ExprKind::StructLit { fields, id, spread: Some(base), .. } = &expr.kind else { unreachable!("`simple` looked at it") };
+        let info = &self.types.structs[*id];
+        let mut parts: Vec<String> = fields
+            .iter()
+            .map(|init| {
+                let at = info.fields.iter().position(|(name, _)| *name == init.name).expect("a checked field");
+                format!("{at}: {}", self.expr(&init.value))
+            })
+            .collect();
+        parts.push(format!("..{}", self.expr(base)));
+        format!("{} {{ {} }}", info.rust, parts.join(", "))
+    }
+
+    /// `x^` on a union of your own with `fn ^ => Done;`: the good value, or the other cases are returned (C18).
+    fn hand_up_text(&self, expr: &Expr) -> String {
+        let ExprKind::HandUp(inner) = &expr.kind else { unreachable!("`simple` looked at it") };
+        let Some((Head::Union(id), _)) = self.types.parts(inner.ty) else { unreachable!("a union") };
+        let good = self.good_case(inner.ty).expect("a good case");
+        let info = &self.types.unions[id];
+        let mut arms = Vec::new();
+        for (at, case) in info.cases.iter().enumerate() {
+            if at == good {
+                arms.push(format!("{} => __good", self.case_text(id, at, vec!["__good".to_string()], "_")));
+            } else {
+                let names: Vec<String> = (0..case.fields.len()).map(|i| format!("__a{i}")).collect();
+                arms.push(format!("{} => return {}", self.case_text(id, at, names.clone(), "_"), self.case_text(id, at, names, "std::marker::PhantomData")));
+            }
+        }
+        format!("match {} {{ {} }}", self.expr(inner), arms.join(", "))
+    }
+
+    /// `1.cast<Direction>()`: the case with that number, or `None` (section 7).
+    fn checked_cast_text(&self, expr: &Expr) -> String {
+        let ExprKind::CheckedCast { value, marked, .. }  = &expr.kind else { unreachable!("`simple` looked at it") };
+        let to = if *marked { self.types.rust_type(expr.ty) } else {
+            self.types.parts(expr.ty).map_or_else(String::new, |(_, parts)| self.types.rust_type(parts[0]))
+        };
+        let call = if self.kind(if *marked { expr.ty } else { self.types.parts(expr.ty).map_or(expr.ty, |(_, parts)| parts[0]) }) == K::Char {
+            // `cast<char>(97)`: a whole number to a letter.
+            format!("{{ let __n = {}; u32::try_from(__n).ok().and_then(char::from_u32).ok_or(COutOfRange) }}", self.expr(value))
+        } else if self.kind(if *marked { expr.ty } else { self.types.parts(expr.ty).map_or(expr.ty, |(_, parts)| parts[0]) }) == K::Achar {
+            format!("{{ let __n = {}; u8::try_from(__n).ok().filter(u8::is_ascii).map(char::from).ok_or(COutOfRange) }}", self.expr(value))
+        } else if self.kind(if *marked { expr.ty } else { self.types.parts(expr.ty).map_or(expr.ty, |(_, parts)| parts[0]) }) == K::Ascii {
+            format!("cto_ascii(&({}))", self.expr(value))
+        } else if matches!(self.types.parts(self.peel(value.ty).0), Some((Head::Vec | Head::Slice | Head::Array(_), parts)) if parts[0] == Ty::Prim(Prim::U8)) {
+            // `cast<str>(bytes)`: Rust's `from_utf8`, with the position of the first bad byte.
+            format!("std::str::from_utf8(&({})[..]).map(|__s| __s.to_string()).map_err(|__e| CUtf8Error(__e.valid_up_to()))", self.expr(value))
+        } else if matches!(self.kind(self.peel(value.ty).0), K::Str | K::RefStr) {
+            format!("cparse::<{to}>(&({}))", self.expr(value))
+        } else if matches!(self.kind(self.peel(value.ty).0), K::Ascii | K::RefAscii) {
+            format!("cparse::<{to}>(({}).s())", self.expr(value))
+        } else {
+            format!("ccast::<{}, {to}>({})", self.types.rust_type(value.ty), self.expr(value))
+        };
+        if *marked { format!("{call}.copen()") } else { call }
+    }
+
+    fn chain_text(&self, expr: &Expr) -> String {
+        let ExprKind::Chain { ops, items } = &expr.kind else { unreachable!("`simple` looked at it") };
+        // The middle is worked out once, and the rest only when the parts before are true.
+        let id = self.temps.get();
+        self.temps.set(id + 1);
+        let name = |at: usize| format!("__k{id}_{at}");
+        let mut text = format!("{{ let {} = {}; let {} = {}; {} {} {}", name(0), self.expr(&items[0]), name(1), self.expr(&items[1]), name(0), symbol(ops[0]), name(1));
+        for at in 2..items.len() {
+            text.push_str(&format!(" && {{ let {} = {}; {} {} {}", name(at), self.expr(&items[at]), name(at - 1), symbol(ops[at - 1]), name(at)));
+        }
+        for _ in 2..items.len() {
+            text.push_str(" }");
+        }
+        text.push_str(" }");
+        text
+    }
+
+    fn map_lit_text(&self, expr: &Expr) -> String {
+        let ExprKind::MapLit { keys, values, .. } = &expr.kind else { unreachable!("`simple` looked at it") };
+        let mut text = format!("{{ let mut __built: {} = Default::default(); ", self.types.rust_type(expr.ty));
+        let key_ty = self.types.parts(expr.ty).map(|(_, parts)| parts[0]);
+        for (key, value) in keys.iter().zip(values) {
+            match value {
+                Some(value) => {
+                    let key = match key_ty {
+                        Some(ty) => self.passed(key, ty),
+                        None => self.expr(key),
+                    };
+                    text.push_str(&format!("__built.insert({key}, {}); ", self.expr(value)));
+                }
+                None => text.push_str(&format!("__built.extend({}); ", self.spread_source(key))),
+            }
+        }
+        text.push_str("__built }");
+        text
+    }
+
+    fn array_lit_text(&self, expr: &Expr) -> String {
+        let ExprKind::ArrayLit(items) = &expr.kind else { unreachable!("`simple` looked at it") };
+        let mut lets = String::new();
+        let mut parts = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            let ExprKind::Spread { value, how: SpreadHow::Fixed { size, tuple, borrowed } } = &item.kind else {
+                parts.push(self.expr(item));
+                continue;
+            };
+            let names: Vec<String> = (0..*size).map(|at| format!("__s{index}_{at}")).collect();
+            let (open, close) = if *tuple { ("(", ")") } else { ("[", "]") };
+            let source = match &value.kind {
+                ExprKind::Unary(UnOp::Borrow, inner) => self.expr(inner),
+                _ => self.expr(value),
+            };
+            let tail = if *tuple && names.len() == 1 { "," } else { "" };
+            lets.push_str(&format!("let {open}{}{tail}{close} = {}{source}; ", names.join(", "), if *borrowed { "&" } else { "" }));
+            // Items of a borrow that can be copied are copied, and the others stay borrows.
+            parts.extend(names.into_iter().map(|name| match borrowed {
+                true if self.kind(item.ty) == K::RefStr => format!("{name}.ctext()"),
+                true if self.types.copyable(item.ty) && !matches!(self.types.parts(item.ty), Some((Head::Ref, _))) => format!("*{name}"),
+                _ => name,
+            }));
+        }
+        format!("{{ {lets}[{}] }}", parts.join(", "))
     }
 
     /// Takes the borrows off a type.
@@ -3683,6 +2888,11 @@ impl Writer<'_> {
     /// and a missing key panics.
     fn place_text(&self, target: &Expr) -> String {
         match &target.kind {
+            // `((a, b), c) = ..`: a tuple of places.
+            ExprKind::Tuple(items) => {
+                let places: Vec<String> = items.iter().map(|item| self.place_text(item)).collect();
+                format!("({}{})", places.join(", "), if places.len() == 1 { "," } else { "" })
+            }
             ExprKind::Index(base, key) if matches!(self.types.parts(self.peel(base.ty).0), Some((Head::FixedMap(_), _))) => {
                 format!("(*{}.cfat_mut({}))", self.place_text(base), self.fixed_key(key))
             }
@@ -3693,9 +2903,6 @@ impl Writer<'_> {
                 format!("{}[{}]", self.place_text(base), self.slice_range(index))
             }
             ExprKind::Index(base, index) => format!("{}[({}) as usize]", self.place_text(base), self.expr(index)),
-            ExprKind::Index2(base, row, col) => {
-                format!("{}[(({}) as i128, ({}) as i128)]", self.place_text(base), self.expr(row), self.expr(col))
-            }
             ExprKind::Field(inner, index) => format!("{}.{}", self.field_base(inner, true), index % STRUCT_FIELD),
             ExprKind::RangeField(inner, name) => format!("{}.{name}", self.place_text(inner)),
             ExprKind::Unbox(inner) => format!("({}{})", "*".repeat(self.ref_depth(inner.ty) + 1), self.place_text(inner)),
@@ -3770,7 +2977,21 @@ impl Writer<'_> {
 
     /// What wraps a kept function: an `Rc` (it can be cloned), or a `Box` for one that changes its own copy.
     fn owned_wrap(&self, ty: Ty) -> &'static str {
-        if matches!(self.types.parts(ty), Some((Head::Fn { mutable: true, .. }, _))) { "Box::new" } else { "std::rc::Rc::new" }
+        match self.types.parts(ty) {
+            Some((Head::Fn { mutable: true, .. }, _)) => "Box::new",
+            Some((Head::Fn { sent: true, .. }, _)) => "std::sync::Arc::new",
+            _ => "std::rc::Rc::new",
+        }
+    }
+
+    /// The type arguments that a type names.
+    fn params_named(&self, ty: Ty, out: &mut Vec<usize>) {
+        if let Some((head, parts)) = self.types.parts(ty) {
+            if let Head::Param(id) = head {
+                out.push(id);
+            }
+            parts.iter().for_each(|part| self.params_named(*part, out));
+        }
     }
 
     /// Does this type mention the type parameter?
@@ -3792,6 +3013,14 @@ impl Writer<'_> {
     fn unused(&self, params: &[usize], fields: &mut dyn Iterator<Item = Ty>) -> Vec<usize> {
         let fields: Vec<Ty> = fields.collect();
         params.iter().copied().filter(|param| self.types.params[*param].const_ty.is_none() && !fields.iter().any(|ty| self.mentions_param(*ty, *param))).collect()
+    }
+
+    /// `S::<i32>`, for the type `whole` (`S<i32>`), where Rust cannot find the type arguments by itself.
+    fn with_args(&self, name: &str, whole: &str) -> String {
+        match whole.strip_prefix(name) {
+            Some(args) if args.starts_with('<') && !args.contains("impl ") => format!("{name}::{args}"),
+            _ => name.to_string(),
+        }
     }
 
     /// The type parameters of a union that no case uses. Its first case has the `PhantomData` for them.
@@ -3878,7 +3107,7 @@ impl Writer<'_> {
     fn phantom_impls(&self, id: usize, clone: bool, copy: bool, compares: &Compares) -> String {
         let info = &self.types.structs[id];
         let unused = self.unused_params(id);
-        let args = format!("<{}>", info.params.iter().map(|p| self.types.params[*p].rust.clone()).collect::<Vec<_>>().join(", "));
+        let args = angle(&[self.lives(id), self.own_args(id)].concat());
         let n = info.fields.len();
         let head = |bound: &str| {
             let parts: Vec<String> = info
@@ -3886,10 +3115,12 @@ impl Writer<'_> {
                 .iter()
                 .map(|p| {
                     let name = &self.types.params[*p].rust;
-                    if unused.contains(p) || self.types.params[*p].const_ty.is_some() { self.struct_decl_part(*p, false) } else { format!("{name}: {bound}") }
+                    if self.types.params[*p].const_ty.is_some() { return self.struct_decl_part(*p, false); }
+                    let own = self.param_decl(*p);
+                    if unused.contains(p) { own } else if own.contains(':') { format!("{own} + {bound}") } else { format!("{name}: {bound}") }
                 })
                 .collect();
-            format!("impl<{}>", parts.join(", "))
+            format!("impl{}", angle(&[self.lives(id), parts].concat()))
         };
         let rust = &info.rust;
         let each = |f: &dyn Fn(usize) -> String, glue: &str| (0..n).map(f).collect::<Vec<_>>().join(glue);
@@ -3926,24 +3157,13 @@ impl Writer<'_> {
 
     fn struct_def(&self, id: usize) -> String {
         let info = &self.types.structs[id];
-        // A `native class` is a type of the runtime crate (N2c): an alias for it, and the text that `print` shows.
+        // A `native class` is a type of the runtime crate (N2c): an alias for it. The crate says what `print` shows.
         if info.native {
             let names: Vec<String> = info.params.iter().map(|param| self.types.params[*param].rust.clone()).collect();
             let list = if names.is_empty() { String::new() } else { format!("<{}>", names.join(", ")) };
-            let asked: Vec<String> = info.params.iter().map(|param| self.param_decl(*param)).collect();
-            let front = if asked.is_empty() { String::new() } else { format!("<{}>", asked.join(", ")) };
             let path = crate::native::class_path(&info.name).unwrap_or("()");
-            let short = info.name.rsplit('.').next().unwrap_or(&info.name);
             // A type with a hidden lifetime is written out where it is used (`types.rs`), and a borrow is in no field.
-            let (alias, whole) = if path.contains("'_") {
-                (String::new(), path.replace("t_T", names.first().map_or("()", String::as_str)))
-            } else {
-                (format!("type {}{list} = {path}{list};\n", info.rust), format!("{path}{list}"))
-            };
-            if whole.starts_with('&') {
-                return alias;
-            }
-            return format!("{alias}impl{front} CShow for {whole} {{\n    fn show(&self, out: &mut String, _top: bool) {{ out.push_str(\"{short}(..)\"); }}\n}}\n");
+            return if path.contains("'_") { String::new() } else { format!("type {}{list} = {path}{list};\n", info.rust) };
         }
         let ops = self.types.tree.ops.get(id).cloned().unwrap_or_default();
         // A class gets only what it asks for (section 5): `=> default` is the Rust `derive` (step Oa).
@@ -3955,6 +3175,9 @@ impl Writer<'_> {
             let some = ops.eq_default || below[0] || order;
             compares = Compares { eq: compares.eq && some, ord: compares.ord && order, key: compares.key && some, hash: compares.key && some && ops.hash_written.is_none(), total: compares.total && order };
         }
+        // A child with `fn == => default` has the `hash` of its parent, when that one is written.
+        let parent_hash = self.parent_hash(id);
+        compares.hash = compares.hash && !parent_hash;
         // A written `==` or ordering gives the Rust traits by hand, below.
         if ops.eq_written.is_some() {
             (compares.eq, compares.key, compares.hash) = (false, false, false);
@@ -3974,9 +3197,9 @@ impl Writer<'_> {
         let unused = self.unused_params(id);
         let mut manual = String::new();
         if let Some(key) = &ops.clone_written {
-            let lifetimes = self.types.struct_lifetimes(id);
-            let head = self.bounded_head(id, lifetimes, &ops.clone_generics);
-            let back: Vec<String> = (0..lifetimes).map(|at| format!("'l{at}")).chain(info.params.iter().map(|p| self.types.params[*p].rust.clone())).collect();
+            let lifetimes = self.lives(id);
+            let head = self.bounded_head(id, &lifetimes, &ops.clone_generics);
+            let back: Vec<String> = lifetimes.into_iter().chain(info.params.iter().map(|p| self.types.params[*p].rust.clone())).collect();
             let back = if back.is_empty() { String::new() } else { format!("<{}>", back.join(", ")) };
             manual.push_str(&format!("impl{head} Clone for {}{back} {{ fn clone(&self) -> Self {{ {}(self) }} }}\n", info.rust, self.rust_calls(id, key)));
         }
@@ -4010,25 +3233,25 @@ impl Writer<'_> {
         // A class with a `drop` has its bounds on the `struct`, as Rust asks for a `Drop` impl (step C9).
         // Also where a type argument has a bound (`K impl Key`): a field such as a `CMap<K, V>` shows only for such a `K`.
         let bounded = ops.drop_key.is_some() || ((ops.show_written.is_some() || info.params.iter().any(|p| self.types.params[*p].const_ty.is_none() && self.param_decl(*p).contains(':'))) && !info.params.is_empty());
-        let (front, back, shown) = self.generic_header_lt(&info.params, lifetimes, bounded);
+        let (front, back, shown) = self.generic_header_lt(&info.params, &lifetimes, bounded);
         // The text form needs `CShow` only of the type parameters that a field uses.
-        let shown = if unused.is_empty() || lifetimes > 0 {
+        let shown = if unused.is_empty() || !lifetimes.is_empty() {
             shown
         } else {
             let parts: Vec<String> = info
                 .params
                 .iter()
-                .map(|p| if unused.contains(p) { self.types.params[*p].rust.clone() } else if bounded { self.show_param_bounded(*p) } else { self.show_param(*p) })
+                .map(|p| if unused.contains(p) { self.struct_decl_part(*p, bounded) } else if bounded { self.show_param_bounded(*p) } else { self.show_param(*p) })
                 .collect();
             format!("<{}>", parts.join(", "))
         };
-        let front = front + &self.written_compares(id, &ops, &compares, lifetimes, &back);
+        let front = front + &self.written_compares(id, &ops, &compares, &lifetimes, &back);
         // The order of `cmp`: its own `<`, or that of each field in turn.
         let front = if ops.ord_written.is_some() {
-            front + &order_impl(&self.bounded_head(id, lifetimes, &ops.ord_generics), &format!("{}{back}", info.rust), "self.cmp(other)")
+            front + &order_impl(&self.bounded_head(id, &lifetimes, &ops.ord_generics), &format!("{}{back}", info.rust), "self.cmp(other)", self.orders_are_sure())
         } else if compares.ord {
             let steps: Vec<(String, String)> = (0..info.fields.len()).map(|at| (format!("&self.{at}"), format!("&other.{at}"))).collect();
-            front + &order_impl(&self.ordered_head(&info.params, &unused, lifetimes), &format!("{}{back}", info.rust), &order_steps(&steps))
+            front + &order_impl(&self.ordered_head(&info.params, &unused, &lifetimes), &format!("{}{back}", info.rust), &order_steps(&steps), self.orders_are_sure())
         } else {
             front
         };
@@ -4050,8 +3273,12 @@ impl Writer<'_> {
         // `impl Iterator<T>`: the Rust `Iterator` calls the `fn next` the class wrote (step Dc2).
         let front = match (&ops.iter_key, ops.iter_item) {
             (Some(key), Some(_)) => {
-                let call = self.rust_calls(id, key);
-                front + &format!("impl{shown} Iterator for {}{back} {{\n    type Item = {item};\n    fn next(&mut self) -> Option<Self::Item> {{\n        {call}(self)\n    }}\n}}\n", info.rust)
+                let call = match self.types.tree.methods.get(key).filter(|_| ops.iter_above) {
+                    Some((class, _)) if !self.generic.contains(key) => format!("{}(self.cbm_{}())", fn_name(key), self.types.structs[*class].rust),
+                    _ => format!("{}(self)", self.rust_calls(id, key)),
+                };
+                let head = if ops.iter_generics.is_empty() { shown.clone() } else { self.bounded_head(id, &lifetimes, &ops.iter_generics) };
+                front + &format!("impl{head} Iterator for {}{back} {{\n    type Item = {item};\n    fn next(&mut self) -> Option<Self::Item> {{\n        {call}\n    }}\n}}\n", info.rust)
             }
             _ => front,
         };
@@ -4059,7 +3286,7 @@ impl Writer<'_> {
         let front = match &ops.drop_key {
             Some(key) => {
                 // The header of this impl is the one of the `struct`: its bounds, and nothing more (step C9).
-                let bounds: Vec<String> = (0..lifetimes).map(|at| format!("'l{at}")).chain(info.params.iter().map(|id| self.struct_decl_part(*id, true))).collect();
+                let bounds: Vec<String> = lifetimes.iter().cloned().chain(info.params.iter().map(|id| self.struct_decl_part(*id, true))).collect();
                 let head = if bounds.is_empty() { String::new() } else { format!("<{}>", bounds.join(", ")) };
                 front + &format!("impl{head} Drop for {}{back} {{\n    fn drop(&mut self) {{\n        {}(self);\n    }}\n}}\n", info.rust, self.rust_calls(id, key))
             }
@@ -4069,20 +3296,28 @@ impl Writer<'_> {
             "#[derive({})]\nstruct {}{}({});\nimpl{shown} CShow for {}{back} {{\n    fn show(&self, out: &mut String, _top: bool) {{\n{show}    }}\n}}\n",
             derives.join(", "),
             info.rust,
-            self.struct_decl(&info.params, lifetimes, bounded),
+            self.struct_decl(&info.params, &lifetimes, bounded),
             types.join(", "),
             info.rust,
         ) + &front
             + &manual
     }
 
+    /// Does this class take its `hash` from its parent? A child with `fn == => default` does, when a `hash` is written above it.
+    fn parent_hash(&self, id: usize) -> bool {
+        let written = |id: usize| self.types.tree.ops.get(id).is_some_and(|ops| ops.hash_written.is_some());
+        let parent = |id: usize| self.types.tree.parents.get(id).copied().flatten();
+        self.types.tree.ops.get(id).is_some_and(|ops| ops.eq_default) && !written(id) && std::iter::successors(parent(id), |id| parent(*id)).any(written)
+    }
+
     /// The header of an impl for a class whose function was written in a block with bounds (`Map<K impl Key, V impl Key> {
     /// fn == ... }`). `block` holds the type arguments of that block, in the order of the class: each bound of the block
     /// is added to the bounds of the class.
-    fn bounded_head(&self, id: usize, lifetimes: usize, block: &[usize]) -> String {
+    fn bounded_head(&self, id: usize, lifetimes: &[String], block: &[usize]) -> String {
         let params = &self.types.structs[id].params;
-        let parts: Vec<String> = (0..lifetimes)
-            .map(|at| format!("'l{at}"))
+        let parts: Vec<String> = lifetimes
+            .iter()
+            .cloned()
             .chain(params.iter().enumerate().map(|(at, p)| {
                 let part = self.struct_decl_part(*p, true);
                 let asked = block.get(at).filter(|_| block.len() == params.len() && self.types.params[*p].const_ty.is_none()).map(|g| self.param_decl(*g));
@@ -4097,9 +3332,10 @@ impl Writer<'_> {
     }
 
     /// The type arguments of an `impl COrd` that goes by the parts: each one that a part has must have an order too.
-    fn ordered_head(&self, params: &[usize], unused: &[usize], lifetimes: usize) -> String {
-        let parts: Vec<String> = (0..lifetimes)
-            .map(|at| format!("'l{at}"))
+    fn ordered_head(&self, params: &[usize], unused: &[usize], lifetimes: &[String]) -> String {
+        let parts: Vec<String> = lifetimes
+            .iter()
+            .cloned()
             .chain(params.iter().map(|p| {
                 let part = self.struct_decl_part(*p, true);
                 match part.contains(':') {
@@ -4114,7 +3350,7 @@ impl Writer<'_> {
 
     /// The Rust `PartialEq`, `Eq`, `PartialOrd` and `Ord` of a class with a written `==` or ordering (step Oa), so
     /// that `sort()` and the like use them. With only an ordering, equal means neither is less.
-    fn written_compares(&self, id: usize, ops: &crate::types::ClassOps, compares: &Compares, lifetimes: usize, back: &str) -> String {
+    fn written_compares(&self, id: usize, ops: &crate::types::ClassOps, compares: &Compares, lifetimes: &[String], back: &str) -> String {
         let rust = &self.types.structs[id].rust;
         let mut text = String::new();
         // A `==` or ordering written in a block with bounds needs the same bounds on the impl.
@@ -4123,6 +3359,10 @@ impl Writer<'_> {
         if let Some(key) = &ops.eq_written {
             let head = &head_eq;
             text.push_str(&format!("impl{head} PartialEq for {rust}{back} {{ fn eq(&self, other: &Self) -> bool {{ {}(self, other) }} }}\nimpl{head} Eq for {rust}{back} {{}}\n", self.rust_calls(id, key)));
+        }
+        if self.parent_hash(id) {
+            let head = self.bounded_head(id, lifetimes, &[]);
+            text.push_str(&format!("impl{head} std::hash::Hash for {rust}{back} {{ fn hash<CH: std::hash::Hasher>(&self, state: &mut CH) {{ std::hash::Hash::hash(&self.0, state) }} }}\n"));
         }
         if let Some(key) = &ops.hash_written {
             let head = self.bounded_head(id, lifetimes, &ops.hash_generics);
@@ -4157,6 +3397,12 @@ impl Writer<'_> {
         text
     }
 
+    /// No class of the program writes an ordering, so every order is one that Rust's sort takes. A type can hold itself, so this is
+    /// asked for the whole program and not for its parts.
+    fn orders_are_sure(&self) -> bool {
+        self.orders_sure
+    }
+
     /// A `union` or an `enum` (section 7): a Rust `enum` with the `derive`s that all values allow, printing,
     /// and for an `enum` its numbers. The numbers are not Rust discriminants, so `<` follows the list.
     /// `impl From<Missing> for J_Missing_BadNumber`: how `^` puts an error class in a joined error (step Eb).
@@ -4166,8 +3412,7 @@ impl Writer<'_> {
             return String::new();
         }
         // Each class with the names that its borrows have on the `enum`, as in `union_def`.
-        let (classes, lifetimes) = self.name_held(usize::MAX - id, info.cases.iter().map(|case| self.types.rust_type(case.fields[0].1)).collect());
-        let lives: Vec<String> = (0..lifetimes).map(|at| format!("'l{at}")).collect();
+        let (classes, lives) = self.name_held(usize::MAX - id, info.cases.iter().map(|case| self.types.rust_type(case.fields[0].1)).collect());
         let whole = format!("{}{}", info.rust, angle(&lives));
         let mut text: String = info
             .cases
@@ -4176,14 +3421,15 @@ impl Writer<'_> {
             .map(|(case, class)| format!("impl{} From<{class}> for {whole} {{ fn from(v: {class}) -> Self {{ {}::{}(v) }} }}\n", angle(&lives), info.rust, case_name(&case.name)))
             .collect();
         for (_, boxed, ups) in self.types.joined_ups.iter().filter(|(other, ..)| *other == id) {
-            let arms: Vec<String> = info.cases.iter().zip(ups).map(|(case, up)| format!("{}::{}(v) => {}", info.rust, case_name(&case.name), self.expr(up))).collect();
-            text.push_str(&format!("impl From<{0}> for {1} {{ fn from(v: {0}) -> Self {{ match v {{ {2} }} }} }}\n", info.rust, self.types.rust_type(*boxed), arms.join(", ")));
+            let arms: Vec<String> = info.cases.iter().zip(ups).map(|(case, up)| format!("{}::{}(v) => {}", info.rust, case_name(&case.name), self.in_body(|| self.expr(up)))).collect();
+            let life = if lives.is_empty() && !self.types.names_any_life(*boxed) { "" } else { "<'y>" };
+            text.push_str(&format!("impl{life} From<{whole}> for {} {{ fn from(v: {whole}) -> Self {{ match v {{ {} }} }} }}\n", self.types.rust_type(*boxed), arms.join(", ")));
         }
         // A smaller joined error goes into this one when `^` hands it up: `A | B` into `A | B | C`.
-        for other in self.types.unions.iter() {
+        for (at, other) in self.types.unions.iter().enumerate() {
             let Some(places) = self.types.joined_place(other, info) else { continue };
             // The smaller one has the lifetimes of its own classes, in its own order.
-            let theirs: Vec<String> = places.iter().flat_map(|at| lives_in(&classes[*at])).collect();
+            let theirs: Vec<String> = places.iter().flat_map(|at| lives_in(&classes[*at])).chain(self.types.any_life(usize::MAX - at)).collect();
             let arms: Vec<String> = other.cases.iter().zip(places).map(|(case, at)| format!("{}::{}(v) => {}::{}(v)", other.rust, case_name(&case.name), info.rust, case_name(&info.cases[at].name))).collect();
             text.push_str(&format!("impl{l} From<{o}> for {whole} {{ fn from(v: {o}) -> Self {{ match v {{ {a} }} }} }}\n", l = angle(&lives), o = format!("{}{}", other.rust, angle(&theirs)), a = arms.join(", ")));
         }
@@ -4193,7 +3439,13 @@ impl Writer<'_> {
     /// The types that a class or a union holds, with a name for each borrow, and how many names there are (step Db). What
     /// holds its own kind uses its own names again there. In a circle all of them share one name.
     /// `node`: the class, or `usize::MAX - id` for a union.
-    fn name_held(&self, node: usize, types: Vec<String>) -> (Vec<String>, usize) {
+    fn name_held(&self, node: usize, types: Vec<String>) -> (Vec<String>, Vec<String>) {
+        let (named, count) = self.name_borrows(node, types);
+        (named, (0..count).map(|at| format!("'l{at}")).chain(self.types.any_life(node)).collect())
+    }
+
+    /// `node`: as for `name_held`. The types, and how many borrows they name.
+    fn name_borrows(&self, node: usize, types: Vec<String>) -> (Vec<String>, usize) {
         if self.types.circle(node).is_some() {
             let (named, count) = name_lifetimes(types);
             let one = |ty: String| (1..count).rev().fold(ty, |ty, at| ty.replace(&format!("'l{at}"), "'l0"));
@@ -4269,14 +3521,21 @@ impl Writer<'_> {
         }
         // With a bound on a type argument (`K impl Key`), a class in a case may ask for it, so the `enum` has it too.
         let bounded = info.params.iter().any(|param| self.types.params[*param].const_ty.is_none() && self.param_decl(*param).contains(':'));
-        let (_, back, shown) = self.generic_header_lt(&info.params, lifetimes, bounded);
-        let head = self.struct_decl(&info.params, lifetimes, bounded);
-        let mut text = format!(
-            "#[derive({})]\nenum {rust}{head} {{ {} }}\nimpl{shown} CShow for {rust}{back} {{\n    fn show(&self, out: &mut String, _top: bool) {{\n        match self {{\n{}\n        }}\n    }}\n}}\n",
-            derives.join(", "),
-            cases.join(", "),
-            show.join("\n")
-        );
+        let (_, back, shown) = self.generic_header_lt(&info.params, &lifetimes, bounded);
+        let head = self.struct_decl(&info.params, &lifetimes, bounded);
+        let mut text = format!("#[derive({})]\nenum {rust}{head} {{ {} }}\n", derives.join(", "), cases.join(", "));
+        text.push_str(&match self.types.union_text(id) {
+            // A trait of the union says how it is shown, for the type arguments that the block of the trait takes.
+            Some(item) => {
+                let args = if item.args.is_empty() { String::new() } else { format!("<{}>", item.args.iter().map(|arg| self.types.rust_type(*arg)).collect::<Vec<_>>().join(", ")) };
+                format!("impl{} CShow for {} {{\n    fn show(&self, out: &mut String, _top: bool) {{\n        out.push_str(&{}{}::m_op_as_str(self));\n    }}\n}}\n", self.impl_generics(item.owner), self.types.rust_type(item.owner), item.trait_rust, if args.is_empty() { args } else { format!("::{args}") })
+            }
+            None => format!(
+                "impl{shown} CShow for {rust}{back} {{\n    fn show(&self, out: &mut String, _top: bool) {{\n        match {} {{\n{}\n        }}\n    }}\n}}\n",
+                if info.cases.is_empty() { "*self" } else { "self" },
+                show.join("\n")
+            ),
+        });
         // The order of `cmp`: the place in the list of cases, then each value in turn.
         if compares.ord {
             let arms: Vec<String> = info
@@ -4291,7 +3550,7 @@ impl Writer<'_> {
                 })
                 .collect();
             let body = format!("#[allow(unreachable_patterns)] match (self, other) {{ {} _ => self.partial_cmp(other).unwrap_or(std::cmp::Ordering::Equal) }}", arms.join(" "));
-            text.push_str(&order_impl(&self.ordered_head(&info.params, &[], lifetimes), &format!("{rust}{back}"), &body));
+            text.push_str(&order_impl(&self.ordered_head(&info.params, &[], &lifetimes), &format!("{rust}{back}"), &body, self.orders_are_sure()));
         }
         // A union with `fn ^` has `Unwrap<T>` (step GB3).
         if let Some(good) = info.good.filter(|good| info.cases[*good].fields.len() == 1) {
@@ -4302,11 +3561,11 @@ impl Writer<'_> {
         }
         if info.is_enum {
             let values: Vec<String> = info.cases.iter().map(|case| format!("{rust}::{} => {}", case_name(&case.name), case.value)).collect();
-            let back: Vec<String> = info.cases.iter().map(|case| format!("{} => Some({rust}::{})", case.value, case_name(&case.name))).collect();
+            let back: Vec<String> = info.cases.iter().map(|case| format!("{} => Some({rust}::{}), ", case.value, case_name(&case.name))).collect();
             text.push_str(&format!(
-                "impl {rust} {{\n    fn c_value(self) -> i128 {{ match self {{ {} }} }}\n    fn c_from(n: i128) -> Option<{rust}> {{ match n {{ {}, _ => None }} }}\n}}\n",
+                "impl {rust} {{\n    fn c_value(self) -> i128 {{ match self {{ {} }} }}\n    fn c_from(n: i128) -> Option<{rust}> {{ match n {{ {}_ => None }} }}\n}}\n",
                 values.join(", "),
-                back.join(", ")
+                back.concat()
             ));
         }
         text.push_str(&self.joined_from(id));
@@ -4316,8 +3575,8 @@ impl Writer<'_> {
     /// `<P_T>` after the name of a generic type, and `<P_T: CShow>` for its printing (step Gb). The first
     /// part is kept for later uses and is empty now.
     /// The same with the hidden lifetimes of a class first: `<'l0, 'l1, T>` (step Db).
-    fn generic_header_lt(&self, params: &[usize], lifetimes: usize, bounded: bool) -> (String, String, String) {
-        let lts: Vec<String> = (0..lifetimes).map(|at| format!("'l{at}")).collect();
+    fn generic_header_lt(&self, params: &[usize], lifetimes: &[String], bounded: bool) -> (String, String, String) {
+        let lts = lifetimes;
         let names: Vec<String> = params.iter().map(|id| self.types.params[*id].rust.clone()).collect();
         if lts.is_empty() && names.is_empty() {
             return (String::new(), String::new(), String::new());
@@ -4365,8 +3624,8 @@ impl Writer<'_> {
     }
 
     /// The type arguments after the name where a type is made: `<'l0, P_T, const P_n: i64>`.
-    fn struct_decl(&self, params: &[usize], lifetimes: usize, bounded: bool) -> String {
-        let parts: Vec<String> = (0..lifetimes).map(|at| format!("'l{at}")).chain(params.iter().map(|id| self.struct_decl_part(*id, bounded))).collect();
+    fn struct_decl(&self, params: &[usize], lifetimes: &[String], bounded: bool) -> String {
+        let parts: Vec<String> = lifetimes.iter().cloned().chain(params.iter().map(|id| self.struct_decl_part(*id, bounded))).collect();
         if parts.is_empty() { String::new() } else { format!("<{}>", parts.join(", ")) }
     }
 
@@ -4379,7 +3638,10 @@ impl Writer<'_> {
     /// `Boss { name, hp: 60, phase: 1 }` or `Boss { entity..., phase: 1 }`: the values in the written order,
     /// then the object built inside out.
     fn child_lit(&self, id: usize, fields: &[FieldInit], spread: Option<&Expr>, whole: &str) -> String {
-        let mut values: Vec<String> = fields.iter().map(|init| self.expr(&init.value)).collect();
+        let parent = |id: &usize| self.types.tree.parents.get(*id).copied().flatten();
+        let declared = |name: &str| std::iter::successors(Some(id), parent).find_map(|id| self.types.structs[id].fields.iter().find(|(field, _)| field == name));
+        let given = |init: &FieldInit| declared(&init.name).map_or_else(|| self.expr(&init.value), |(_, ty)| self.passed(&init.value, *ty));
+        let mut values: Vec<String> = fields.iter().map(given).collect();
         let mut names: Vec<String> = (0..fields.len()).map(|index| format!("__s{index}")).collect();
         let from = spread.and_then(|base| match self.types.parts(base.ty) {
             Some((Head::Struct(from), _)) => Some(from),
@@ -4441,10 +3703,11 @@ impl Writer<'_> {
     fn struct_lit(&self, id: usize, fields: &[FieldInit], whole: &str) -> String {
         let info = &self.types.structs[id];
         let at: Vec<usize> = fields.iter().map(|init| info.fields.iter().position(|(name, _)| *name == init.name).expect("a checked field")).collect();
-        let given = |init: &FieldInit, at: usize| if matches!(self.types.parts(info.fields[at].1), Some((Head::Fn { .. }, _))) { self.passed(&init.value, info.fields[at].1) } else { self.expr(&init.value) };
+        let given = |init: &FieldInit, at: usize| if matches!(self.types.parts(info.fields[at].1), Some((Head::Fn { .. } | Head::Ref, _))) { self.passed(&init.value, info.fields[at].1) } else { self.expr(&init.value) };
         let values: Vec<String> = fields.iter().zip(&at).map(|(init, at)| given(init, *at)).collect();
         if at.iter().enumerate().all(|(index, place)| index == *place) {
-            return format!("{}({})", info.rust, values.into_iter().chain(self.tail(id, whole)).collect::<Vec<_>>().join(", "));
+            let name = if self.unused_params(id).is_empty() { info.rust.clone() } else { self.with_args(&info.rust, whole) };
+            return format!("{name}({})", values.into_iter().chain(self.tail(id, whole)).collect::<Vec<_>>().join(", "));
         }
         let names: Vec<String> = (0..fields.len()).map(|index| format!("__s{index}")).collect();
         let mut placed = vec![String::new(); info.fields.len()];
@@ -4458,11 +3721,20 @@ impl Writer<'_> {
     fn at_the_call(&self, name: &str, body: &str, args: &[Arg]) -> String {
         let (Some(declared), Some(types)) = (self.defaults.get(name), self.params.get(name)) else { unreachable!("std declares `{name}`") };
         let mut with = Vec::new();
+        // The arguments that run something: the place in the call, the place in the Rust line, and which of `with` it is.
+        let mut runs = Vec::new();
         for (at, (param, _)) in declared.iter().enumerate() {
-            let arg = args.iter().enumerate().find(|(index, arg)| arg.place().map_or(*index == at, |given| given == param)).map(|(_, arg)| &arg.value);
-            let arg = arg.expect("such a line has no defaults");
+            let (index, arg) = args.iter().enumerate().find(|(index, arg)| arg.place().map_or(*index == at, |given| given == param)).expect("such a line has no defaults");
+            let arg = &arg.value;
             let function = matches!(self.types.parts(types[at]), Some((Head::Fn { .. }, _)));
-            with.push((format!("v_{param}"), if function { self.callable(arg) } else { self.passed(arg, types[at]) }));
+            let name = format!("v_{param}");
+            if !function && !crate::checker::still(arg) {
+                runs.extend(word_at(body, &name).map(|place| (index, place, with.len())));
+            }
+            with.push((name, if function { self.callable(arg) } else { self.passed(arg, types[at]) }));
+        }
+        if let Some((texts, names)) = in_call_order(body, &mut with, runs) {
+            return format!("(match ({texts},) {{ ({names},) => {} }})", fill_body(body, &with));
         }
         // `file!(v_p)` only says that the argument is a file that is read while compiling.
         if let Some(argument) = crate::native::reads_file(name) {
@@ -4479,10 +3751,10 @@ impl Writer<'_> {
             if let Some(kept) = self.guards.borrow().get(&args.as_ptr()) {
                 return kept.clone();
             }
-            return format!("{}.{get}", self.at_the_call(name, guard, args));
+            return self.stopped(name, format!("{}.{get}", self.at_the_call(name, guard, args)));
         }
         if let Some(body) = crate::native::inline(name) {
-            return self.at_the_call(name, body, args);
+            return self.stopped(name, self.at_the_call(name, body, args));
         }
         // `roll(6)` is `roll::<{ 6 }>()`: a `const` argument is a number of the function in Rust.
         if let Some(kinds) = self.turbofish.get(name) {
@@ -4550,7 +3822,11 @@ impl Writer<'_> {
     fn default_text(&self, default: &Expr, ty: Ty) -> String {
         let holes = self.types.params.iter().enumerate().filter(|(_, param)| param.const_ty.is_none()).map(|(id, _)| (id, "_".to_string())).collect();
         let before = self.types.filled.replace(holes);
+        // It stands somewhere else in the program, and runs on the line of the call.
+        let (around, one_line) = (self.at_line.get(), self.one_line.replace(true));
         let text = self.passed(default, ty);
+        self.one_line.set(one_line);
+        self.at_line.set(around);
         self.types.filled.replace(before);
         text
     }
@@ -4562,12 +3838,21 @@ impl Writer<'_> {
         self.finish_call(name, args, texts)
     }
 
+    /// An f-string that is read once and not kept: its pieces for Rust's `format_args!`, so that no new `String` is made.
+    fn pieces(&self, text: &Expr) -> Option<String> {
+        let text = if let ExprKind::Unary(UnOp::Borrow, inner) = &text.kind { inner } else { text };
+        let ExprKind::FStr(_) = &text.kind else { return None };
+        self.placed(text).strip_prefix("format!(").map(|rest| format!("format_args!({rest}"))
+    }
+
     fn finish_call(&self, name: &str, args: &[Arg], texts: Vec<String>) -> String {
         if let Some(first) = args.first() {
             let written = matches!(first.value.kind, ExprKind::Unary(UnOp::BorrowMut, _));
             let changes = matches!(self.types.parts(first.value.ty), Some((Head::RefMut, _)));
             // A name that holds a `&mut` is lent again with two phases, so it needs nothing.
-            if written || (changes && !matches!(first.value.kind, ExprKind::Name(_))) {
+            // `text.push(f"..")`: a row `~text` takes the pieces, when they do not read what the call changes.
+            let row = if args.len() == 2 { crate::native::body(&format!("{}~text", name.split('#').next().unwrap_or(name))) } else { None };
+            if written || row.is_some() || (changes && !matches!(first.value.kind, ExprKind::Name(_))) {
                 let mut root = &first.value;
                 // The part of a parent, and what is behind a `Box`, are places in the same value.
                 while let ExprKind::Field(inner, _) | ExprKind::Dot(inner, _) | ExprKind::Index(inner, _) | ExprKind::Unary(UnOp::BorrowMut | UnOp::Deref, inner)
@@ -4585,11 +3870,34 @@ impl Writer<'_> {
                             true
                         });
                     }
-                    if used {
-                        let lets: Vec<String> = texts[1..].iter().enumerate().map(|(at, text)| format!("let __h{at} = {text};")).collect();
+                    if let (false, Some(row), Some(pieces)) = (used, row, args.get(1).and_then(|arg| self.pieces(&arg.value))) {
+                        let around: Vec<String> = row.split("v_text").map(|part| part.replace("v_self", &texts[0])).collect();
+                        return around.join(&pieces);
+                    }
+                    if used && !matches!(first.value.kind, ExprKind::Name(_)) {
+                        // The positions in the place run first, as written: `bags[next()].put(bags[0].size())`.
+                        let mut lets = Vec::new();
+                        let mut place = texts[0].clone();
+                        let positions = moving_positions(&first.value);
+                        if !positions.is_empty() {
+                            for (at, position) in positions.iter().enumerate() {
+                                lets.push(format!("let __p{at} = {};", self.expr(position)));
+                            }
+                            for (at, position) in positions.iter().enumerate() {
+                                self.named.borrow_mut().insert(*position as *const Expr, format!("__p{at}"));
+                            }
+                            place = match self.params.get(name).and_then(|params| params.first()) {
+                                Some(param) => self.passed(&first.value, *param),
+                                None => self.expr(&first.value),
+                            };
+                            for position in positions {
+                                self.named.borrow_mut().remove(&(position as *const Expr));
+                            }
+                        }
+                        lets.extend(texts[1..].iter().enumerate().map(|(at, text)| kept_first(at, text)));
                         let names: Vec<String> = (0..texts.len() - 1).map(|at| format!("__h{at}")).collect();
                         let rest = if names.is_empty() { String::new() } else { format!(", {}", names.join(", ")) };
-                        return format!("{{ {} {}({}{rest}) }}", lets.join(" "), fn_name(name), texts[0]);
+                        return format!("{{ {} {}({place}{rest}) }}", lets.join(" "), fn_name(name));
                     }
                 }
             }
@@ -4612,6 +3920,11 @@ impl Writer<'_> {
 
     /// A value given to a place of type `target`. A function value becomes the `&dyn Fn` or `&mut dyn FnMut` it asks for.
     fn passed(&self, value: &Expr, target: Ty) -> String {
+        self.lend_any(value, target).unwrap_or_else(|| self.kept_as(value, target))
+    }
+
+    /// The same for a variable: its type is known here, so an `any` stays as it is.
+    fn kept_as(&self, value: &Expr, target: Ty) -> String {
         // `&K` with `K = str` is a `&String` in Rust, so a `&str` given for it is made into one, and `&ascii` in the same way. A
         // written `&name` of an owned text lends that text.
         let to_param = matches!(self.types.parts(target), Some((Head::Ref, parts)) if matches!(self.types.parts(parts[0]), Some((Head::Param(_), _))));
@@ -4622,6 +3935,16 @@ impl Writer<'_> {
                 _ => format!("&CAscii(({}).0.to_vec())", self.expr(value)),
             };
         }
+        // A name for an `ascii` behind a borrow is a `&CAscii` in Rust: of a pattern, a loop or a `&mut ascii`. `r` lends it as a
+        // `CARef`, and leaves a `CARef` as it is.
+        // What stands in a `Shared` or a `Lock` is a `&CAscii` too.
+        let raw = match &value.kind {
+            ExprKind::Name(_) => true,
+            _ => std_line_of(value),
+        };
+        if raw && self.types.lent_kind(target) == Some(Prim::Ascii) {
+            return format!("{}.r()", self.expr(value));
+        }
         let Some((Head::Fn { mutable: want_mut, owned: want_owned, .. }, parts)) = self.types.parts(target) else { return self.expr(value) };
         // `fn(&T)` where `T` is a text: Rust hands a `&String`, and the function takes a `&str`.
         let takes = self.types.parts(value.ty).map(|(_, parts)| parts).unwrap_or_default();
@@ -4631,6 +3954,7 @@ impl Writer<'_> {
             let typed: Vec<String> = names.iter().enumerate().map(|(at, name)| if want_owned { format!("{name}: {}", self.raw_type(parts[at], takes[at])) } else { name.clone() }).collect();
             let (front, back) = match (want_owned, want_mut) {
                 (true, true) => ("Box::new(", ")"),
+                (true, false) if self.owned_wrap(target) != "std::rc::Rc::new" => ("std::sync::Arc::new(", ")"),
                 (true, false) => ("std::rc::Rc::new(", ")"),
                 (false, true) => ("&mut ", ""),
                 (false, false) => ("&", ""),
@@ -4654,7 +3978,7 @@ impl Writer<'_> {
         let borrow = if want_mut { "&mut " } else { "&" };
         match &value.kind {
             ExprKind::Lambda { .. } => format!("{borrow}{}", self.closure(value)),
-            ExprKind::FnName(name) => format!("{borrow}{}", fn_name(name)),
+            ExprKind::FnName(name) => format!("{borrow}{}", self.text_for_param(name, value.ty).map_or_else(|| fn_name(name), |closure| format!("({closure})"))),
             _ => {
                 let have_mut = matches!(self.types.parts(value.ty), Some((Head::Fn { mutable: true, .. }, _)));
                 let text = self.expr(value);
@@ -4687,6 +4011,12 @@ impl Writer<'_> {
         }
     }
 
+    /// Is this result a `&T` whose `T` is a list?
+    fn lent_list(&self, declared: Ty, actual: Ty) -> bool {
+        let part = |ty: Ty| self.types.parts(ty).filter(|(head, _)| matches!(head, Head::Ref | Head::RefMut)).and_then(|(_, parts)| self.types.parts(parts[0]));
+        matches!((part(declared), part(actual)), (Some((Head::Param(_), _)), Some((Head::Vec | Head::Array(_), _))))
+    }
+
     /// The Rust type that a place of this declared type has, with the `T` of this use.
     fn raw_type(&self, declared: Ty, actual: Ty) -> String {
         match (self.types.parts(declared), self.types.lent_kind(actual)) {
@@ -4704,6 +4034,22 @@ impl Writer<'_> {
         let (Some((head, mine)), given) = (self.types.parts(declared), self.types.parts(actual).map(|(_, given)| given).unwrap_or_default()) else { return text };
         let item = |at: usize| format!("|__x| {}", self.relent("__x".to_string(), mine[at], given[at]));
         match head {
+            Head::Fn { .. } if self.owned_fn(actual) => {
+                let last = mine.len() - 1;
+                let names: Vec<String> = (0..last).map(|at| format!("__a{at}")).collect();
+                let typed: Vec<String> = names.iter().zip(&given).map(|(name, ty)| format!("{name}: {}", self.types.rust_type(*ty))).collect();
+                let back = |at: usize, name: &String| match (self.types.parts(mine[at]), self.types.lent_kind(given[at])) {
+                    (Some((Head::Ref, _)), Some(_)) if !self.types.lent_text(mine[at], given[at]) => name.clone(),
+                    (Some((Head::Ref, _)), Some(Prim::Str)) => format!("&({name}).to_string()"),
+                    (Some((Head::Ref, _)), Some(_)) => format!("&CAscii(({name}).0.to_vec())"),
+                    _ => name.clone(),
+                };
+                let args: Vec<String> = names.iter().enumerate().map(|(at, name)| back(at, name)).collect();
+                let call = self.relent(format!("__f({})", args.join(", ")), mine[last], given[last]);
+                let wrap = self.owned_wrap(actual);
+                let change = if wrap == "Box::new" { "mut " } else { "" };
+                format!("({{ let {change}__f = {text}; {wrap}(move |{}| {call}) }} as {})", typed.join(", "), self.types.rust_type(actual))
+            }
             Head::Ref => if self.types.lent_kind(actual) == Some(Prim::Ascii) { format!("({text}).r()") } else { format!("cs({text})") },
             Head::Optional | Head::Array(_) | Head::Iter => format!("({text}).map({})", item(0)),
             Head::Result => format!("({text}).map({}).map_err({})", item(0), item(1)),
@@ -4753,7 +4099,10 @@ impl Writer<'_> {
     /// Like `callable`, but a lambda gets the types of its arguments written out, for a closure that Rust cannot
     /// find the types of by itself.
     fn typed_callable(&self, value: &Expr) -> String {
-        let ExprKind::Lambda { params, body, .. } = &value.kind else { return self.callable(value) };
+        let ExprKind::Lambda { params, body, .. } = &value.kind else {
+            let kept = self.owned_fn(value.ty) && !matches!(value.kind, ExprKind::FnName(_));
+            return if kept { self.taking(value) } else { self.callable(value) };
+        };
         let types = self.types.parts(value.ty).map(|(_, parts)| parts).unwrap_or_default();
         let names: Vec<String> = params
             .iter()
@@ -4763,16 +4112,81 @@ impl Writer<'_> {
         self.with_list(value, format!("|{}| {}", names.join(", "), self.block(body)))
     }
 
+    /// `words.map(f)` with `fn f<T>(x: &T)`: `T` is a `String` in Rust, and the list hands out an `&str`, so a closure stands between them.
+    fn text_for_param(&self, name: &str, ty: Ty) -> Option<String> {
+        let declared = self.params.get(name)?;
+        let (_, mut takes) = self.types.parts(ty)?;
+        takes.pop();
+        let hands = |at: usize| declared.get(at).is_some_and(|to| matches!(self.types.parts(*to), Some((Head::Ref, parts)) if matches!(self.types.parts(parts[0]), Some((Head::Param(_), _)))) && matches!(self.kind(takes[at]), K::RefStr | K::RefAscii));
+        // It gets a kept function and only calls it.
+        let lends = |at: usize| declared.get(at).is_some_and(|to| matches!(self.types.parts(*to), Some((Head::Fn { owned: false, .. }, _)))) && self.owned_fn(takes[at]);
+        if !(0..takes.len()).any(|at| hands(at) || lends(at)) {
+            return None;
+        }
+        let changes = |ty: Ty| matches!(self.types.parts(ty), Some((Head::Fn { mutable: true, .. }, _)));
+        let params: Vec<String> = takes.iter().enumerate().map(|(at, ty)| format!("{}__a{at}: {}", if lends(at) && changes(*ty) { "mut " } else { "" }, self.types.rust_type(*ty))).collect();
+        let given: Vec<String> = takes
+            .iter()
+            .enumerate()
+            .map(|(at, ty)| match self.kind(*ty) {
+                _ if lends(at) => format!("{}*__a{at}", if changes(*ty) { "&mut " } else { "&" }),
+                K::RefStr if hands(at) => format!("&__a{at}.to_string()"),
+                K::RefAscii if hands(at) => format!("&CAscii(__a{at}.0.to_vec())"),
+                _ => format!("__a{at}"),
+            })
+            .collect();
+        Some(format!("|{}| {}({})", params.join(", "), fn_name(name), given.join(", ")))
+    }
+
+    /// A closure that gives a borrow of its argument (`fn(x) => x.name`). Rust learns that only from the place that asks for the
+    /// function, so the closure goes through a function that says it.
+    fn lending(&self, value: &Expr, closure: String) -> String {
+        let Some((Head::Fn { mutable: false, .. }, mut parts)) = self.types.parts(value.ty) else { return closure };
+        let gives = parts.pop().expect("a function type has a result");
+        let count = |ty: Ty| self.types.borrow_count(ty, &mut Vec::new());
+        let mut open = Vec::new();
+        parts.iter().chain([&gives]).for_each(|ty| self.params_of(*ty, &mut open));
+        if count(gives) == 0 || parts.iter().map(|part| count(*part)).sum::<usize>() != 1 || !open.is_empty() {
+            return closure;
+        }
+        let takes: Vec<String> = parts.iter().map(|part| self.types.rust_type(*part)).collect();
+        format!("{{ fn __lends<F: Fn({}) -> {}>(f: F) -> F {{ f }} __lends({closure}) }}", takes.join(", "), self.types.rust_type(gives))
+    }
+
+    /// The type arguments of the function that is written, which this type names.
+    fn params_of(&self, ty: Ty, out: &mut Vec<usize>) {
+        match self.types.parts(ty) {
+            Some((Head::Param(id), _)) if !self.types.filled.borrow().contains_key(&id) => out.push(id),
+            Some((_, parts)) => parts.iter().for_each(|part| self.params_of(*part, out)),
+            None => {}
+        }
+    }
+
     /// A function value given to a Rust method that takes any closure, such as `map`.
     fn callable(&self, value: &Expr) -> String {
         match &value.kind {
             ExprKind::Lambda { .. } => self.closure(value),
-            ExprKind::FnName(name) => fn_name(name),
+            ExprKind::FnName(name) => self.text_for_param(name, value.ty).unwrap_or_else(|| fn_name(name)),
+            // A function that goes to another thread: the closure takes it along.
+            _ if matches!(self.types.parts(value.ty), Some((Head::Fn { sent: true, .. }, _))) => self.taking(value),
             _ if matches!(self.types.parts(value.ty), Some((Head::Fn { mutable: true, .. }, _))) => {
                 format!("&mut *{}", self.expr(value))
             }
+            // Rust calls no `Rc`, so it gets the function inside.
+            _ if self.owned_fn(value.ty) => match &value.kind {
+                ExprKind::Name(_) | ExprKind::Field(..) => format!("&*{}", self.expr(value)),
+                _ => self.taking(value),
+            },
             _ => self.expr(value),
         }
+    }
+
+    /// A kept function as a closure that takes it along.
+    fn taking(&self, value: &Expr) -> String {
+        let count = self.types.parts(value.ty).map_or(0, |(_, parts)| parts.len() - 1);
+        let names: Vec<String> = (0..count).map(|at| format!("__a{at}")).collect();
+        let change = if self.owned_wrap(value.ty) == "Box::new" { "mut " } else { "" };
+        format!("{{ let {change}__taken = {}; move |{names}| __taken({names}) }}", self.expr(value), names = names.join(", "))
     }
 
     /// A function value given to a Rust method that hands it borrows (`filter`, `find`, `sort_by`). Each borrow
@@ -4807,6 +4221,10 @@ impl Writer<'_> {
                     .collect();
                 self.with_list(value, format!("|{}| {{ {} {} }}", names.join(", "), lets.join(" "), self.block(body)))
             }
+            // A call that makes the function runs once, not once for each item.
+            ExprKind::Call { .. } | ExprKind::CallValue { .. } | ExprKind::Method { .. } => {
+                format!("{{ let mut __made = {}; move |{}| __made({}) }}", self.callable(value), names.join(", "), opened.join(", "))
+            }
             _ => format!("|{}| ({})({})", names.join(", "), self.callable(value), opened.join(", ")),
         }
     }
@@ -4826,7 +4244,8 @@ impl Writer<'_> {
             // `fn(&T)` on a list of texts: the function takes a `&str`.
             if self.prim(item) == Prim::Str { format!("{name}.ctext()") } else { format!("{name}.r()") }
         } else if is_ref(param) && over {
-            format!("*{name}")
+            // Lent again, because the item may be a `&mut T`, which cannot be copied out.
+            format!("&**{name}")
         } else if is_ref(param) && !is_ref(item) {
             // The function takes the borrow and Rust hands a borrow of the item: pass it on.
             name.to_string()
@@ -4864,7 +4283,7 @@ impl Writer<'_> {
             Some((Head::RefMut, _)) => {
                 let place = self.place_text(target);
                 let first = if borrowed { format!("&mut *{place}") } else { format!("&mut {place}") };
-                let lets: Vec<String> = rest.iter().enumerate().map(|(at, text)| format!("let __h{at} = {text};")).collect();
+                let lets: Vec<String> = rest.iter().enumerate().map(|(at, text)| kept_first(at, text)).collect();
                 let names: Vec<String> = (0..rest.len()).map(|at| format!(", __h{at}")).collect();
                 format!("{{ {} {}({first}{}) }}", lets.join(" "), fn_name(key), names.concat())
             }
@@ -4889,11 +4308,13 @@ impl Writer<'_> {
     ///   argument (the error of a `Result`);
     /// - `t_T` is the Rust type of the items.
     /// `items` are the type arguments of the receiver: the item of a list, or what an `Option` or a `Result` holds.
-    /// A function that gives a key of a loop item. The key may borrow from the item, so the item is handed on as it is, not
+    /// A function that gives a key of an item of the loop `target`. The key may borrow from the item, so the item is handed on as it is, not
     /// borrowed again.
     /// `own` is what makes the key a value of its own, or empty.
-    fn key_function(&self, value: &Expr, item: Ty, own: &str) -> String {
-        let open = if self.types.copyable(item) { "*__a0" } else { "__a0" };
+    fn key_function(&self, value: &Expr, target: &Expr, own: &str) -> String {
+        // Rust hands a borrow of what the loop gives, and a list gives borrows already.
+        let item = self.loop_item(target).0;
+        let open = if self.types.copyable(item) || !matches!(self.types.parts(target.ty), Some((Head::Iter, _))) { "*__a0" } else { "__a0" };
         match &value.kind {
             ExprKind::Lambda { params, body, .. } => {
                 let body = if own.is_empty() { self.block(body) } else { format!("(|| {})(){own}", self.block(body)) };
@@ -4904,7 +4325,12 @@ impl Writer<'_> {
     }
 
     fn block_call(&self, version: &str, target: &Expr, args: &[Arg]) -> Option<String> {
+        self.block_line(version, target, args).map(|text| self.stopped(version, text))
+    }
+
+    fn block_line(&self, version: &str, target: &Expr, args: &[Arg]) -> Option<String> {
         let typed = self.written.take();
+        let by_position = self.by_position.take();
         let key = version.split('#').next().unwrap_or(version);
         let block = self.peel(self.params.get(version)?[0]).0;
         let inner = self.peel(target.ty).0;
@@ -4915,7 +4341,11 @@ impl Writer<'_> {
         if loops {
             // A second row of a line, for a loop that can be walked from the back, or that knows its length too.
             let (back, exact, _) = self.types.walks_back(target);
+            let places = key.strip_prefix("$Iter.").is_some_and(|name| self.types.through_places(name, target));
             better = [(exact, "~exact"), (back, "~back")].into_iter().find_map(|(can, mark)| crate::native::body(&format!("{key}{mark}")).filter(|_| can));
+            if places {
+                better = crate::native::body(&format!("{key}~place"));
+            }
             let of = self.types.parts(block).map(|(_, parts)| parts[0]).expect("a loop");
             let (item, _) = self.loop_item(target);
             let borrowed = matches!(self.types.parts(inner), Some((Head::Vec | Head::Array(_) | Head::Slice, _)));
@@ -4950,6 +4380,12 @@ impl Writer<'_> {
             };
             labels.push(format!("<{}>", self.types.line_label(of)));
         }
+        // The row by position (`$Iter.map~at`), and the one for items that can be a key (`[.unique~key`).
+        if by_position {
+            better = crate::native::body(&format!("{key}~at"));
+        } else if !loops && items.first().is_some_and(|item| self.types.has(self.peel(*item).0, Ask::Key)) {
+            better = crate::native::body(&format!("{key}~key"));
+        }
         let body = better.or_else(|| labels.iter().find_map(|label| crate::native::body(&format!("{key}{label}")))).or_else(|| crate::native::body(key))?;
         let declared: Vec<&(String, Option<Expr>)> = self.defaults.get(version)?.iter().filter(|(name, _)| name != "self").collect();
         let names: Vec<&str> = declared.iter().map(|(name, _)| name.as_str()).collect();
@@ -4976,12 +4412,13 @@ impl Writer<'_> {
         for word in ["v_it", "v_back", "v_again", "v_held"] {
             if body.contains(word) {
                 let it = self.iter_text(target);
+                let it = if word == "v_again" && !self.types.starts_again(target) { format!("cagain({it})") } else { it };
                 with.push((word.to_string(), if number { self.read_items(target, &it) } else { it }));
             }
         }
         for word in ["v_kept", "v_peek"] {
             if body.contains(word) {
-                let kept = matches!(target.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Dot(..) | ExprKind::Index(..) | ExprKind::Index2(..) | ExprKind::Unary(UnOp::Deref, _));
+                let kept = matches!(target.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Dot(..) | ExprKind::Index(..) | ExprKind::IndexMany(..) | ExprKind::Unary(UnOp::Deref, _));
                 with.push((word.to_string(), if kept { self.place_text(target) } else { self.iter_text(target) }));
             }
         }
@@ -4998,9 +4435,8 @@ impl Writer<'_> {
             with.push(("t_T".to_string(), self.types.rust_type(items[0])));
         }
         // A function type that the line writes is a function the method calls; a `T` that is a function is a value.
-        if let (ExprKind::Range { from, to, inclusive }, true) = (&target.kind, body.contains("v_low")) {
-            with.push(("v_low".to_string(), format!("(({}) as i128)", self.expr(from))));
-            with.push(("v_high".to_string(), format!("(({}) as i128{})", self.expr(to), if *inclusive { " + 1" } else { "" })));
+        if body.contains("at_it") {
+            with.push(("at_it".to_string(), self.position_text(target)));
         }
         let written = self.params.get(version);
         for (at, (name, value)) in names.iter().zip(values.iter().copied()).enumerate() {
@@ -5008,6 +4444,17 @@ impl Writer<'_> {
             let function = called && (matches!(self.types.parts(value.ty), Some((Head::Fn { .. }, _))) || matches!(value.kind, ExprKind::Lambda { .. } | ExprKind::FnName(_)));
             if body.contains(&format!("apply!({name},")) {
                 continue;
+            }
+            // What this function gives, as a Rust loop.
+            if body.contains(&format!("l_{name}")) && matches!(self.types.parts(value.ty), Some((Head::Fn { .. }, _))) {
+                let gives = self.types.parts(value.ty).and_then(|(_, parts)| parts.last().copied()).expect("a function has a result");
+                let (inside, lent) = self.peel(gives);
+                let text = match self.types.parts(inside) {
+                    Some((Head::Range | Head::RangeFrom, _)) => "|__l| __l.c_iter()",
+                    Some((_, parts)) if lent && self.kind(parts[0]) == K::Str => "|__l| __l.iter().map(|item| item.as_str())",
+                    _ => "|__l| __l",
+                };
+                with.push((format!("l_{name}"), text.to_string()));
             }
             // `other: impl $Iter<U>`: the Rust loop over the argument.
             if written.and_then(|types| types.get(at + 1)).is_some_and(|ty| matches!(self.types.parts(*ty), Some((Head::Iter, _)))) {
@@ -5030,9 +4477,9 @@ impl Writer<'_> {
                     Some((_, true)) => ".clone()",
                     _ => "",
                 };
-                with.push((format!("owned_{name}"), self.key_function(value, self.loop_item(target).0, own)));
+                with.push((format!("owned_{name}"), self.key_function(value, target, own)));
             } else if body.contains(&format!("k_{name}")) {
-                with.push((format!("k_{name}"), self.key_function(value, self.loop_item(target).0, "")));
+                with.push((format!("k_{name}"), self.key_function(value, target, "")));
             } else if body.contains(&format!("a_{name}")) {
                 with.push((format!("a_{name}"), if loops { self.adapted_loop(value, target) } else { self.adapted(value, items[0]) }));
             } else if function {
@@ -5047,7 +4494,18 @@ impl Writer<'_> {
             None => std::borrow::Cow::Borrowed(body),
         };
         let body = body.as_ref();
+        let mut runs = Vec::new();
+        for (index, (word, value)) in std::iter::once(("v_self".to_string(), target)).chain(names.iter().map(|name| format!("v_{name}")).zip(values.iter().copied())).enumerate() {
+            let which = with.iter().position(|(other, _)| *other == word);
+            if let (Some(which), Some(place), false) = (which, word_at(body, &word), crate::checker::still(value) || matches!(value.kind, ExprKind::Lambda { .. } | ExprKind::FnName(_))) {
+                runs.push((index, place, which));
+            }
+        }
+        let ordered = in_call_order(body, &mut with, runs);
         let mut text = fill_body(body, &with);
+        if let Some((given, held)) = ordered {
+            text = format!("(match ({given},) {{ ({held},) => {text} }})");
+        }
         // `apply!(key, __a)` calls the function that was given on `__a`, a borrow of an item. A lambda is written out
         // there, so what it gives may borrow from the item; a Rust closure cannot always say that.
         for (name, value) in names.iter().zip(&values) {
@@ -5101,6 +4559,34 @@ impl Writer<'_> {
         }
     }
 
+    /// The lazy list that a variable gets: with its positions when something asks for them.
+    fn kept_text(&self, value: &Expr, kept: Option<&crate::ast::KeptLoop>) -> String {
+        match (kept.is_some_and(|kept| kept.walked.get()), &value.kind) {
+            (true, ExprKind::Name(_)) | (false, _) => self.expr(value),
+            (true, _) => format!("{}.walk()", self.position_text(value)),
+        }
+    }
+
+    /// The items of `target` by position (`CAt`), for what `Types::by_position` allows.
+    fn position_text(&self, target: &Expr) -> String {
+        match (&target.kind, self.types.parts(self.peel(target.ty).0)) {
+            (ExprKind::Range { from, to, inclusive }, Some((_, parts))) => {
+                let (from, to, more) = (self.expr(from), self.expr(to), if *inclusive { " + 1" } else { "" });
+                format!("cat_range(({from}) as i128, ({to}) as i128{more}, |__m| __m as {})", self.types.rust_type(parts[0]))
+            }
+            (ExprKind::RangeIter(range), _) => format!("({}).places()", self.expr(range)),
+            (ExprKind::Name(_), Some((Head::Iter, _))) => format!("({}).places()", self.expr(target)),
+            (ExprKind::Method { target: inner, args, .. }, Some((Head::Iter, _))) => {
+                self.by_position.set(true);
+                self.line_call(target.line_key.as_ref().expect("a line of std"), inner, args)
+            }
+            _ => {
+                let list = format!("cat_list(&({})[..])", self.expr(target));
+                if self.kind(self.inner(target.ty)) == K::Str { format!("{list}.map(|item| item.as_str())") } else { list }
+            }
+        }
+    }
+
     /// The item that a loop over `target` gives, and whether Rust gives it as a borrow of the list's item.
     /// Are the items of this lazy list borrowed numbers (`&i32`)? Then `sum`, `product`, `max` and `min` read them.
     fn borrowed_numbers(&self, target: &Expr) -> bool {
@@ -5131,7 +4617,19 @@ impl Writer<'_> {
         match self.kind(inner) {
             K::RefStr => format!("{x}.to_string()"),
             K::Str if borrowed || through => format!("{x}.to_string()"),
-            _ if through || borrowed => if self.types.copyable(inner) { format!("*{x}") } else { format!("{x}.clone()") },
+            // An item with no `clone` stays a borrow (`group.by_key`).
+            _ if !self.types.has(inner, Ask::Clone) => x.to_string(),
+            _ if through || borrowed => {
+                // `&&T`: the value behind every `&`. The type of a lazy list's item has them all already.
+                let lazy = matches!(self.types.parts(target.ty), Some((Head::Iter, _)));
+                let (mut levels, mut at) = (usize::from(borrowed && !lazy), item);
+                while let Some((Head::Ref | Head::RefMut, parts)) = self.types.parts(at) {
+                    levels += 1;
+                    at = parts[0];
+                }
+                let stars = "*".repeat(levels);
+                if self.types.copyable(inner) { format!("{stars}{x}") } else if levels > 1 { format!("({}{x}).clone()", &stars[1..]) } else { format!("{x}.clone()") }
+            }
             _ => x.to_string(),
         }
     }
@@ -5198,6 +4696,7 @@ impl Writer<'_> {
             return match self.kind(target.ty) {
                 K::RefStr => format!("{base}.to_string()"),
                 K::RefAscii => format!("CAscii({base}.0.to_vec())"),
+                _ if matches!(self.types.parts(self.peel(target.ty).0), Some((Head::Slice, _))) => format!("({base}).to_vec()"),
                 _ => format!("{base}.clone()"),
             };
         }
@@ -5221,7 +4720,16 @@ impl Writer<'_> {
         }
         // Texts are compared as `&str`, whether each side is a `String` or an `&str`.
         if matches!(operand, Prim::Str | Prim::RefStr) {
-            return format!("((&*{}) {} (&*{}))", self.expr(left), symbol(op), self.expr(right));
+            // An item of a list of borrowed texts is a borrow of a borrow in a lambda, and `cs` goes through all of them.
+            let text = |side: &Expr| match self.types.parts(side.ty) {
+                Some((Head::Ref | Head::RefMut, parts)) if self.kind(parts[0]) != K::Str => format!("cs(&{})", self.expr(side)),
+                _ => format!("(&*{})", self.expr(side)),
+            };
+            return format!("({} {} {})", text(left), symbol(op), text(right));
+        }
+        // Ascii texts in the same way, as `CARef`.
+        if matches!(operand, Prim::Ascii | Prim::RefAscii) {
+            return format!("(({}).r() {} ({}).r())", self.expr(left), symbol(op), self.expr(right));
         }
         // `3 + todo!()`: Rust needs the type of a side that never gives a value.
         let side = |side: &Expr, other: &Expr| {
@@ -5232,7 +4740,7 @@ impl Writer<'_> {
             }
         };
         let (left, right) = (side(left, right), side(right, left));
-        if operand == Prim::Achar && op == BinOp::Sub {
+        if matches!(operand, Prim::Achar | Prim::Char) && op == BinOp::Sub {
             return format!("(({left}) as i32 - ({right}) as i32)");
         }
         self.binary_text(op, &left, &right, if matches!(op, BinOp::Div | BinOp::Rem) { operand } else { result })
@@ -5271,12 +4779,15 @@ impl Writer<'_> {
     }
 
     /// Does this pattern need a guard or `let`s (a text pattern somewhere in it)?
-    fn guarded(pat: &Pattern) -> bool {
+    fn guarded(&self, pat: &Pattern) -> bool {
+        let inside = |part: &Pattern| part.needs_slot(&self.types) || self.guarded(part);
         match &pat.kind {
             PatKind::Lit(value) => matches!(value.kind, ExprKind::Str(_) | ExprKind::AsciiStr(_)),
-            PatKind::FStr { .. } | PatKind::Same(_) => true,
-            PatKind::Some(inner) | PatKind::Ok(inner) | PatKind::Err(inner) => Self::guarded(inner),
-            PatKind::Tuple(items) | PatKind::Or(items) | PatKind::List { items, .. } | PatKind::Case { items, .. } => items.iter().any(Self::guarded),
+            PatKind::FStr { .. } | PatKind::Same(_) | PatKind::Equal(..) | PatKind::Down { .. } => true,
+            PatKind::Some(inner) | PatKind::Ok(inner) | PatKind::Err(inner) => inside(inner),
+            // The sides of `a | b` stand where it stands itself.
+            PatKind::Or(alts) => alts.iter().any(|alt| self.guarded(alt)),
+            PatKind::Tuple(items) | PatKind::List { items, .. } | PatKind::Case { items, .. } => items.iter().any(inside),
             _ => false,
         }
     }
@@ -5284,7 +4795,7 @@ impl Writer<'_> {
     /// The names a pattern gives, in the order they appear.
     fn pattern_names(pat: &Pattern, out: &mut Vec<(String, bool)>) {
         match &pat.kind {
-            PatKind::Bind { name, mutable } => out.push((name.clone(), *mutable)),
+            PatKind::Bind { name, mutable, .. } | PatKind::Down { name, mutable, .. } => out.push((name.clone(), *mutable)),
             PatKind::Rest(Some(name)) => out.push((name.clone(), false)),
             PatKind::FStr { parts, .. } => out.extend(parts.iter().filter(|part| !part.compare).map(|part| (part.name.clone(), false))),
             PatKind::Some(inner) | PatKind::Ok(inner) | PatKind::Err(inner) => Self::pattern_names(inner, out),
@@ -5374,23 +4885,100 @@ impl Writer<'_> {
         if borrowed { name } else { format!("ref {name}") }
     }
 
-    /// `&[a, ref rest @ ..]` for a list pattern, matched against a slice. Items that can be copied are copied.
+    /// The pattern for a whole value. A list pattern looks at a slice there (`match_value`).
+    fn whole_pattern(&self, pat: &Pattern, conds: &mut Vec<String>) -> String {
+        match &pat.kind {
+            PatKind::List { items, .. } => self.list_pattern(pat, items, conds),
+            PatKind::Or(alts) if pat.is_list() => {
+                let parts: Vec<String> = alts.iter().map(|alt| self.whole_pattern(alt, conds)).collect();
+                parts.join(" | ")
+            }
+            _ => self.pattern(pat, conds),
+        }
+    }
+
+    /// A list pattern inside another pattern, where the value has the type `ty`. Rust takes an array and a slice apart in place. A `Vec`
+    /// and a class get a name first; a guard looks at their items, and a `let` in the arm takes the names out.
+    fn list_inside(&self, pat: &Pattern, ty: Ty, conds: &mut Vec<String>) -> String {
+        if !pat.needs_slot(&self.types) {
+            let mut front = String::new();
+            let mut inner = ty;
+            while let Some((head @ (Head::Ref | Head::RefMut), parts)) = self.types.parts(inner) {
+                front.push_str(if head == Head::Ref { "&" } else { "&mut " });
+                inner = parts[0];
+            }
+            let PatKind::List { items, .. } = &pat.kind else { unreachable!("`a | b` is taken apart before") };
+            let whole = self.list_pattern(pat, items, conds);
+            return format!("{front}{}", &whole[whole.find('[').expect("a list")..]);
+        }
+        let (slot, value) = match &pat.kind {
+            PatKind::List { kind: ListPat::Seen(name, class, view), .. } => {
+                let class = self.types.rust_type(*class);
+                let slot = var_name(name);
+                (slot.clone(), format!("&({{ let {slot}: &{class} = {slot}; {} }})[..]", self.expr(view)))
+            }
+            _ => {
+                let id = self.temps.get();
+                self.temps.set(id + 1);
+                (format!("__m{id}"), format!("&__m{id}[..]"))
+            }
+        };
+        // The `let` of this list comes before those of the parts in it.
+        let before = self.lets.borrow().len();
+        let bound = |pattern: &str| if matches!(pat.kind, PatKind::Or(_)) { format!("({pattern})") } else { pattern.to_string() };
+        let mut inside = Vec::new();
+        // A guard can only look, so on an `&mut` the pattern is written twice: with `&` for the guard, and with `&mut` for the arm.
+        let changes = self.list_changes(pat);
+        let temps = self.temps.get();
+        let looking = self.only_looks.replace(true);
+        let pattern = self.whole_pattern(pat, &mut inside);
+        self.only_looks.set(looking);
+        let guard = if inside.is_empty() { String::new() } else { format!(" if {}", inside.join(" && ")) };
+        conds.push(format!("matches!({value}, {pattern}{guard})"));
+        let look = format!("let {} = {value} else {{ unreachable!() }};", bound(&pattern));
+        if !changes {
+            self.lets.borrow_mut().insert(before, look);
+            return format!("ref {slot}");
+        }
+        let looks: Vec<String> = self.lets.borrow_mut().drain(before..).collect();
+        self.temps.set(temps);
+        let pattern = self.whole_pattern(pat, &mut Vec::new());
+        let taken = format!("let {} = &mut {slot}[..] else {{ unreachable!() }};", bound(&pattern));
+        self.looks.borrow_mut().insert(taken.clone(), std::iter::once(look).chain(looks).collect());
+        self.lets.borrow_mut().insert(before, taken);
+        format!("ref mut {slot}")
+    }
+
+    /// Does the arm get `&mut` names from this list pattern?
+    fn list_changes(&self, pat: &Pattern) -> bool {
+        let pat = if let PatKind::Or(alts) = &pat.kind { &alts[0] } else { pat };
+        !self.only_looks.get() && self.types.through_mut(pat.ty)
+    }
+
+    /// `&[a, ref rest @ ..]` for a list pattern, matched against a slice. Items that can be copied are copied, but on an `&mut` each name is
+    /// an `&mut` of its item.
     fn list_pattern(&self, pat: &Pattern, items: &[Pattern], conds: &mut Vec<String>) -> String {
         let elem = self.types.parts(self.peel(pat.ty).0).map(|(_, parts)| parts[0]).expect("a list");
         let copied = self.types.copyable(elem);
+        let changes = self.list_changes(pat);
+        let looks = !changes && self.types.through_mut(pat.ty);
         let parts: Vec<String> = items
             .iter()
             .map(|item| match &item.kind {
-                PatKind::Rest(Some(name)) => format!("ref {} @ ..", var_name(name)),
+                PatKind::Rest(Some(name)) => format!("ref {}{} @ ..", if changes { "mut " } else { "" }, var_name(name)),
                 PatKind::Rest(None) => "..".to_string(),
-                PatKind::Bind { name, mutable } if !copied => {
+                PatKind::Bind { name, .. } if changes || looks => format!("ref {}{}", if changes { "mut " } else { "" }, var_name(name)),
+                PatKind::Bind { name, mutable, .. } if !copied => {
                     format!("ref {}{}", if *mutable { "mut " } else { "" }, var_name(name))
                 }
+                PatKind::Down { .. } => self.down_slot(item, if changes { "ref mut " } else if copied && !looks { "" } else { "ref " }, conds),
                 _ if Self::text_pattern(item) => self.text_slot(item, elem, conds),
+                PatKind::Some(_) | PatKind::Ok(_) | PatKind::Err(_) | PatKind::Tuple(_) | PatKind::Case { .. } | PatKind::Or(_) | PatKind::List { .. } => self.pattern_inside_borrow(item, elem, changes, conds),
+                PatKind::Equal(slot, seen, test) => self.equal_slot(slot, *seen, test, conds),
                 _ => self.pattern(item, conds),
             })
             .collect();
-        format!("&[{}]", parts.join(", "))
+        format!("&{}[{}]", if changes { "mut " } else { "" }, parts.join(", "))
     }
 
     /// The value to match: a list pattern needs a slice, or the array itself.
@@ -5398,14 +4986,14 @@ impl Writer<'_> {
     fn condition(&self, cond: &Expr) -> String {
         match &cond.kind {
             ExprKind::Binary(BinOp::And, left, right) if cond.has_pattern() => format!("{} && {}", self.condition(left), self.condition(right)),
-            ExprKind::PatCond { pat: Pattern { kind: PatKind::Down { name, mutable, class, root, how, .. }, .. }, value } => {
-                let binding = format!("{}{}", if *mutable { "mut " } else { "" }, var_name(name));
-                let changes = matches!(how, DownHow::RefMut | DownHow::RefMutAny);
-                format!("let Some({binding}) = {}", self.down_call(*root, *class, *how, &self.down_view(value, changes)))
+            // `var b: Box<Boss> = enemy`: a variable is taken only when the class fits, so it can still be used in the `else`.
+            ExprKind::PatCond { pat, value } if matches!((&pat.kind, &value.kind), (PatKind::Down { how: DownHow::Box | DownHow::BoxAny, .. }, ExprKind::Name(_))) => {
+                let (test, take, _) = self.goes_down(pat, &self.expr(value));
+                format!("{test} && {}", Self::lets_in_row(&[take]).concat())
             }
             ExprKind::PatCond { pat, value } => {
                 let mut conds = Vec::new();
-                let pattern = self.pattern(pat, &mut conds);
+                let pattern = self.whole_pattern(pat, &mut conds);
                 let lets = self.lets.borrow_mut().drain(..).collect::<Vec<_>>();
                 let mut parts = vec![format!("let {pattern} = ({})", self.match_value(value, &[pat]))];
                 parts.extend(conds);
@@ -5449,7 +5037,6 @@ impl Writer<'_> {
                 Self::condition_names(left, out);
                 Self::condition_names(right, out);
             }
-            ExprKind::PatCond { pat: Pattern { kind: PatKind::Down { name, mutable, .. }, .. }, .. } => out.push((name.clone(), *mutable)),
             ExprKind::PatCond { pat, .. } => Self::pattern_names(pat, out),
             _ => {}
         }
@@ -5461,16 +5048,16 @@ impl Writer<'_> {
     }
 
     fn match_value(&self, value: &Expr, pats: &[&Pattern]) -> String {
-        let list = pats.iter().find_map(|pat| match &pat.kind {
-            PatKind::List { kind, .. } => Some(*kind),
-            _ => None,
-        });
+        let list = Pattern::all_lists(pats).then_some(());
         let (inner, how) = self.peel(value.ty);
+        let changes = self.types.through_mut(value.ty);
         match list {
             Some(_) if matches!(self.types.parts(inner), Some((Head::Array(_), _))) => {
-                if how { self.expr(value) } else { format!("&({})", self.expr(value)) }
+                if changes { format!("&mut *({})", self.expr(value)) } else if how { self.expr(value) } else { format!("&({})", self.expr(value)) }
             }
-            Some(_) => format!("&({})[..]", self.expr(value)),
+            Some(_) => format!("&{}({})[..]", if changes { "mut " } else { "" }, self.expr(value)),
+            // Going down lends an `&mut` again, so the name can be used after it.
+            None if pats.iter().any(|pat| matches!(pat.kind, PatKind::Down { .. })) && matches!(self.types.parts(value.ty), Some((Head::RefMut, _))) => format!("&mut *({})", self.expr(value)),
             None => self.expr(value),
         }
     }
@@ -5497,20 +5084,48 @@ impl Writer<'_> {
     /// What a spread gives to `extend`.
     fn spread_source(&self, item: &Expr) -> String {
         let ExprKind::Spread { value, how } = &item.kind else { unreachable!("a spread") };
+        let expr_ty = item.ty;
         let source = match &value.kind {
             ExprKind::Unary(UnOp::Borrow, inner) => inner,
             _ => value,
         };
         match how {
-            SpreadHow::Lazy => self.iter_text(source),
-            SpreadHow::Copied => format!("{}.copied()", self.iter_text(source)),
+            SpreadHow::Lazy | SpreadHow::Copied => {
+                let text = self.iter_text(source);
+                let item = |ty: Ty| self.types.parts(ty).filter(|(head, _)| *head == Head::Iter).map(|(_, parts)| parts[0]);
+                let Some(have) = item(source.ty) else { return text };
+                let want = if matches!(how, SpreadHow::Copied) { item(expr_ty).unwrap_or(have) } else { have };
+                match self.taken_part(have, want, "__i") {
+                    Some(part) => format!("{text}.map(|__i| {part})"),
+                    None => text,
+                }
+            }
             SpreadHow::Letters { ascii: false } => format!("({}).chars()", self.expr(source)),
             SpreadHow::Letters { ascii: true } => format!("({}).letters()", self.expr(source)),
             SpreadHow::Owned => format!("({})", self.expr(source)),
             SpreadHow::Borrowed { copy: true, .. } => format!("({}).iter().copied()", self.expr(source)),
             SpreadHow::Borrowed { text: true, .. } => format!("({}).iter().map(|item| item.ctext())", self.expr(source)),
             SpreadHow::Borrowed { .. } => format!("({}).iter()", self.expr(source)),
-            SpreadHow::Fixed { .. } | SpreadHow::Unknown => unreachable!("the checker fills this in"),
+            SpreadHow::Fixed { .. } | SpreadHow::Unknown | SpreadHow::Whole => unreachable!("the checker fills this in"),
+        }
+    }
+
+    /// `have` as `want`: a copy of what is borrowed, and a `&str` for a borrow of a `str`, which a class with type arguments gives as a
+    /// `&String`. `None` when nothing changes.
+    fn taken_part(&self, have: Ty, want: Ty, place: &str) -> Option<String> {
+        if self.kind(have) == K::RefStr {
+            return Some(format!("{place}.ctext()"));
+        }
+        match (self.types.parts(have), self.types.parts(want)) {
+            (Some((Head::Ref, _)), wanted) => (!matches!(wanted, Some((Head::Ref, _)))).then(|| format!("*{place}")),
+            (Some((Head::Tuple, have)), Some((Head::Tuple, want))) => {
+                let parts: Vec<Option<String>> = have.iter().zip(&want).enumerate().map(|(at, (have, want))| self.taken_part(*have, *want, &format!("{place}.{at}"))).collect();
+                parts.iter().any(Option::is_some).then(|| {
+                    let parts: Vec<String> = parts.into_iter().enumerate().map(|(at, part)| part.unwrap_or_else(|| format!("{place}.{at}"))).collect();
+                    format!("({},)", parts.join(", "))
+                })
+            }
+            _ => None,
         }
     }
 
@@ -5549,26 +5164,28 @@ impl Writer<'_> {
         match &pat.kind {
             PatKind::Repeat { .. } => unreachable!("the checker made a list of it"),
             PatKind::FStr { .. } => unreachable!("a text pattern"),
-            PatKind::Down { .. } => unreachable!("a test that goes down is written by `if var` or `match`"),
-            PatKind::List { items, .. } => self.list_pattern(pat, items, conds),
+            // The name of a `Box` that is only looked at must not take it, and a borrow is its own name.
+            PatKind::Down { how, .. } => {
+                let taken = matches!(how, DownHow::Box | DownHow::BoxAny) || matches!(self.types.parts(pat.ty), Some((Head::Ref | Head::RefMut, _)));
+                self.down_slot(pat, if taken { "" } else if matches!(how, DownHow::RefMut | DownHow::RefMutAny) { "ref mut " } else { "ref " }, conds)
+            }
+            PatKind::List { .. } => self.list_inside(pat, pat.ty, conds),
+            PatKind::Or(_) if pat.needs_slot(&self.types) => self.list_inside(pat, pat.ty, conds),
             PatKind::Rest(_) => "..".to_string(),
             PatKind::Else => "_".to_string(),
-            PatKind::Bind { name, mutable } => format!("{}{}", if *mutable { "mut " } else { "" }, var_name(name)),
+            PatKind::Bind { name, mutable, .. } => format!("{}{}", if *mutable { "mut " } else { "" }, var_name(name)),
             PatKind::Lit(value) => self.pattern_literal(value),
             PatKind::Range { from, to, inclusive } => {
                 format!("{}{}{}", self.pattern_literal(from), if *inclusive { "..=" } else { ".." }, self.pattern_literal(to))
             }
-            PatKind::Same(name) => {
-                let id = self.temps.get();
-                self.temps.set(id + 1);
-                conds.push(format!("(__m{id} == {})", var_name(name)));
-                format!("__m{id}")
-            }
+            PatKind::Same(_) => unreachable!("the checker made a test or a fixed value of it"),
+            PatKind::Equal(slot, seen, test) => self.equal_slot(slot, *seen, test, conds),
             PatKind::Some(inner) => format!("Some({})", self.pattern(inner, conds)),
             PatKind::None => "None".to_string(),
             PatKind::Nothing => "()".to_string(),
             PatKind::Ok(inner) => format!("Ok({})", self.pattern(inner, conds)),
             PatKind::Err(inner) => format!("Err({})", self.pattern(inner, conds)),
+            PatKind::Tuple(items) if items.is_empty() => "CEmpty".to_string(),
             PatKind::Tuple(items) => {
                 let parts: Vec<String> = items.iter().map(|item| self.pattern(item, conds)).collect();
                 if parts.len() == 1 { format!("({},)", parts[0]) } else { format!("({})", parts.join(", ")) }
@@ -5599,7 +5216,7 @@ impl Writer<'_> {
     fn pattern_inside_borrow(&self, pat: &Pattern, ty: Ty, mutable_borrow: bool, conds: &mut Vec<String>) -> String {
         let parts = self.types.parts(ty).map(|(_, parts)| parts).unwrap_or_default();
         match &pat.kind {
-            PatKind::Bind { name, mutable } => {
+            PatKind::Bind { name, mutable, .. } => {
                 if mutable_borrow {
                     format!("ref mut {}", var_name(name))
                 } else if self.types.copyable(ty) {
@@ -5613,7 +5230,7 @@ impl Writer<'_> {
                 format!("{name}({})", self.pattern_inside_borrow(inner, parts[0], mutable_borrow, conds))
             }
             PatKind::Err(inner) if parts.len() == 2 => format!("Err({})", self.pattern_inside_borrow(inner, parts[1], mutable_borrow, conds)),
-            PatKind::Tuple(items) if items.len() == parts.len() => {
+            PatKind::Tuple(items) if !items.is_empty() && items.len() == parts.len() => {
                 let texts: Vec<String> = items.iter().zip(&parts).map(|(item, part)| self.pattern_inside_borrow(item, *part, mutable_borrow, conds)).collect();
                 if texts.len() == 1 { format!("({},)", texts[0]) } else { format!("({})", texts.join(", ")) }
             }
@@ -5622,12 +5239,70 @@ impl Writer<'_> {
                 let texts: Vec<String> = items.iter().zip(&fields).map(|(item, field)| self.pattern_inside_borrow(item, *field, mutable_borrow, conds)).collect();
                 self.case_text(*union, *case, texts, "_")
             }
+            PatKind::List { .. } => self.list_inside(pat, ty, conds),
+            PatKind::Or(_) if pat.needs_slot(&self.types) => self.list_inside(pat, ty, conds),
             PatKind::Or(alts) => {
                 let texts: Vec<String> = alts.iter().map(|alt| self.pattern_inside_borrow(alt, ty, mutable_borrow, conds)).collect();
                 format!("({})", texts.join(" | "))
             }
+            PatKind::Equal(slot, seen, test) => self.equal_slot(slot, *seen, test, conds),
+            PatKind::Down { .. } => self.down_slot(pat, if mutable_borrow { "ref mut " } else if self.types.copyable(ty) { "" } else { "ref " }, conds),
+            // The text stays where it is: `&(_, "x")`.
+            _ if Self::text_pattern(pat) => {
+                let slot = self.pattern(pat, conds);
+                if slot.starts_with("__m") && !self.types.copyable(ty) { format!("ref {slot}") } else { slot }
+            }
             _ => self.pattern(pat, conds),
         }
+    }
+
+    /// `b: &Boss` in a pattern: a name for the value, a guard with the test for the class, and a `let` that goes down.
+    fn down_slot(&self, pat: &Pattern, front: &str, conds: &mut Vec<String>) -> String {
+        let id = self.temps.get();
+        self.temps.set(id + 1);
+        let slot = format!("__m{id}");
+        if let PatKind::Down { name, mutable, class, how: DownHow::Joined, .. } = &pat.kind {
+            self.lets.borrow_mut().push(format!("let {}{} = {}::from({slot});", if *mutable { "mut " } else { "" }, var_name(name), self.types.unions[*class].rust));
+            return slot;
+        }
+        let (test, take, look) = self.goes_down(pat, &slot);
+        conds.push(test);
+        if self.only_looks.get() {
+            self.lets.borrow_mut().push(look);
+        } else {
+            self.looks.borrow_mut().insert(take.clone(), vec![look]);
+            self.lets.borrow_mut().push(take);
+        }
+        format!("{front}{slot}")
+    }
+
+    /// The test for the class of this value, the `let` that goes down to it, and the same `let` for a guard, which can only look.
+    fn goes_down(&self, pat: &Pattern, value: &str) -> (String, String, String) {
+        let PatKind::Down { name, mutable, class, how, root, .. } = &pat.kind else { unreachable!("the caller looked at it") };
+        let from_trait = *root == crate::types::TRAIT_ROOT;
+        let named = |way: &str| if from_trait { format!("{}{class}", trait_way(way)) } else { format!("{way}_{}", self.types.structs[*class].rust) };
+        let (look, take) = match how {
+            DownHow::Ref => ("dn", "dn"),
+            DownHow::RefMut => ("dn", "dnm"),
+            DownHow::Box => ("dn", ""),
+            DownHow::RefAny => ("dna", "dna"),
+            DownHow::RefMutAny => ("dna", "dnam"),
+            DownHow::BoxAny => ("dna", ""),
+            DownHow::Joined => unreachable!("`down_slot` writes it"),
+        };
+        // Rust goes through any borrows and the `Box` by itself in a method call.
+        let look = format!("{value}.{}()", named(look));
+        let taken = if take.is_empty() { format!("Ok({}{})", if *mutable { "mut " } else { "" }, var_name(name)) } else { format!("Some({}{})", if *mutable { "mut " } else { "" }, var_name(name)) };
+        let take = if take.is_empty() { self.down_call(*root, *class, *how, value) } else { format!("{value}.{}()", named(take)) };
+        (format!("{look}.is_some()"), format!("let {taken} = {take} else {{ unreachable!() }};"), format!("let Some({}) = {look} else {{ unreachable!() }};", var_name(name)))
+    }
+
+    /// `x` in a pattern: a name for the value, which is only looked at, and a guard with the test.
+    fn equal_slot(&self, slot: &str, seen: Ty, test: &Expr, conds: &mut Vec<String>) -> String {
+        let name = var_name(slot);
+        let look = if self.kind(seen) == K::RefAscii { format!("CARef({name}.s().as_bytes())") } else { name.clone() };
+        conds.push(format!("{{ let {name}: {} = {look}; {} }}", self.types.rust_type(seen), self.expr(test)));
+        format!("ref {name}")
     }
 
     /// The good case of a union of your own (`fn ^ => Done;`), when this type is one (step C18).
@@ -5658,6 +5333,8 @@ impl Writer<'_> {
                 let operand = self.prim(self.value_ty(left.ty));
                 let (l, r) = if matches!(operand, Prim::Str | Prim::RefStr) {
                     (format!("&*{}", self.expr(left)), format!("&*{}", self.expr(right)))
+                } else if matches!(operand, Prim::Ascii | Prim::RefAscii) {
+                    (format!("({}).r()", self.expr(left)), format!("({}).r()", self.expr(right)))
                 } else {
                     (self.value_text(left), self.value_text(right))
                 };
@@ -5685,6 +5362,12 @@ impl Writer<'_> {
         let end = named("end", "\n");
         let mut format = String::new();
         let mut values = Vec::new();
+        // One f-string alone: nothing else in the call can change what it reads before it is shown.
+        if let [Arg { name: None, value }] = args {
+            if let Some(pieces) = self.pieces(value) {
+                return format!("format_args!(\"{{}}{{}}\", {pieces}, {end})");
+            }
+        }
         for (index, arg) in args.iter().filter(|arg| arg.name.is_none()).enumerate() {
             if index > 0 {
                 format.push_str("{}");
@@ -5696,6 +5379,17 @@ impl Writer<'_> {
         format.push_str("{}");
         values.push(end);
         format!("format_args!(\"{format}\", {})", values.join(", "))
+    }
+}
+
+/// The line that works out an argument before the call. The owner of a borrowed text gets a line of its own, so that it lives as
+/// long as the call: Rust keeps the value of `let x = &make();`, not that of `let x = make().as_str();`.
+fn kept_first(at: usize, text: &str) -> String {
+    // The marker of the line that goes on after the argument is no part of it.
+    let ends = text.strip_suffix('\u{2}').and_then(|front| front.rfind('\u{1}')).unwrap_or(text.len());
+    match [".as_str()", ".r()"].into_iter().find_map(|lend| Some((text[..ends].strip_suffix(lend)?, lend))) {
+        Some((owner, lend)) => format!("let __h{at} = &{owner}; let __h{at} = __h{at}{lend};"),
+        None => format!("let __h{at} = {text};"),
     }
 }
 
@@ -5782,18 +5476,12 @@ fn renamed(text: String, plain: &str, callee: &str) -> String {
     }
 }
 
-/// The Rust type with this lifetime in every borrow of it.
-fn with_lifetime(text: &str, life: &str) -> String {
-    let text = text.replace("'_", life).replace("CARef", &format!("CARef<{life}>"));
-    let mut out = String::new();
-    let mut rest = text.as_str();
-    while let Some(at) = rest.find('&') {
-        out.push_str(&rest[..=at]);
-        rest = &rest[at + 1..];
-        if !rest.starts_with('\'') {
-            out.push_str(life);
-            out.push(' ');
-        }
-    }
-    out + rest
+/// Is this a call that std writes as a piece of Rust in its place? What it gives then has the type that Rust has for it.
+fn std_line_of(expr: &Expr) -> bool {
+    matches!(&expr.kind, ExprKind::Call { name, .. } if crate::native::inline(name.strip_prefix("glob.").unwrap_or(name)).is_some())
+}
+
+/// `var _ = f();` ignores the value.
+fn let_name(name: &str) -> String {
+    if name == "_" { "_".to_string() } else { var_name(name) }
 }

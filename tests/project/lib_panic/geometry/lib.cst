@@ -1,0 +1,5 @@
+cat geometry;
+
+pub fn share!(parts: i32) -> i32 {
+    return 10 / parts;   //~ panic
+}

@@ -1,8 +1,8 @@
 // Mistakes of the kind "other". Every marked line is an error, and no other line is.
 
 // case: r_type_cycle
-Vec<B> syn A;    //~ cycle
-Vec<A> syn B;
+syn A = Vec<B>;    //~ cycle
+syn B = Vec<A>;
 
 fn case_r_type_cycle() {
     print(1);
@@ -136,13 +136,13 @@ fn case_move_fn() {
 // case: move_mut_lambda
 fn case_move_mut_lambda() {
     var f = move mut fn(x: i32) => x;    //~ move-on-lambda
-    print(f(1));    //~ type-mismatch
+    print(f(1));
 }
 
 // case: mut_move_lambda
 fn case_mut_move_lambda() {
     var f = mut move fn(x: i32) => x;    //~ move-on-lambda
-    print(f(1));    //~ type-mismatch
+    print(f(1));
 }
 
 // case: obc_delete_with_body

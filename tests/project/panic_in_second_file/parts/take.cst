@@ -1,0 +1,4 @@
+fn take!(n: i32) -> i32 {
+    var v = Vec[1];
+    return v[(n + 5) as usize];   //~ panic
+}

@@ -1,0 +1,5 @@
+// An imported function is one more version beside the one of the program (spec section 3).
+import words.both;
+
+fn both(n: i32) -> str => f"number {n}";
+fn use_both() -> str => f"{both("x")}{both(2)}";

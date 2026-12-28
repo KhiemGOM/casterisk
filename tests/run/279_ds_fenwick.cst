@@ -8,6 +8,7 @@ fn show(found: Option<usize>) -> i64 {
     }
 }
 
+
 fn main!() {
     var data: Vec<i64> = [3, 1, 4, 1, 5, 9, 2, 6].iter().map(fn(x) => x).collect();
     mut f: Fenwick<i64> = Fenwick.from(&data);
@@ -60,4 +61,7 @@ fn main!() {
         }
     }
     print(bad);
+    // A range that ends before it starts has the sum 0.
+    var small = Fenwick.from(&Vec[1, 2, 3]);
+    trust { print(small.sum!(2, 1), small.sum!(3, 0), small.sum!(1, 1), small.sum!(1, 2)); }
 }

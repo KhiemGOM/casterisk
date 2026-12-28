@@ -72,7 +72,7 @@ fn main() {
 //==== lambda_borrow_conflict
 fn main() {
     mut total = 0;
-    var add = mut fn(x: i32) => total += x;
+    mut add = mut fn(x: i32) => total += x;
     print(total);    //~ borrow
     add(1);
 }
@@ -181,4 +181,62 @@ class Tb { pub s: &str; pub u: &str; pub fn Tb => default; }
 fn get(t: &Tb) -> &str => t.s;
 fn main() { var r = { var t = Tb("a", "b"); get(&t) };    //~ borrow
     print(r);
+}
+
+//==== any_field_short
+trait Shape { fn name(&self) -> str; }
+class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+class Out { inner: Box<any Shape>; }
+fn main() {
+    mut out = Out(Box(Own(1)));
+    { var s = f"hi{1}"; out = Out(Box(In(&s))); }    //~ borrow
+    print(out.inner.name());
+}
+
+//==== any_add_short
+trait Shape { fn name(&self) -> str; }
+class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+class Bag { items: Vec<Box<any Shape>>; fn add(&mut self, item: Box<any Shape>) { .items.push(item); } }
+fn main() {
+    mut bag = Bag(Vec[]);
+    { var s = f"hi{1}"; bag.add(Box(In(&s))); }    //~ borrow
+    print(bag.items.len());
+}
+
+//==== any_two_arguments
+trait Shape { fn name(&self) -> str; }
+class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+class Own impl Shape { n: i32; fn name(&self) -> str => f"own{.n}"; }
+fn pick(s: &str, t: &str) -> Box<any Shape> => Box(In(s));    //~ borrow
+fn main() { print(pick("a", "b").name()); }
+
+//==== any_trait_gives_borrow
+trait Shape { fn name(&self) -> str; }
+class In impl Shape { word: &str; fn name(&self) -> str => .word.clone(); }
+trait Source { fn take(&mut self) -> Option<Box<any Shape>>; }
+class Deck impl Source { cards: Vec<Box<any Shape>>; fn take(&mut self) -> Option<Box<any Shape>> => .cards.pop(); }
+fn draw(s: &mut impl Source) -> i32 => match s.take() { var Some(x) => 1, None => 0 };
+fn main() { var s = f"hi{1}"; mut d = Deck(Vec[Box(In(&s))]); print(draw(&mut d)); }    //~ borrow
+
+//==== struct_with_a_borrow_lives_too_long
+struct H { x: &str; }
+fn main() {
+    mut keep: Vec<H> = Vec[];
+    { var s = "a"; keep.push(H(&s)); }    //~ borrow
+    print(keep.len());
+}
+
+//==== struct_with_a_borrow_given_back
+struct H { x: &str; }
+fn bad() -> H { var s = "a"; return H(&s); }    //~ needs-from
+fn main() { print(1); }
+
+//==== struct_with_a_mutable_borrow
+struct M { v: &mut Vec<i32>; }
+fn main() {
+    mut v = Vec[1];
+    var m = M(&mut v);
+    var k = m.clone();    //~ no-method
 }

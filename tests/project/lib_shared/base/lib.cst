@@ -1,0 +1,7 @@
+cat base;
+
+pub class Item {
+    number: i32;
+    pub fn Item(number: i32) => Item { number };
+    pub fn value(&self) -> i32 => self.number;
+}

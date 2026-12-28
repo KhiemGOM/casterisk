@@ -1,0 +1,4 @@
+name = "lib_imported_names"
+
+[dependencies]
+zoo = { path = "zoo" }

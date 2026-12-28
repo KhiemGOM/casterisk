@@ -59,3 +59,8 @@ Some(9) None
 1
 2
 2 4 0
+Some(3) Some(-3) Some(3) Some(-3)
+Some(2147483647) Some(-2147483648) Some(0) Some(0)
+None None None None
+Some(28) Some(4) 4
+5 0 Some(127) Some(-128)

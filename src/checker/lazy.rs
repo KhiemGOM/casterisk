@@ -62,7 +62,7 @@ impl Checker {
             for (param, name) in sig.params.iter_mut().zip(&sig.names) {
                 if let Some((Head::Fn { panics, mutable, .. }, parts)) = this.types.parts(*param) {
                     if crate::native::needs(&format!("$Iter.{full}"), &format!("kept_{name}")) {
-                        *param = this.types.con(Head::Fn { panics, mutable, owned: true }, parts);
+                        *param = this.types.con(Head::Fn { panics, mutable, owned: true, lent: false, sent: false }, parts);
                     }
                 }
             }
@@ -103,9 +103,11 @@ impl Checker {
     /// What the Rust of a line needs from the loop: `v_back` walks it from the back, `v_again` starts it again.
     pub(super) fn loop_can(&self, full: &str, target: &Expr, receiver: Receiver, line: usize) -> Result<()> {
         let key = format!("$Iter.{full}");
-        if crate::native::needs(&key, "v_back") && matches!(receiver, Receiver::Iter(_)) && !self.types.walks_back(target).2 {
-            let message = format!("`{full}()` works on lists, ranges and text, and after `map` or `rev`; collect the list first");
-            return Err(Error::new(line, "no-method", message));
+        // Both ask for the items by position, and what a variable holds must be able to give them.
+        let places = self.types.through_places(full, target);
+        let by_position = "`map`, `step`, `take`, `skip` and `rev` keep the position of every item, and other lazy lists do not know it; collect the list first";
+        if crate::native::needs(&key, "v_back") && matches!(receiver, Receiver::Iter(_)) && !self.types.walks_back(target).2 && !places {
+            return Err(Error::new(line, "no-method", format!("`{full}()` works on text, a list and a range with an end; {by_position}")));
         }
         // `v_held`: a value that holds its items. A lazy list gives them already.
         if crate::native::needs(&key, "v_held") && matches!(receiver, Receiver::Iter(_)) {
@@ -119,14 +121,28 @@ impl Checker {
         if crate::native::needs(&key, "v_peek") && !matches!(target.kind, ExprKind::Name(_)) {
             return Err(Self::not_peekable(full, line));
         }
-        // The two ends of a range (`v_low`, `v_high`): the range is written there.
-        if crate::native::needs(&key, "v_low") && !matches!(target.kind, ExprKind::Range { .. }) {
-            let message = format!("`{full}` is for a list, or for a range that is written there, such as `(0..10)`");
-            return Err(Error::new(line, "no-method", message));
+        if crate::native::needs(&key, "at_it") && !self.types.by_position(target) {
+            return Err(Error::new(line, "no-method", format!("`{full}` works on a list and a range with an end; {by_position}")));
+        }
+        if places || crate::native::needs(&key, "at_it") {
+            if let Some(kept) = crate::types::Types::loops_in(target) {
+                kept.walk();
+            }
         }
         if crate::native::needs(&key, "v_again") && self.cannot_restart(target) {
             let message = format!("`{full}()` needs a lazy list that can start again, so one after a `mut fn`, from `read` or behind `&mut` is not supported yet; collect it first");
             return Err(Error::new(line, "not-supported", message));
+        }
+        // What cannot be copied as a loop gives its items again from a list of them.
+        if crate::native::needs(&key, "v_again") && !self.types.starts_again(target) {
+            let item = match receiver {
+                Receiver::Iter(item) => item,
+                _ => return Ok(()),
+            };
+            if !self.types.copyable(item) && self.lacks(item, Ask::Clone).is_some() {
+                let message = format!("`{full}()` gives the items again, and {} has no `clone`, so it is", self.types.describe(item));
+                return Err(Error::not_supported(line, &message));
+            }
         }
         Ok(())
     }
@@ -196,9 +212,27 @@ impl Checker {
         self.loop_line_call(target, Receiver::Iter(item), item, full, marked, args, given, opens, line, false).map(Some)
     }
 
+    /// `it = list.take(2);`: the variable holds one type of Rust, so the new lazy list must be made in the same way.
+    pub(super) fn new_loop(&self, target: &mut Expr, value: &Expr) -> Result<()> {
+        let ExprKind::Name(name) = &target.kind else { return Ok(()) };
+        let Some(kept) = self.lookup(name).and_then(|local| self.lazy_locals.get(&local.id)).cloned() else { return Ok(()) };
+        if self.types.loop_shape(value) != kept.shape {
+            return Err(Error::not_supported(value.line, "giving a variable a lazy list that is made in another way than its first one is"));
+        }
+        if let Some(other) = Types::loops_in(value) {
+            if kept.walked.get() {
+                other.walk();
+            } else if !std::rc::Rc::ptr_eq(other, &kept) {
+                kept.from.borrow_mut().push(other.clone());
+            }
+        }
+        target.kept_loop = Some(kept);
+        Ok(())
+    }
+
     /// A place that keeps a lazy list: a variable, a field, an item, or what a borrow points at.
     pub(super) fn kept_place(target: &Expr) -> bool {
-        matches!(target.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Dot(..) | ExprKind::Index(..) | ExprKind::Index2(..) | ExprKind::Unary(crate::ast::UnOp::Deref, _))
+        matches!(target.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Dot(..) | ExprKind::Index(..) | ExprKind::IndexMany(..) | ExprKind::Unary(crate::ast::UnOp::Deref, _))
     }
 
     fn not_peekable(full: &str, line: usize) -> Error {

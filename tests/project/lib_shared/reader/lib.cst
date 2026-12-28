@@ -1,0 +1,5 @@
+cat reader;
+
+import things.Item;
+
+pub fn read(item: &Item) -> i32 => item.value();

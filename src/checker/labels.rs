@@ -57,7 +57,7 @@ pub(super) fn unique(program: &mut Program, errors: &mut Vec<Error>) {
         if !(label || function.label) {
             return true;
         }
-        errors.push(Error::new(function.line, "name-taken", format!("`{}` is declared on line {line} already, and a label has a name of its own", function.name)));
+        errors.push(Error::new(function.line, "name-taken", format!("`{}` is declared on line {} already, and a label has a name of its own", function.name, crate::files::line(line))));
         false
     });
 }

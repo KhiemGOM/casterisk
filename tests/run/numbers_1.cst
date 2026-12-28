@@ -279,6 +279,25 @@ fn division_checks_twice_case() {
     print(f2(6, 3), g2(8, 2), f2(1, 0));
 }
 
+// case: div_rem_capped_wrapping
+// The named versions of `/` and `%` (section 2, "Overflow"). There is no answer for 0, so they give an `Option`, as `div` does.
+fn capped_share(a: i32, b: i32) -> i32 {
+    if b == 0 { return 0; }
+    a.div.capped!(b) + a.rem.wrapping!(b)
+}
+
+const CAPPED = i8.MIN.div.capped(-1);
+const WRAPPED = i8.MIN.div.wrapping(-1);
+
+fn div_rem_capped_wrapping_case() {
+    print(7.div.capped(2), (-7).div.wrapping(2), 7.rem.capped(4), (-7).rem.wrapping(4));
+    print(i32.MIN.div.capped(-1), i32.MIN.div.wrapping(-1), i32.MIN.rem.capped(-1), i32.MIN.rem.wrapping(-1));
+    print(7.div.capped(0), 7.div.wrapping(0), 7.rem.capped(0), 7.rem.wrapping(0));
+    var small: u8 = 200;
+    print(small.div.capped(7), small.rem.wrapping(7), 9.div.capped!(2));
+    print(capped_share(9, 2), capped_share(9, 0), CAPPED, WRAPPED);
+}
+
 fn main!() {
     number_literals_case();
     borrowed_numbers_case!();
@@ -295,4 +314,5 @@ fn main!() {
     checked_divisions_case();
     len_signed_case();
     division_checks_twice_case();
+    div_rem_capped_wrapping_case();
 }

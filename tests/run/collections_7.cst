@@ -225,7 +225,458 @@ fn hash_is_a_normal_name() {
     print(s.len(), File(7).hash(), hash(1));
 }
 
-fn main() {
+// case: keys_that_borrow
+// `by_key(f)`: the key may borrow from the item (section 9), also behind a function of the program.
+fn by_name(items: Vec<(i32, str)>) -> SortedSet<(i32, str)> {
+    mut out = SortedSet<(i32, str)>.by_key(fn(x) => &x.1);
+    for x in items { out.insert#(x); }
+    return out;
+}
+fn sorted_by_look<T, K impl Comparable>(key: fn(&T) -> K) -> SortedSet<T> => SortedSet<T>.by_key(key);
+fn whole_order<T impl Comparable impl Clone>(items: &[T]) -> Vec<T> {
+    mut out = SortedSet<T>.by_key(fn(x) => x);
+    for x in items { out.insert#(x.clone()); }
+    return out.iter().collect();
+}
+fn keys_that_borrow() {
+    print(&by_name(Vec[(1, "b"), (2, "a"), (3, "b")]));
+    mut h = Heap<(i32, str)>.by_key(fn(w) => (Reverse(w.0), &w.1));
+    for (n, name) in Vec[(1, "x"), (3, "z"), (3, "y")] { h.push((n, name)); }
+    print(h.pop(), h.pop(), h.pop());
+    // A key of its own in the same program.
+    mut by_len = SortedSet<str>.by_key(fn(x) => x.len());
+    by_len.insert#("ccc"); by_len.insert#("a"); by_len.insert#("bbb");
+    print(&by_len);
+    print(&whole_order(&Vec["b", "a", "b"]), &whole_order(&Vec[3, 1, 2]));
+}
+
+// case: entry_and_remove_with_mut_fn
+// These call the function while they run, so it may change things outside, as for an `Option` and a `Vec`.
+fn entry_and_remove_with_mut_fn() {
+    mut made = 0;
+    mut m: Map<i32, i32> = Map();
+    m.entry(9).or_insert_with(mut fn() { made += 1; made });
+    m.entry(9).or_insert_with(mut fn() { made += 1; made });
+    m.entry(9).and_modify(mut fn(v) { made += 10; *v += 1; });
+    mut s: SortedMap<i32, i32> = SortedMap();
+    s.entry(4).or_insert_with(mut fn() { made += 100; made });
+    s.entry(4).and_modify(mut fn(v) { made += 1000; *v += 1; });
+    print(made, &m, &s);
+    mut seen = 0;
+    mut d = Deque[1, 2, 3, 4];
+    d.remove.where(mut fn(x) { seen += 1; x % 2 == 0 });
+    mut set = Set[1, 2, 3];
+    set.remove.where(mut fn(x) { seen += 10; x > 1 });
+    mut map = Map[1: 1, 2: 4];
+    map.remove.where(mut fn(k, v) { seen += 100; v > 1 });
+    mut ss = SortedSet[1, 2, 3];
+    ss.remove.where(mut fn(x) { seen += 1000; x < 3 });
+    mut sm = SortedMap[1: 1, 2: 4];
+    sm.remove.where(mut fn(k, v) { seen += 10000; v == 1 });
+    print(seen, &d, &set, &map, &ss, &sm);
+    // A plain `fn` still fits.
+    d.remove.where(fn(x) => x == 1);
+    print(&d);
+}
+
+// case: deque_has_the_list_functions
+// Everything that is not about slices works on a `Deque` too (library.md section 2), with items on both sides of it.
+class Card { pub n: i32; pub fn Card => default; }
+fn two_sides() -> Deque<i32> {
+    mut d = Deque[3, 4];
+    d.push.first(2); d.push.first(1);
+    return d;
+}
+fn deque_has_the_list_functions!() {
+    mut d = two_sides();
+    print(d.insert(0, 10), d.insert(3, 20), d.insert(6, 30), d.insert(8, 40), &d);
+    print(d.remove.swap(1), d.remove.swap(9), &d);
+    print(d.remove.range(1..3), d.remove.range(3..9), &d);
+    print(d.split.off(1), d.split.off(5), &d);
+    d = two_sides();
+    print(d.pop.where(fn(x) => x > 3), d.pop.where(fn(x) => x > 3), &d);
+    d.resize(5, 7);
+    mut next = 0;
+    d.resize.with(7, mut fn() { next += 1; next });
+    print(&d);
+    d.resize(2, 0);
+    print(&d);
+    d.fill.with(mut fn() { next += 1; next });
+    print(&d);
+    d = two_sides();
+    d.sort.by(fn(a, b) => a > b);
+    print(&d);
+    d.sort.by_key(fn(x) => (x % 2, *x));
+    print(&d);
+    d.sort.by_key(fn(x) => *x, desc?: true);
+    print(&d);
+    d.dedup.by_key(fn(x) => x / 3);
+    print(&d);
+    d = two_sides();
+    print(d.sort.nth(0), d.sort.nth(9));
+    if var Some((a, b)) = d.get.both.&mut(0, 3) { *a = 50; *b = 60; }
+    print(d[0], d[3]); print(d.get.both.&mut(1, 1).none?()); print(d.get.both.&mut(1, 4).none?());
+    mut e = two_sides();
+    print(e.replace.range(1..3, &[8, 9, 10]), &e, e.fill.from(&[1]).err?(), e.fill.from(&[5, 6, 7, 8, 9]).ok?(), &e);
+    // Items without a `clone`.
+    mut cards: Deque<Card> = Deque();
+    cards.insert#(0, Card(2)); cards.insert#(0, Card(1));
+    cards.sort.by_key(fn(c) => -c.n);
+    if var Some(c) = cards.remove.swap(0) { print(c.n, cards.len()); }
+}
+
+// case: deque_rotate_and_far_positions
+fn deque_rotate_and_far_positions() {
+    mut d = two_sides();
+    d.rotate(1);
+    print(&d);
+    d.rotate(-1);
+    print(&d);
+    d.rotate(-6);
+    print(&d);
+    d = two_sides();
+    print(d.get.wrapping(-1), d.get.wrapping(5), d.get.wrapping(200u8), d.get.capped(-9), d.get.capped(9), d.get.capped(2));
+    var none: Deque<i32> = Deque();
+    print(none.get.wrapping(0), none.get.capped(0));
+    mut words = Deque["b"];
+    words.push.first("a");
+    print(words.get.wrapping(-1), words.get.capped(-1));
+}
+
+// case: deque_in_parts
+fn deque_in_parts() {
+    var d = two_sides();
+    print(d.windows(2).count(), &d.windows(2).map(fn(w) => w.sum()).collect(), d.windows(0).count());
+    for part in d.chunks(3) { print(part.len(), end: " "); }
+    print(d.chunks.exact(3).count(), &d.chunks.from_end(3).map(fn(c) => c.len()).collect());
+}
+
+// case: what_works_in_a_for_works_there
+// What works in a `for` works there (section 9, "What fits where").
+class Down impl Iterator<i32> {
+    left: i32;
+    fn next(&mut self) -> Option<i32> { if .left == 0 { return None; } .left -= 1; Some(.left + 1) }
+}
+fn push_all_of_anything() {
+    mut v = Vec[1];
+    v.push.all(2..4);
+    v.push.all(5..=6);
+    v.push.all(Set[7]);
+    v.push.all(&SortedSet[9, 8]);
+    v.push.all((0..6).step(5));
+    v.push.all(Down(2));
+    v.push.all(v.iter.&().map(fn(x) => x * 10).take(2).collect());
+    v.push.all(Vec[0; 0]);
+    print(&v);
+    mut words = Vec["a"];
+    var more = Deque["b", "c"];
+    words.push.all(&more);
+    words.push.all(more.iter.&().map(fn(w) => w.to.upper()));
+    words.push.all("x y".split.words().map(fn(w) => w.clone()));
+    print(&words, more.len());
+    mut letters: Vec<char> = Vec[];
+    letters.push.all("hé");
+    print(&letters);
+}
+fn push_all_of_the_others() {
+    mut d = Deque[1];
+    d.push.first(0);
+    d.push.all(Vec[2, 3]);
+    d.push.all(4..6);
+    d.push.all(&[6]);
+    d.push.all(Set[7]);
+    print(&d);
+    mut names = Deque["a"];
+    var more = Vec["b"];
+    names.push.all(&more);
+    names.push.all(more);
+    names.push.all("x y".split.words());
+    names.push.all(Set["z"].iter.&());
+    print(&names);
+    mut h = Heap[1];
+    h.push.all(2..4);
+    h.push.all(&[9]);
+    h.push.all(Vec[5]);
+    print(h.sorted());
+}
+fn lists_in_a_list() {
+    print(Vec[Set[1], Set[2]].iter().flatten().collect(), Vec[1..3, 7..9].iter().flatten().sum());
+    print(Vec[Deque["a", "b"], Deque["c"]].iter().flatten().join("+"));
+    print(Vec[1, 2].map.flat(fn(x) => SortedSet[x * 10, x]).collect());
+    print(Vec[1, 2, 3].map.flat(fn(x) => (0..x).map(fn(y) => y * x)).collect());
+    print((1..5).sum.prefix().collect(), Set[4].sum.prefix().collect(), Deque[1, 2].sum.prefix().collect());
+}
+fn owned_lists() {
+    mut v = Vec[1, 2, 3];
+    print(v.replace.range(0..2, Vec[5]), &v, v.replace.range(1.., 7..9), &v);
+    print(Vec[Some(1), Some(2)].collect.all(), Vec[Some(1), None].collect.all());
+    print(Deque["b", "a"].sorted());
+}
+fn loops_that_change_a_list_with_spots() {
+    mut l = List["b", "c"];
+    l.push.first("a");
+    l.push.all(Vec["d"]);
+    l.push.all(Set["e"]);
+    l.push.all(&Vec["f"]);
+    for x in &mut l { x.push("!"); }
+    print(&l, l.len());
+    mut p: Pool<i32> = Pool();
+    var gone = p.insert(1);
+    p.insert(2);
+    p.remove(gone);
+    p.insert(3);
+    for x in &mut p { *x += 10; }
+    print(p.iter.&().collect().sorted());
+    mut empty: List<i32> = List();
+    for x in &mut empty { *x = 1; }
+    print(empty.len());
+}
+class Pup { name: str; const fn clone => default; }
+fn cloned_through_two_borrows() {
+    var a = Pup("a");
+    var b = Pup("b");
+    var own: Vec<Pup> = Vec[&a, &b].iter.&().cloned().collect();
+    print(own.map(fn(d) => d.name.clone()).join(","), a.name);
+}
+
+// case: sorted_sets_with_two_orders
+fn sorted_sets_with_two_orders() {
+    mut a = SortedSet<i32>.by(fn(x, y) => x > y);
+    a.insert(3); a.insert(1);
+    var b = SortedSet[1, 2, 3, 4];
+    print(a.union(&b).cloned().collect(), b.union(&a).cloned().collect());
+    print(a.symmetric_difference(&b).cloned().collect(), b.symmetric_difference(&a).cloned().collect());
+    print(a.intersection(&b).cloned().collect(), a.difference(&b).count());
+    var c = SortedSet[2, 5];
+    print(b.union(&c).cloned().collect(), b.symmetric_difference(&c).cloned().collect());
+    var none: SortedSet<i32> = SortedSet();
+    print(a.union(&none).cloned().collect(), none.union(&a).cloned().collect());
+    // Two items that are the same in the order of the first set are one item.
+    mut by_length = SortedSet<str>.by(fn(x, y) => x.len() < y.len());
+    by_length.insert("aa");
+    print(by_length.union(&SortedSet["b", "c", "dd"]).cloned().collect());
+}
+
+// case: hash_of_a_child
+open class Tag2 impl Key { pub n: i32; pub fn Tag2 => default; fn ==(&self, o: &Tag2) -> bool => .n == o.n; fn hash(&self, h: &mut Hasher) { h.add(&.n); } }
+class Child2 inher Tag2 { pub m: i32; pub fn Child2 => default; fn == => default; }
+fn hash_by_bound<T impl Key>(x: &T) -> u64 { mut h = Hasher(); x.hash(&mut h); h.finish() }
+fn hash_by_any(x: &any Tag2) -> u64 { mut h = Hasher(); x.hash(&mut h); h.finish() }
+fn hash_of_a_child_case() {
+    mut g = Hasher();
+    g.add(&Child2(1, 2));
+    var whole = g.finish();
+    mut h = Hasher();
+    Child2(1, 2).hash(&mut h);
+    print(h.finish() == whole, hash_by_bound(&Child2(1, 2)) == whole, hash_by_any(&Child2(1, 2)) == whole);
+    var s = Set[Child2(1, 2), Child2(1, 3), Child2(1, 2)];
+    print(s.len());
+}
+
+// case: fixed_map_with_a_lent_key
+fn price(p: &FixedMap<str, i32>, what: &str) -> i32 => p.get(what).unwrap.or(0);
+fn sold?(p: &FixedMap<str, i32>, what: &str) -> bool => p.has?(what);
+fn fixed_map_with_a_lent_key_case() {
+    mut s = ["tea": 3, "milk": 4];
+    var name = f"te{'a'}";
+    print(price(&s, &name), price(&s, "salt"), sold?(&s, &name), sold?(&s, "salt"));
+    if var Some(x) = s.get.&mut("tea") { *x += 1; }
+    print(&s);
+    print(Vec[["k": 1, "l": 2]...], Vec[&s...]);
+}
+
+// case: position_behind_a_borrow
+
+fn position_behind_a_borrow_case!() {
+    var at = Vec[1usize, 0];
+    mut d = Vec[0, 0];
+    for t in &at { d[t] = 5; d[t] += *t as i32; }
+    print(&d);
+}
+
+// case: a long key gives the same number on every way, and equal keys meet
+class Page impl Key {
+    pub words: Vec<str>;
+    pub id: i64;
+    pub seen: i32;
+    pub fn Page => default;
+    fn ==(&self, o: &Page) -> bool => .words == o.words && .id == o.id;
+    fn hash(&self, into: &mut Hasher) { into.add(&.id); into.add(&.words); into.add(&.id); }
+}
+fn long_keys_case() {
+    mut pages: Map<Page, i32> = Map[];
+    for size in 0..40 { pages.insert(Page(Vec[0; size].iter().map(fn(_) => "abc").collect(), 7, size as i32), size as i32); }
+    mut right = 0;
+    mut same = 0;
+    for size in 0..40 {
+        var page = Page(Vec[0; size].iter().map(fn(_) => "abc").collect(), 7, 0);
+        if pages.get(&page) == Some(&(size as i32)) { right += 1; }
+        mut direct = Hasher();
+        page.hash(&mut direct);
+        if direct.finish() == hash_of(&page) { same += 1; }
+    }
+    print(pages.len(), right, same);
+}
+
+// case: kept_by_type
+// Is an argument kept? The type and the body say it, not the name of the method.
+cat kept_by_type {
+    class Shelf7<T> { pub items: Vec<T> = Vec[]; fn put(&mut self, x: T) { .items.push(x); } }
+    open class Reader7 { pub seen: Vec<&str> = Vec[]; pub n: usize = 0; fn put(&mut self, x: &str) -> usize { .n += x.len(); .n } }
+    class Child7 inher Reader7 { }
+    class Desk7 { pub reader: Reader7; fn feed(&mut self, what: &str) -> usize => .reader.put(what); }
+    fn feed(r: &mut Reader7, what: &str) -> usize => r.put(what);
+    fn feed_child(r: &mut Child7, what: &str) -> usize => r.put(what);
+    fn feed_field(d: &mut Desk7, what: &str) -> usize => d.reader.put(what);
+    fn raise(p: &mut FixedMap<str, i32>, what: &str) { match p.get.&mut(what) { var Some(n) => { *n += 1; } None => { print("no", what); } } }
+    fn raise_letter(p: &mut FixedMap<char, i32>, what: &char) { match p.get.&mut(*what) { var Some(n) => { *n += 1; } None => {} } }
+    pub fn run() {
+        mut r = Reader7();
+        var word = f"{2}de"; print(feed(&mut r, "abc"), feed(&mut r, &word));
+        mut d = Desk7(Reader7());
+        print(feed_field(&mut d, "abc"), d.feed("x"));
+        mut p = ["a": 1, "b": 2];
+        var key = f"{1}b".replace("1", "");
+        raise(&mut p, "a"); raise(&mut p, &key); raise(&mut p, "z");
+        print(p.get("a"), p.get(&key), p.has?("b"), p.has?("q"));
+        match p.get.&mut("b") { var Some(n) => { *n = 9; } None => {} }
+        print(&p);
+        mut l = ['x': 1, 'y': 2];
+        raise_letter(&mut l, &'y');
+        print(l.get('y'), l.has?('x'), l.get('q'));
+        mut s = Shelf7<i32>(); s.put(3); print(&s.items);
+    }
+}
+
+// case: kept_by_the_real_function
+// A plain call means the function that the name leads to there, through an `import` and a `syn`, not each one with that last word.
+cat kept_by_the_real_function {
+    cat keeps {
+        pub class Bell { pub action: fn(); }
+        pub fn run(action: fn()) -> Bell { Bell(action) }
+    }
+    cat calls {
+        pub fn run(action: fn()) { action(); }
+        pub fn twice(action: fn()) { run(action); run(action); }
+        pub fn Bell(action: fn()) { action(); }
+    }
+    cat far {
+        import keeps.*;
+        pub fn hold(action: fn()) -> Bell { run(action) }
+    }
+    import keeps.run as start;
+    syn other = keeps.run;
+    syn Ring = keeps.Bell;
+    fn by_import(action: fn()) -> keeps.Bell { start(action) }
+    fn by_syn(action: fn()) -> keeps.Bell { other(action) }
+    fn by_class(action: fn()) -> keeps.Bell { Ring(action) }
+    fn in_a_block(action: fn()) -> keeps.Bell { syn go = keeps.run; { syn on = go; on(action) } }
+    pub fn run() {
+        // `calls.run` keeps nothing, whatever `keeps.run` does. So a lambda may borrow.
+        var word = "borrowed";
+        calls.twice(fn() => print(&word));
+        calls.Bell(fn() => print(&word));
+        print(&word);
+        by_import(fn() => print("import")).action();
+        by_syn(fn() => print("syn")).action();
+        by_class(fn() => print("class")).action();
+        in_a_block(fn() => print("block")).action();
+        far.hold(fn() => print("star")).action();
+    }
+}
+
+// case: many_star_imports
+// Many imports with a star, also in `cat`s that import each other. A lookup must not try them in every order.
+cat many_star_imports {
+    cat keeps { pub cat inner { pub class Bell { pub action: fn(); } pub fn keep(action: fn()) -> Bell { Bell(action) } } }
+    cat c0 { import c1.*; import c2.*; import c3.*; import c4.*; import c5.*; import c6.*; import c7.*; import c8.*; import c9.*; import c10.*; import c11.*; pub fn f0() -> i32 { 0 } }
+    cat c1 { import c0.*; import c2.*; import c3.*; import c4.*; import c5.*; import c6.*; import c7.*; import c8.*; import c9.*; import c10.*; import c11.*; pub fn f1() -> i32 { 1 } }
+    cat c2 { import c0.*; import c1.*; import c3.*; import c4.*; import c5.*; import c6.*; import c7.*; import c8.*; import c9.*; import c10.*; import c11.*; pub fn f2() -> i32 { 2 } }
+    cat c3 { import c0.*; import c1.*; import c2.*; import c4.*; import c5.*; import c6.*; import c7.*; import c8.*; import c9.*; import c10.*; import c11.*; pub fn f3() -> i32 { 3 } }
+    cat c4 { import c0.*; import c1.*; import c2.*; import c3.*; import c5.*; import c6.*; import c7.*; import c8.*; import c9.*; import c10.*; import c11.*; pub fn f4() -> i32 { 4 } }
+    cat c5 { import c0.*; import c1.*; import c2.*; import c3.*; import c4.*; import c6.*; import c7.*; import c8.*; import c9.*; import c10.*; import c11.*; pub fn f5() -> i32 { 5 } }
+    cat c6 { import c0.*; import c1.*; import c2.*; import c3.*; import c4.*; import c5.*; import c7.*; import c8.*; import c9.*; import c10.*; import c11.*; pub fn f6() -> i32 { 6 } }
+    cat c7 { import c0.*; import c1.*; import c2.*; import c3.*; import c4.*; import c5.*; import c6.*; import c8.*; import c9.*; import c10.*; import c11.*; pub fn f7() -> i32 { 7 } }
+    cat c8 { import c0.*; import c1.*; import c2.*; import c3.*; import c4.*; import c5.*; import c6.*; import c7.*; import c9.*; import c10.*; import c11.*; pub fn f8() -> i32 { 8 } }
+    cat c9 { import c0.*; import c1.*; import c2.*; import c3.*; import c4.*; import c5.*; import c6.*; import c7.*; import c8.*; import c10.*; import c11.*; pub fn f9() -> i32 { 9 } }
+    cat c10 { import c0.*; import c1.*; import c2.*; import c3.*; import c4.*; import c5.*; import c6.*; import c7.*; import c8.*; import c9.*; import c11.*; pub fn f10() -> i32 { 10 } }
+    cat c11 { import c0.*; import c1.*; import c2.*; import c3.*; import c4.*; import c5.*; import c6.*; import c7.*; import c8.*; import c9.*; import c10.*; pub fn f11() -> i32 { 11 } }
+    import c0.*;
+    import c1.*;
+    import c2.*;
+    import c3.*;
+    import c4.*;
+    import c5.*;
+    import c6.*;
+    import c7.*;
+    import c8.*;
+    import c9.*;
+    import c10.*;
+    import c11.*;
+    import keeps.inner.*;
+    fn hold(action: fn()) -> Bell { keep(action) }
+    fn now(action: fn()) { action(); }
+    fn later(action: fn()) { now(action); }
+    pub fn run() {
+        hold(fn() => print("kept")).action();
+        var word = "borrowed";
+        later(fn() => print(&word));
+        print(&word, f1() + f11());
+    }
+}
+
+// case: spread_of_pairs
+// `&map...` where the items are pairs of borrows: each part that can be copied is copied, and the others stay borrows (section 3).
+class Both32<K, V> {
+    pub items: Vec<(K, V)>;
+    cat fn iter { pub fn &(&self) -> impl Iterator<(&K, &V)> => .items.iter.&().map(fn(p) => (&p.0, &p.1)); }
+}
+fn lent32(pairs: impl Iterator<(&i32, &i32)>) -> i32 { mut sum = 0; for (a, b) in pairs { sum += a * b; } return sum; }
+fn total32(pairs: impl Iterator<(i32, i32)>) -> i32 { mut sum = 0; for (a, b) in pairs { sum += a * b; } return sum; }
+fn spread_of_pairs_case() {
+    var ages = SortedMap["ann": 3, "bob": 4];
+    print(&SortedMap[&ages..., "cat": 5], &SortedMap[&ages...], ages.len());
+    var both = Both32(Vec[(1, 2), (3, 4)]);
+    print(&Vec[&both..., (5, 6)], &SortedMap[&both..., 7: 8], total32(&both));
+    // A list cannot be copied, so it stays a borrow.
+    var lists = SortedMap[1: Vec[1], 2: Vec[2, 3]];
+    var more = Vec[4];
+    print(&Vec[&lists..., (3, &more)], &SortedMap[lists.clone()..., 3: Vec[5]], lists.len());
+    // Borrows, when borrows are asked for.
+    var seen: Vec<(&i32, &i32)> = Vec[&both...];
+    print(seen.len(), lent32(&both));
+    var words = SortedSet["b", "a"];
+    print(&SortedSet[&words..., "c"], &SortedSet[&words...]);
+}
+
+// case: loop_over_what_a_call_gives
+fn ages35() -> SortedMap<str, i32> => SortedMap["ann": 3, "bob": 4];
+fn loop_over_what_a_call_gives_case() {
+    var set = SortedSet[2, 1];
+    for (name, age) in ages35() { print(&name, age); }
+    for x in set.clone() { print(x); }
+    print(&Vec[ages35()...], set.len());
+}
+
+// case: change_inside_a_map_item
+class GNoted { pub t: str; pub v: Vec<i32>; }
+fn change_inside_a_map_item_case!() {
+    mut m: Map<str, GNoted> = Map();
+    m.insert("a", GNoted { t: "x", v: Vec[1] });
+    m["a"].t.push("y");
+    m["a"].v[0] += 4;
+    m["a"].v.push(9);
+    m["a"].t = f"{m["a"].t}!";
+    print(&m["a"].t, &m["a"].v);
+    mut pairs = Map["a": (1, "p")];
+    pairs["a"].0 += 1;
+    print(&pairs["a"]);
+    mut maybe = Map["a": Some(1)];
+    var old = maybe["a"].take();
+    print(old, &maybe["a"]);
+}
+
+fn main!() {
     own_hash_in_set_and_map();
     own_hash_inside_other_keys();
     hash_in_generic_code();
@@ -238,4 +689,26 @@ fn main() {
     child_with_its_own();
     the_same_number_every_way();
     hash_is_a_normal_name();
+    keys_that_borrow();
+    entry_and_remove_with_mut_fn();
+    trust { deque_has_the_list_functions!(); }
+    deque_rotate_and_far_positions();
+    deque_in_parts();
+    push_all_of_anything();
+    push_all_of_the_others();
+    lists_in_a_list();
+    owned_lists();
+    loops_that_change_a_list_with_spots();
+    cloned_through_two_borrows();
+    sorted_sets_with_two_orders();
+    hash_of_a_child_case();
+    fixed_map_with_a_lent_key_case();
+    position_behind_a_borrow_case!();
+    long_keys_case();
+    kept_by_type.run();
+    kept_by_the_real_function.run();
+    many_star_imports.run();
+    spread_of_pairs_case();
+    loop_over_what_a_call_gives_case();
+    change_inside_a_map_item_case!();
 }

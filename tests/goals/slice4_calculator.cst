@@ -1,5 +1,5 @@
 // Program 6 of docs/programs.md: errors handed up with `^` through many functions, functions that call each other.
-class BadInput inher Error { pub at: usize; }
+class BadInput impl Error { pub at: usize; }
 
 class Parser {
     text: ascii;

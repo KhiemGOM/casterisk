@@ -21,12 +21,18 @@ native class BTree<K, V> {
     pub const fn pop_last(&mut self) -> Option<(K, V)>;
     pub const fn clear(&mut self);
     pub const fn split_off(&mut self, key: &K) -> BTree<K, V>;
+    // The pairs in order, found while somebody asks for the next one.
+    pub const fn walk(&self) -> impl $Iter<(&K, &V)>;
+    pub const fn walk_between(&self, a: &K, b: &K, incl: bool) -> impl $Iter<(&K, &V)>;
+    pub const fn walk_from(&self, a: &K) -> impl $Iter<(&K, &V)>;
+    pub const fn walk_to(&self, b: &K, incl: bool) -> impl $Iter<(&K, &V)>;
+    // The same as lists.
     pub const fn entries(&self) -> Vec<(&K, &V)>;
     pub const fn entries_mut(&mut self) -> Vec<(&K, &mut V)>;
     pub const fn between(&self, lo: Option<&K>, hi: Option<&K>, incl: bool) -> Vec<(&K, &V)>;
     pub const fn between_mut(&mut self, lo: Option<&K>, hi: Option<&K>, incl: bool) -> Vec<(&K, &mut V)>;
-    pub const fn drop_where(&mut self, f: fn(&K, &V) -> bool);
-    pub const fn drop_keys_where(&mut self, f: fn(&K) -> bool);
+    pub const fn drop_where(&mut self, f: mut fn(&K, &V) -> bool);
+    pub const fn drop_keys_where(&mut self, f: mut fn(&K) -> bool);
     // Where a key sits, the value there, and a new pair for a key that is missing.
     pub const fn spot(&self, key: &K) -> Option<(u32, usize)>;
     pub const fn in_spot(&self, spot: (u32, usize)) -> &V;

@@ -1,0 +1,3 @@
+cat maker;
+
+pub fn make() -> base.Item => base.Item(5);

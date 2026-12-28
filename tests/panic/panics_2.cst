@@ -197,3 +197,68 @@ fn main!() {
     var f: Fenwick<i64> = Fenwick(3);
     print(f.sum.prefix!(usize.MAX));    //~ panic
 }
+
+//==== line_inside_a_long_sum
+fn main!() {
+    var v = Vec[1, 2];
+    var a = v[0]
+        + v[1]
+        + v[2];    //~ panic
+    print(a);
+}
+
+//==== line_of_an_argument
+fn share!(a: i32, b: i32) -> i32 {
+    a / b    //~ panic
+}
+fn main!() {
+    print(1,
+        share!(4, 2),
+        share!(4,
+            0));
+}
+
+//==== line_of_an_index_in_a_call
+fn main!() {
+    var v = Vec[1, 2];
+    print("a",
+        v[0],
+        v[5],    //~ panic
+        v[1]);
+}
+
+//==== line_after_a_long_part
+fn main!() {
+    var v = Vec[1, 2];
+    var none: Option<i32> = None;
+    print(v.iter()
+        .map(fn(x) => x + 1)
+        .sum(),
+        none.unwrap!("nothing"));    //~ panic
+}
+
+//==== div_capped_by_zero
+fn main!() {
+    var z = 0;
+    print(5.div.capped!(z));    //~ panic
+}
+
+//==== cast_down_to_the_wrong_class
+open class Top { pub n: i32; }
+class Low inher Top { pub b: i32; }
+fn main!() {
+    var top = Top(1);
+    var seen: &any Top = &top;
+    print(cast!<&Low>(seen).b);    //~ panic
+}
+
+//==== cast_of_a_type_argument
+fn small!<T impl Cast<u8>>(x: &T) -> u8 => cast!<u8>(x);    //~ panic
+fn main!() { print(small!(&300)); }
+
+//==== chain_reads_only_what_it_needs
+fn main!() {
+    var words = Vec["a", "b"];
+    print(words[1] < words[0] < words[7]);
+    print(words[0] < words[1] < words[7]);    //~ panic
+}

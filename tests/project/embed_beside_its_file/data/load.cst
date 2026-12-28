@@ -1,0 +1,4 @@
+// The path starts at the folder of this file.
+import std.files.*;
+
+fn level() -> str => f"{file.embed("level.txt").trim()}";

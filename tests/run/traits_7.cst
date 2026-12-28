@@ -18,7 +18,7 @@ class Score {
 
     fn double(&mut self) { .points *= 2; }
     fn double~(&self) -> Self => Score(.points * 2);
-    double~ syn doubled;
+    syn doubled = double~;
 }
 
 class Pair<T impl Clone> {
@@ -319,6 +319,451 @@ fn self_type_in_a_block_for_a_simple_type_case() {
     print(twice_doubled(&3), twice_doubled(&f"ab"), twice_doubled(&true), 4.with(&5));
 }
 
+// case: any_with_a_mark
+trait Fetch { fn fetch!(&self) -> i32; fn label(&self) -> str; }
+class Ready impl Fetch { pub v: i32; fn fetch(&self) -> i32 => .v; fn label(&self) -> str => "ready"; }
+class FromList impl Fetch! { pub v: Vec<i32>; fn fetch!(&self) -> i32 => .v[0]; fn label(&self) -> str => "list"; }
+fn fetch_calm(x: &any Fetch) -> i32 => x.fetch();
+fn fetch_wild!(x: &any Fetch!) -> i32 => x.fetch!();
+fn fetch_label(x: &any Fetch!) -> str => x.label();
+fn fetch_up!(x: &any Fetch) -> i32 => fetch_wild!(x);
+fn fetch_of<T impl Fetch>(x: &T) -> i32 => fetch_calm(x);
+trait Gives<T> { fn give!(&self) -> T; }
+class GivesNow impl Gives<i32> { fn give(&self) -> i32 => 1; }
+class GivesOr impl Gives!<i32> { fn give!(&self) -> i32 => Vec[2][0]; }
+fn give!(x: &any Gives!<i32>) -> i32 => x.give!();
+fn any_with_a_mark_case!() {
+    // `&any Fetch!` takes a class that may panic, and one that does not. `&any Fetch` takes only the second.
+    print(fetch_calm(&Ready(1)), fetch_wild!(&Ready(2)), fetch_wild!(&FromList(Vec[3])), fetch_up!(&Ready(4)), fetch_of(&Ready(5)), fetch_label(&FromList(Vec[])));
+    var all: Vec<Box<any Fetch!>> = Vec[Box(Ready(7)), Box(FromList(Vec[8]))];
+    for x in &all { print(x.fetch!()); }
+    print(give!(&GivesNow()), give!(&GivesOr()));
+}
+
+// case: choose_between_parent_and_trait
+trait Speaks { fn word(&self) -> i32 => 1; fn loud(&self) -> i32 => .word() * 10; }
+open class Elder { pub open fn word(&self) -> i32 => 2; }
+class KeepsParent inher Elder impl Speaks { fn word => super.word; }
+class TakesTrait inher Elder impl Speaks { over fn word => Speaks.word; }
+class WritesOwn inher Elder impl Speaks { over fn word(&self) -> i32 => 7; }
+fn both_words<T impl Speaks>(x: &T) { print(x.word(), x.loud()); }
+fn choose_between_parent_and_trait_case() {
+    both_words(&KeepsParent());
+    both_words(&TakesTrait());
+    both_words(&WritesOwn());
+    var elder: Box<any Elder> = Box(TakesTrait());
+    var speaks: Box<any Speaks> = Box(KeepsParent());
+    print(elder.word(), speaks.word(), speaks.loud());
+}
+
+// case: iterator_argument_beside_any
+trait Eater { fn eat(&self, x: impl Iterator<i32>) -> i32; fn base(&self) -> i32; }
+class Adder impl Eater { n: i32; fn eat(&self, x: impl Iterator<i32>) -> i32 => .n + x.sum(); fn base(&self) -> i32 => .n; }
+fn base_of(d: &any Eater) -> i32 => d.base();
+fn iterator_argument_beside_any_case() {
+    print(base_of(&Adder(1)), Adder(1).eat(0..4));
+}
+
+// case: blocks_on_one_line
+// The line does not tell which block is meant, also for blocks with a condition.
+trait Turns4<T> { fn spin(&self, x: &T) -> str; fn whose(&self) -> str; } i32 impl Turns4<i32> { fn spin(&self, x: &i32) -> str => f"{self} by {x}"; fn whose(&self) -> str => "i32"; } i32 impl Turns4<str> { fn spin(&self, x: &str) -> str => f"{self} to {x}"; }
+class Cage2<T> { pub one: T; }
+trait Fits<X> { fn fits(&self, x: &X) -> str; }
+Cage2<T impl Copy> impl Fits<i32> { fn fits(&self, x: &i32) -> str => f"number {x}"; } Cage2<T impl Clone> impl Fits<str> { fn fits(&self, x: &str) -> str => f"text {x}"; }
+fn fits_both(cage: &impl Fits<i32>) -> str => cage.fits(&1);
+fn fits_text(cage: &impl Fits<str>) -> str => cage.fits("a");
+fn blocks_on_one_line_case() {
+    print(5.spin(&6), 5.spin("a"), 5.whose());
+    print(fits_both(&Cage2(1)), fits_text(&Cage2(1)), fits_text(&Cage2("b".clone())));
+}
+
+// case: trait_nearer_than_a_class
+// In `cat plane` the name `Contour` is its trait, and outside it is the class.
+class Contour { n: i32; }
+cat plane {
+    pub trait Contour { fn area(&self) -> i32; }
+    pub class Sq impl Contour { pub n: i32; fn area(&self) -> i32 => .n; }
+    pub fn made(n: i32) -> Box<any Contour> => Box(Sq(n));
+    fn lent(s: &any Contour) => s.area();
+    fn bound<T impl Contour>(s: &T) => s.area();
+    pub fn all_areas() { print(lent(&Sq(3)), bound(&Sq(4)), made(2).area()); }
+}
+fn trait_nearer_than_a_class_case() {
+    plane.all_areas();
+    print(Contour(1).n);
+}
+
+// case: any_goes_up_to_a_trait
+// `&any Beast` fits `&any Legged` when `Beast` has the trait: every child has it too.
+trait BeastName { fn name(&self) -> str; }
+trait Legged impl BeastName { fn legs(&self) -> i32; }
+trait FedWith<F> { fn eat(&self, f: &F) -> i32; }
+trait HasOne<T> { fn held(&self) -> &T; }
+open class Beast impl Legged impl FedWith<str> {
+    pub open fn name(&self) -> str => "beast";
+    pub open fn legs(&self) -> i32 => 4;
+    pub open fn eat(&self, f: &str) -> i32 => 1;
+}
+class Wren inher Beast { pub over fn name(&self) -> str => "bird"; pub over fn legs(&self) -> i32 => 2; pub over fn eat(&self, f: &str) -> i32 => 5; }
+open class Keeps<T impl Copy> impl HasOne<T> { pub v: T; pub w: T; pub open fn held(&self) -> &T => &self.v; }
+class KeepsW<T impl Copy> inher Keeps<T> { pub over fn held(&self) -> &T => &self.w; }
+fn pet_text(p: &any Legged) -> str => f"{p.name()} {p.legs()}";
+fn fed_any(p: &any FedWith<str>) -> i32 => p.eat("hay");
+fn held_any<T impl Copy>(h: &any HasOne<T>) -> T => *h.held();
+fn from_class(b: &any Beast) -> str => f"{pet_text(b)} {fed_any(b)}";
+fn from_generic<T impl Copy>(k: &any Keeps<T>) -> T => held_any(k);
+fn any_goes_up_to_a_trait_case() {
+    print(from_class(&Wren()), from_class(&Beast()));
+    print(from_generic(&Keeps(1, 2)), from_generic(&KeepsW { Keeps(1, 2)... }));
+    var beast: Box<any Beast> = Box(Wren());
+    var pet: Box<any Legged> = beast;
+    print(pet.name());
+}
+
+// case: any_for_a_type_argument
+// A function that only borrows its `T` takes an `any` too.
+trait Plot { fn area(&self) -> i32; }
+trait Rises { fn rise(&mut self); fn height(&self) -> i32; }
+i32 impl Plot { fn area(&self) -> i32 => *self; }
+class PlotA impl Plot { pub fn area(&self) -> i32 => 7; }
+class PlotB impl Plot impl As<str> { pub fn area(&self) -> i32 => 9; pub fn as<str>(&self) -> str => "plot"; }
+class Stem impl Rises { pub n: i32; pub fn rise(&mut self) { self.n += 1; } pub fn height(&self) -> i32 => self.n; }
+class PlotTool { pub k: i32; pub fn times<T impl Plot>(&self, s: &T) -> i32 => s.area() * .k; }
+fn plot_more<T impl Plot>(s: &T) -> i32 => plot_up(s) + 1;
+fn plot_up(s: &any Plot) -> i32 => s.area();
+fn plot_diff<T impl Plot>(a: &T, b: &T, k: i32 = 2) -> i32 => (a.area() - b.area()) * k;
+fn rise_twice<T impl Rises>(g: &mut T) -> i32 { g.rise(); rise_once(g); stem_height(g) }
+fn rise_once<T impl Rises>(g: &mut T) { g.rise(); }
+fn stem_height<T impl Rises>(g: &T) -> i32 => g.height();
+fn rise_any(g: &mut any Rises) -> i32 { var a = rise_twice(g); a * 100 + rise_twice(g) + stem_height(g) }
+// Which version is meant depends on the type, so there is a copy for the `any`.
+fn plot_kind<T impl Plot>(s: &T) -> i32 => 1;
+over fn plot_kind(s: &i32) -> i32 => 2;
+fn plot_via<T impl Plot>(s: &T) -> i32 { var t = s; plot_deep(t) + plot_kind(s) * 10 + s.area() }
+fn plot_deep<T impl Plot>(s: &T) -> i32 => plot_kind(s) * 100;
+fn any_for_a_type_argument_case() {
+    var a: &any Plot = &PlotA();
+    var b: &any Plot = &PlotB();
+    print(plot_more(a), plot_more(&3), plot_diff(a, b), plot_diff(b, a, 3), plot_diff(b: a, a: b), PlotTool(3).times(a));
+    mut c = PlotA();
+    var d: &mut any Plot = &mut c;
+    print(plot_more(d), plot_more(d));
+    mut stem = Stem(0);
+    print(rise_any(&mut stem), stem.n);
+    print(plot_via(&3), plot_via(a));
+}
+
+// case: trait_body_gives_self_away
+// A body of a trait is an ordinary body: `self` can go to a function, into a variable and into a lambda (section 6).
+trait Heap1 { fn size(&self) -> i32; fn more(&mut self); fn text(&self) -> str => f"{heap_twice(self)} {heap_look(self)}"; fn grow(&mut self) { heap_bump(self); heap_bump(self); } fn gone(self) -> i32 => heap_take(self); }
+fn heap_twice<T impl Heap1>(s: &T) -> i32 => s.size() * 2;
+fn heap_look(s: &any Heap1) -> i32 => s.size();
+fn heap_bump<T impl Heap1>(s: &mut T) { s.more(); }
+fn heap_take<T impl Heap1>(s: T) -> i32 => s.size() + 1;
+class HeapA impl Heap1 { pub k: i32; fn size(&self) -> i32 => .k; fn more(&mut self) { .k += 1; } }
+open class HeapB impl Heap1 { pub k: i32; pub open fn size(&self) -> i32 => .k; fn more(&mut self) { .k += 1; } }
+class HeapC inher HeapB { pub over fn size(&self) -> i32 => .k * 100; }
+i32 impl Heap1 { fn size(&self) -> i32 => *self; fn more(&mut self) { *self += 5; } }
+trait Shown1 impl As<str> { fn n(&self) -> i32; fn say(&self) { print(self, f"[{self}]", .n()); } }
+class ShownA impl Shown1 { fn n(&self) -> i32 => 1; fn as<str>(&self) -> str => "a"; }
+trait Fed1<F> { fn eat(&self, f: &F) -> i32; fn both(&self, a: &F, b: &F) -> i32 => fed_one(self, a) + fed_one(self, b); }
+fn fed_one<F, T impl Fed1<F>>(t: &T, f: &F) -> i32 => t.eat(f);
+class FedA impl Fed1<str> { fn eat(&self, f: &str) -> i32 => f.len() as i32; }
+trait Point1 { fn x(&self) -> i32; fn all(&self, v: &Vec<i32>) -> i32 => v.map(fn(k) => point_x(self) * k).sum(); fn me(&self) -> i32 { var s = self; point_x(s) + s.x() } }
+fn point_x<T impl Point1>(p: &T) -> i32 => p.x();
+class PointA impl Point1 { fn x(&self) -> i32 => 2; }
+fn trait_body_gives_self_away_case() {
+    mut a = HeapA(3);
+    a.grow();
+    print(a.text(), a.k);
+    print(a.gone());
+    mut c = HeapC { HeapB(5)... };
+    c.grow();
+    print(c.text());
+    mut n = 1;
+    n.grow();
+    print(n.text(), n);
+    ShownA().say();
+    print(FedA().both("ab", "cde"), PointA().all(&Vec[1, 2, 3]), PointA().me());
+}
+
+// case: trait_body_with_a_stronger_promise
+// The body of a trait sees the header of the trait, also when the class gives more: `i32` for `Option<i32>`, or no `!`.
+trait Load1 { fn load(&self) -> Option<i32>; fn twice(&self) -> Option<i32> { var a = .load()^; Some(a * 2) } fn or(&self, d: i32) -> i32 => .load().unwrap.or(d); fn put(&self, x: &mut i32) { *x += .or(0); } }
+class LoadSure impl Load1 { fn load(&self) -> i32 => 4; }
+class LoadMaybe impl Load1 { fn load(&self) -> Option<i32> => None; }
+open class LoadOpen impl Load1 { pub open fn load(&self) -> Option<i32> => None; }
+class LoadChild inher LoadOpen { pub over fn load(&self) -> i32 => 7; }
+fn load_any(l: &any Load1) -> i32 => l.load().unwrap.or(1);
+trait Load2 { fn load(&self, k: i32) -> Result<i32, str>; fn add(&self, a: i32, b: i32) -> Result<i32, str> => Ok(.load(a)^ + .load(b)^); fn one<T impl Clone>(&self, x: &T, n: i32...) -> Result<(T, i32), str> => Ok((x.clone(), .load(n.len() as i32)^)); }
+class Load2Sure impl Load2 { fn load(&self, k: i32) -> i32 => k * 2; }
+trait Load3 { fn load!(&self) -> i32; fn twice!(&self) -> i32 => .load!() * 2; }
+class Load3Sure impl Load3 { fn load(&self) -> i32 => 4; }
+class Load3Risk impl Load3! { fn load!(&self) -> i32 => 5; }
+fn load_marks!() { print(Load3Sure().twice!(), Load3Risk().twice!()); }
+fn trait_body_with_a_stronger_promise_case() {
+    print(LoadSure().twice(), LoadSure().or(1), LoadMaybe().twice(), LoadMaybe().or(1));
+    print(LoadOpen().twice(), LoadChild().twice(), LoadChild().or(1), load_any(&LoadChild()), load_any(&LoadOpen()));
+    mut x = 1;
+    LoadSure().put(&mut x);
+    print(x, Load2Sure().add(1, 2), Load2Sure().one(&"a", 1, 2, 3));
+    trust { load_marks!(); }
+}
+
+// case: trait_result_types_from_the_body
+// With `=>` the result type of a trait method can be left out too (spec 256): it is what the body gives.
+cat told_shop {
+    pub class Tag { pub text: str; }
+    fn help(n: i32) -> i32 => n + 1;
+    const MORE = 10;
+    // The body reads the names around the trait, also when the class stands somewhere else.
+    pub trait Sells { fn price(&self) -> i32; fn total(&self) -> i32 => help(.price()) + MORE; fn label(&self) => Tag(f"{.total()}"); fn raise(&mut self) { .change(help(1)); } fn change(&mut self, by: i32); }
+}
+class ToldShoe impl told_shop.Sells { pub n: i32; fn price(&self) -> i32 => .n; fn change(&mut self, by: i32) { .n += by; } }
+trait ToldNamed {
+    fn name(&self) -> str;
+    fn greet(&self) => f"hi {.name()}";
+    fn told_twice(&self) => .told_size() * 2;
+    fn told_size(&self) => .name().len();
+    fn long?(&self) => .told_size() > 3;
+    fn show_name(&self) => print(.name());
+    fn letters(&self) => .name().split("").collect().len();
+    fn tag(&self) => told_shop.Tag(.name());
+    fn both(&self, other: &Self) => (.name(), other.name(), 1.5);
+    fn adder(&self, n: i64) => fn(x: i64; n) => x + n;
+    fn maker() => Vec[1u8, 2];
+}
+class ToldBob impl ToldNamed { fn name(&self) -> str => "bob"; }
+class ToldLara impl ToldNamed { fn name(&self) -> str => "lara"; fn greet(&self) -> str => "yo"; fn told_size(&self) => 40usize; }
+i32 impl ToldNamed { fn name(&self) -> str => f"n{self}"; }
+trait ToldHolds<T> { fn at(&self) -> T; fn again(&self) => .at(); fn pair(&self) => (.at(), .again()); }
+class ToldFive impl ToldHolds<i32> { fn at(&self) -> i32 => 5; }
+class ToldText impl ToldHolds<char> { fn at(&self) -> char => 'c'; }
+trait ToldText2 { fn text(&self) -> &str; fn cut(&self) => .text().trim(); }
+class ToldLine impl ToldText2 { t: str; pub fn ToldLine => default; fn text(&self) -> &str => &.t; }
+fn told_any(x: &any ToldNamed) -> str => x.greet();
+fn told_gen<T impl ToldNamed>(x: &T) -> usize => x.told_twice() + x.told_size();
+fn told_add(x: &any ToldNamed) -> i64 { var f = x.adder(4); f(6) }
+fn told_long?(s: &str) => s.len() > 3;
+fn trait_result_types_from_the_body_case() {
+    var bob = ToldBob(); var lara = ToldLara();
+    print(bob.greet(), bob.told_size(), bob.told_twice(), bob.long?(), bob.tag().text, bob.adder(2)(3));
+    print(lara.greet(), lara.told_size(), lara.told_twice(), lara.long?(), lara.both(&lara), 7.greet());
+    bob.show_name();
+    print(told_any(&bob), told_any(&lara), told_gen(&bob), told_gen(&lara), told_add(&bob), ToldBob.maker());
+    mut shoe = ToldShoe(4);
+    shoe.raise();
+    print(shoe.total(), shoe.label().text);
+    print(ToldFive().pair(), ToldText().pair(), ToldLine("  a b ").cut(), told_long?("abcd"), told_long?("abc"));
+}
+
+// case: traits_of_rust_under_a_condition
+// A block with a condition gives a trait that Rust supplies too, for the type arguments that fit (spec 1465).
+class CondBox<T> { pub x: T; }
+CondBox<T impl As<str>> impl As<str> { fn as<str>(&self) -> str => f"[{.x}]"; }
+CondBox<T impl Comparable> impl Comparable { fn ==(&self, other: &Self) -> bool => .x == other.x; fn <(&self, other: &Self) -> bool => .x < other.x; }
+CondBox<T impl Clone> impl Clone { fn clone => default; }
+class CondKey<T> { pub x: T; }
+CondKey<T impl Key> impl Key { fn == => default; }
+fn cond_text<T impl As<str>>(t: &T) -> str => t as str;
+fn cond_big<T impl Comparable>(a: T, b: T) -> T => if a < b { b } else { a };
+fn cond_two<T impl Clone>(a: &T) -> (T, T) => (a.clone(), a.clone());
+fn traits_of_rust_under_a_condition_case() {
+    print(CondBox(3) as str, CondBox("q"), cond_text(&CondBox(1.5)));
+    print(cond_big(CondBox(3), CondBox(4)).x, CondBox(1) == CondBox(1), max(CondBox('a'), CondBox('c')).x, cond_two(&CondBox("a")).1.x);
+    mut seen: Set<CondKey<i32>> = Set();
+    seen.insert(CondKey(1)); seen.insert(CondKey(1)); seen.insert(CondKey(2));
+    print(seen.len());
+}
+
+// case: trait_method_that_takes_a_list
+trait TlSum { fn all(&self, x: impl Iterator<i32>) -> i32; fn one(&self) -> i32 => 1; fn twice(&self) -> i32 => .all([1, 2]) * 2; }
+open class TlA impl TlSum { pub n: i32; pub fn TlA => default; fn all(&self, x: impl Iterator<i32>) -> i32 => x.sum() + .n; }
+class TlB inher TlA { pub fn TlB => default; }
+i32 impl TlSum { fn all(&self, x: impl Iterator<i32>) -> i32 => x.sum() * *self; }
+trait TlTake<T> { fn put(&mut self, x: impl Iterator<T>, n: usize = 2); }
+class TlBag<T> impl TlTake<T> { pub v: Vec<T>; pub fn TlBag() => TlBag { v: Vec[] }; fn put(&mut self, x: impl Iterator<T>, n: usize) { for i in x.take(n) { .v.push(i); } } }
+trait TlNames { fn names(&self, x: impl Iterator<&str>, f: fn(&str) -> usize) -> usize; }
+class TlC impl TlNames { pub fn TlC() => TlC { }; fn names(&self, x: impl Iterator<&str>, f: fn(&str) -> usize) -> usize { mut t = 0; for i in x { t += f(i); } t } }
+trait TlOwn { fn both<U impl As<str>>(&self, x: impl Iterator<U>, u: U) -> str; }
+class TlD impl TlOwn { pub fn TlD() => TlD { }; fn both<U impl As<str>>(&self, x: impl Iterator<U>, u: U) -> str { mut s = f"{u}"; for i in x { s.push(f"{i}"); } s } }
+fn tl_range<T impl TlSum>(x: &T) -> i32 => x.all(1..3);
+fn tl_lists(x: &impl TlSum) -> i32 { var v = Vec[1, 2]; x.all(&v) + x.all(v.iter().map(fn(a) => a + 1)) + x.all([5, 6]) }
+fn tl_fill<B impl TlTake<str>>(b: &mut B) { b.put(Vec["a", "b", "c"]); b.put(["z"], n: 1); }
+fn tl_names<T impl TlNames>(t: &T, v: &Vec<str>) -> usize => t.names(v, fn(s) => s.len());
+fn tl_both<T impl TlOwn>(t: &T) -> str => t.both(1..3, 7);
+fn trait_method_that_takes_a_list_case() {
+    print(tl_range(&TlA(1)), tl_range(&TlB(1)), tl_range(&5), tl_lists(&TlA(1)), TlA(0).twice());
+    mut b: TlBag<str> = TlBag();
+    tl_fill(&mut b);
+    print(b.v, tl_names(&TlC(), &Vec["a", "bcd"]), tl_both(&TlD()));
+    // Another method of such a trait still works behind `any`.
+    var x: Box<any TlSum> = Box(TlA(1));
+    print(x.one());
+}
+
+// case: what_holds_a_borrow_can_be_cloned
+class CbOnce { pub n: i32; pub fn CbOnce(n: i32) => default; fn clone => delete; }
+struct CbView { a: &CbOnce; b: str; }
+fn cb_copy<T impl Clone>(x: T) -> T => x.clone();
+fn cb_open<T>(x: &T) -> usize { var v = Vec[x, x]; var o = Some(x).clone(); v.clone().len() + cb_copy(v).len() + if o.some?() { 1 } else { 0 } }
+fn what_holds_a_borrow_can_be_cloned_case() {
+    var o = CbOnce(4);
+    var s = CbView(&o, "x");
+    var t = s.clone();
+    var v = Vec[&o, &o];
+    var m = Map[1: &o];
+    print(t.a.n, s.b, v.clone().len(), v.len(), m.clone().len(), cb_copy(&o).n, cb_open(&o), [&o; 3].len());
+}
+
+// case: const_argument_of_a_trait_method
+trait CaDie<T> {
+    fn roll<U impl As<str>>(&self, a: T, const sides: i32, u: U) -> str;
+    fn many(&self, const n: usize) -> [i32; n];
+    fn twice(&self, const m: i32) -> i32 => m * 2;
+    fn ok(&self, const b: bool) -> i32;
+}
+open class CaA impl CaDie<i32> {
+    pub fn CaA => default;
+    fn roll<U impl As<str>>(&self, a: i32, const s: i32, u: U) -> str => f"{a * s}{u}";
+    fn many(&self, const n: usize) -> [i32; n] => [1; n];
+    fn ok(&self, const b: bool) -> i32 => if b { 1 } else { 2 };
+}
+class CaB inher CaA { pub fn CaB => default; }
+i32 impl CaDie<i32> {
+    fn roll<U impl As<str>>(&self, a: i32, const s: i32, u: U) -> str => f"{a * s + *self}{u}";
+    fn many(&self, const n: usize) -> [i32; n] => [*self; n];
+    fn ok(&self, const b: bool) -> i32 => 0;
+}
+trait CaMake { fn make(const sides: i32, plus: i32 = 1) -> i32; fn say(&self, a: i32, const k: char, b: i32 = 5) -> str; }
+class CaC impl CaMake { pub fn CaC() => CaC { }; fn make(const sides: i32, plus: i32) -> i32 => sides + plus; fn say(&self, a: i32, const k: char, b: i32) -> str => f"{a}{k}{b}"; }
+const CA_SIDES = 6;
+fn ca_roll<T impl CaDie<i32>>(x: &T) -> str => x.roll(2, CA_SIDES, "u");
+fn ca_many<T impl CaDie<i32>>(x: &T, const k: usize) -> [i32; k] => x.many(k);
+fn ca_make<T impl CaMake>(x: &T) -> str => f"{T.make(6)} {T.make(sides: 4, plus: 3)} {x.say(1, 'c')} {x.say(b: 2, a: 1, k: 'd')}";
+fn const_argument_of_a_trait_method_case() {
+    print(ca_roll(&CaA()), ca_roll(&CaB()), ca_roll(&5), ca_many(&CaA(), 3), ca_many(&7, 2));
+    print(CaA().twice(4), CaA().ok(true), 5.ok(false), ca_make(&CaC()));
+}
+
+// case: iterator_and_copy_in_a_block_with_a_condition
+open class IcTwice<T> { v: Vec<T>; at: usize; pub fn IcTwice(v: Vec<T>) => IcTwice { v, at: 0 }; pub fn size(&self) -> usize => .v.len(); }
+IcTwice<T impl Clone> impl Iterator<T> { fn next(&mut self) -> Option<T> { var x = .v.get(.at / 2).map(fn(a) => a.clone()); .at += 1; x } }
+class IcKid inher IcTwice<i32> { pub fn IcKid(v: Vec<i32>) => IcKid { IcTwice(v)... }; }
+fn ic_total<P impl Iterator<i32>>(p: P) -> i32 => p.sum();
+fn ic_list<T impl Clone impl As<str>>(v: Vec<T>) -> str { mut s = ""; for x in IcTwice(v) { s.push(f"{x}"); } s }
+class IcOnce { pub n: i32; pub fn IcOnce(n: i32) => default; fn clone => delete; }
+class IcTwo<T> { pub a: T; pub b: T; pub fn IcTwo => default; }
+IcTwo<T impl Copy> impl Copy { }
+struct IcIn<T> { t: IcTwo<T>; }
+fn ic_dup<T impl Copy>(x: T) -> (T, T) => (x, x);
+fn ic_use<T impl Copy>(x: IcTwo<T>) -> (T, T) { var y = x; var z = x; (y.a, z.b) }
+fn iterator_and_copy_in_a_block_with_a_condition_case() {
+    for x in IcTwice(Vec["a", "b"]) { print(&x); }
+    var m: Vec<i32> = IcTwice(Vec[1, 2]).map(fn(x) => x + 1).collect();
+    print(&m, ic_total(IcTwice(Vec[1, 2])), ic_total(IcKid(Vec[3])), ic_list(Vec[7, 8]));
+    mut t = IcTwice(Vec[1]);
+    // The class itself takes every type.
+    print(t.next(), t.size(), IcTwice(Vec[IcOnce(1)]).size());
+    var two = IcTwo(1, 2);
+    var u = two;
+    print(two.a, u.b, ic_dup(two).1.a, ic_use(two), two.clone().b);
+    var i = IcIn(two);
+    var j = i;
+    var s = IcTwo("a", "b");
+    var r = s;
+    print(i.t.a, j.t.b, r.a);
+}
+
+// case: one_more_version_beside_a_bound_with_the_class_type
+trait VbEats<F> { fn eat(&self, f: F) -> str; }
+struct VbCat { n: i32; fn as<i32>(&self) -> i32 => .n; }
+VbCat impl VbEats<i32> { fn eat(&self, f: i32) -> str => f"cat {f}"; }
+open class VbBowl<F impl Clone> {
+    food: F;
+    pub fn VbBowl => default;
+    pub fn feed<E impl VbEats<F>>(&self, e: &E) -> str => e.eat(self.food.clone());
+    pub fn turn<U impl As<F>>(&self, u: U) -> F => u as F;
+    pub fn size<const n: usize>(&self, u: [F; n]) -> usize => n;
+    pub fn all<P impl Iterator<F>>(&self, p: P) -> usize { mut n = 0; for x in p { n += 1; } n }
+}
+open class VbMid<K impl Clone> inher VbBowl<K> {
+    pub fn VbMid(x: K) => VbMid { VbBowl(x)... };
+    pub fn feed(&self, n: bool) -> str => f"b {n}";
+}
+class VbLow inher VbMid<i32> {
+    pub fn VbLow(x: i32) => VbLow { VbMid(x)... };
+    pub fn feed(&self, n: i32) -> str => f"n {n}";
+    pub fn turn(&self, a: str) -> str => f"{a}!";
+    pub fn size(&self, a: &str) -> usize => a.len();
+    pub fn all(&self, a: &str) -> usize => a.len();
+}
+fn one_more_version_beside_a_bound_with_the_class_type_case() {
+    var low = VbLow(5);
+    print(low.feed(&VbCat { n: 4 }), low.feed(2), low.feed(true));
+    print(low.turn(VbCat { n: 4 }), low.turn("x"), low.size([1, 2]), low.size("abc"));
+    print(low.all(Vec[1, 2].iter().map(fn(x) => x + 1)), low.all("abc"));
+    print(VbMid(7).feed(&VbCat { n: 1 }), VbMid(7).feed(false));
+}
+
+// case: a_result_that_promises_more_twice
+open class PmA { pub fn PmA() => PmA { }; pub open fn get(&self) -> Option<Option<i32>> => None; pub open fn say(&self) -> Option<Result<str, i32>> => None; }
+open class PmB inher PmA { pub fn PmB() => PmB { PmA()... }; over fn get(&self) -> Option<i32> => Some(2); over fn say(&self) -> Result<str, i32> => Err(2); }
+open class PmC inher PmB { pub fn PmC() => PmC { PmB()... }; over fn get(&self) -> i32 => 3; over fn say(&self) -> str => "c"; }
+class PmD inher PmC { pub fn PmD() => PmD { PmC()... }; over fn say(&self) -> str => super.say(); }
+fn pm_a(x: &any PmA) { print(x.get(), x.say()); }
+fn pm_b(x: &any PmB) { print(x.get(), x.say()); }
+fn pm_c(x: &any PmC) { print(x.get(), x.say()); }
+fn a_result_that_promises_more_twice_case() {
+    pm_a(&PmA());
+    pm_a(&PmB());
+    pm_a(&PmC());
+    pm_a(&PmD());
+    pm_b(&PmB());
+    pm_b(&PmD());
+    pm_c(&PmD());
+    var n: i32 = PmC().get();
+    print(n);
+}
+
+// case: a_more_specific_version_in_the_method_of_a_generic_parent
+trait LpTell { fn tell(&self) -> str; }
+fn lp_show<T impl As<str>>(x: &T) -> str => f"any {x}";
+over fn lp_show(x: &i32) -> str => f"int {x}";
+open class LpA<T impl As<str>> impl LpTell { v: T; pub fn LpA => default; fn tell(&self) -> str => lp_show(&self.v); }
+class LpB inher LpA<i32> { pub fn LpB() => LpB { LpA(3)... }; }
+class LpC inher LpA<str> { pub fn LpC() => LpC { LpA("c")... }; }
+fn lp_go<Q impl LpTell>(q: &Q) -> str => q.tell();
+fn a_more_specific_version_in_the_method_of_a_generic_parent_case() {
+    print(lp_go(&LpB()), lp_go(&LpC()), lp_go(&LpA(4)), LpB().tell());
+    var all: Vec<Box<any LpTell>> = Vec[Box(LpB()), Box(LpC())];
+    for x in &all { print(x.tell()); }
+}
+
+// case: list_of_a_type_argument
+trait GName { fn g_name(&self) -> str; }
+i32 impl GName { fn g_name(&self) -> str => f"i{self}"; }
+Vec<T impl GName> impl GName { fn g_name(&self) -> str => f"v{self.len()}"; }
+trait GTwin { fn g_twin(&self) -> Vec<i32>; }
+Vec<i32> impl GTwin { fn g_twin(&self) -> Vec<i32> => self.clone(); }
+fn g_whole<T>(x: &T) -> &T => x;
+fn g_sum(x: &[i32]) -> i32 => x.iter.&().sum();
+fn g_part(x: &[i32]) -> Vec<i32> => x.clone();
+class GNote { pub t: str; pub fn clone(&self) -> GNote => GNote { t: "copy" }; }
+open class GHold<T impl Clone> { pub v: T; pub fn twin(&self) -> T => self.v.clone(); }
+class GKid inher GHold<GNote> { }
+fn list_of_a_type_argument_case!() {
+    var v = Vec[1, 2, 3];
+    print(f"{g_whole(&v).g_name()} {g_sum(g_whole(&v))}");
+    mut m: Map<str, Vec<i32>> = Map();
+    m.insert("a", Vec[4]);
+    print(m["a"].g_name());
+    print(v.g_twin());
+    print(g_part(&v[1..3]));
+    var k = GKid { v: GNote { t: "a" } };
+    print(k.twin().t);
+}
+
 fn main!() {
     new_copy_twin_case!();
     traits_of_a_parent_case();
@@ -328,4 +773,23 @@ fn main!() {
     type_that_holds_itself();
     two_underscores();
     self_type_in_a_block_for_a_simple_type_case();
+    any_with_a_mark_case!();
+    choose_between_parent_and_trait_case();
+    iterator_argument_beside_any_case();
+    blocks_on_one_line_case();
+    trait_nearer_than_a_class_case();
+    any_goes_up_to_a_trait_case();
+    any_for_a_type_argument_case();
+    trait_body_gives_self_away_case();
+    trait_body_with_a_stronger_promise_case();
+    trait_result_types_from_the_body_case();
+    traits_of_rust_under_a_condition_case();
+    trait_method_that_takes_a_list_case();
+    what_holds_a_borrow_can_be_cloned_case();
+    const_argument_of_a_trait_method_case();
+    iterator_and_copy_in_a_block_with_a_condition_case();
+    one_more_version_beside_a_bound_with_the_class_type_case();
+    a_result_that_promises_more_twice_case();
+    a_more_specific_version_in_the_method_of_a_generic_parent_case();
+    list_of_a_type_argument_case!();
 }

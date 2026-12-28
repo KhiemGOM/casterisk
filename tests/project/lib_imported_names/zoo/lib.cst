@@ -1,0 +1,8 @@
+cat zoo;
+
+pub trait Named { fn called(&self) -> str; fn twice(&self) -> str => f"{.called()}{.called()}"; }
+i32 impl Named { fn called(&self) -> str => f"i{self}"; }
+
+pub class Note { pub n: i32; }
+pub enum Dir { North, East = 5, West }
+pub union Cmd { Hit(at: i32, by: i32), Stop }

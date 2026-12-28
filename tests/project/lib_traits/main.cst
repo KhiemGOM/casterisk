@@ -1,0 +1,19 @@
+// A class of the program has a trait of the library, and the library works with it. It inherits from a class of the library too.
+class Dog impl zoo.Named {
+    pub fn Dog() => default;
+    pub fn name(&self) -> str => "Rex";
+}
+
+class Puppy inher zoo.Animal {
+    pub fn Puppy() => Puppy { legs: 4 };
+}
+
+fn main() {
+    print(zoo.hello(&Dog()));
+    print(zoo.same(Dog()).name());
+    print(Puppy().walk());
+    match zoo.mood(true) {
+        zoo.Mood.Happy => print("happy"),
+        zoo.Mood.Sad => print("sad"),
+    }
+}

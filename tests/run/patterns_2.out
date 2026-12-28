@@ -82,3 +82,139 @@ at 8
 less same more
 both
 true Less
+true Left
+false Right
+5 0 6
+1
+set a small + two 34 1 no
+1 7 0 yes none
+x
+[1, 2, 3] [1, 2, 3] [1, 2, 3]
+1 [2, 3]
+one first
+three
+2
+1 -1
+x y
+row x
+["x", "y"]
+1
+4
+8
+["x", "y"]
+1 2
+no
+3 0 502 -1
+stay by 4 both 4 4 and 1 more
+hello yo x3 other
+7 -1
+a b end
+["p", "q"]
+r ["s"]
+Some(["r", "s", "t"])
+1 2 3
+1 2 k
+3 4 l
+2
+8
+1 2 3
+1 x
+1 2
+u 6
+7
+row 4 4
+2
+in 5 6
+or
+some or 3
+array or
+zeros
+Some("a") Some(1) 2
+6 -1 12 0
+1 3 4
+1 2
+42 0 0
+want
+1 2 [3] q
+[1, 2] 3
+[1] a
+[] b
+5
+1
+a b
+2 8
+1 2 3
+[2, 1, 3] 2
+[1]
+[5, 1, 3]
+[100, 1, 3]
+Some([4, 40])
+Some([4, 41])
+["go", "west!"]
+[[10, 2], [13]]
+[9, 2] ["xy"]
+[5, 6]
+[77, 1, 3]
+[[3, 2], [7, 4]]
+[(8, "a"), (2, "bc")]
+[Some(3), None]
+[0, 2, 1]
+[50, 2, 1]
+2
+four
+(1, 7)
+same
+same
+seven
+same
+yes
+range
+Some([3, 8])
+Some([Some([2]), None])
+Some([Some([3]), None])
+1 main red other
+1 1 1
+1 2
+case
+1 1
+2
+1 2
+same hi!
+same coin 5 x
+kept 5
+taken y
+found
+2
+greet changed Some("yo!")
+1
+half
+full empty part
+4 5 6
+6 4 5
+7 2 3 new xy
+z [2, 2] a
+3 (7, 9)
+0 30 7 1
+none go1 2
+1 7 0
+5 6
+0 4 100 1 0
+y y n y y y n
+y y y n
+1 2 2 0 0
+8 0
+1 1 1 6 5 0 0
+0 0 3 4 9
+q r rs
+1 1 0 1 -1
+1 0 7 0
+in
+2
+3
+4
+5
+6
+page 7 spoiled TornPage spoiled WetPage gone LostPage LostPage
+not torn WetPage
+None Some(3) None Some(4) Ok(1) Err("x") true
+3 none 2 no 7

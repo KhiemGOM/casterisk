@@ -1,0 +1,14 @@
+name = "lib_bad_lines"
+
+[dependencies]
+gone = { path = "nowhere" }   #~ project: nowhere
+empty = { path = "empty" }   #~ project: cstar.toml
+no_path = { }   #~ project
+typo = { paht = "good" }   #~ project
+good = { path = "good" }
+good = { path = "good" }   #~ project: twice
+my-lib = { path = "good" }   #~ project
+std = { path = "good" }   #~ project
+class = { path = "good" }   #~ project
+game = { path = "game" }   #~ project: main
+far = { git = "https://example.com/far", commit = "0" }   #~ project: 40 digits

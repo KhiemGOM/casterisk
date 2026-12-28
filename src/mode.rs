@@ -47,7 +47,8 @@ pub fn slow() -> bool {
 }
 
 pub fn set_user_lines(lines: usize) {
-    USER_LINES.store(lines, Ordering::Relaxed);
+    // An empty file has a line 1 too, for its error.
+    USER_LINES.store(lines.max(1), Ordering::Relaxed);
 }
 
 /// How many lines the program has, before the `std` text that the compiler adds.

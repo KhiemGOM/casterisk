@@ -1,0 +1,4 @@
+name = "lib_circle"
+
+[dependencies]
+a = { path = "a" }

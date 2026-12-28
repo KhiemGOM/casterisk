@@ -13,3 +13,32 @@ from 1
 boxed
 boxed 1
 1 2 3 4
+CUP int 5 cup SQ SQ
+6 12 5 12
+Some(1) None roar
+cupcup
+cup
+sq
+int 7
+<i1 i2> <i1 dog> <<i1 i2> i3>
+three one dog
+(2, 1) Some(-3)
+<i4 dog>! three!
+1a;2b;
+<dog i7> <dog i7>!
+<i1 i2>
+dog
+num txt ii is text
+(9, 2)
+5 s
+4 a 9 3
+(1, 2)
+(1, 2)
+(1, 1) (3, 3) (3, 3)
+5 ("a", "a") 5 dog 5 cat ("z", 1)
+0 0 [2.5, 2.5, 2.5]
+0 ("a", "a") B dog B cat ("z", 1)
+0 0 [2.5]
+<4> <7>
+fed Some("fed") 3
+3 0 up 4 up t up 4 up t

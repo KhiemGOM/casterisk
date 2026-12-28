@@ -1,0 +1,4 @@
+// The project in `other` has its own cstar.toml, and `.old` and `target` are not source. All of them have a `main` too.
+fn main() {
+    print("one main");
+}

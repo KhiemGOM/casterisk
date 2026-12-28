@@ -6,7 +6,9 @@ class CMemo<K impl Key, R impl Clone> {
         // Nothing holds the map while the function runs.
         trust { var kept = .kept.look!(); return kept.get(key).map(fn(answer) => answer.clone()); }
     }
-    pub fn keep(&self, key: K, answer: &R) {
+    // Gives the answer back.
+    pub fn keep(&self, key: K, answer: R) -> R {
         trust { var kept = .kept.edit!(); kept.insert(key, answer.clone()); }
+        answer
     }
 }

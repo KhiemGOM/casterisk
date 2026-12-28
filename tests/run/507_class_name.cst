@@ -12,9 +12,9 @@ cat zoo {
 class Own {
     pub fn class_name(&self) -> str => "mine";
 }
-class BadAge inher Error { }
-class Loud inher Error {
-    over fn message(&self) -> str => f"{.class_name()}!";
+class BadAge impl Error { }
+class Loud impl Error {
+    fn message(&self) -> str => f"{.class_name()}!";
 }
 
 fn show(x: &impl ClassName) -> str => x.class_name();
@@ -40,7 +40,7 @@ fn main() {
     // Its own.
     print(&Own().class_name(), &show(&Own()));
     // `Error.message()` is written with it, so an error class says its name, and a class below can use it too.
-    print(&BadAge().message(), &BadAge().class_name(), &Error().class_name(), &Loud().message());
+    print(&BadAge().message(), &BadAge().class_name(), &Loud().message());
     var held: Box<any Error> = Box(BadAge());
     print(&held.message(), &held.class_name());
 }

@@ -97,12 +97,64 @@ impl Checker {
         true
     }
 
+    /// A type on a name goes down from `any` of a class. On any other value it only says the type (section 7).
+    pub(super) fn typed_name(&mut self, pat: &mut Pattern, expected: Ty) {
+        let PatKind::Down { name, mutable, ty, how, .. } = &pat.kind else { return };
+        if *how == DownHow::Joined {
+            return;
+        }
+        let mut held = self.peel(expected).0;
+        if let Some((Head::Box, parts)) = self.types.parts(held) {
+            held = parts[0];
+        }
+        let goes_down = match self.types.parts(held) {
+            Some((Head::AnyClass(_), _)) => true,
+            // `e: Box<any Fault>` on a `Box<any Fault>` only says the type.
+            Some((Head::AnyTrait(..), _)) => {
+                let inner = if ty.name == "Box" && ty.args.len() == 1 { &ty.args[0] } else { ty };
+                !(inner.name == "any" && inner.args.first().is_some_and(|named| self.struct_named(&named.name).is_none()))
+            }
+            _ => false,
+        };
+        if !goes_down {
+            pat.kind = PatKind::Bind { name: name.clone(), mutable: *mutable, ty: Some(Box::new(ty.clone())) };
+        }
+    }
+
     /// `Err(e: Missing)` on a joined error: the pattern is the case `Missing(var e)`.
-    pub(super) fn joined_pattern(&mut self, pat: &mut Pattern, expected: Ty) {
-        let PatKind::Down { name, mutable, ty, .. } = &pat.kind else { return };
-        let Ok(class) = self.resolve_type(&TypeName { borrowed: false, mutable: false, ..ty.clone() }) else { return };
-        let Some((union, case)) = self.joined_case(expected, class) else { return };
-        let item = Pattern { kind: PatKind::Bind { name: name.clone(), mutable: *mutable }, line: pat.line, ty: pat.ty };
+    pub(super) fn joined_pattern(&mut self, pat: &mut Pattern, expected: Ty) -> Result<()> {
+        let PatKind::Down { name, mutable, ty, how, .. } = &pat.kind else { return Ok(()) };
+        if *how == DownHow::Joined {
+            return Ok(());
+        }
+        // `Err(e: Missing | BadNumber)` is one name (section 7).
+        if ty.name == "|" {
+            let small = self.resolve_type(ty)?;
+            let (held, borrows) = self.peel(expected);
+            if self.types.describe(small) == self.types.describe(held) {
+                pat.kind = PatKind::Bind { name: name.clone(), mutable: *mutable, ty: None };
+                return Ok(());
+            }
+            let (Some((Head::Union(id), _)), true) = (self.types.parts(small), self.joined_subset(small, held)) else {
+                let message = format!("this name is for {}, but the value is {}", self.types.describe(small), self.types.describe(expected));
+                return Err(Error::new(pat.line, "type-mismatch", message));
+            };
+            if borrows.is_some() {
+                return Err(Error::not_supported(pat.line, "one name for some of the joined errors behind a borrow is"));
+            }
+            let sides = self.types.unions[id].cases.iter().map(|case| case.fields[0].1).collect::<Vec<_>>();
+            let sides = sides.into_iter().filter_map(|class| self.joined_case(held, class)).map(|(union, case)| {
+                let down = PatKind::Down { name: name.clone(), mutable: *mutable, ty: ty.clone(), class: id, root: id, how: DownHow::Joined };
+                let item = Pattern { kind: down, line: pat.line, ty: pat.ty };
+                Pattern { kind: PatKind::Case { path: String::new(), items: vec![item], union, case }, line: pat.line, ty: pat.ty }
+            });
+            pat.kind = PatKind::Or(sides.collect());
+            return Ok(());
+        }
+        let Ok(class) = self.resolve_type(&TypeName { borrowed: false, mutable: false, ..ty.clone() }) else { return Ok(()) };
+        let Some((union, case)) = self.joined_case(expected, class) else { return Ok(()) };
+        let item = Pattern { kind: PatKind::Bind { name: name.clone(), mutable: *mutable, ty: None }, line: pat.line, ty: pat.ty };
         pat.kind = PatKind::Case { path: String::new(), items: vec![item], union, case };
+        Ok(())
     }
 }

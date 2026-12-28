@@ -47,3 +47,11 @@ fn main() { print(A); }
 const fn grow(v: Vec<i32>) -> i32 { mut n = 1; for x in v { n *= x; } n }
 const A = grow(Vec[65537, 65537]);
 fn main() { print(A); }
+//==== by_the_helper_in_a_sum
+const fn total(v: Vec<i32>) -> i32 => v.sum();
+const A = total(Vec[i32.MAX, 1]);
+fn main() { print(A); }
+//==== by_the_helper_in_a_sum --release
+const fn total(v: Vec<i32>) -> i32 => v.sum();
+const A = total(Vec[i32.MAX, 1]);
+fn main() { print(A); }

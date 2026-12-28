@@ -56,7 +56,112 @@ fn draw_all(shapes: &any Drawable...) -> Vec<str> => shapes.iter.&().map(fn(s) =
 fn minus(x: i32, y: i32) -> i32 => x - y;
 struct Pair { y: i32; x: i32; }
 
-fn main() {
+// case: counted
+// `T...const n`, `T...n` and `T...3`: many arguments with a count that is known while compiling. They are one array (section 3).
+cat counted {
+    const PAIR: usize = 2;
+    fn total(xs: i32...const n) -> str => f"{n}: {xs.sum()}";
+    fn three(xs: i32...3) -> [i32; 3] => xs;
+    fn six(xs: i32...(PAIR * 3)) -> usize => xs.len();
+    fn two(xs: i32...PAIR) -> i32 => xs[0] * 10 + xs[1];
+    fn grown(mut xs: i32...2) -> [i32; 2] { xs[0] += 1; xs }
+    fn same(a: [i32; const n], b: i32...n) -> usize => n + b.len();
+    fn kinds<T>(things: T...const n) -> usize => n;
+    fn after(first: str, xs: i32...2, times: i32 = 1) -> str => f"{first} {xs.sum() * times}";
+    fn on(xs: i32...const n) -> str => total(xs...);
+    fn words(xs: &str...2) -> str => f"{xs[0]}-{xs[1]}";
+    fn pick(xs: i32...2) -> str => "two";
+    fn pick(xs: i32...3) -> str => "three";
+    fn pick(x: i32) -> str => "one";
+    fn pick(xs: str...2) -> str => "two texts";
+
+    class Point<const n: usize> {
+        pub at: [i32; n];
+        pub fn Point(at: i32...n) -> Point<n> => Point { at: at };
+        pub fn moved(&self, by: i32...n) -> Point<n> {
+            mut at = self.at;
+            for i in 0..n { at[i] += by[i]; }
+            Point { at: at }
+        }
+    }
+
+    // Through a bound and through `any`.
+    trait Adds { fn all(&self, xs: i32...) -> i32; fn pair(&self, xs: i32...2) -> i32; fn [](&self, at: usize...2) -> &i32; }
+    class Base impl Adds {
+        n: i32;
+        pub fn all(&self, xs: i32...) -> i32 => .n + xs.sum();
+        pub fn pair(&self, xs: i32...2) -> i32 => .n * xs[0] + xs[1];
+        pub fn [](&self, at: usize...2) -> &i32 => &.n;
+    }
+    fn by_bound<T impl Adds>(x: &T) -> i32 => x.all(1, 2, 3) + x.pair(4, 5) + x[0, 0];
+    fn by_any(x: &any Adds) -> i32 => x.all(1) + x.pair([4, 5]...);
+
+    pub fn run() {
+        print(by_bound(&Base(10)), by_any(&Base(10)));
+        print(total(5), total(1, 2, 3));
+        print(three(1, 2, 3), six(1, 2, 3, 4, 5, 6), two(4, 2), grown(1, 2));
+        print(same([1, 2], 3, 4), kinds("a", "b"), kinds(1.5));
+        print(after("a", 1, 2), after("b", 1, 2, times: 3));
+        var arr = [7, 8, 9];
+        print(total(arr...), total(1, arr...), three(arr...), total(&arr...), three(1, (2, 3)...), on(4, 5));
+        print(words("a", "b"));
+        print(pick(1), pick(1, 2), pick(1, 2, 3), pick("a", "b"));
+        var p = Point(1, 2, 3);
+        print(p.at, p.moved(10, 20, 30).at, p.moved(arr...).at);
+    }
+}
+
+// case: order_of_a_call
+fn said<T>(name: &str, x: T) -> T { print(name); x }
+class Bag2 { pub v: Vec<i32>; pub fn put(&mut self, x: i32) { .v.push(x); } pub fn size(&self) -> i32 => .v.len() as i32; }
+fn add_to(v: &mut Vec<i32>, i: i32) { v.push(i); }
+fn order_of_a_call_case!() {
+    // Arguments run as the call is written, the receiver first (section 3).
+    print(said("base", 2.0).power(said("exp", 3.0)));
+    print((said("low", 0)..said("high", 9)).find.binary.first(said("f", fn(x: i32) => x > 3)));
+    mut bags = Vec[Bag2(Vec[1])];
+    bags[said("at", 0usize)].put(said("arg", bags[0].size()));
+    mut lists = Vec[Vec[1]];
+    add_to(&mut lists[said("at", 0usize)], said("arg", lists[0][0]));
+    print(said("list", Vec[1, 2, 3]).windows(said("size", 2)).count(), said("text", "abc").at.letter(said("place", 1)));
+    print(&bags[0].v, &lists);
+    // A function that a call makes is made once, not once for each item.
+    print((1..4).map(said("map", fn(x: i32) => x + 1)).collect());
+}
+
+// case: default_from_an_argument
+// A default may use the arguments before it, also one that cannot be copied: the default only looks at it.
+class DefBox { pub items: Vec<i32>; pub fn add(&mut self, x: usize = .items.len()) => .items.push(x as i32); pub fn eat(self, x: usize = .items.len()) -> usize => x; }
+class DefGrow<T impl Clone> { pub items: Vec<T>; pub fn more(&mut self, x: T, times: usize = .items.len()) { for _ in 0..times { .items.push(x.clone()); } } }
+fn def_len(name: str, n: usize = name.len()) -> usize => name.len() + n;
+fn def_chain(a: str, b: str = a.clone(), n: usize = b.len()) -> str => f"{a}{b}{n}";
+fn def_pair<T impl Clone>(a: T, b: T = a.clone()) -> (T, T) => (a, b);
+fn def_push(v: &mut Vec<i32>, x: i32 = v.len() as i32) => v.push(x);
+fn def_call(f: fn(i32) -> i32, n: i32 = f(2)) -> i32 => f(n);
+fn def_case(a: Option<str>, n: usize = match a { Some(var s) => s.len(), None => 0 }) -> usize => n;
+fn def_inside(a: str, n: i32 = Vec[1, 2].iter().map(fn(a) => a * 2).sum()) -> usize => a.len() + n as usize;
+fn def_shout(name: str, shout: str = name.to.upper()) -> str => f"{name}{shout}";
+trait DefNames { fn go(&self, name: str, n: usize = name.len(), m: usize = n + name.len()) -> usize; }
+class DefTold impl DefNames { pub fn go(&self, name: str, n: usize, m: usize) -> usize => name.len() * 100 + n * 10 + m; }
+fn def_bound<T impl DefNames>(t: &T) -> usize => t.go("four") + t.go("a", m: 0);
+fn default_from_an_argument_case() {
+    var told: &any DefNames = &DefTold();
+    print(def_shout("a"), def_bound(&DefTold()), DefTold().go("abc"), told.go("ab"), told.go("ab", 5));
+    print(def_len("abc"), def_len("abc", 1), def_chain("x"), def_chain("x", "yy"), def_chain("x", "yy", 7), def_pair("x"));
+    mut list = Vec[5];
+    def_push(&mut list);
+    def_push(&mut list, 9);
+    mut box = DefBox(Vec[5]);
+    box.add();
+    box.add(9);
+    mut grow = DefGrow(Vec["a", "b"]);
+    grow.more("c");
+    grow.more("d", 1);
+    print(&list, &box.items, box.eat(), &grow.items);
+    print(def_call(fn(x) => x + 1), def_call(fn(x) => x + 1, 7), def_case(Some("abc")), def_case(None), def_inside("abc"));
+}
+
+fn main!() {
     print(last_digit(25), last_digit(3));
     var mine = Vec[1];
     print(grown(mine.clone()), grown(mine.clone(), extra: 2), &mine);
@@ -86,4 +191,7 @@ fn main() {
     print(minus(pair...), minus([7, 1]...), minus(1, (4,)...));
     var named = Pair { x: 9, y: 4 };
     print(minus(named...));
+    counted.run();
+    order_of_a_call_case!();
+    default_from_an_argument_case();
 }

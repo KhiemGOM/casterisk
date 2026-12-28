@@ -62,6 +62,9 @@ type Code = Vec<(Head, usize)>;
 pub struct Asked {
     pub settled: Cell<bool>,
     known: RefCell<HashMap<(Ask, bool, Code), Option<Lack>>>,
+    /// The variables that stand for the result of a function whose body is not checked yet, and those that something asked for.
+    pub open: RefCell<HashSet<usize>>,
+    pub wanted: RefCell<HashSet<usize>>,
 }
 
 /// What stands for the type arguments of the type that the walk is in.
@@ -87,6 +90,8 @@ struct Walk<'a> {
     inside: bool,
     /// The type asked about next is the part of the parent in a class with `=> default`, which looks at every field in it.
     parent_part: bool,
+    /// Look at what a borrow borrows too, also where the borrow itself has the trait.
+    behind: bool,
 }
 
 /// The questions that the bounds of a type argument stand for, each with the name of its trait.
@@ -96,7 +101,8 @@ pub fn bound_asks(info: &ParamInfo) -> impl Iterator<Item = (Ask, &'static str)>
         (info.ord, Ask::Ord, "Comparable"),
         (info.eq, Ask::Eq, "Equatable"),
         (info.key, Ask::Key, "Key"),
-        (info.clone, Ask::Clone, "Clone"),
+        // What can be copied has a `clone`, also a borrow of a class without one.
+        (info.clone && !info.copy, Ask::Clone, "Clone"),
         (info.show, Ask::Show, "As<str>"),
         (info.send, Ask::Send, "Send"),
         (info.sync, Ask::Sync, "Sync"),
@@ -128,7 +134,8 @@ impl Types {
 
     /// Does this type keep an `Iterator<T>` somewhere, also in a class? It cannot be shown, whatever the class says.
     pub fn keeps_lazy(&self, ty: Ty) -> bool {
-        self.ask(ty, Ask::Clone, true, None) == Some(Lack::Lazy(true))
+        let mut walk = Walk { behind: true, ..self.walk(Ask::Clone, true, None) };
+        walk.lacks(ty, None) == Some(Lack::Lazy(true))
     }
 
     /// The word that stands for a part with no text form of its own, a stored function or an object behind `any`, in the text of the
@@ -137,8 +144,12 @@ impl Types {
         self.ask(ty, Ask::Show, true, None).map(|lack| if matches!(lack, Lack::Any(_)) { "any" } else { "fn" })
     }
 
+    fn walk<'a>(&'a self, ask: Ask, derive: bool, fits: Option<Fits<'a>>) -> Walk<'a> {
+        Walk { types: self, ask, derive, fits, seen: HashSet::new(), inside: false, parent_part: false, behind: false }
+    }
+
     fn ask(&self, ty: Ty, ask: Ask, derive: bool, fits: Option<Fits>) -> Option<Lack> {
-        let mut walk = Walk { types: self, ask, derive, fits, seen: HashSet::new(), inside: false, parent_part: false };
+        let mut walk = self.walk(ask, derive, fits);
         if !matches!(self.kind(ty), K::Con(Head::Struct(_) | Head::Union(_))) {
             return walk.lacks(ty, None);
         }
@@ -306,6 +317,8 @@ impl Walk<'_> {
             Head::Ref | Head::RefMut if self.ask == Send => Rule::No(Lack::Borrow),
             Head::Ref if self.ask == Copy => Rule::Yes,
             Head::Ref if self.ask == Key => Rule::No(Lack::Plain),
+            // `x.clone()` on a `&T` copies the `T`. A `&T` inside another type is copied as a borrow, whatever `T` is.
+            Head::Ref if !self.behind && (self.ask == Clone || self.ask == CloneCall && self.inside) => Rule::Yes,
             Head::Ref => Rule::Parts,
             // `x.clone()` on an `&mut T` copies the `T`. An `&mut T` inside another type cannot be copied.
             Head::RefMut if self.ask == Clone || self.ask == CloneCall && self.inside => Rule::No(Lack::Plain),
@@ -318,11 +331,12 @@ impl Walk<'_> {
             Head::DynIter => Rule::No(Lack::Lazy(true)),
             Head::Iter => if matches!(self.ask, Clone | CloneCall | Show) { Rule::Parts } else { Rule::No(Lack::Lazy(false)) },
             // A `fn` is a shared borrow of a function, a `mut fn` changes what it uses, and an owned one stands behind an `Rc`.
+            Head::Fn { sent: true, mutable, .. } if self.ask == Send || self.ask == Sync && !mutable => Rule::Yes,
             Head::Fn { mutable, owned, .. } => yes_if(!mutable && (self.ask == Copy && !owned || self.ask == Clone && owned), Lack::Fn),
             // The function that the class wrote takes the real object.
             Head::AnyClass(id) if self.ask == Show && self.types.shown_by(id).is_some() => Rule::Yes,
             Head::AnyClass(id) => Rule::No(Lack::Any(format!("any {}", self.types.structs[id].name))),
-            Head::AnyTrait(id) => {
+            Head::AnyTrait(id, _) => {
                 let info = &self.types.traits[id];
                 yes_if(self.ask == Show && info.shows, Lack::Any(format!("any {}", info.name.rsplit('.').next().unwrap_or(&info.name))))
             }
@@ -343,7 +357,10 @@ impl Walk<'_> {
                 };
                 yes_if(has, Lack::Param(id))
             }
-            Head::Union(_) => Rule::Parts,
+            Head::Union(id) => match self.types.union_text(id).filter(|_| self.ask == Show) {
+                Some(item) => Rule::Block(self.types.parts(item.owner).map(|(_, args)| args).unwrap_or_default().into_iter().filter_map(|arg| match self.types.parts(arg) { Some((Head::Param(id), _)) => Some(id), _ => None }).collect()),
+                None => Rule::Parts,
+            },
             Head::Struct(id) => self.class_rule(id),
         }
     }
@@ -383,19 +400,23 @@ impl Walk<'_> {
             _ => Rule::No(Lack::Class(id)),
         };
         match self.ask {
-            Ask::Copy => own(ops.copy, false, &[]),
+            Ask::Copy => own(ops.copy, !ops.copy_generics.is_empty(), &ops.copy_generics),
             Ask::Clone | Ask::CloneCall => {
                 let forbidden = ops.deleted.iter().any(|name| name == "clone");
                 // What stands behind a pointer is not copied, so it may be anything.
                 if info.native && !forbidden && crate::native::pointer(&info.name).is_some() {
                     return Rule::Yes;
                 }
+                // What a block with a condition makes `Copy` has its `clone` under the same condition.
+                if !ops.copy_generics.is_empty() && ops.clone_written.is_none() && !ops.clone_default && !self.derive {
+                    return Rule::Block(ops.copy_generics.clone());
+                }
                 own(ops.clone_default || ops.copy || info.native && !forbidden || self.derive && !info.native, ops.clone_written.is_some(), &ops.clone_generics)
             }
-            Ask::Eq => own(ops.eq_default || self.derive && part_of[0], ops.eq_written.is_some(), &ops.eq_generics),
-            Ask::Ord => own(ops.ord_default || self.derive && part_of[1], ops.ord_written.is_some(), &ops.ord_generics),
+            Ask::Eq => own(ops.eq_default || self.derive && part_of[0], ops.eq_written.is_some() && (self.derive || !ops.eq_panics), &ops.eq_generics),
+            Ask::Ord => own(ops.ord_default || self.derive && part_of[1], ops.ord_written.is_some() && (self.derive || !ops.ord_panics), &ops.ord_generics),
             // A key needs `==` and a hash that agree. Both are free, or the class writes its `hash`.
-            Ask::Key if ops.eq_written.is_some() => own(false, ops.hash_written.is_some(), &[&ops.eq_generics[..], &ops.hash_generics[..]].concat()),
+            Ask::Key if ops.eq_written.is_some() => own(false, ops.hash_written.is_some() && (self.derive || !ops.eq_panics), &[&ops.eq_generics[..], &ops.hash_generics[..]].concat()),
             Ask::Key => own(ops.eq_default || self.derive && part_of[0], false, &[]),
             Ask::Show => match self.types.shown_by(id) {
                 Some(_) => Rule::Block(ops.show_generics.clone()),
@@ -408,6 +429,14 @@ impl Walk<'_> {
 }
 
 impl Types {
+    /// The `impl` of a trait that gives this union a text of its own: the trait has an `as<str>`.
+    pub fn union_text(&self, id: usize) -> Option<&crate::types::ImplRust> {
+        self.impls.iter().find(|item| {
+            matches!(self.parts(item.owner), Some((Head::Union(owner), _)) if owner == id)
+                && self.traits.iter().any(|def| def.rust == item.trait_rust && item.methods.iter().any(|(at, _, _)| def.methods[*at].rust == "m_op_as_str"))
+        })
+    }
+
     /// The written `as<str>` that shows an object of this class, by its key: its own, or the one of the nearest parent.
     pub fn shown_by(&self, id: usize) -> Option<&str> {
         let mut at = Some(id);

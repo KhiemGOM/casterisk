@@ -1,8 +1,8 @@
 // Mistakes of the kind "other". Every marked line is an error, and no other line is.
 
 // case: r_cycle
-first syn second;    //~ cycle
-second syn first;
+syn second = first;    //~ cycle
+syn first = second;
 
 fn case_r_cycle() {
     print(1);
@@ -11,7 +11,7 @@ fn case_r_cycle() {
 // case: r_alias_private_member
 cat game {
     pub fn spawn(x: i32) -> i32 => x;
-    spawn syn make;
+    syn make = spawn;
 }
 
 fn case_r_alias_private_member() {
@@ -162,7 +162,7 @@ class Nothing {
 
 class Named {
     n: i32;
-    grow~ syn grown;    //~ unknown-name
+    syn grown = grow~;    //~ unknown-name
 }
 
 
@@ -471,7 +471,15 @@ fn tens8!() {
 }
 
 // case: trait_method_without_a_type
-trait Told8 { fn n(&self) -> i32; fn told(&self) => print(.n()); }    //~ not-supported
+trait Told8 { fn n(&self) -> i32; fn told(&self) => print(.n()); fn more(&self) => .n() + 1; }
+class Told8A impl Told8 { fn n(&self) -> i32 => 1; fn more(&self) -> str => "a"; }    //~ type-mismatch
+class Told8B impl Told8 { fn n(&self) -> i32 => 1; }
+fn told8(b: &Told8B) {
+    var a: str = b.more();    //~ type-mismatch
+}
+
+// case: a_question_gives_a_bool
+fn asks8?(n: i32) => n + 1;    //~ type-mismatch
 
 // case: no_obvious_index
 class Row8 { v: Vec<i32>; pub fn []! => default; }    //~ no-default
@@ -485,5 +493,64 @@ fn case_discard_given() -> i32 => thrown#(1);    //~ no-value
 fn case_discard_compared() { if thrown#(1) == 1 { print(1); } }    //~ no-value
 fn case_discard_in_text() { print(f"{thrown#(1)}"); }    //~ no-value
 
+// case: list_to_array
+class Bag36 { x: i32; }
+fn case_cast_array_to_array() { var x = [1, 2].cast<[i32; 3]>(); }    //~ type-mismatch
+fn case_cast_other_items(xs: &[i32]) { var x = xs.cast<[str; 3]>(); }    //~ type-mismatch
+fn case_cast_lent_items(xs: &[Vec<i32>]) { var x = xs.cast<[Vec<i32>; 3]>(); }    //~ type-mismatch
+fn case_cast_not_written() { var x = Bag36(1).cast<[i32; 1]>(); }    //~ no-method
+
+// case: case_without_a_type
+enum Zz36 { Rock36, print }
+fn case_bare_case() { print(Rock36); }    //~ type-unknown
+fn case_bare_call() { var x = Rock36(1); }    //~ type-unknown
+
+// case: the_nearest_name_does_not_fit
+fn far51(x: i32) -> i32 => x;
+struct Spot51 { y: i32; }
+class Room51 { pub y: i32; }
+enum Side51 { Left51 }
+fn case_const_hides_a_function() { const far51: i32 = 3; print(far51(1)); }    //~ type-mismatch
+fn case_variable_hides_a_function() { var far51: i32 = 3; print(far51(1)); }    //~ type-mismatch
+fn case_const_hides_a_class() { const Room51: i32 = 3; var a = Room51(1); }    //~ type-mismatch
+fn case_const_hides_an_enum() { const Side51: i32 = 3; var a = Side51.Left51; }    //~ no-field
+cat bin51 { pub const top = 5; }
+class Row51 { v: Vec<i32>; pub fn [,](items: impl Iterator<i32>) -> Row51 => Row51 { v: items.collect() }; }
+cat in51 {
+    fn Row51(x: i32) -> i32 => x;
+    fn case_function_hides_a_list_class() { var a = Row51[1, 2]; }    //~ not-a-value
+}
+fn case_const_hides_a_cat() { const bin51: i32 = 3; print(bin51.top); }    //~ no-field
+fn case_struct_is_no_value() { var a = Spot51; }    //~ not-a-value
+fn case_enum_is_no_value() { var a = Side51; }    //~ not-a-value
+
 
 fn main() { }
+
+// case: a_name_in_a_pattern_needs_equal
+class Lock61 { pub n: i32; }
+enum Side61 { Up, Down }
+const UP61: Side61 = Side61.Up;
+const WORD61: str = "a";
+
+fn case_a_name_in_a_pattern_needs_equal() {
+    var a = Lock61(1);
+    var b = Lock61(1);
+    match a { b => print(1), else => print(2) }    //~ no-method
+    match 5 { WORD61 => print(1), else => print(2) }    //~ type-mismatch
+    match Side61.Up { UP61 => print(1), Down => print(2) }    //~ not-covered
+    match Side61.Up { UP62 => print(1), else => print(2) }    //~ unknown-name
+}
+
+// case: a_type_argument_is_nearer_in_a_pattern
+enum Side62 { Up, Down }
+const Far62: Side62 = Side62.Up;
+const Num62: i32 = 7;
+
+fn far62<Far62>(x: Far62) {
+    match Side62.Up { Far62 => print(1), else => print(2) }    //~ not-a-value
+}
+
+fn num62<Num62>(x: Num62) {
+    match 7 { Num62 => print(1), else => print(2) }    //~ not-a-value
+}

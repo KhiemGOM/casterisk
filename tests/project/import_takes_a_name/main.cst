@@ -1,0 +1,5 @@
+import game.LIMIT;   //~ name-taken
+
+fn main() {
+    print(1);
+}

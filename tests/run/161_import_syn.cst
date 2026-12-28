@@ -1,4 +1,4 @@
-// import and syn (section 4): one name from a cat, every member with `*`, a new name with `syn` and `as`,
+// import and syn (section 4): one name from a cat, every member with `*`, a new name with `as`,
 // aliases of a function, a constant, a cat and a type, an alias as a member of a cat, an imported function that
 // meets a local one as versions (section 3, rule 3), and aliases used above the line they are written on.
 cat geometry {
@@ -9,7 +9,7 @@ cat geometry {
     pub cat shapes {
         pub fn square(side: i32) -> i32 => side * 4;
     }
-    pub area syn surface;
+    pub syn surface = area;
 }
 
 cat tools {
@@ -19,21 +19,63 @@ cat tools {
 
 fn area(w: f64, h: f64) -> f64 => w * h;
 
+// case: second_names_in_any_order
+// A second name of a second name: the order of the lines does not matter.
+syn Same17 = Middle17;
+syn Middle17 = Num17;
+syn Num17 = i64;
+syn Beast17 = Lion17;
+syn Lion17 = Lion18;
+import den17.Lion18;
+syn call17 = roar17;
+syn roar17 = growl17;
+fn growl17() -> str => "grr";
+cat den17 { pub class Lion18 { pub x: Inner17; } syn Inner17 = Deep17; syn Deep17 = i32; }
+fn same17(x: Same17) -> i64 => x;
+fn beast17(b: Beast17) -> i32 => b.x;
+fn second_names_in_any_order_case() {
+    print(same17(5_000_000_000), beast17(Lion18 { x: 2 }), call17());
+}
+
 fn main() {
     print(area(2, 3), area(4), area(1.5, 3.0), geometry.surface(5));
     print(square_edge(3), twice(4), half(9), around(1, 2), sh.square(1), U);
     var t: Triple = [1, 2, 3];
     print(total(t), add((1, 2), (3, 4)));
+    word_syn();
 }
 
 fn total(t: Triple) -> i32 => t[0] + t[1] + t[2];
 fn add(a: Point, b: Point) -> Point => (a.0 + b.0, a.1 + b.1);
 
 import geometry.area;
-import geometry.shapes.square syn square_edge;
+import geometry.shapes.square as square_edge;
 import tools.*;
 import geometry.perimeter as around;
-geometry.shapes syn sh;
-geometry.UNIT syn U;
-[i32; 3] syn Triple;
-(i32, i32) syn Point;
+syn sh = geometry.shapes;
+syn U = geometry.UNIT;
+syn Triple = [i32; 3];
+syn Point = (i32, i32);
+
+// `syn` is a word of its own only before a name: a field and a variable may be called `syn`.
+class Deck {
+    pub cards: Vec<i32>;
+    pub syn: i32;
+    fn Deck(cards: Vec<i32>, syn: i32) => default;
+    pub fn clone => default;
+    pub fn size(&self) -> i32 => .cards.len() as i32;
+    pub fn size(&self, extra: i32) -> i32 => .cards.len() as i32 + extra;
+    pub syn len = size;
+    pub fn turn(&mut self) { .cards.reverse(); }
+    pub fn turn~ => default;
+    pub syn turned = turn~;
+}
+
+fn word_syn() {
+    var d = Deck(Vec[1, 2, 3], 8);
+    print(d.len(), d.len(10), d.turned().cards, d.cards, d.syn);
+    mut syn = 1;
+    syn = syn + 1;
+    print(syn);
+    second_names_in_any_order_case();
+}

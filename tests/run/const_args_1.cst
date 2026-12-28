@@ -1,0 +1,33 @@
+// `const` arguments and sizes: the numbers that reach them are checked at the call.
+
+class Mod<const n: usize> {
+    pub x: usize;
+    pub fn rest(&self) -> usize => .x % n;
+    pub fn plus(&self, const k: usize) -> usize { const assert(k < n, "k is too big"); .x + k }
+}
+class Pair2<T impl Copy> { pub x: T; pub fn shift(&self, const k: usize) -> usize => k; pub fn size(&self, a: [i32; const m]) -> usize => m; }
+class Row<const n: usize> { pub a: [i32; n]; pub fn head(&self) -> i32 => .a[0]; }
+
+fn second(a: &[i32; const n]) -> i32 => a[1];
+fn sum3(a: &[i32; const n]) -> i32 { mut t = 0; for i in 0..3 { t += a[i]; } t }
+fn share(cake: usize, people: &[i32; const n]) -> usize => if n != 0 { cake / n } else { 0 };
+fn early(x: i32, const n: i32) -> i32 { if n == 0 { return -1; } x % n }
+fn wrap(x: i32, const n: i32) -> i32 => x % n;
+fn wrap2(x: i32, const n: i32) -> i32 => wrap(x, n) + 1;
+fn same(a: [i32; const n]) -> [i32; n] => a;
+fn double(const n: i32) -> i32 { const assert(n > 2, f"{n} is too small"); n * 2 }
+fn flag(const b: bool) -> i32 { const assert(b); 1 }
+fn letter(const c: char) -> char { const assert(c != 'x', f"no {c}"); c }
+fn through(a: &[i32; const n]) -> usize => Mod<n>(5).rest();
+fn plain() { const assert(1 < 2); print("plain"); }
+
+fn main() {
+    print(second(&[1, 2]), sum3(&[1, 2, 3, 4]), share(10, &[1, 2]));
+    // `if n != 0` keeps the 0 away, so 0 is a good size here.
+    var none: [i32; 0] = [];
+    print(share(10, &none), early(5, 0), early(5, 3), wrap2(7, 4), same([1, 2, 3])[2]);
+    print(double(3), flag(true), letter('a'), through(&[1, 2]), Row([4, 5]).head());
+    // A `const` argument of a method, next to a number or a type of its class.
+    print(Mod<7>(5).plus(3), Pair2(5).shift(3), Pair2(5).size([1, 2]));
+    plain();
+}

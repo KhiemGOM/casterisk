@@ -31,11 +31,6 @@ fn case_lib_text_pop_borrowed() {
     print(s.pop());    //~ not-mutable
 }
 
-// case: lib_ascii_insert
-fn case_lib_ascii_insert() {
-    mut a = a"ab";
-    var r = a.insert(0, a"x");    //~ not-supported
-}
 
 // case: lib_cycle_in_zip
 fn case_lib_cycle_in_zip() {
@@ -76,7 +71,7 @@ fn case_lib_list_at_alone() {
 
 // case: er_no_start
 fn case_er_no_start() {
-    print(&(..3).take(2).collect()); //~ not-supported
+    print(&(..3).take(2).collect()); //~ no-method
 }
 
 // case: generic_sort_no_bound
@@ -90,7 +85,7 @@ fn case_generic_sort_no_bound() {
 
 // case: letter_plus_number
 fn case_letter_plus_number() {
-    var next = a'a' + 2;    //~ not-supported
+    var next = a'a' + 2;    //~ type-mismatch
     print(next);
 }
 
@@ -118,15 +113,6 @@ fn case_or_default_no_default() {
     var g: Option<Grid<i32>> = None;
     var grid = g.unwrap.or_default();    //~ missing-trait
     print(&grid);
-}
-
-// case: or_text_inside_tuple
-fn case_or_text_inside_tuple() {
-    var p = (1, "b");
-    match p {
-        (1, "a") | (1, "b") => print(1),    //~ not-supported
-        else => print(0),
-    }
 }
 
 // case: pv_cat_var_order
@@ -161,4 +147,19 @@ Option<T> {
     pub fn has_it(&self) -> bool { return self.some?(); }    //~ not-supported
 }
 
+// case: hash_gives_nothing
+class Hashed impl Key {
+    n: i32;
+    fn == => default;
+    fn hash(&self, h: &mut Hasher) -> i32 => 3;    //~ type-mismatch
+}
+
 fn main() { }
+
+// case: or_with_own_tests
+// The names of both sides are the same, and a side that needs a test of its own waits for a `match` in a row of `&&`.
+fn or_other_names(p: (i32, str)) -> i32 => match p { var (n, "a") | (1, "b") => 1, else => 0 };    //~ name-taken
+fn or_other_types(p: (i32, str, str)) -> i32 => match p { var (n, "a", _) | var (1, "b", n) => 1, else => 0 };    //~ type-decided
+fn or_in_a_row(p: &(i32, str), on: bool) -> i32 { if on && var (n, "a") | (n, "b") = p { return n; } 0 }    //~ not-supported
+fn list_after_a_name(v: Vec<i32>) -> usize => match v { var other => other.len(), Vec[] => 0 };    //~ unreachable-arm
+fn lists_not_all(v: Vec<i32>, a: i32) -> i32 => match v { Vec[] | Vec[_] => 0, Vec[a, 1] | Vec[_, 2] => 0 };    //~ not-covered

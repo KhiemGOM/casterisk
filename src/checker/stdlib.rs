@@ -28,9 +28,25 @@ impl Checker {
             let message = format!("the path of `{name}` must be a text literal, because the file is read while compiling");
             return Err(Error::new(value.line, "not-const", message));
         };
-        let full = self.folder.join(text);
-        if let Err(error) = std::fs::read_to_string(&full) {
-            let message = format!("`{name}` cannot read `{text}` next to this file: {error}");
+        let folder = crate::files::folder(value.line).unwrap_or(&self.folder);
+        let full = folder.join(text);
+        // A library reads nothing of the program that uses it, or of the computer. The text of the path is asked first, and then a link.
+        if let Some(library) = crate::files::library_folder(value.line) {
+            let depth = folder.strip_prefix(library).map_or(0, |below| below.components().count());
+            let elsewhere = || matches!((library.canonicalize(), full.canonicalize()), (Ok(library), Ok(file)) if !file.starts_with(&library));
+            if crate::files::leaves(depth, text) || elsewhere() {
+                let message = format!("`{name}` cannot read `{text}`, because it is outside the folder of this library");
+                return Err(Error::new(value.line, "no-file", message));
+            }
+        }
+        // The name of a device, such as `NUL`, can be read here and not by `rustc`.
+        let why = match std::fs::read_to_string(&full) {
+            Ok(_) if full.is_file() => None,
+            Ok(_) => Some("it is not a file".to_string()),
+            Err(error) => Some(error.to_string()),
+        };
+        if let Some(why) = why {
+            let message = format!("`{name}` cannot read `{text}` next to this file: {why}");
             return Err(Error::new(value.line, "no-file", message));
         }
         let full = std::path::absolute(&full).unwrap_or(full);
@@ -114,7 +130,13 @@ impl Checker {
                 carried.extend(captures.iter().flatten().map(|capture| (capture.value.ty, capture.line)));
             }
             ExprKind::FnName(_) => {}
-            _ => return Err(Error::not_supported(line, "giving a thread a function kept in a variable is")),
+            // An argument that goes on to a thread has it in its type, so whoever gave it was asked.
+            _ if sent && matches!(self.types.parts(value.ty), Some((Head::Fn { sent: true, .. }, _))) => {}
+            _ if sent && !self.is_kept_fn(value.ty) => {
+                let message = "a thread keeps its function, so it must own what it uses, but this one only borrows; give a lambda with a list, as in `fn(; name) => ...`";
+                return Err(Error::new(line, "not-owned", message));
+            }
+            _ => return Err(Error::not_supported(line, "giving a thread a function from a field, a list or a call is")),
         }
         for (ty, at) in carried {
             if let Some(what) = self.stays_here(ty, sent) {

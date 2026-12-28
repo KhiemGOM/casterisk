@@ -1,0 +1,16 @@
+// One idea has one name. Its variants live below that name.
+class Player { pub name: str; pub score: i32; }
+
+fn main() {
+    mut words = Vec["pear", "fig", "banana"];
+    words.sort();
+    print(&words);                              // ["banana", "fig", "pear"]
+    words.sort.by_key(fn(word) => word.len());
+    print(&words);                              // ["fig", "pear", "banana"]
+
+    mut players = Vec[Player("Ann", 7), Player("Bob", 9), Player("Eve", 8)];
+    players.sort.by_key(fn(player) => player.score, desc?: true);
+    for (place, player) in players.iter.&().enumerate() {
+        print(f"{place + 1}. {player.name}: {player.score}");
+    }
+}

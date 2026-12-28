@@ -36,7 +36,7 @@ fn main() {
 fn eat(v: Vec<i32>) { }
 fn main() { var v = Vec[1]; eat(v); print(&v); }
 //==== the_text_of_a_parent
-class Bad inher Error { fn as<str>(&self) -> str => "bad"; }
+open class Low { pub open fn as<str>(&self) -> str => "low"; } class Bad inher Low { fn as<str>(&self) -> str => "bad"; }
 fn main() { print(Bad()); }
 //==== a_moved_value_without_clone
 class Ticket { n: i32; }
@@ -57,3 +57,26 @@ fn main!() {
     print(s[0]);
     print(s[7]);
 }
+//==== fixed_map_and_drop
+fn a() { var m = [name: 1]; }
+fn b() { mut m = ["a": 1]; m.insert("b", 2); }
+class D impl Drop { v: Vec<i32>; fn drop(&mut self) { print(.v[0]); } }
+fn main() { }
+//==== object_with_a_borrow_is_kept
+class R { v: &str; }
+class H { l: Vec<R>; fn add(&mut self, r: R) { .l.push(r); } }
+fn main() { }
+//==== borrow_in_a_box_of_any
+trait N { fn n(&self) -> i32; }
+class R impl N { v: &Vec<i32>; fn n(&self) -> i32 => .v.len() as i32; }
+fn mk(v: &Vec<i32>, w: &Vec<i32>) -> Box<any N> => Box(R(v));
+fn main() { }
+//==== a_key_that_is_no_key
+class P { x: i32; }
+fn a() { var m: Map<f64, i32> = Map[]; print(&m); }
+fn b() { var m: Map<P, i32> = Map[]; print(&m); }
+fn main() { }
+//==== any_value_in_a_box_of_any
+trait N { fn n(&self) -> i32; }
+fn f<T impl N>(x: T) -> Box<any N> => Box(x);
+fn main() { }

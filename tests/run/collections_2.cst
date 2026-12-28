@@ -331,8 +331,8 @@ fn grid_case!() {
     g[1, 2] += 2;
     print(g[0, 1], g.rows(), g.cols());
     print(&g);
-    print(&g.neighbors(0, 0));
-    print(&g.neighbors.diagonal(1, 1));
+    print(g.neighbors(0, 0).collect());
+    print(g.neighbors.diagonal(1, 1).collect());
     var rows: usize = 2;
     var flags = Grid[false; rows; 2];
     print(&flags);

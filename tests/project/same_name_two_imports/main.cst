@@ -1,0 +1,8 @@
+// Here `Map` is the one of std, and `size` is a function of this program that c.cst makes.
+fn main() {
+    print(from_zoo());
+    print(shop.from_toys());
+    mut ages: Map<str, i32> = Map[];
+    ages.insert("Rex", 3);
+    print(ages.len(), both(1), use_both());
+}

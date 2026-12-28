@@ -121,13 +121,26 @@ pub struct TypeName {
     pub line: usize,
 }
 
+/// Which declaration this is. Two of them can stand on one line, so the line does not tell them apart. A copy of a declaration keeps
+/// it: a copy means the same one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct DeclId(usize);
+
+impl DeclId {
+    /// One that no other declaration has.
+    pub fn fresh() -> DeclId {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+        DeclId(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
 #[derive(Debug)]
 pub struct Program {
     pub consts: Vec<Const>,
     pub functions: Vec<Function>,
     /// Every `cat` of the program, by its full path such as `game.enemies` (section 4, "Scopes").
     pub cats: Vec<Cat>,
-    /// `real syn alias;` and `import a.b;`, in the order they are written (section 4, "Aliases").
+    /// `syn alias = real;` and `import a.b;`, in the order they are written (section 4, "Aliases").
     pub aliases: Vec<Alias>,
     /// Functions whose text had a syntax error, by full path. Calls of them make no new errors (step 3b).
     pub broken: Vec<String>,
@@ -148,7 +161,7 @@ pub struct Program {
     pub written_in: std::collections::HashMap<String, Vec<String>>,
     /// The full names of the `trust fn`s of classes (section 5, "Algebra": `trust fn invertible?`).
     pub trust_fns: Vec<String>,
-    /// `sort~ syn sorted;` in a class or a block (`src/twins.rs`).
+    /// `syn sorted = sort~;` in a class or a block (`src/twins.rs`).
     pub member_syns: Vec<MemberSyn>,
     /// `const assert(cond, text);` in a class (section 6).
     pub const_asserts: Vec<ConstAssert>,
@@ -156,6 +169,8 @@ pub struct Program {
     pub trait_args: std::collections::HashMap<String, Vec<TypeName>>,
     /// The constants that a helper program computes (`helper.rs`).
     pub plan: crate::helper::Plan,
+    /// The sizes that are longer than a name or a number, by their text: the `(K * 2 - 1)` of `[i32; K * 2 - 1]`.
+    pub sizes: std::collections::HashMap<String, Expr>,
     /// Every `#[...]` (section 8, "Labels").
     pub labels: Vec<Label>,
 }
@@ -167,6 +182,7 @@ pub struct ConstAssert {
     pub cond: Expr,
     pub msg: Option<Expr>,
     pub line: usize,
+    pub id: DeclId,
 }
 
 /// A `union`, or an `enum`, which is a union whose cases hold nothing (section 7).
@@ -255,7 +271,7 @@ pub enum AliasTarget {
     Type(TypeName),
 }
 
-/// `real syn alias;`, or an `import`, which is an alias with the last part of the path as its name.
+/// `syn alias = real;`, or an `import`, which is an alias with the last part of the path as its name.
 #[derive(Debug, Clone)]
 pub struct Alias {
     pub target: AliasTarget,
@@ -265,7 +281,9 @@ pub struct Alias {
     /// The `cat` where it is written, and if it is `pub` (an `import` never is).
     pub scope: Vec<String>,
     pub public: bool,
-    /// The names between `<` and `>` of `Map<str, T> syn Names<T>;`.
+    /// `prot`, in a class.
+    pub prot: bool,
+    /// The names between `<` and `>` of `syn Names<T> = Map<str, T>;`.
     pub params: Vec<String>,
 }
 
@@ -287,6 +305,8 @@ pub struct Const {
     /// The `cat` it is in, and if it has `pub` (section 5, "Privacy").
     pub scope: Vec<String>,
     pub public: bool,
+    /// `prot`, in a class.
+    pub prot: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -298,7 +318,8 @@ pub struct Param {
     pub default: Option<Expr>,
     /// `@value: i32`: the argument can go before the dot at the call (section 3, "Calling with a dot").
     pub dot: bool,
-    /// `numbers: i32...`: takes every argument from here on. `ty` is the `&[i32]` that the function gets (section 3).
+    /// `numbers: i32...`: takes every argument from here on. `ty` is what the function gets: a `&[i32]`, or an array when the count
+    /// is known, `i32...3` (section 3).
     pub many: bool,
     /// The type the checker found for `ty`.
     pub resolved: Ty,
@@ -314,6 +335,7 @@ pub struct Function {
     pub ret: Option<TypeName>,
     pub body: Block,
     pub line: usize,
+    pub id: DeclId,
     /// The type the checker found for `ret`.
     pub ret_ty: Ty,
     /// A `test fn`: only `cstar test` runs it, and nobody can call it.
@@ -336,6 +358,8 @@ pub struct Function {
     pub global: bool,
     /// The work of a `memo fn` (`memo.rs`): the function that looks the answer up first.
     pub memo: Option<String>,
+    /// It stands below a `trust;`, and its body is not written out: a global, or a constructor with `=> default`.
+    pub trusted: bool,
     /// `native fn f(a: i32) -> i32;`: Rust supplies the body, from `native.rs`. Only std may write it (P7).
     pub native: bool,
     /// `fn show => Loud.show;`: the body of the trait `Loud` is taken (section 6).
@@ -346,6 +370,8 @@ pub struct Function {
     pub generic_ids: Vec<usize>,
     /// A copy for known types: what each type argument is there (`checker/copies.rs`).
     pub fills: Vec<(usize, Ty)>,
+    /// The type arguments among them that Rust has as a `&String`: a `&T` in the function that calls this copy, with a text as `T`.
+    pub raw_fills: Vec<usize>,
     /// `prot fn`: also seen inside a child anywhere (section 5, "Privacy").
     pub prot: bool,
     /// `open fn`: a child may replace it. `over fn`: it replaces a parent's (step Ib).
@@ -360,6 +386,8 @@ pub struct Function {
     /// A block `Matrix<T impl Ring, const size: usize> impl Sub { ... }` (step N6): the type arguments with the bounds that
     /// only this function asks for, in the order of the class. Empty for every other function.
     pub cond: Vec<Generic>,
+    /// The block with a trait that it stands in: a type can have more than one, each for other type arguments.
+    pub block: DeclId,
     /// `label level(n: i32);`: a label, kept as a function that never runs (`checker/labels.rs`).
     pub label: bool,
     /// The labels that stand on it, by their place in `Program::labels`.
@@ -391,25 +419,39 @@ impl Param {
 }
 
 impl Function {
+    /// The `cat var` of the class that the property of this `get` or `set` stands in: `stats` for `$get$stats.age`.
+    pub fn group(&self) -> Option<&str> {
+        let short = self.name.rsplit('.').next().unwrap_or_default();
+        let name = ["$get$", "$set$", "$in$"].iter().find_map(|mark| short.strip_prefix(mark))?;
+        name.rsplit_once(crate::own::GROUP).map(|(group, _)| group)
+    }
+
+    /// Where the names of the body are looked up: the scope of the function, and the `cat var` that its property stands in.
+    pub fn body_scope(&self) -> Vec<String> {
+        let mut scope = self.scope.clone();
+        scope.extend(self.group().into_iter().flat_map(|group| group.split(crate::own::GROUP)).map(str::to_string));
+        scope
+    }
+
     /// A function with nothing in it yet.
     pub fn empty() -> Function {
         Function {
-            name: String::new(), panics: false, params: Vec::new(), ret: None, body: Block { stmts: Vec::new(), tail: None, line: 0 }, line: 0, ret_ty: Ty::Prim(Prim::Void), test: false,
-            key: String::new(), scope: Vec::new(), public: false, default_body: false, all_fields: false, no_body: false, constant: false, global: false, memo: None, native: false, chooses: None,
-            generics: Vec::new(), generic_ids: Vec::new(), fills: Vec::new(), prot: false, open: false, over: false, passes_on: false, from: Vec::new(), arg_from: Vec::new(), cond: Vec::new(), label: false, labels: Vec::new(),
+            name: String::new(), panics: false, params: Vec::new(), ret: None, body: Block { stmts: Vec::new(), tail: None, line: 0, level: None }, line: 0, id: DeclId::fresh(), ret_ty: Ty::Prim(Prim::Void), test: false,
+            key: String::new(), scope: Vec::new(), public: false, default_body: false, all_fields: false, no_body: false, constant: false, global: false, trusted: false, memo: None, native: false, chooses: None,
+            generics: Vec::new(), generic_ids: Vec::new(), fills: Vec::new(), raw_fills: Vec::new(), prot: false, open: false, over: false, passes_on: false, from: Vec::new(), arg_from: Vec::new(), cond: Vec::new(), block: DeclId::default(), label: false, labels: Vec::new(),
         }
     }
 }
 
-/// A type argument: `T impl Drawable impl Named`. Each bound with its `!`.
-/// `sort~ syn sorted;`: a second name for a method of the type `scope`.
+/// `syn sorted = sort~;`: a second name for a method of the type `scope`.
 #[derive(Debug, Clone)]
 pub struct MemberSyn {
-    pub scope: String,
+    pub scope: Vec<String>,
     pub real: String,
     pub alias: String,
     pub line: usize,
     pub public: bool,
+    pub prot: bool,
 }
 
 /// The header of a block for a class that names traits: the class has them when its type arguments fit the bounds.
@@ -420,6 +462,7 @@ pub struct CondImpl {
     pub generics: Vec<Generic>,
     pub traits: Vec<(String, bool)>,
     pub line: usize,
+    pub id: DeclId,
     /// The block wrote no function. Then an error of its header is reported here, and not on a function.
     pub empty: bool,
     /// The functions that the block wrote, by their full names.
@@ -433,6 +476,8 @@ pub struct Generic {
     pub line: usize,
     /// `const n: i64`: the type of the number.
     pub const_ty: Option<String>,
+    /// `Option<i32> impl Named` and `(i32, str) impl Named`: the block is for this one type, and nothing is new here.
+    pub is: Option<TypeName>,
 }
 
 /// A trait (section 6). Its functions are only patterns: each type that takes the trait gets a copy of the
@@ -445,15 +490,16 @@ pub struct TraitDecl {
     pub parents: Vec<String>,
     pub functions: Vec<Function>,
     pub line: usize,
+    pub id: DeclId,
     pub scope: Vec<String>,
     pub public: bool,
-    /// `impl Add, Zero syn AddMonoid;`: a name for a list of traits, with no functions of its own (section 5, "Algebra").
+    /// `syn AddMonoid = impl Add, Zero;`: a name for a list of traits, with no functions of its own (section 5, "Algebra").
     pub structure: bool,
     /// The names in `trait Holder<T, U>`.
     pub params: Vec<String>,
-    /// `impl Domain, Rem! syn Euclidean;`: the parents that were written with a `!` (section 6, "A trait with `!`").
+    /// `syn Euclidean = impl Domain, Rem!;`: the parents that were written with a `!` (section 6, "A trait with `!`").
     pub marked_parents: Vec<String>,
-    /// `impl Module<F impl Field> syn VecSpace<F>;`: what a structure asks of its type arguments: the name, the trait, its `!`.
+    /// `syn VecSpace<F> = impl Module<F impl Field>;`: what a structure asks of its type arguments: the name, the trait, its `!`.
     pub param_bounds: Vec<(String, String, bool)>,
     /// `native trait Copy { }` in std text: Rust supplies the trait, and says which built-in types have it (`src/native.rs`).
     pub native: bool,
@@ -469,6 +515,7 @@ pub struct ImplBlock {
     /// The full names of its functions, such as `i32.draw`.
     pub functions: Vec<String>,
     pub line: usize,
+    pub id: DeclId,
     pub scope: Vec<String>,
 }
 
@@ -478,6 +525,8 @@ pub struct Block {
     /// The last expression, when it has no `;`. It is the block's value.
     pub tail: Option<Box<Expr>>,
     pub line: usize,
+    /// The level of the names that an `import` in this block brings, when it has one (`Parser::block_import`).
+    pub level: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -490,6 +539,30 @@ pub enum Stmt {
     Expr { expr: Expr, must_be_void: bool },
 }
 
+/// A lazy list in a variable. What `map` and `take` made of it goes with it, so `rev` and `find.binary` ask the same as before.
+#[derive(Debug)]
+pub struct KeptLoop {
+    /// What `Types::walks_back` said of the value.
+    pub back: (bool, bool, bool),
+    /// It gives the item at any position (`Types::by_position`).
+    pub places: bool,
+    /// Something asks for its items by position, so the variable holds a `CWalk` of the runtime.
+    pub walked: std::cell::Cell<bool>,
+    /// How it was made (`Types::loop_shape`): Rust gives each way a type of its own.
+    pub shape: String,
+    /// The variables that it was made from.
+    pub from: std::cell::RefCell<Vec<std::rc::Rc<KeptLoop>>>,
+}
+
+impl KeptLoop {
+    /// From now on the variable holds its items by position, and so do those that it was made from.
+    pub fn walk(&self) {
+        if !self.walked.replace(true) {
+            self.from.borrow().iter().for_each(|other| other.walk());
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Expr {
     pub kind: ExprKind,
@@ -499,6 +572,8 @@ pub struct Expr {
     pub kept: bool,
     /// The line of std that the checker chose for this call of a method, by its key (`$Iter.max#1`). The writer puts its Rust here.
     pub line_key: Option<std::rc::Rc<str>>,
+    /// On the name of a variable with a lazy list, and on the value that its `var` line gives it: what is known of that list.
+    pub kept_loop: Option<std::rc::Rc<KeptLoop>>,
 }
 
 impl Expr {
@@ -516,7 +591,7 @@ impl Expr {
     }
 
     pub fn typed(kind: ExprKind, line: usize, ty: Ty) -> Expr {
-        Expr { kind, line, ty, kept: false, line_key: None }
+        Expr { kind, line, ty, kept: false, line_key: None, kept_loop: None }
     }
 }
 
@@ -550,12 +625,15 @@ pub enum PatKind {
     /// `else` in a `match`: everything.
     Else,
     /// `var x`, or a plain name where names bind (`if var`, `var (a, b)`).
-    Bind { name: String, mutable: bool },
+    /// `ty` is the type that is written on the name, as in `Ok(var n: i32)`.
+    Bind { name: String, mutable: bool, ty: Option<Box<TypeName>> },
     /// A number, letter or `bool` that must be equal.
     Lit(Box<Expr>),
     Range { from: Box<Expr>, to: Box<Expr>, inclusive: bool },
-    /// A plain name in a `match` arm: the value must equal that variable.
+    /// A plain name in a `match` arm: the value must equal what it holds. The checker makes an `Equal` or a `Lit` of it.
     Same(String),
+    /// The value gets this name, as this kind of borrow, and the test must be true (`checker/same.rs`).
+    Equal(String, Ty, Box<Expr>),
     Some(Box<Pattern>),
     None,
     /// The nothing inside `Ok()` as a pattern.
@@ -591,11 +669,27 @@ pub enum DownHow {
     RefAny,
     RefMutAny,
     BoxAny,
+    /// `Err(e: A | B)` on `A | B | C`: the value of one case, put in the smaller joined error. `class` is that union.
+    Joined,
+}
+
+impl Pattern {
+    /// Is there a name for some of the joined errors in it?
+    pub fn joins(&self) -> bool {
+        match &self.kind {
+            PatKind::Down { how, .. } => *how == DownHow::Joined,
+            PatKind::Some(inner) | PatKind::Ok(inner) | PatKind::Err(inner) => inner.joins(),
+            PatKind::Tuple(items) | PatKind::Or(items) | PatKind::List { items, .. } | PatKind::Case { items, .. } => items.iter().any(Pattern::joins),
+            _ => false,
+        }
+    }
 }
 
 /// How a spread is looped over in Rust.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SpreadHow {
+    /// `f(xs...)` where `xs` is a `[T; n]` and `n` is a `const` argument: the array goes into a `T...` as it is.
+    Whole,
     Unknown,
     /// `nums...`: used up.
     Owned,
@@ -620,14 +714,48 @@ pub struct FPatPart {
     pub compare: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum ListPat {
+    /// `Deck[first, rest...]`: a class that wrote `fn as<&[T]>`. The checker makes it a slice.
+    Class(String),
+    /// The same inside another pattern: the name that holds the object, its class, and the call on it that gives the slice.
+    Seen(String, Ty, Box<Expr>),
     Vec,
     Array,
     Slice,
 }
 
+impl Pattern {
+    /// Can the whole value be looked at as a slice for these patterns? Not when one of them is a name or a value beside the lists: that one
+    /// needs the value as it is, and each list then gets a place of its own, as inside a tuple.
+    pub fn all_lists(pats: &[&Pattern]) -> bool {
+        let slice = |pat: &Pattern| matches!(&pat.kind, PatKind::List { kind, .. } | PatKind::Repeat { kind, .. } if !matches!(kind, ListPat::Seen(..)));
+        let side = |pat: &Pattern| slice(pat) && !matches!(&pat.kind, PatKind::List { kind: ListPat::Class(_), .. } | PatKind::Repeat { kind: ListPat::Class(_), .. });
+        pats.iter().any(|pat| pat.is_list())
+            && pats.iter().all(|pat| slice(pat) || matches!(&pat.kind, PatKind::Else) || matches!(&pat.kind, PatKind::Or(alts) if alts.iter().all(side)))
+    }
+
+    /// Is this a list pattern, or `a | b` of them? The value is looked at as a slice then.
+    pub fn is_list(&self) -> bool {
+        match &self.kind {
+            PatKind::List { .. } | PatKind::Repeat { .. } => true,
+            PatKind::Or(alts) => alts.iter().all(Pattern::is_list),
+            _ => false,
+        }
+    }
+}
+
 impl ExprKind {
+    /// `None`, `Vec[]`, and an array filled with one of these: a new one can be made for each place, so it needs no clone.
+    pub fn empty(&self) -> bool {
+        match self {
+            ExprKind::None => true,
+            ExprKind::VecLit(items) => items.is_empty(),
+            ExprKind::ArrayFill { value, .. } => value.kind.empty(),
+            _ => false,
+        }
+    }
+
     /// The values that a block, an `if` or a `match` can give: what stands at the end of each way. Nothing for the other kinds.
     pub fn ends(&self) -> Vec<&Expr> {
         match self {
@@ -699,7 +827,7 @@ pub struct Capture {
 
 #[derive(Debug, Clone)]
 pub struct Arg {
-    /// With `...` at its end: all the arguments that a `T...` took, as one slice (`Checker::gather`).
+    /// With `...` at its end: all the arguments that a `T...` took, as one slice or array (`Checker::gather`).
     pub name: Option<String>,
     pub value: Expr,
 }
@@ -721,6 +849,22 @@ pub enum FPart {
     Code(Box<Expr>),
     /// `{code:format}`, or `{name=}` with the format `=name`.
     Format(Box<Expr>, String),
+}
+
+/// What is worked out before a call through a bound, when its arguments are named in another order, or when a default uses the
+/// arguments before it: what the call wrote, in that order, and then such defaults. The arguments of the call are these names.
+#[derive(Debug, Clone)]
+pub struct First {
+    pub written: Vec<(String, Expr)>,
+    pub defaults: Vec<(String, Expr)>,
+}
+
+/// What a call through a bound says for one type argument of the method.
+#[derive(Debug, Clone)]
+pub enum Fill {
+    Type(Ty),
+    /// The number of a `const` argument.
+    Number(Box<Expr>),
 }
 
 /// The trait of a `BoundCall`. In a copy of a function for known types (`checker/copies.rs`) the type can have more traits than
@@ -757,9 +901,9 @@ pub enum ExprKind {
     /// `Direction.all()`: every case of an `enum`, in order.
     EnumAll(usize),
     /// `x.draw()` where `x` is a `T`: a method of a Rust trait (section 6). The checker makes it.
-    BoundCall { target: Box<Expr>, method: String, args: Vec<Expr>, by: Option<BoundBy> },
+    BoundCall { target: Box<Expr>, method: String, fills: Vec<Fill>, args: Vec<Expr>, by: Option<BoundBy> },
     /// `T.zero()` where `T` is a type argument: a function without `self` of one of its traits (section 6).
-    BoundStatic { owner: Ty, trait_rust: String, trait_args: Vec<Ty>, method: String, args: Vec<Expr> },
+    BoundStatic { owner: Ty, trait_rust: String, trait_args: Vec<Ty>, method: String, fills: Vec<Fill>, args: Vec<Expr>, first: Option<Box<First>> },
     /// `5u8` and `2.5f32`: a number whose type is written at its end (section 2, Literals).
     Suffixed(Box<Expr>, TypeName),
     /// `name(args)`, or `name!(args)` when `marked`. The checker sets `opens` when the `!` opens an
@@ -846,7 +990,9 @@ pub enum ExprKind {
     /// `i32.MAX`, `f64.INFINITY`: a limit of a number type (section 1).
     Limit { prim: Prim, name: String },
     /// The `n` of `class Mod<const n: i64>`, inside the class: its Rust name and its place in `Types::params`.
-    ConstParam { id: usize },
+    ConstParam { id: usize, name: String },
+    /// `const assert(cond, text);` in a function. The checker takes it out.
+    ConstAssert { cond: Box<Expr>, msg: Option<Box<Expr>>, id: DeclId },
     /// `[a, b, c]`
     ArrayLit(Vec<Expr>),
     /// `[value; len]`
@@ -858,7 +1004,7 @@ pub enum ExprKind {
     /// `items[i]`
     Index(Box<Expr>, Box<Expr>),
     /// `grid[r, c]`
-    Index2(Box<Expr>, Box<Expr>, Box<Expr>),
+    IndexMany(Box<Expr>, Vec<Expr>),
     /// `a"..."`: always `&ascii`.
     AsciiStr(String),
     /// `a'x'`: always `achar`.
@@ -909,10 +1055,9 @@ impl Expr {
                 value.walk(visit);
                 parts.iter().for_each(|part| part.walk(visit));
             }
-            ExprKind::Index2(base, row, col) => {
+            ExprKind::IndexMany(base, at) => {
                 base.walk(visit);
-                row.walk(visit);
-                col.walk(visit);
+                at.iter().for_each(|at| at.walk(visit));
             }
             ExprKind::ClassLit { items, values, counts, .. } => {
                 items.iter().for_each(|item| item.walk(visit));
@@ -971,7 +1116,10 @@ impl Expr {
                     value.walk(visit);
                 }
             }
-            ExprKind::BoundStatic { args, .. } => {
+            ExprKind::BoundStatic { args, first, .. } => {
+                for (_, value) in first.iter().flat_map(|first| first.written.iter().chain(&first.defaults)) {
+                    value.walk(visit);
+                }
                 for arg in args {
                     arg.walk(visit);
                 }
@@ -1059,4 +1207,50 @@ impl Block {
             tail.walk(visit);
         }
     }
+}
+
+/// Does this only look at names and numbers? Then it may be written twice.
+pub fn still(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Name(_) | ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Char(_) | ExprKind::Str(_) | ExprKind::AsciiStr(_) | ExprKind::ConstParam { .. } => true,
+        ExprKind::Dot(inner, _) | ExprKind::Field(inner, _) | ExprKind::Unary(_, inner) | ExprKind::Cast(inner, _) | ExprKind::Suffixed(inner, _) => still(inner),
+        ExprKind::Binary(_, left, right) | ExprKind::Index(left, right) => still(left) && still(right),
+        _ => false,
+    }
+}
+
+/// `X[value; a; b]` is `X[X[value; b]; a]` (section 5, "Brackets"). `one` writes the brackets with one size. The value and the sizes run
+/// in the order in which they are written, so when a size runs something, they get names first. A value that runs nothing stays where it
+/// is: a `None` or an empty list is made new for each place, and a number still learns its type.
+pub fn nested_fill(value: Expr, mut counts: Vec<Expr>, line: usize, one: impl Fn(Expr, Expr) -> ExprKind) -> Expr {
+    fn quiet(value: &Expr) -> bool {
+        match &value.kind {
+            ExprKind::None => true,
+            ExprKind::VecLit(items) | ExprKind::ArrayLit(items) | ExprKind::Tuple(items) => items.iter().all(quiet),
+            _ => still(value),
+        }
+    }
+    let mut value = value;
+    let mut first = Vec::new();
+    if counts.len() > 1 && !counts.iter().all(still) {
+        let mut named = |name: String, expr: &mut Expr, ty: Option<TypeName>| {
+            let init = std::mem::replace(expr, Expr::new(ExprKind::Name(name.clone()), expr.line));
+            let line = init.line;
+            first.push(Stmt::Let { mutable: false, constant: false, name, ty, init, line, var_ty: Ty::Prim(Prim::Void) });
+        };
+        if !quiet(&value) {
+            named("__value".to_string(), &mut value, None);
+        }
+        for (at, count) in counts.iter_mut().enumerate() {
+            let ty = TypeName { name: "usize".to_string(), borrowed: false, mutable: false, args: Vec::new(), size: None, line: count.line };
+            named(format!("__size{at}"), count, Some(ty));
+        }
+    }
+    for count in counts.into_iter().rev() {
+        value = Expr::new(one(value, count), line);
+    }
+    if first.is_empty() {
+        return value;
+    }
+    Expr::new(ExprKind::Block(Block { stmts: first, tail: Some(Box::new(value)), line, level: None }), line)
 }

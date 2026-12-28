@@ -150,6 +150,79 @@ cat uses_game {
     pub fn run!() { var m = Map!(3); print("my map", m.n); }
 }
 
+// case: capital_letters_say_nothing
+// What a name is comes from its declaration. A variable may have a capital letter, and a type or a constant a small one.
+enum hue { red, green }
+union outline { dot, line(n: i32) }
+cat paint { pub const base = 7; pub enum tone { dark, light } }
+const width = 3;
+fn zeros<const n: usize>() -> [i32; n] => [0; n];
+fn same_one<t>(x: t) -> t => x;
+class row_of<const n: usize> { pub v: [i32; n]; fn row_of() => Self { v: [1; n] }; }
+class Man {
+    pub cat Age: i32 { fn get => default; fn set(v) => default; pub fn grow(&mut self, n: i32) { Age += n; } }
+    pub Pen: str;
+    fn Man(Age: i32, Pen: str) => default;
+}
+fn compared(N: i32, K: i32, C: i32) { print(N < K, C > (1)); }
+fn capital_letters_say_nothing_case() {
+    compared(3, 4, 2);
+    var K = 4;
+    var C = 2;
+    for N in 0..1 { print(N < K, C > (1)); }
+    if var Some(N) = [9].first() { print(N < K, C > (1)); }
+    match Some(2) { Some(var N) => print(N < K, C > (1)), None => {} }
+    var both = fn(N: i32, K: i32) => (N < K, C > (1));
+    print(both(5, 2));
+    // A variable is the nearer name, and its value does not see it yet.
+    var same_one = same_one<i32>(5);
+    print(same_one < K, C > (1));
+    print(zeros<width>().len(), row_of<width>().v.len());
+    print(hue.red.class_name(), paint.tone.dark.class_name(), paint.base.max(9), f64.NAN.nan?());
+    mut man = Man(3, "ab");
+    man.Age.grow(2);
+    man.Age.set(man.Age.get() + 1);
+    print(man.Age, man.Pen.len());
+}
+
+// case: constant_named_as_in_std
+// What the program declares wins over a function of std with that name, where it can be seen.
+const len = 1;
+var from = 2;
+const peak_of = 5;
+cat limits { pub const cast = 3; pub fn below(x: i32) => (cast < peak_of, peak_of > (x)); }
+fn constant_named_as_in_std_case() {
+    var x = 2;
+    print((len < peak_of, peak_of > (x)), (from < peak_of, peak_of > (x)), limits.below(9));
+    print(cast<u8>(200).ok?(), size_of<i32>());
+}
+
+// case: imported_constant_named_as_in_std
+// An `import` or a `syn` brings a constant into sight, and there it wins over a function of std too.
+cat sizes { pub const len = 1; pub const max = 5; pub const low = 2; pub const high = 6; }
+cat star { import sizes.*; pub fn go(x: i32) => (len < max, max > (x)); }
+cat named { import sizes.{low as min, high as max}; pub fn go(x: i32) => (min < max, max > (x)); }
+cat short { syn min = sizes.low; syn max = sizes.high; pub fn go(x: i32) => (min < max, max > (x)); }
+cat around { pub cat inner { pub const from = 1; pub const cast = 3; } pub cat user { import inner.*; pub fn go(x: i32) => (from < cast, cast > (x)); } }
+fn grid<const n: usize, const m: usize>(x: i32) -> i32 => x + n as i32 * m as i32;
+fn in_a_function(x: i32) {
+    const len = 1;
+    const max = 5;
+    print((len < max, max > (x)), grid<len, max>(1));
+}
+fn in_a_block(x: i32) -> (bool, bool) { import sizes.*; return (len < max, max > (x)); }
+fn imported_constant_named_as_in_std_case() {
+    print(star.go(2), named.go(7), short.go(3), around.user.go(1), in_a_block(9));
+    in_a_function(7);
+    // Here nothing was imported.
+    print(cast<u8>(200).ok?(), size_of<i32>(), 2.0.max(3.0));
+}
+
+// case: own_function_with_a_question_mark
+// `ModPrime` asks the `prime?` of std, also in a program with its own.
+fn prime?(n: i32) -> bool => n == 4;
+fn own_function_with_a_question_mark_case() { print(prime?(4), ModPrime<7>(10)); }
+
 fn main!() {
     type_names_of_the_language_case();
     type_named_as_a_type_argument_case();
@@ -164,4 +237,8 @@ fn main!() {
     two_imports_on_one_line_case();
     constant_with_an_own_name_case();
     uses_game.run!();
+    capital_letters_say_nothing_case();
+    constant_named_as_in_std_case();
+    imported_constant_named_as_in_std_case();
+    own_function_with_a_question_mark_case();
 }

@@ -59,6 +59,18 @@ fn case_dead_arm(up: &any Up) -> i32 => match up { var a: &any Up => 1, var b: &
 // case: going down needs a `cast`
 fn case_down() { var x: Box<any Up> = Box(Lower()); var low = &x as Lower; }    //~ no-method
 
+// case: drop
+open class OpenDrop impl Drop {
+    open fn part(&self) { print("a"); }
+    fn through(&self) { .deeper(); }
+    fn deeper(&self) { .part(); }
+    fn quiet(&self) { }
+    fn drop(&mut self) { .quiet(); .through(); }    //~ open-in-drop
+}
+class CDrop impl Drop { fn drop(&mut self) { print("c"); } }
+fn case_drop_by_hand() { mut c = CDrop(); c.drop(); }    //~ drop-called
+fn case_drop_early() { var c = CDrop(); drop(c); }
+
 fn main() { }
 
 // case: behind `any` there is no `Self`
@@ -68,3 +80,80 @@ fn copy_it(it: &any Twin) { var other = it.twin(); }    //~ no-method
 
 // case: `-x` gives the same type
 class Minus { x: i32; fn -(&self) -> i32 => 1; }    //~ type-mismatch
+
+// case: `self` of an `open class` is an `&any`, so it is not exactly an `OpenSelf`
+open class OpenSelf impl Clone { x: i32; fn give(&self) -> i32 => exact_self(self); }    //~ type-mismatch
+fn exact_self(s: &OpenSelf) -> i32 => s.x;
+open class OpenCopy impl Clone { x: i32; fn twin(&self) -> OpenCopy => self.clone(); }    //~ no-method
+class ShutSelf { x: i32; fn give(&self) -> i32 => exact_shut(self); }
+fn exact_shut(s: &ShutSelf) -> i32 => s.x;
+
+// case: an `any` for a type argument that is not only borrowed, or that may panic
+trait MayLoad { fn load!(&mut self) -> i32; fn title(&self) -> &str; }
+fn two_changes<T impl MayLoad!>(a: &mut T, b: &mut T) { }
+fn title_of<T impl MayLoad!>(a: &T) -> &str => a.title();
+fn never<T impl MayLoad>(a: &T) { }
+fn case_two_changes(a: &mut any MayLoad!, b: &mut any MayLoad!) { two_changes(a, b); }    //~ not-supported
+fn case_title(a: &any MayLoad!) { print(title_of(a)); }    //~ not-supported
+fn case_never(a: &any MayLoad!) { never(a); }    //~ broken-promise
+
+// case: a type on a name inside a pattern
+open class Low1 { pub n: i32; }
+class Low2 inher Low1 { pub b: i32; }
+class Beside1 { pub b: i32; }
+fn low_wrong(o: Option<i32>) -> i32 => match o { Some(var x: str) => 1, None => 0 };    //~ type-decided
+fn low_beside(o: Option<Box<any Low1>>) { if var Some(d: Box<Beside1>) = o { print(1); } }    //~ type-mismatch
+fn low_missing(o: Option<Box<any Low1>>) -> i32 => match o { Some(var b: Box<Low2>) => 1, None => 0 };    //~ not-covered
+fn low_always(x: i32) { if var y: i32 = x { print(y); } }    //~ always-matches
+fn low_twice(a: &any Low1) -> i32 => match a { var b: &Low2 => 1, var c: &Low2 if c.b > 1 => 2, else => 3 };    //~ unreachable-arm
+fn low_lent(o: &Option<Box<any Low1>>) { if var Some(b: Box<Low2>) = o { print(b.b); } }    //~ type-mismatch
+
+// case: a chain, a `cast!` and a tuple of places that do not fit
+class NoOrder1 { n: i32; }
+fn chain_no_order() -> bool => NoOrder1(1) < NoOrder1(2) < NoOrder1(3);    //~ no-method
+fn chain_mixed() -> bool => "a" < 1 < "b";    //~ type-mismatch
+fn cast_no_any!(low: &Low1) -> i32 => cast!<&Low2>(low).b;    //~ type-mismatch
+fn cast_no_mark(low: &any Low1) -> i32 => cast!<&Low2>(low).b;    //~ can-panic
+fn places_wrong() { mut a = 0; mut b = 0; ((a, b), b) = (1, 2); }    //~ type-mismatch
+fn places_fixed() { mut a = 0; var b = 0; ((a, b), a) = ((1, 2), 3); }    //~ not-mutable
+
+// case: conversions of a class with type arguments
+class NoConv1<T> impl As<f64> { t: T; }    //~ missing-method
+class NoConv2<T> impl As<T> { t: T; n: f64; fn as<f64>(&self) -> f64 => .n; }    //~ missing-method
+class NoConv3<T impl Clone> impl As<T> { t: T; fn as<T>(&self) -> T => .t.clone(); }
+fn conv_int1<X impl As<i32>>(x: &X) -> i32 => x.as<i32>();
+fn conv_wrong() -> i32 => conv_int1(&NoConv3("a"));    //~ missing-trait
+class NoConv4<T impl Clone> { t: T; fn as<T>(&self) -> T => .t.clone(); fn as<f64>(&self) -> f64 => 1.0; }    //~ name-taken
+
+// case: a default does not use up an argument, and a union keeps only a function that owns what it uses
+fn def_taken(a: str, b: str = a) -> str => f"{a}{b}";    //~ type-mismatch
+fn def_eat(s: str) -> usize => s.len();
+fn def_eaten(a: str, b: usize = def_eat(a)) -> usize => a.len() + b;    //~ type-mismatch
+union KeepJob { Run(fn(i32) -> i32), Stop }
+fn keep_lent() -> KeepJob { var k = Vec[1]; return KeepJob.Run(fn(x) => x + k.len() as i32); }    //~ not-owned
+
+// case: a conversion in a block of an `enum`
+enum BlockColor { Red, Green }
+BlockColor impl As<f64> { }    //~ missing-method
+BlockColor impl As<i64> { fn as<i64>(&self) -> i64 => 1; fn as<f32>(&self) -> f32 => 1.0; }    //~ wrong-kind
+
+// case: marks_of_what_a_class_holds
+// `prot` and nothing written, on a constant, a second name and a `cat var` in a class (section 5, "Privacy").
+cat holds {
+    pub open class A { prot const K = 3; const H = 1; cat var v { pub const L = 1; } prot syn m = v2; pub cat var w { const N = 1; } }
+    pub cat var v2 { pub const Z = 1; }
+    pub;
+    // The `pub;` says nothing about the inside of a class.
+    class In { const P = 1; fn q() -> i32 => 1; }
+}
+class HoldsMore inher holds.A {
+    fn b() -> i32 => holds.A.K;
+    fn c() -> i32 => holds.A.H;    //~ not-visible
+    fn d() -> i32 => holds.A.m.Z;
+}
+fn hold_f() -> i32 => holds.A.K;    //~ not-visible
+fn hold_j() -> i32 => holds.A.v.L;    //~ not-visible
+fn hold_k() -> i32 => holds.A.m.Z;    //~ not-visible
+fn hold_l() -> i32 => holds.A.w.N;    //~ not-visible
+fn hold_m() -> i32 => holds.In.P;    //~ not-visible
+fn hold_n() -> i32 => holds.In.q();    //~ not-visible

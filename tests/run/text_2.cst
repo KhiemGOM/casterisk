@@ -153,7 +153,91 @@ fn from_letters_to_a_text() {
     print(none.join(",").empty?(), "".rev().join("").len());
 }
 
+// case: push_of_an_fstring
+// An f-string may use the text it goes to, runs its code once and in order, and a name `text` is a name like any other.
+class Page {
+    name: str;
+    body: str;
+    fn add(&mut self, n: i32) { .body.push(f"<{.name}{n}>"); .name.push(f"{n}"); }
+    fn close(&mut self) { .body.push(f"[{self.body.len()}]"); }
+}
+fn put(out: &mut str, w: i32) { out.push(f"{w:>4}|"); out.push(f"{out}!"); }
+fn bump(n: &mut i32) -> i32 { *n += 1; return *n; }
+fn push_of_an_fstring!() {
+    mut text = "";
+    mut w = 5;
+    text.push(f"w{w + 1} ");
+    text.push(f"{text}{text.len()}");
+    text.push(f"{bump(&mut w)}{bump(&mut w)}{{x}}{w=}");
+    put(&mut text, w);
+    print(&text);
+    mut page = Page("p", "");
+    page.add(3);
+    page.add(4);
+    page.close();
+    print(&page.name, &page.body);
+    print(f"{bump(&mut w)}", bump(&mut w));
+    print(f"no end {{}} %s {"{}"}", end: "|\n");
+    mut many = Vec["a", "b"];
+    trust { many[1].push(f"{many.len()}"); }
+    trust { many[0].push(f"{w}"); }
+    print(&many);
+}
+
+// case: part_of_a_text_by_position
+
+fn part_of_a_text_by_position_case() {
+    var s = "chào bạn";
+    if var (Some(p), Some(q)) = (s.find("à"), s.find(" ")) {
+        print(trust { &s[p..] }, trust { &s[..p] }, trust { &s[p..q] }, trust { &s[p..=q] });
+        var r = p..q;
+        print(trust { &s[r] });
+        mut t = "a-b";
+        if var Some(at) = t.find("-") { t.replace.range#(..at, "x"); }
+        print(&t);
+    }
+    print(&s[..], a'l' in a"hello", a'z' in a"hello");
+}
+
+// case: change_an_ascii_text
+
+fn change_an_ascii_text_case() {
+    mut t = a"abc";
+    print(t.pop(), &t);
+    print(t.insert(1, a"xy").ok?(), t.insert(0, a'z').ok?(), t.insert(9, a'z').err?(), &t);
+    print(t.remove(1), t.remove(9).err?(), &t);
+    print(t.truncate(3).ok?(), t.truncate(9).err?(), &t);
+    t.remove.where(fn(c) => c == a'x');
+    print(&t);
+    t.clear();
+    print(t.pop(), t.empty?(), t.remove(0).err?());
+}
+
+// case: ascii_behind_a_borrow
+trait GTell { fn g_tell(&self) -> str; }
+ascii impl GTell { fn g_tell(&self) -> str => f"<{self}>"; }
+fn g_kind<T>(x: &T) -> str => "any";
+over fn g_kind(x: &str) -> str => "text";
+over fn g_kind(x: &ascii) -> str => "ascii";
+fn g_same<T>(x: &T) -> &T => x;
+fn g_mut(x: &mut ascii, y: &ascii) -> str { x.push(a'!'); f"{x.len()} {g_kind(x)} {x == y} {y < a"b"}" }
+class GHeld { pub v: &ascii; }
+fn ascii_behind_a_borrow_case!() {
+    var o = Some(a"xy");
+    if var Some(x) = &o { print(g_kind(x), x.len(), x.g_tell(), x == a"xy"); }
+    for x in &Vec[a"p", a"qr"] { print(g_kind(x), x.len()); }
+    for x in Vec[a"p"].map(fn(x) => g_kind(&x)) { print(&x); }
+    mut m = a"a";
+    print(g_mut(&mut m, &a"a!"));
+    var held = GHeld { v: &m };
+    print(held.v.len(), g_same(&m) == a"a!", a"a!" == held.v);
+    var s = Shared(a"abc");
+    var look = s.look!();
+    print(look.len(), g_kind(&*look));
+}
+
 fn main!() {
+    push_of_an_fstring!();
     from_letters_to_a_text();
     formats_case();
     text_compare_case();
@@ -162,4 +246,7 @@ fn main!() {
     match_text_case();
     fstring_patterns_case();
     text_to_number_case();
+    part_of_a_text_by_position_case();
+    change_an_ascii_text_case();
+    ascii_behind_a_borrow_case!();
 }

@@ -96,7 +96,7 @@ class ModPrime<const p: i64> impl Zero, One, Inverse, MulComm, NonzeroInverse, C
     }
     trust fn invertible?(&self) -> bool => .value != 0;
 }
-ModPrime<7> syn M7;
+syn M7 = ModPrime<7>;
 fn determinant_solve_case() {
     print(determinant(&Vec[Vec[2.0, 1.0], Vec[1.0, 3.0]]));
     print(determinant(&Vec[Vec[1.0, 2.0, 3.0], Vec[4.0, 5.0, 6.0], Vec[7.0, 8.0, 10.0]]));

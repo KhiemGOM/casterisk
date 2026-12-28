@@ -1,5 +1,5 @@
 // `import zoo.Lion;` makes `Lion` a type name as well as a constructor: in a variable, a parameter and a field,
-// also for a class with type arguments, and under another name with `syn`.
+// also for a class with type arguments, and under another name with `as`.
 pub cat zoo {
     pub class Lion {
         pub n: i64;
@@ -14,7 +14,7 @@ pub cat zoo {
 
 import zoo.Lion;
 import zoo.Pen;
-import zoo.Lion syn Cat;
+import zoo.Lion as Cat;
 
 class Keeper {
     pet: Lion;

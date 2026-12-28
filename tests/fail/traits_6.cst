@@ -126,4 +126,49 @@ class Tag7 impl Key { pub n: i32; fn ==(&self, o: &Tag7) -> bool => .n == o.n; f
 open class Tag8 { pub n: i32; fn ==(&self, o: &Tag8) -> bool => .n == o.n; }
 class Tag9 inher Tag8 { over fn ==(&self, o: &Tag9) -> bool => .n == o.n; }    //~ nothing-to-override
 
+// case: two_traits_with_one_name_on_one_line
+trait Tag10 { fn a(&self); } trait Tag10 { fn b(&self); }    //~ name-taken
+
+// case: a_name_that_std_has
+// `Option.default()` is there already. The calls of the wrong method give no errors of their own.
+trait Holds3<X> { fn default(&self) -> X; fn again(&self) -> X => self.default(); }
+Option<T impl Copy> impl Holds3<Vec<T>> {
+    fn default(&self) -> Vec<T> { match self { var Some(v) => Vec[v], None => Vec[] } }    //~ name-taken
+}
+fn case_name_that_std_has() { print(Some(3).default(), Some(4).again()); }
+
 fn main() { }
+
+// case: defaults_of_a_trait_wrong
+// A default in a trait: checked where it stands, once, and a type that has the trait cannot change it.
+trait BadDefault { fn go(&self, n: i32 = "x") -> i32; }    //~ type-mismatch
+fn uses_bad_default<T impl BadDefault>(t: &T) -> i32 => t.go();
+trait OneDefault { fn go(&self, a: i32, n: i32 = 1) -> i32; }
+class OtherDefault impl OneDefault { fn go(&self, a: i32, n: i32 = 2) -> i32 => n; }    //~ over-default
+fn needs_one<T impl OneDefault>(t: &T) -> i32 => t.go();    //~ missing-argument
+fn no_such_name<T impl OneDefault>(t: &T) -> i32 => t.go(1, k: 2);    //~ unknown-name
+
+// case: child_and_a_trait_with_self
+// `Clone` mentions `Self`, so a child does not have it from its parent (section 5).
+open class CopyUp impl Clone { n: i32; pub fn clone(&self) -> Self => CopyUp(.n); }
+class CopyDown inher CopyUp { }
+fn two_of<T impl Clone>(x: &T) -> T => x.clone();
+fn child_is_no_clone() { var b = two_of(&CopyDown(1)); }    //~ missing-trait
+
+// case: box_lent_in_a_condition
+// The `Box<Boss>` is made after the condition, so the condition can use the object and not lend the `Box`.
+open class Foe { h: i32; }
+class BossFoe inher Foe { }
+fn lent_foe(b: &BossFoe) -> bool => b.h > 3;
+fn lent_box(b: &Box<BossFoe>) -> bool => b.h > 3;
+fn see_foe(a: Box<any Foe>) -> i32 => match a { var b: Box<BossFoe> if lent_foe(&b) => b.h, _ => 0 };
+fn see_box(a: Box<any Foe>) -> i32 => match a { var b: Box<BossFoe> if lent_box(&b) => b.h, _ => 0 };    //~ not-supported
+
+// case: a body of a trait sees only the trait, also where it gives `self` away
+trait Bare1 { fn n(&self) -> i32; fn say(&self) { print(self); } }    //~ no-method
+trait Bare2 { fn n(&self) -> i32; fn say(&self) -> i32 => bare_other(self); }    //~ missing-trait
+trait Bare3 { fn n(&self) -> i32; fn say(&self) -> i32 => bare_number(self); }    //~ type-mismatch
+trait BareOther { fn m(&self) -> i32; }
+fn bare_other<T impl BareOther>(x: &T) -> i32 => x.m();
+fn bare_number(x: &i32) -> i32 => *x;
+class BareA impl Bare1 impl Bare2 impl BareOther impl As<str> { fn n(&self) -> i32 => 1; fn m(&self) -> i32 => 1; fn as<str>(&self) -> str => "a"; fn say => Bare1.say; }

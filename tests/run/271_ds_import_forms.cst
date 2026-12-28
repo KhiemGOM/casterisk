@@ -1,5 +1,5 @@
 // The import forms of std.ds: one name, and an alias. A program with its own UnionFind and no import is left alone.
-import std.ds.UnionFind syn Groups;
+import std.ds.UnionFind as Groups;
 
 fn main!() {
     mut g = Groups(3);

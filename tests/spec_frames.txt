@@ -1,0 +1,1190 @@
+=== variables | var z: i32 = 5;         // explicit type
+fn main() {
+@@
+y += 1;
+print(x, y, z, LIMIT);
+}
+--out
+5 6 5 100
+=== limits | mut lowest = i32.MAX;
+fn main() {
+@@
+lowest = 3; best = 1.5;
+print(lowest, best);
+}
+--out
+3 1.5
+=== size pattern | fn dot<T impl Semiring>(@a: &[T; const n], b: &[T; n]) -> T { ... }
+-sub { ... } ==> { mut t = T.zero(); for i in 0..n { t = t + a[i] * b[i]; } t }
+@@
+fn main() { print(dot(&[1, 2], &[3, 4])); }
+--out
+11
+=== compare several | if 0 <= r < rows && 0 <= c < cols { ... }
+-sub { ... } ==> { print("in"); }
+fn main() { var r = 1; var c = 0; var rows = 2; var cols = 1;
+@@
+}
+--out
+in
+=== class copy | class Point impl Copy { x: i32; y: i32; }
+@@
+fn main() { var p = Point(1, 2); var q = p; print(p.x, q.y); }
+--out
+1 2
+=== globals | const LIMIT = 1000000;          // known at compile time
+fn sieve(n: usize) -> Vec<usize> => Vec[n, 2];
+@@
+fn main() { print(&PRIMES); }
+--out
+[1000000, 2]
+=== visit | fn visit!(graph: &[Vec<usize>], seen: &mut [bool], node: usize) {
+@@
+fn main!() { var g = Vec[Vec[1], Vec[0], Vec[]]; mut seen = Vec[false; 3]; visit!(&g, &mut seen, 0); print(&seen); }
+--out
+[true, true, false]
+=== fn forms a | fn(x) => x * 2                              // lambda
+@@1-1
+fn main() { print(add(1, 2)); }
+--out
+3
+=== fn forms b | fn(x) => x * 2                              // lambda
+@@2-2
+fn main() { print(add(1, 2)); print([1, 2].map(
+@@3-3
+).collect()); }
+--out
+3
+[2, 4]
+=== overloads | fn area(shape: &Circle) -> f64 { ... }
+-sub { ... } ==> { 1.5 }
+class Circle { r: f64; }
+class Rect { w: f64; }
+@@
+fn main() { print(area(&Circle(1.0)), area(&Rect(1.0))); }
+--out
+1.5 1.5
+=== defaults | connect(host, retries: 5);
+-sub { ... } ==> { print(host, port, retries); }
+@@1-1
+fn main() { var host: &str = "h";
+@@3-5
+}
+--out
+h 80 3
+h 8080 3
+h 80 5
+=== at mark | hp.limit(0, 100);
+@@1-1
+fn main() { var hp = 120;
+@@3-4
+print(hp.limit(0, 100), limit(-5, 0, 100));
+}
+--out
+100 0
+=== spread | draw_all(&circle, &square);
+-sub -> i32 { ... } ==> -> i32 { mut t = 0; for n in numbers { t += n; } t }
+-sub { ... } ==> { for s in shapes { s.draw(); } }
+trait Drawable { fn draw(&self); }
+class Circle impl Drawable { fn draw(&self) { print("circle"); } }
+class Square impl Drawable { fn draw(&self) { print("square"); } }
+@@1-2
+fn main() { var scores = Vec[4, 5]; var circle = Circle(); var square = Square();
+print(sum(1, 2, 3), sum(&scores...));
+@@4-6
+}
+--out
+6 9
+circle
+square
+=== spread lists | Vec[a..., b...]
+fn main() { var pair = (1, 2); var nums = Vec[3, 4]; var a = Vec[1]; var b = Vec[2]; var f = fn(x: &i32) => x * 2;
+const DEFAULTS = ["width": 80, "height": 25];
+print([0, pair..., 9]);
+print(Vec[0, nums.clone()..., 99]);
+print(Vec[a..., b...]);
+print(Vec[0, nums.map(f)..., 99]);
+print(Vec[(1..=5)..., 100]);
+print(Map[DEFAULTS..., "width": 120].len());
+print(Map[DEFAULTS..., "width": 120].get("width"));
+}
+--out
+[0, 1, 2, 9]
+[0, 3, 4, 99]
+[1, 2]
+[0, 6, 8, 99]
+[1, 2, 3, 4, 5, 100]
+2
+Some(120)
+=== deck | Deck[ace, hand..., king]
+class Card impl Copy { pub n: i32; }
+@@1-4
+fn main() { var ace = Card(1); var king = Card(13); var hand = Vec[Card(5), Card(6)];
+var d =
+@@6-6
+;
+print(d.cards.map(fn(c) => c.n).collect());
+var e = Deck[ace, king]; print(e.cards.len());
+}
+--out
+[1, 5, 6, 13]
+2
+=== apply twice | apply_twice(5, fn(x) => x * 2);     // 20
+@@1-1
+fn main() {
+@@3-3
+print(apply_twice(5, fn(x) => x * 2)); }
+--out
+20
+=== short form | enemies.filter(fn => it.hp < .hp)           // .hp is self.hp, as everywhere
+class Enemy { hp: i32; fn dead?(&self) -> bool => .hp <= 0;
+fn weaker(&self, enemies: &Vec<Enemy>) -> usize => enemies.filter(fn => it.hp < .hp).count(); }
+fn main() { mut enemies = Vec[Enemy(3), Enemy(0), Enemy(2)]; var nums = Vec[1, 2];
+enemies.sort.by_key(fn => it.hp);
+print(enemies.filter(fn => !it.dead?()).count());
+print(
+@@3-3
+.collect());
+print(Enemy(3).weaker(&enemies));
+}
+--out
+2
+[2, 4]
+2
+=== who gets the mark | fn click!(button: &Button) => apply(0, button.on_click);            // passes on a stored one
+class Button { on_click: fn!(i32) -> i32; }
+@@
+fn main!() { print(half!(5)); print(click!(&Button(fn!(x) => 10 / (x + 1)))); }
+--out
+2
+10
+=== lambda lists | fn(x; name.clone()) => ...      // takes a copy; inside it is still called name
+fn main() { var name = "n"; var limit = 3; mut total = 0;
+var a = fn(x: i32; &limit) => x + limit;
+{ mut b = mut fn(x: i32; &mut total) => total += x; b(4); }
+var c = fn(x: i32; name.clone()) => f"{name}{x}";
+var d = fn(; name) => name.len();
+print(a(1), total, c(2), d());
+}
+--out
+4 4 n2 1
+=== timer | timer.set(fn(x; bonus) => print(x + bonus));    // has its own bonus
+@@1-4
+fn main() { mut timer = Timer(fn(x) => print(x)); var bonus = 5;
+@@6-6
+var f = timer.on_end; f(1); }
+--out
+6
+=== memo | memo fn best(items: &[Item], i: usize, room: i32) -> i32 {
+struct Item { weight: i32; value: i32; }
+@@
+fn main() { print(best(&[Item(1, 5), Item(2, 6), Item(3, 9)], 0, 4)); }
+--out
+14
+=== cat sort | fn by(&mut self, before: fn!(&T, &T) -> bool, stable?: bool = true) { ... }
+-sub     fn sort(&mut self, desc ==>     pub fn sort(&mut self, desc
+-sub fn by_key<K ==> pub fn by_key<K
+-sub fn by(&mut ==> pub fn by(&mut
+-sub { ... } ==> { print("called"); }
+class Bag<T> { items: Vec<T>;
+@@
+}
+fn main() { mut arr = Bag(Vec[2, 1]); arr.sort(); arr.sort(desc?: true); arr.sort.by_key(fn(x) => *x); arr.sort.by(fn(a, b) => a < b); }
+--out
+called
+called
+called
+called
+=== sort args | arr.sort.by_key(f, desc?: true, stable?: false);
+fn main() { mut arr = Vec[1, 3, 2]; var f = fn(x: &i32) => *x;
+@@
+print(&arr); }
+--out
+[3, 2, 1]
+=== radix | fn radix(@numbers: &mut [i32]) { ... }
+-differs the example needs `pub fn radix`
+-sub { ... } ==> { print(numbers.len()); }
+@@1-3
+fn main() { mut scores = Vec[3, 1];
+@@5-5
+}
+--out
+2
+=== scopes | cat game { class Boss inher Entity { ... } }
+-sub { ... } ==> { }
+@@
+fn main() { }
+=== import groups | import std.{math.sqrt, random.*};          // paths may go on inside the braces
+-late syn root ==> as root
+@@3-3
+fn main() { print(root(4.0), abs(-2)); }
+--out
+2 2
+=== import groups 1 | import std.{math.sqrt, random.*};          // paths may go on inside the braces
+@@1-1
+fn main() { print(sqrt(9.0), abs(-2)); }
+--out
+3 2
+=== import groups 2 | import std.{math.sqrt, random.*};          // paths may go on inside the braces
+@@2-2
+fn main() { print(sqrt(9.0)); }
+--out
+3
+=== aliases | core.game.enemies syn foes;
+-late sqrt syn root ==> sqrt as root
+-late core.game.enemies syn foes; ==> syn foes = core.game.enemies;
+-late Option<Box<Node>> syn Tree; ==> syn Tree = Option<Box<Node>>;
+-late Map<str, T> syn Names<T>; ==> syn Names<T> = Map<str, T>;
+-late impl Add, Sub, Zero syn Group; ==> syn Group = impl Add, Sub, Zero;
+struct Node { x: i32; }
+pub cat core.game { pub cat enemies { pub fn count() -> i32 => 3; } }
+@@
+fn sum2<T impl Group>(a: T, b: T) -> T => a + b;
+fn main() { print(root(4.0), foes.count(), sum2(1, 2)); var t: Tree = None; mut n: Names<i32> = Map(); n.insert("a", 1); print(t.none?(), n.len()); }
+--out
+2 3 3
+true 1
+=== entity boss | pub cat hp: i32 { fn get => default; prot fn set => default; }
+-sub { ... } ==> { print(&.name, .hp); }
+trait Drawable { fn draw(&self); }
+@@
+fn main() { mut b = Boss("Rex"); b.hit(50); b.draw(); print(b.attack(), b.dead?(), Boss.weak("a").hp); }
+--out
+Rex 10
+5 false 30
+=== struct | Point(1, 2) == Point(1, 2)
+@@1-2
+fn main() { print(
+@@4-4
+);
+@@5-6
+print(seen.insert(Point(1, 2)), seen.insert(Point(1, 2)), Edge(1, 5) < Edge(2, 0)); }
+--out
+true
+Point(x: 1, y: 2)
+true false true
+=== build from | Boss { boss.clone()..., hp: 30 }            // a copy with one change
+open class Entity { name: str; hp: i32; fn clone => default; }
+class Boss inher Entity { phase: i32; fn clone => default; }
+fn main() { var entity = Entity("E", 5);
+var a =
+@@1-1
+;
+}
+=== build from 2 | Boss { boss.clone()..., hp: 30 }            // a copy with one change
+open class Entity { name: str; hp: i32; fn clone => default; }
+class Boss inher Entity { phase: i32; fn clone => default; }
+fn main() { var entity = Entity("E", 5);
+var a = Boss { entity..., phase: 1 };
+var boss = Boss { Entity("Rex", 60)..., phase: 1 };
+var c = Boss { boss.clone()..., hp: 30 };
+print(&a.name, a.hp, &boss.name, boss.hp, &c.name, c.hp, c.phase); }
+--out
+E 5 Rex 60 Rex 30 1
+=== default values | fn Boss.weak(name: str) => Boss { name, hp: 30 };    // phase is 1
+@@
+fn main() { var a = Boss("a"); var b = Boss.weak("b"); print(a.hp, a.phase, b.hp, b.phase); }
+--out
+60 1 30 1
+=== unfinished | trait Attacker { fn attack(&self) -> i32; }
+@@
+fn main() { mut b = Boss(9); b.hit(b.attack()); print(b.hp); var c: Box<any Entity> = Box(Boss(1)); print(c.attack()); }
+--out
+-1
+10
+=== any | fn fight(a: &mut any Entity, b: &any Entity) { a.hit(b.attack()); }
+open class Entity { pub name: str; pub hp: i32 = 9; open fn attack(&self) -> i32 => 5; fn hit(&mut self, d: i32) { .hp -= d; } }
+class Boss inher Entity { over fn attack(&self) -> i32 => 7; }
+class Slime inher Entity { }
+@@3-3
+fn main() {
+@@1-1
+for e in &enemies { print(&e.name, e.attack()); }
+mut s = Slime("s"); fight(&mut s, &Boss("b")); print(s.hp); }
+--out
+Rex 7
+Goo 5
+2
+=== up and down | mut enemy: Box<any Entity> = Box(Boss("Rex"));           // up: free, cannot fail
+open class Entity { pub name: str; }
+class Boss inher Entity { fn enrage(&mut self) { print("rage"); } }
+class Slime inher Entity { fn split(&mut self) { print("split"); } }
+fn main() {
+@@
+}
+--out
+rage
+rage
+=== take ownership | if var boss: Box<Boss> = enemy {            // or Box<any Boss>
+open class Entity { pub name: str; }
+class Boss inher Entity { }
+class Slime inher Entity { }
+class Arena { all: Vec<Box<Boss>>; fn add(&mut self, b: Box<Boss>) { .all.push(b); } }
+fn main() { mut arena = Arena(Vec[]); mut enemies: Vec<Box<any Entity>> = Vec[];
+var all: Vec<Box<any Entity>> = Vec[Box(Boss("a")), Box(Slime("b")), Box(Slime("c"))];
+for enemy in all {
+@@
+}
+print(arena.all.len(), enemies.len()); }
+--out
+1 2
+=== drop | class TempFile impl Drop {
+fn delete_file(p: &str) { print("deleted", p); }
+@@
+fn main() { var file = TempFile("x"); drop(file); var b = TempFile("y"); print("end"); }
+--out
+deleted x
+end
+deleted y
+=== properties | person.temperature.fahrenheit = 212.0;  // temperature is 100
+@@1-26
+fn main() { mut person = Person { first: "A", last: "B", age: 3, temperature: 1.0 };
+@@27-28
+print(person.age, person.temperature, person.temperature.fahrenheit, person.hp, person.full_name); }
+--out
+0 100 212 60 A B
+=== group fields | mut e = Enemy(name: "Rex", stats.hp: 100);
+@@1-8
+fn main() {
+@@10-12
+print(e.stats.hp, e.stats.speed); }
+--out
+100
+90 5
+=== vec iter | class VecIter<T> { items: &[T]; position: usize; }
+@@
+fn main() { var v = Vec[1, 2]; var i = VecIter(&v, 1); print(i.items.len(), i.position); }
+--out
+2 1
+=== iterator trait | trait Iterator<T> { fn next(&mut self) -> Option<T>; }
+-skip a declaration of std
+=== privacy | fn helper(&self) { ... }
+-sub { ... } ==> { print(&.name, .phase); }
+@@
+fn main() { mut b = Boss("a"); b.enrage(); b.helper(); }
+--out
+a 2
+=== operators | fn -(&self) -> Vec2 => Vec2(-.x, -.y);          // -velocity
+class Vec2 { pub x: f64; pub y: f64;
+@@
+}
+fn main() { var velocity = Vec2(1.0, 2.0); var a = 2.0 * velocity; var b = velocity * 2.0; var c = -velocity; mut d = a + b; d += c; print(a.y, b.y, c.y, d.y); }
+--out
+4 4 -2 6
+=== has | trait Has<T> { fn has?(&self, item: &T) -> bool; }
+struct Point { x: i32; y: i32; }
+@@3-6
+fn main() { var button = Rect(0, 10, 0, 5); var mouse = Point(3, 4); print(mouse in button, Point(10, 0) in button, !(mouse in button)); }
+--out
+true false false
+=== free function | class Deck { fn get(&self, i: usize) -> Option<&Card> => ...; }   // deck[i] opens it or panics
+-sub class Vec2 { ==> class Vec2 { x: f64;
+-sub Vec2 => ...; } ==> Vec2 => Vec2(.x + other.x); }
+-sub class Deck { ==> class Deck { c: Vec<Card>;
+-sub <&Card> => ...; } ==> <&Card> => .c.get(i); }
+class Card { n: i32; }
+@@
+fn main!() { print(Vec2(1.0).add(&Vec2(2.0)).x); var deck = Deck(Vec[Card(7)]); print(deck[0].n); }
+--out
+3
+7
+=== cell | class Cell {
+@@
+fn main() { var a = Cell(1, 2); print((a + Cell(1, 1)).col, a.add(&Cell(i32.MAX, 0)).none?(), a.add(&Cell(1, 0)).some?()); }
+--out
+3 true true
+=== total | fn total<T impl AddMonoid>(items: &[T]) -> Option<T> {
+@@
+fn main() { print(total(&[1, 2]), total(&[i32.MAX, 1]), total(&[1.5, 2.0])); }
+--out
+Some(3) None Some(3.5)
+=== open it | var port = line.trim().cast<i32>()^.cast<Port>()^;
+class NoPort impl Error { }
+class Port { pub n: i32; pub fn cast<Port>(@number: i32) -> Result<Port, NoPort> => if number > 0 { Ok(Port(number)) } else { Err(NoPort()) }; }
+fn read_file(path: &str) -> Result<str, NoPort> => if path == "none" { Err(NoPort()) } else { Ok("text") };
+fn go(path: &str, line: &str) -> Result<i32, Box<any Error>> {
+@@
+Ok(port.n)
+}
+fn main() { print(go("none", "5"), go("there", "5"), go("there", "x")); }
+--out
+Err(NoPort) Ok(5) Err(NotANumber)
+=== download | union Download<T> {
+@@
+fn half(d: Download<i32>) -> Download<i32> { var x = d^; Done(x / 2) }
+fn main() { print(half(Done(8)), half(Waiting(5)), half(Cancelled)); var no: Download<i32> = Cancelled; print(Download.Done(3).unwrap.or(0), no.to.option()); }
+--out
+Done(4) Waiting(percent: 5) Cancelled
+3 None
+=== algebra traits | trait Zero { fn zero() -> Self; }
+-skip declarations of std
+=== algebra names | impl Add, Zero syn AddMonoid;
+-skip declarations of std
+=== brackets | fn [,](items: impl Iterator<T>) -> Set<T> { ... }
+-skip declarations of std
+=== conversions | fn as<Color>(@code: i32) -> Color { ... }                            // code as Color
+-sub Color { ... } ==> Color => Color(code);
+-sub OutOfRange> { ... } ==> OutOfRange> { var small = cast<u16>(number)^; Ok(Port(small as i32)) }
+class Color { pub c: i32;
+@@2-2
+}
+class Port { pub n: i32;
+@@3-3
+}
+class Pos { x: i32; y: i32;
+@@1-1
+}
+fn main() { var position = Pos(1, 2); var code = 7; print(position as str, f"{position}", (code as Color).c, cast<Port>(8080).ok?(), cast<Port>(-1).err?()); }
+--out
+(1, 2) (1, 2) 7 true true
+=== as cast | trait As<T>   { fn as<T>(&self) -> T; }
+-skip declarations of std
+=== version | fn < => default;            // major first, then minor
+@@
+fn main() { var a = Version(1, 4); print(a.clone() == a, a < Version(2, 0), &a); }
+--out
+true true Version(major: 1, minor: 4)
+=== meters | Meters(5) * Meters(3)       // also one, because it was not asked for
+-bad Meters(5) + Seconds(3) => type-mismatch
+-bad Meters(5) * Meters(3) => no-method
+struct Seconds { value: i32; }
+@@1-5
+fn main() {
+print((Meters(5) + Meters(3)).value);
+@@7-7
+;
+@@8-8
+;
+@@9-9
+;
+}
+--out
+8
+=== sort~ | fn sort~ => default;        // works on a copy, and gives it back
+-sub { ... } ==> { .cards.sort(); }
+struct Card { n: i32; }
+@@1-7
+fn main() { var deck = Deck(Vec[Card(2), Card(1)]);
+@@9-9
+print(&sorted.cards, &deck.cards); }
+--out
+[Card(n: 1), Card(n: 2)] [Card(n: 2), Card(n: 1)]
+=== traits head | fn largest<T impl Comparable>(items: &[T]) -> Option<&T> { ... }
+-sub Option<&T> { ... } ==> Option<&T> { items.max() }
+-sub Option<Vec<F>> { ... } ==> Option<Vec<F>> { None }
+@@
+fn main() { print(largest(&[1, 3, 2]), solve(&[Vec[1.0]]).none?()); }
+--out
+Some(3) true
+=== impl arg | fn show(shape: &impl Drawable) { ... }
+-sub { ... } ==> { shape.draw(); }
+trait Drawable { fn draw(&self); }
+class C impl Drawable { fn draw(&self) { print("c"); } }
+@@1-1
+cat b {
+pub
+@@2-2
+}
+fn main() { show(&C()); b.show(&C()); }
+--out
+c
+c
+=== iterator arg | total(1..=100);
+@@1-1
+fn main() { var nums = Vec[1, 2];
+print(total(&nums), total(nums.map(fn(x) => x * 2)), total(1..=100));
+@@6-6
+@@3-3
+@@4-4
+@@5-5
+}
+--out
+3 6 5050
+=== take | class Take<P impl Iterator<i32>> {
+@@1-9
+fn main() { var nums = Vec[1, 2, 3]; mut t =
+@@11-11
+; print(t.next(), t.next(), t.next()); }
+--out
+Some(1) Some(2) None
+=== add trait | Vec<T impl Drawable> impl Drawable {
+trait Drawable { fn draw(&self); }
+class Circle impl Drawable { fn draw(&self) { print("circle"); } }
+fn draw_all(a: i32, b: &Circle) { a.draw(); b.draw(); }
+@@1-7
+fn main() { var circle = Circle();
+@@9-10
+Vec[1, 2].draw(); }
+--out
+5
+5
+circle
+1
+2
+=== show choice | fn show => super.show;                  // the parent's
+trait Drawable { fn show(&self) { print("drawable"); } }
+open class Entity { open fn show(&self) { print("entity"); } }
+@@
+fn main() { Boss().show(); }
+--out
+entity
+=== eats | class Cat impl Eats<i32>, Eats<str> {
+@@1-10
+fn main() { var cat = Cat();
+print(cat.eat(&2), cat.eat("fish"), cat.name());
+@@12-12
+print(feed(&cat)); }
+@@13-13
+--out
+2 pieces some fish cat
+1 pieces, some milk
+=== pet | class Pet<T> impl Eats<T>, Eats<i32> {
+trait Eats<T> { fn eat(&self, food: &T) -> str; }
+@@
+fn main() { print(Pet<str>().eat("a"), Pet<str>().eat(&1), Pet<i32>().eat(&1)); }
+--out
+own food a number a number
+=== loader | class File impl Loader! { fn load!(&self) -> str { ... } }              // may
+-sub class Cached impl Loader { ==> class Cached impl Loader { text: str;
+-sub str { ... } ==> str { panic!("no file") }
+@@
+fn main!() { var c = Cached("t"); show_safely(&c); show!(&c); }
+--out
+t
+t
+=== add declaration | fn add(&self, other: &Self) -> Option<Self> => self + other;
+-skip a declaration of std
+=== sortable | trait Sortable<T> {
+@@
+class Bag impl Sortable<i32> { pub items: Vec<i32>;
+    cat fn sort { pub fn sort(&mut self) { .items.sort(); } pub fn by_key(&mut self, key: fn(&i32) -> i64) { .items.sort.by_key(key); } } }
+fn main() { mut b = Bag(Vec[2, 3, 1]); b.sort(); print(&b.items); b.sort.by_key(fn(x) => -(x as i64)); print(&b.items); }
+--out
+[1, 2, 3]
+[3, 2, 1]
+=== matrix a | class Matrix<T impl Ring impl Copy, const size: usize> { ... }
+-sub { ... } ==> { rows: [[T; size]; size]; }
+@@1-1
+fn main() { print(Matrix([[1, 2], [3, 4]]).rows[1][0]); }
+--out
+3
+=== matrix b | class Matrix<T impl Ring impl Copy, const size: usize> { ... }
+-sub { ... } ==> { rows: [[T; size]; size]; }
+-late impl Ring, Copy syn Number; ==> syn Number = impl Ring, Copy;
+@@3-4
+fn main() { print(Matrix([[1, 2], [3, 4]]).rows[1][0]); }
+--out
+3
+=== matrix c | class Matrix<const rows: usize, const cols: usize> { ... }
+-sub { ... } ==> { pub fn size() -> usize => rows * cols; }
+@@
+fn main() { print(Matrix<2, 3>.size()); }
+--out
+6
+=== const assert | class ModPrime<const p: i64> impl ... {
+-sub impl ... { ==> { pub v: i64;
+@@
+fn main() { print(ModPrime<7>(3).v); }
+--out
+3
+=== union | Enrage => enrage_all(),
+fn attack(t: usize, d: i32) { print(t, d); }
+fn enrage_all() { print("rage"); }
+@@1-4
+fn main() { var all: Vec<Command> = Vec[Hit(1, 2), Enrage, Command.Hit(target: 0, damage: 25)]; for command in all {
+@@6-9
+} }
+--out
+1 2
+rage
+0 25
+=== enum | enum Status { Ok = 200, Missing = 404 }
+-sub .all() { ... } ==> .all() { print(direction); }
+-sub { ... } ==> { print(facing); }
+@@1-2
+fn main() { var facing: Direction = North;
+@@4-5
+print(facing as i32, 1.cast<Direction>(), Status.Ok as i32, Status.Missing as i32); }
+--out
+North
+North
+East
+South
+West
+0 Some(East) 200 404
+=== patterns | var Hit(target, damage) => ...,         // any other hit; both are new
+-sub => ..., ==> => print("other"),
+-sub Hit(target, var damage) => print("other"), ==> Hit(target, var damage) => print("mine", damage),
+-sub     ... ==>     (var a, _) => a,
+union Command { Hit(target: usize, damage: i32), Enrage, }
+struct Node { left: Option<i32>; right: Option<i32>; }
+fn both(node: Node) -> Option<i32> {
+@@7-10
+}
+fn main() { var target: usize = 3; var all: Vec<Command> = Vec[Hit(3, 5), Hit(1, 5), Enrage]; for command in all {
+@@1-5
+}
+print(both(Node(None, Some(1))), both(Node(Some(2), None))); }
+--out
+mine 5
+other
+other
+Some(1) Some(2)
+=== assign pattern | (best, var index) = find_best();        // best is updated, index is new
+fn find_best() -> (i32, usize) => (9, 4);
+fn main() { mut a = 1; mut b = 2; mut best = 0;
+@@
+print(a, b, best, index); }
+--out
+2 1 9 4
+=== text pattern | f"let {var name} = {var rest}" => ...,
+-sub "let {var name} = {var rest}" => ..., ==> "let {var name} = {var rest}" => print("let", name, rest),
+-sub => ..., ==> => print("block", rest),
+fn go(line: &str) -> Result<void, str> {
+@@1-6
+Ok() }
+fn cut(line: &str) {
+@@8-8
+print(count, a); }
+fn main() { print(go(" let x = 5 = 6 "), go("if a"), go(""), go("zz")); cut("move 3 from 7"); cut("move x from 7"); }
+--out
+let x 5 = 6
+block a
+Ok() Ok() Ok() Err("what is `zz`?")
+3 7
+=== pulling out | for Some(item) in arr.pick(indexes) { ... }             // skips the None ones
+-sub = command { ... } ==> = command { print("hit", target, damage); }
+-sub = queue.pop() { ... } ==> = queue.pop() { print("task", task); }
+-sub pick(indexes) { ... } ==> pick(indexes) { print("item", item); }
+-sub &mut enemy { ... } ==> &mut enemy { print("boss"); }
+union Command { Hit(target: usize, damage: i32), Enrage, }
+open class Entity { }
+class Boss inher Entity { }
+fn go(command: Command) { mut queue = Vec[1, 2]; var arr = Vec[5, 6]; var indexes = Vec[1, 9, 0]; mut enemy: Box<any Entity> = Box(Boss());
+@@5-5
+@@1-3
+@@4-4
+print(target, damage); }
+fn main() { go(Hit(3, 4)); go(Enrage); }
+--out
+boss
+hit 3 4
+task 2
+task 1
+item 6
+item 5
+3 4
+boss
+task 2
+task 1
+item 6
+item 5
+=== pattern rows | if var Some(node) = queue.pop() && node.cost < best { ... }
+-sub best { ... } ==> best { print("node", node.cost); }
+-sub a < b { ... } ==> a < b { print(a, b); }
+-sub !task.done { ... } ==> !task.done { print("task"); }
+struct Task { cost: i32; done: bool; }
+fn main() { var best = 5; mut queue = Vec[Task(9, true), Task(8, false), Task(1, false)]; var first = Some(1); var second = Some(2);
+@@
+print(queue.len()); }
+--out
+node 1
+1 2
+task
+0
+=== option | union Option<T> { Some(T), None, fn ^ => Some; }
+-skip declarations of std
+=== bad age | class BadAge impl Error { }
+@@
+fn main() { print(parse_age("5"), parse_age("-5"), parse_age("x")); }
+--out
+Ok(5) Err(BadAge) Err(BadAge)
+=== handling | var config = match load(path) {
+class IoErr impl Error { }
+class ParseError impl Error { pub line: i32; }
+class Config { pub n: i32; pub fn default() -> Config => Config(0); }
+fn load(path: &str) -> Result<Config, IoErr | ParseError> => if path == "io" { Err(IoErr()) } else if path == "p" { Err(ParseError(4)) } else { Ok(Config(5)) };
+fn go(path: &str) -> Result<i32, IoErr | ParseError> {
+@@
+Ok(config.n) }
+fn main() { print(go("a")); print(go("p")); print(go("io")); }
+--out
+Ok(5)
+bad line: 4
+Ok(0)
+Err(IoErr)
+=== load player | fn load_player!(text: &str) -> Player {
+class BadAge impl Error { }
+struct Player { age: i32; }
+fn parse_age(text: &str) -> Result<i32, BadAge> { var Ok(age) = cast<i32>(text) else { return Err(BadAge()); }; Ok(age) }
+@@
+fn main!() { print(load_player!("7").age); }
+--out
+7
+=== divisions | if b.invertible?() { a / b }            // for a class with an inverse(), such as Mod
+class Mod impl MulComm { n: i32; fn *(&self, o: &Mod) -> Mod => Mod((.n * o.n) % 6); fn one() -> Mod => Mod(1);
+fn inverse(&self) -> Option<Mod> => if .n == 1 || .n == 5 { Some(Mod(.n)) } else { None }; }
+fn d1(a: i32, b: i32) -> i32 {
+@@1-1
+else { 0 } }
+fn d2(a: i32, b: i32, n: i32) -> i32 {
+@@2-2
+else { 0 } }
+fn d3(a: i32, b: i32) -> Option<i32> {
+@@3-3
+Some(a / b) }
+fn d4(a: i32, b: i32) -> bool =>
+@@4-4
+;
+fn d5(a: i32, b: i32) -> i32 {
+@@5-5
+}
+fn d6(a: i32, b: i32) -> Option<i32> {
+@@6-6
+Some(a / b) }
+fn d7(a: i32, b: i32) -> bool =>
+@@7-7
+;
+fn d8(a: Mod, b: Mod) -> Mod {
+@@8-8
+else { a } }
+fn main() { print(d1(6, 2), d2(6, 2, 9), d3(6, 0), d4(6, 3), d5(6, 0), d6(6, 2), d7(6, 0), d8(Mod(4), Mod(5)).n); }
+--out
+3 3 None true 0 Some(3) true 2
+=== middle | fn middle(items: &[i32]) -> Option<i32> {
+@@
+fn main() { print(middle(&[1, 2, 3]), middle(&[])); }
+--out
+Some(2) None
+=== labels | #[group("graphs"), slow]
+-sub { ... } ==> { }
+class Bag<T> { items: Vec<T>;
+@@1-2
+}
+@@4-5
+fn main() { mut b = Bag<i32>(Vec[]); print(b.items.len()); b.items.push(1); }
+--out
+0
+=== own label | #[level(3, boss: "Rex")]
+-sub { ... } ==> { print("cave"); }
+@@
+fn main() { cave(); }
+--out
+cave
+=== test empty | test fn empty_list() {
+fn max_area(a: &[i32]) -> i32 => 0;
+@@
+--out
+ok   empty_list
+1 tests, 0 failed
+=== test arbitrary | test fn sorted_keeps_everything() {
+@@
+--out
+ok   sorted_keeps_everything
+1 tests, 0 failed
+=== test report | FAIL wrong_on_purpose: 12: assertion failed: left 4, right 5
+-exit 1
+test fn doubles() { assert!(2 + 2 == 4); }
+test fn wrong_on_purpose() { 
+
+
+var four = 2 + 2; assert!(four == 5); }
+test fn bad_number() -> Result<void, str> { Err("`x` is not a number") }
+--out
+ok   doubles
+FAIL wrong_on_purpose: 5: assertion failed: left 4, right 5
+FAIL bad_number: error: `x` is not a number
+3 tests, 2 failed
+=== countdown | class Countdown impl Iterator<i32> {
+fn total(a: impl Iterator<i32>) -> i32 => a.sum();
+@@1-8
+fn main() {
+@@10-10
+print(&
+@@11-11
+);
+print(
+@@12-12
+);
+print(&
+@@13-13
+);
+}
+--out
+3
+2
+1
+[3, 2, 1, 0]
+6
+[1, 4, 9]
+=== signed length | mut right = nums.len.signed() - 1;      // -1 for an empty list
+-sub { ... } ==> { print("never"); left += 1; }
+fn main() { var nums: Vec<i32> = Vec[];
+@@
+print(left, right); }
+--out
+0 -1
+=== order lambda | enemies.sort.by(fn(a, b) => a.hp < b.hp);
+class Enemy { hp: i32; }
+class Step { distance: i32; }
+class Task { deadline: i32; id: i32; }
+fn main!() { mut enemies = Vec[Enemy(3), Enemy(1)];
+@@
+queue.push(Step(5)); queue.push(Step(2)); tasks.insert(Task(2, 1)); tasks.insert(Task(1, 9));
+print(enemies[0].hp, queue.pop().map(fn(s) => s.distance), tasks.first().map(fn(t) => t.id)); }
+--out
+1 Some(2) Some(9)
+=== slowest speed | fn slowest(piles: &[i64], hours: i64) -> Option<i64> {
+fn time(piles: &[i64], speed: i64) -> i64 => piles.map(fn(p) => (p + speed - 1).div(speed).unwrap.or(0)).sum();
+@@
+fn main() { print(slowest(&[3, 6, 7, 11], 8)); }
+--out
+Some(4)
+=== map entry | groups.entry(city).or_insert(Vec[]).push(person);
+class Person { name: str; }
+fn main() { mut counts: Map<str, i32> = Map(); mut groups: Map<str, Vec<Person>> = Map(); var word = "a"; var city = "Hue"; var person = Person("Minh");
+@@
+print(&counts, groups.len()); }
+--out
+{"a": 1} 1
+=== fixed map | const ROMAN = ['I': 1, 'V': 5, 'X': 10, 'L': 50, 'C': 100, 'D': 500, 'M': 1000];
+-sub { ... } ==> { if value > 500 { print(letter, value); } }
+@@1-1
+fn main() { var letter = 'X'; print(
+@@3-3
+);
+print(
+@@4-4
+);
+@@5-5
+@@7-8
+print(&ages, &seen); }
+--out
+Some(10)
+5
+M 1000
+{"Robin": 19} {"Robin": 19}
+=== key class | class Point impl Copy {
+-sub mut seen: Set<Point> = Set(); ==> fn main() { mut seen: Set<Point> = Set(); seen.insert(Point(1, 2)); seen.insert(Point(1, 2)); print(seen.len()); }
+@@
+--out
+1
+=== key own hash | class Tag impl Key {
+@@
+fn main() { mut seen: Set<Tag> = Set(); seen.insert(Tag("a", "1")); seen.insert(Tag("a", "2")); print(seen.len()); }
+--out
+1
+=== song list | mut songs: List<str> = List();
+fn main() {
+@@1-6
+print(&songs);
+@@7-7
+print(
+@@8-8
+.none?()); }
+--out
+["Song B", "Song A", "Song C"]
+true
+=== regex | const DIGITS = Regex(r"\d+");
+-sub => ..., ==> => print(id, rest),
+@@1-2
+fn main() { var line = "on 2024-05 at 7"; print(
+@@4-4
+.count(),
+@@5-5
+,
+@@6-6
+.count());
+@@8-9
+match "42: x" {
+@@11-11
+_ => print("no") } }
+--out
+4 on #-# at # 3
+2024-05 Some("2024") Some("05")
+42 x
+=== read values | var costs = read.many!<i64>(roads);
+-in 3 2\n10 20\nx y
+-sub { ... }            // until the input ends ==> { print(&word); }
+fn main!() {
+@@1-4
+print(cities, roads, &costs);
+@@6-8
+}
+--out
+x
+y
+3 2 [10, 20]
+=== read lines | var f"move {count: i32} from {a: usize}" = line else { continue; };
+-in move 3 from 1\nno\nmove 2 from 5
+fn main() {
+@@6-7
+print(count, a);
+@@8-8
+}
+--out
+3 1
+2 5
+=== reader | mut words = Reader("3 apples 4.5");
+fn main!() {
+@@
+print(count, &name, words.read!<f64>()); }
+--out
+3 apples 4.5
+=== print shape | fn print(parts: &any As<str>..., separator: &str = " ", end: &str = "\n",
+-skip the shape of a function of std
+=== print calls | print("loading", end: "");              // no new line
+fn main() { mut text = ""; var name = "Rex";
+@@4-8
+print(text.trim()); }
+--out
+score: 5
+1, 2, 3
+loadingRex
+hp: 5
+=== first word | fn first_word(text: &str) -> &str { ... }
+-sub { ... } ==> { text.split.words().first().unwrap.or("") }
+@@
+fn main() { print(first_word("a b")); }
+--out
+a
+=== longer | fn longer(a: &str, b: &str) -> &str from a | b { ... }
+-sub { ... } ==> { if a.len() > b.len() { a } else { b } }
+@@
+fn main() { print(longer("a", "bb")); }
+--out
+bb
+=== stored argument | fn put(out: &mut Vec<&str>, word: &str from out) { out.push(word); }
+@@
+fn main() { mut index = Index(Vec[]); index.add("x"); mut out: Vec<&str> = Vec[]; put(&mut out, "y"); print(&index.words, &out); }
+--out
+["x"] ["y"]
+=== pool of units | class Unit { hp: i32; power: i32; target: Option<Spot<Unit>> = None; }
+-sub = None; } ==> = None; fn attack(&mut self, other: &mut Unit) { other.hp -= .power; } }
+@@1-1
+class Battle { units: Pool<Unit>;
+fn attack(&mut self, target: Spot<Unit>, power: i32) -> Option<void> {
+@@4-5
+Some() }
+fn both(&mut self, a: Spot<Unit>, b: Spot<Unit>) -> Option<void> {
+@@7-7
+ann.attack(bob); Some() } }
+fn main() { mut battle = Battle(Pool()); var a = battle.units.insert(Unit(10, 1)); var b = battle.units.insert(Unit(10, 1));
+print(battle.attack(a, 3), battle.both(a, b), battle.both(a, a), battle.units.get(a).map(fn(u) => u.hp), battle.units.get(b).map(fn(u) => u.hp)); }
+--out
+Some() Some() None Some(7) Some(9)
+=== small game | cat game {
+@@
+--out
+bad command: hit 0 abc
+no enemy 9
+Rex: 20hp, hits for 10
+Tim: 30hp, hits for 10
+=== small game output | bad command: hit 0 abc
+-skip an output
+=== letters and palindromes | var palindrome? = (0..word.len() / 2)
+-in abcba
+@@
+--out
+2 a's, palindrome: true
+=== knapsack | class Item { pub weight: usize; pub value: i32; }
+@@
+fn main!() { print(best_value!(&[Item(1, 1), Item(3, 4), Item(4, 5), Item(5, 7)], 7)); }
+--out
+9
+=== shortest paths | class Edge impl Copy { to: usize; cost: i64; }
+-in 5 4\n0 1 4\n0 2 1\n2 1 2\n1 3 5
+@@
+--out
+0: 0
+1: 3
+2: 1
+3: 8
+4: no way
+=== shortest paths output | 4: no way
+-skip an output
+=== search tree | // takes the smallest value out of a tree
+-late Option<Box<Node>> syn Tree; ==> syn Tree = Option<Box<Node>>;
+@@
+fn show(tree: &Tree) { if var Some(node) = tree { show(&node.left); print(node.value, end: " "); show(&node.right); } }
+fn main() { mut tree: Tree = None; for x in [5, 2, 8, 1, 3, 9, 7] { insert(&mut tree, x); } tree = remove(tree, 5); tree = remove(tree, 1); tree = remove(tree, 4); show(&tree); print("end"); }
+--out
+2 3 7 8 9 end
+=== lru cache | class Cache {
+@@
+fn main() { mut c = Cache(2); c.put(1, 1); c.put(2, 2); print(c.get(1)); c.put(3, 3); print(c.get(2)); c.put(1, 5); print(c.get(1), c.get(3)); }
+--out
+Some(1)
+None
+Some(5) Some(3)
+=== counting words | mut words = counts.iter().collect();        // Vec<(str, i32)>
+-in the cat and the dog and the bird
+@@
+--out
+the 3
+and 2
+bird 1
+=== shapes output | circle at (1.5, 2), area 12
+-skip an output
+=== counting words output | bird 1
+-skip an output
+=== shapes and a screen | cat shapes {
+@@
+--out
+circle at (1.5, 2), area 12
+circle at (1.5, 2), area 12
+=== numbers mod a prime | ModPrime<1000000007> syn Num;
+-late ModPrime<1000000007> syn Num; ==> syn Num = ModPrime<1000000007>;
+@@
+--out
+976371285
+1
+4
+1000000006
+=== numbers mod a prime output | 976371285
+-skip an output
+=== text | fn palindrome?(text: &str) -> bool {
+@@
+--out
+true
+false
+volume is 80
+skipped: # comment
+name is Robin
+=== text output | skipped: # comment
+-skip an output
+=== paths from algebra | class Path impl Zero, One, Copy {
+@@1-13 of ModPrime<1000000007> syn Num;
+@@1-28 of var step = Matrix { cells: [[Num(1), Num(1)], [Num(1), Num(0)]] };
+@@
+--out
+Some(4)
+Some(3)
+=== two sum | fn two_sum(numbers: &[i32], target: i32) -> Option<(usize, usize)> {
+-late seen.get(target - number) ==> seen.get(&(target - number))
+@@
+--out
+Some((0, 1))
+None
+=== islands | fn islands!(map: &[ascii]) -> i32 {
+@@
+--out
+4
+=== merge intervals | fn merge(intervals: Vec<(i32, i32)>) -> Vec<(i32, i32)> {
+@@
+--out
+[(1, 6), (8, 10), (15, 18)]
+=== balanced brackets | fn balanced?(text: &str) -> bool {
+@@
+--out
+true
+false
+false
+=== fibonacci matrix | var step = Matrix { cells: [[Num(1), Num(1)], [Num(1), Num(0)]] };
+-late ModPrime<1000000007> syn Num; ==> syn Num = ModPrime<1000000007>;
+-sub { ... } ==> { mut result = Self.zero(); for i in 0..size { for j in 0..size { result.cells[i][j] = .cells[i][j] - other.cells[i][j]; } } result }
+@@1-40 of ModPrime<1000000007> syn Num;
+@@
+--out
+687995182
+=== calculator | class BadInput impl Error { pub at: usize; }
+@@
+--out
+11
+1.5
+wrong at 9
+wrong at 2
+=== queens | fn queens(size: i32, row: i32, cols: i32, left: i32, right: i32) -> i32 {
+@@
+--out
+4
+92
+=== your own iterator | class History<T> {
+@@
+--out
+d
+c
+b
+=== pets | trait Speaker { fn sound(&self) -> str; }
+@@
+--out
+Rex says woof
+Rex fetches
+Bit says tiny woof
+Bit fetches
+Tom says meow
+=== pets output | Rex says woof
+-skip an output
+=== settings | class Missing impl Error { pub key: str; }
+@@
+--out
+20
+missing height
+width is not a number
+=== battle with spots | fn turn(&mut self, attacker: Spot<Unit>) -> Option<void> {
+@@
+fn main() { mut b = Battle(Pool()); var ann = b.units.insert(Unit("Ann", 20, 6)); var bob = b.units.insert(Unit("Bob", 10, 4)); var cat = b.units.insert(Unit("Cat", 5, 3));
+for (who, whom) in [(ann, bob), (bob, ann), (cat, cat)] { if var Some(u) = b.units.get.&mut(who) { u.target = Some(whom); } }
+for _ in 0..3 { for who in [ann, bob, cat] { b.turn(who); } }
+for u in &b.units { print(f"{u.name} {u.hp}hp"); } }
+--out
+Bob dies
+Cat dies
+Ann 22hp
+=== battle with spots output | Ann 22hp
+-skip an output
+=== battle with shared | fn turn!(unit: &Shared<Unit>) {
+-exit 101
+@@
+fn main!() { var ann = Shared(Unit("Ann", 20, 6, Weak())); var bob = Shared(Unit("Bob", 10, 4, ann.weak())); ann.edit!().target = bob.weak();
+turn!(&ann); turn!(&bob); print(ann.look!().hp, bob.look!().hp); ann.edit!().target = ann.weak(); turn!(&ann); }
+--out
+19 6
+=== library successors | successors(1, fn(x) => x.mul(2))              // 1, 2, 4, ... and stops before it overflows
+import std.iter.successors;
+fn main() { print(
+@@
+.count()); }
+--out
+31
+=== library sets | if seen.insert(city) { queue.push(city); }          // only the first time
+fn main() { mut seen: Set<i32> = Set(); mut queue: Vec<i32> = Vec[]; var young = Set["a", "b"]; var tall = Set["b", "c"];
+for city in [4, 4] {
+@@1-1
+}
+@@2-2
+print(&queue); }
+--out
+b
+[4]
+=== library options | var name = first.or(second).unwrap.or("nobody");
+class User { name: Option<str>; }
+fn load_backup() -> i32 => 7;
+fn main() { var cached: Option<i32> = None; var first: Option<str> = None; var second = Some("ann"); var user = User(Some("bob"));
+@@
+print(config, &name, length); }
+--out
+7 ann Some(3)
+=== library files | mut out = File.create("scores.txt")^;
+import std.files.*;
+fn go() -> Result<i32, IoError> { var scores = Vec[("ann", 3)];
+@@
+var word = input.read<str>(); print(&word); Ok(1) }
+fn main() { print(go()); }
+--out
+Ok("ann")
+Ok(1)
+=== library time | var start = Instant.now();
+import std.time.*;
+fn solve(p: &i32) { }
+fn main() { var puzzle = 1;
+@@
+}
+=== library random | mut rng = Rng.random();                 // a new seed from the system each run, like `random_device`
+-sub { ... } ==> { print("", end: ""); }
+import std.random.*;
+fn main!() { mut nums = Vec[1, 2, 3]; var deck = Vec[1, 2];
+@@
+print(1 <= roll <= 6, 0.0 <= chance < 1.0, nums.len(), card.some?()); }
+--out
+true true 3 true

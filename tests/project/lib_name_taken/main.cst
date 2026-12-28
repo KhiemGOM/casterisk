@@ -1,0 +1,7 @@
+cat geometry {   //~ name-taken
+    pub fn mine() -> i32 => 1;
+}
+
+fn main() {
+    print(1);
+}

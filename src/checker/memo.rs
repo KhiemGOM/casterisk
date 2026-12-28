@@ -6,16 +6,16 @@ use crate::memo::MEMO;
 impl Checker {
     /// A `memo fn` with a wrong header is left out, so that the functions made of it give no errors of their own.
     pub(super) fn memo_headers(&mut self, program: &mut Program) {
-        let mut wrong: Vec<(usize, String)> = Vec::new();
+        let mut wrong: Vec<(DeclId, String)> = Vec::new();
         for function in program.functions.iter().filter(|function| function.memo.is_some()) {
             if let Err(error) = self.memo_header(function) {
                 self.errors.push(error);
                 let name = crate::memo::written(&function.name);
                 self.poisoned_items.insert(name.clone());
-                wrong.push((function.line, name));
+                wrong.push((function.id, name));
             }
         }
-        program.functions.retain(|function| wrong.is_empty() || !wrong.contains(&(function.line, crate::memo::written(&function.name))));
+        program.functions.retain(|function| wrong.is_empty() || !wrong.contains(&(function.id, crate::memo::written(&function.name))));
     }
 
     /// What a `memo fn` takes must be able to be a key, and its answer must be able to be copied.
@@ -32,9 +32,6 @@ impl Checker {
                 let message = format!("a `memo fn` finds its answers by its arguments, so each one must be able to be a key of a `Map`, and `{}` is {}; a borrow is no part of the key", param.name, self.types.describe(*ty));
                 return Err(Error::new(param.line, "missing-trait", message));
             }
-        }
-        if self.holds_borrow(sig.ret) {
-            return Err(Error::not_supported(function.line, "a `memo fn` that gives a borrow is"));
         }
         if !self.can(sig.ret, Ask::Clone) {
             let message = format!("a `memo fn` gives the same answer again, so it must be able to be copied or cloned, and {} cannot be", self.types.describe(sig.ret));

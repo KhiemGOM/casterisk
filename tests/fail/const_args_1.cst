@@ -1,0 +1,45 @@
+// `const` arguments and sizes: each call with a number that would panic is an error at the call. Every marked line is an error.
+
+class Mod<const n: usize> {
+    pub x: usize;
+    pub fn rest(&self) -> usize => .x % n;
+    pub fn plus(&self, const k: usize) -> usize { const assert(k < n, "k is too big"); .x + k }
+}
+class Row<const n: usize> { pub a: [i32; n]; pub fn head(&self) -> i32 => .a[0]; }
+class Seven { fn go(&self, const n: i32) -> i32 => 7 / n; }
+
+fn sixth(a: &[i32; const n]) -> i32 => a[5];
+fn sum3(a: &[i32; const n]) -> i32 { mut t = 0; for i in 0..3 { t += a[i]; } t }
+fn put(a: &mut [i32; const n]) { a[2] = 5; }
+fn share(cake: usize, people: &[i32; const n]) -> usize => cake / n;
+fn wrap(x: i32, const n: i32) -> i32 => x % n;
+fn wrap2(x: i32, const n: i32) -> i32 => wrap(x, n) + 1;
+fn through(a: &[i32; const n]) -> usize => Mod<n>(5).rest();
+fn double(const n: i32) -> i32 { const assert(n > 2, f"{n} is too small"); n * 2 }
+fn flag(const b: bool) -> i32 { const assert(b); 1 }
+fn letter(const c: char) -> char { const assert(c != 'x', f"no {c}"); c }
+
+// Two on one line are two.
+fn over5<const n: usize>() -> usize { const assert(n > 0); const assert(n > 5); n }
+
+fn main() {
+    var none: [i32; 0] = [];
+    mut two = [1, 2];
+    print(sixth(&[1, 2]));    //~ bad-const
+    print(sum3(&[1, 2]));    //~ bad-const
+    put(&mut two);    //~ bad-const
+    print(share(10, &none));    //~ bad-const
+    print(wrap(7, 0));    //~ bad-const
+    // `n` is only handed on, so the number is wrong where it is written.
+    print(wrap2(7, 0));    //~ bad-const
+    print(through(&none));    //~ bad-const
+    print(Row(none).head());    //~ bad-const
+    print(Seven().go(0));    //~ bad-const
+    print(double(2));    //~ const-assert
+    print(flag(false));    //~ const-assert
+    print(letter('x'));    //~ const-assert
+    print(Mod<3>(5).plus(3));    //~ const-assert
+    print(sixth(&[1, 2, 3, 4, 5, 6]), wrap2(7, 2), double(3), Mod<4>(5).plus(3));
+    print(over5<3>());    //~ const-assert
+    print(over5<6>());
+}

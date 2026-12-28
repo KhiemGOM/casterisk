@@ -393,4 +393,9 @@ fn case_key_bound_no_ordering() {
     print(first_smaller(&1, &2));
 }
 
+// case: parent_and_trait_both_bring_a_body
+trait Shows { fn view(&self) -> i32 => 5; }
+open class Base { pub fn view(&self) -> i32 => 1; }
+class Child inher Base impl Shows { }    //~ choose-one
+
 fn main() { }

@@ -88,8 +88,16 @@ pub(super) struct TraitMethod {
     pub name: String,
     pub panics: bool,
     pub self_kind: Option<(bool, bool)>,
+    /// Its own type arguments, and the ones of them that a call can write.
+    pub generics: Vec<usize>,
+    pub asks: Vec<usize>,
     pub params: Vec<Ty>,
     pub ret: Ty,
+    /// The place and the name of its `T...`.
+    pub many: Option<(usize, String)>,
+    /// The names of its arguments, and what the trait writes for one that a call leaves out.
+    pub names: Vec<String>,
+    pub defaults: Vec<Option<Expr>>,
 }
 
 /// The checked header of a trait: its `Self`, and its own methods.
@@ -115,6 +123,11 @@ impl Checker {
     pub(super) fn class_items(&mut self, ty: Ty) -> Option<Ty> {
         let Some((Head::Struct(id), args)) = self.types.parts(self.peel(ty).0) else { return None };
         let item = self.types.tree.ops.get(id)?.iter_item?;
+        // `Twice<T impl Clone> impl Iterator<T>`: only where the type arguments fit those of the block.
+        let block: HashMap<usize, Ty> = self.types.tree.ops[id].iter_generics.iter().copied().zip(args.iter().copied()).collect();
+        if !block.iter().all(|(param, ty)| self.cond_holds(*ty, *param, &block)) {
+            return None;
+        }
         let map: std::collections::HashMap<usize, Ty> = self.types.structs[id].params.iter().copied().zip(args.iter().copied()).collect();
         Some(self.types.subst(item, &map))
     }
@@ -161,7 +174,7 @@ impl Checker {
             if found.contains_key(&generic.name) {
                 return Err(Error::new(generic.line, "name-taken", format!("there are two type arguments called `{}`", generic.name)));
             }
-            let mut info = ParamInfo { name: generic.name.clone(), rust: param_name(&generic.name), ..Default::default() };
+            let mut info = ParamInfo { name: generic.name.clone(), rust: param_name(&generic.name), of_std: crate::mode::std_line(generic.line), ..Default::default() };
             if let Some(ty) = &generic.const_ty {
                 match Prim::from_name(ty) {
                     Some(prim) if prim.is_int() || matches!(prim, Prim::Bool | Prim::Char) => {
@@ -202,7 +215,7 @@ impl Checker {
         }
         let ids: Vec<usize> = function.generics.iter().filter_map(|generic| match self.types.parts(found[&generic.name]) { Some((Head::Param(id), _)) => Some(id), _ => None }).collect();
         // A bound of a method may name a type argument of its class: `fn get<H impl Holder<T>>` in `class Box<T>`.
-        let class_id = (1..=function.scope.len()).rev().find_map(|depth| self.struct_ids.get(&function.scope[..depth].join(".")).copied());
+        let class_id = self.type_around(&function.scope, &self.struct_ids);
         let class_names: HashMap<String, Ty> = match class_id {
             Some(id) => self.types.structs[id].params.clone().into_iter().map(|param| (self.types.params[param].name.clone(), self.types.con(Head::Param(param), Vec::new()))).collect(),
             None => HashMap::new(),
@@ -219,7 +232,7 @@ impl Checker {
     pub(super) fn type_params_of(&mut self, generics: &[Generic]) -> Vec<usize> {
         let mut ids = Vec::new();
         for generic in generics {
-            let mut info = ParamInfo { name: generic.name.clone(), rust: param_name(&generic.name), ..Default::default() };
+            let mut info = ParamInfo { name: generic.name.clone(), rust: param_name(&generic.name), of_std: crate::mode::std_line(generic.line), ..Default::default() };
             if let Some(ty) = &generic.const_ty {
                 match Prim::from_name(ty) {
                     Some(prim) if prim.is_int() => info.const_ty = Some(prim),
@@ -426,7 +439,7 @@ impl Checker {
         result
     }
 
-    /// `impl Module<F impl Field> syn VecSpace<F>;`: the types given to a structure, here or through another one, have what it
+    /// `syn VecSpace<F> = impl Module<F impl Field>;`: the types given to a structure, here or through another one, have what it
     /// asks for. The types of the program get their traits later, so the questions are kept (`structure_answers`).
     fn structure_asks(&mut self, full: &str, given: &[crate::ast::TypeName], line: usize) -> Result<()> {
         let mut all = self.family_given(full, given);
@@ -530,7 +543,7 @@ impl Checker {
             let Some(all) = self.trait_given.get(&(owner.clone(), trait_name.to_string())).cloned() else { return Vec::new() };
             let mut found: Vec<(Vec<Ty>, bool)> = Vec::new();
             for given in all {
-                let holds = given.block.is_none_or(|line| self.cond_traits.iter().any(|cond| cond.line == line && cond.class == owner && cond.name == trait_name && self.block_holds(cond, ty, &args)));
+                let holds = given.block.is_none_or(|block| self.cond_traits.iter().any(|cond| cond.id == block && cond.class == owner && cond.name == trait_name && self.block_holds(cond, ty, &args)));
                 if given.tys.is_empty() || !holds {
                     continue;
                 }
@@ -548,13 +561,13 @@ impl Checker {
             let info = &this.types.params[id];
             info.bound_args.iter().filter(|(name, _)| name == trait_name).map(|(_, args)| (args.clone(), this.has_set(&info.marked_args, trait_name, args))).collect()
         };
-        let marked = self.traits_of(ty).iter().any(|(name, marked)| name == trait_name && *marked);
+        let marked = matches!(self.types.parts(ty), Some((Head::AnyTrait(_, true), _))) || self.traits_of(ty).iter().any(|(name, marked)| name == trait_name && *marked);
         match self.types.parts(ty) {
             Some((Head::Param(id), _)) => of_param(self, id),
             // `any Holder<i32>` carries them.
-            Some((Head::AnyTrait(index), args)) if self.types.traits[index].rust == trait_rust(trait_name) => vec![(args, marked)],
+            Some((Head::AnyTrait(index, _), args)) if self.types.traits[index].rust == trait_rust(trait_name) => vec![(args, marked)],
             // A trait under the one that `any` names: `any NamedHolder<i32>` has `Holder<i32>`. `Self` of the trait knows them.
-            Some((Head::AnyTrait(index), args)) => {
+            Some((Head::AnyTrait(index, _), args)) => {
                 let rust = self.types.traits[index].rust.clone();
                 let Some(sig) = self.trait_sigs.iter().find(|(name, _)| trait_rust(name) == rust).map(|(_, sig)| sig.clone()) else { return Vec::new() };
                 let map: HashMap<usize, Ty> = sig.params.iter().copied().zip(args).collect();
@@ -565,10 +578,24 @@ impl Checker {
     }
 
     /// Does the block with this condition hold for a type with these type arguments?
+    /// Is this the type that a block names? A number without a type yet is an `i32` or an `f64`.
+    pub(super) fn is_or_will_be(&self, ty: Ty, is: Ty) -> bool {
+        match (self.types.parts(ty), self.types.parts(is)) {
+            (Some((a, xs)), Some((b, ys))) if !xs.is_empty() => a == b && xs.len() == ys.len() && xs.iter().zip(&ys).all(|(x, y)| self.is_or_will_be(*x, *y)),
+            _ if matches!(self.types.resolved(ty), Ty::Prim(_)) => self.same_type(ty, is),
+            _ if self.kind(ty) == K::Int => self.types.resolved(is) == Ty::Prim(Prim::I32),
+            _ if self.kind(ty) == K::Float => self.types.resolved(is) == Ty::Prim(Prim::F64),
+            _ => self.same_type(ty, is),
+        }
+    }
+
     fn block_holds(&self, cond: &CondTrait, ty: Ty, args: &[Ty]) -> bool {
         let fixed = matches!(self.types.parts(ty), Some((Head::Array(_), _)));
         let map: HashMap<usize, Ty> = cond.params.iter().copied().zip(args.iter().copied()).collect();
-        !(fixed && cond.needs_vec) && cond.params.iter().zip(args).all(|(param, arg)| self.cond_holds(*arg, *param, &map))
+        !(fixed && cond.needs_vec) && cond.params.iter().zip(args).all(|(param, arg)| match self.types.params[*param].is {
+            Some(is) => self.is_or_will_be(*arg, is),
+            None => self.cond_holds(*arg, *param, &map),
+        })
     }
 
     /// Which of these sets can be the one that is asked for? Nothing is decided here.
@@ -699,7 +726,7 @@ impl Checker {
         found
     }
 
-    /// A structure (`impl Add, Zero syn AddMonoid;`) as the traits it is made of; any other trait as itself.
+    /// A structure (`syn AddMonoid = impl Add, Zero;`) as the traits it is made of; any other trait as itself.
     /// A structure is only a name for a list, so a bound `T impl AddMonoid` asks for each trait of the list.
     pub(super) fn leaf_bounds(&self, full: &str) -> Vec<String> {
         let mut seen = vec![full.to_string()];
@@ -789,6 +816,7 @@ impl Checker {
             self.checks.push(Check::Bound { ty: fresh, param: *id, line });
             args.push(fresh);
         }
+        self.numbers_later(params, &args, line);
         let map: HashMap<usize, Ty> = params.iter().copied().zip(args.iter().copied()).collect();
         for id in params {
             if let Some(item) = self.types.params[*id].iter_item {
@@ -811,14 +839,7 @@ impl Checker {
             for (arg, id) in name.args.iter().zip(params) {
                 out.push(self.type_argument(arg, *id)?);
             }
-            // The numbers, for `const assert` (checked when every body has been read).
-            let numbers: Vec<i64> = out.iter().filter_map(|ty| match self.types.parts(*ty) { Some((Head::ConstArg(n), _)) => Some(n), _ => None }).collect();
-            let consts = params.iter().filter(|id| self.types.params[**id].const_ty.is_some()).count();
-            if consts > 0 && numbers.len() == consts {
-                if let Some(at) = self.types.structs.iter().position(|info| info.params == params) {
-                    self.types.const_combos.push((at, name.line, numbers));
-                }
-            }
+            self.numbers_given(params, &out, name.line, true);
             return Ok(out);
         }
         if name.args.is_empty() {
@@ -922,18 +943,17 @@ impl Checker {
 
     /// A number that is given for a `const` argument.
     fn const_argument(&mut self, value: i128, param: usize, line: usize) -> Result<Ty> {
-        let info = &mut self.types.params[param];
+        let info = &self.types.params[param];
         let prim = info.const_ty.unwrap_or(Prim::I64);
         let (low, high) = prim.range();
         if value < low || value > high || value > i64::MAX as i128 {
             let message = format!("{value} does not fit in `{}`, the type of `{}`", prim.name(), info.name);
             return Err(Error::new(line, "literal-too-big", message));
         }
-        info.const_uses.push((line, value as i64));
         Ok(self.types.con(Head::ConstArg(value as i64), Vec::new()))
     }
 
-    /// `Num(5)` where `Mod<7> syn Num;`: a call of the class with the type that the alias gives.
+    /// `Num(5)` where `syn Num = Mod<7>;`: a call of the class with the type that the alias gives.
     /// `Num.zero()` and `Num.MAX` are a function and a constant of that class in the same way.
     pub(super) fn alias_call(&mut self, expr: &mut Expr) {
         if let ExprKind::Method { target: root, .. } | ExprKind::Dot(root, _) = &mut expr.kind {
@@ -984,33 +1004,13 @@ impl Checker {
         let ty = self.type_params.iter().rev().find_map(|map| map.get(name).copied())?;
         let Some((Head::Param(id), _)) = self.types.parts(ty) else { return None };
         let prim = self.types.params[id].const_ty?;
-        expr.kind = ExprKind::ConstParam { id };
+        expr.kind = ExprKind::ConstParam { id, name: name.clone() };
         Some(Ty::Prim(prim))
-    }
-
-    /// `Mod<0>` where the class divides by `n` is wrong (spec section 6). Checked when every body has been read.
-    pub(super) fn const_uses_check(&mut self) {
-        let mut errors = Vec::new();
-        for info in self.types.params.iter() {
-            if info.const_ty.is_some() && info.divisor {
-                for (line, value) in &info.const_uses {
-                    if *value == 0 {
-                        let message = format!("`{}` is a divisor, so it may not be 0", info.name);
-                        errors.push(Error::new(*line, "bad-const", message));
-                    }
-                }
-            }
-        }
-        self.errors.extend(errors);
     }
 
     /// The error for a bound that is not a trait we know.
     fn not_a_bound(&self, name: &str, scope: &[String], line: usize) -> Error {
-        let error = self.not_a_trait(name, scope, line);
-        if error.code == "not-supported" {
-            return Error::not_supported(line, &format!("the library trait `{name}` as a bound is"));
-        }
-        error
+        self.not_a_trait(name, scope, line)
     }
 
     /// The `Param` ids inside a type.
@@ -1080,7 +1080,10 @@ impl Checker {
             }
             // `make<i32>()` says the type itself.
             let fresh = given.remove(id).unwrap_or_else(|| self.unknown(line));
-            map.insert(*id, fresh);
+            // The `n` of a class can be known later, as any type of it. An array that is passed can give it too, so its size is a new
+            // `n` that stands for that open type.
+            let stands = if self.types.params[*id].const_ty.is_some() { self.types.size_for(*id, fresh) } else { fresh };
+            map.insert(*id, stands);
             self.checks.push(Check::Bound { ty: fresh, param: *id, line });
         }
         for id in &sig.generics {
@@ -1094,6 +1097,8 @@ impl Checker {
             }
         }
         self.last_fills = sig.generics.iter().map(|id| map[id]).collect();
+        let fills = self.last_fills.clone();
+        self.numbers_later(&sig.generics, &fills, line);
         let params = sig.params.iter().map(|ty| self.subst(*ty, &map)).collect();
         let ret = self.subst(sig.ret, &map);
         Sig { params, ret, generics: Vec::new(), asks: Vec::new(), ..sig }
@@ -1143,7 +1148,7 @@ impl Checker {
             // A built-in type with type arguments took its traits in a block. A list with a fixed size is a list.
             Some((head, args)) => {
                 let head = if matches!(head, Head::Array(_)) { Head::Vec } else { head };
-                self.native_types.iter().find(|(_, (have, _))| *have == head).map(|(name, _)| (name.clone(), Vec::new(), args))
+                self.native_name(head, args.len()).map(|name| (name, Vec::new(), args))
             }
             None => {
                 let name = match self.types.resolved(ty) {
@@ -1158,6 +1163,11 @@ impl Checker {
                 Some((name, Vec::new(), Vec::new()))
             }
         }
+    }
+
+    /// The name of the block for a built-in type. Tuples have one for each number of items.
+    pub(super) fn native_name(&self, head: Head, items: usize) -> Option<String> {
+        self.native_types.iter().find(|(_, (have, count))| *have == head && (head != Head::Tuple || *count == items)).map(|(name, _)| name.clone())
     }
 
     /// Does this type have the trait of std that only built-in types have (`$Read`, `$Made`)?
@@ -1194,6 +1204,18 @@ impl Checker {
             return Some(format!(": write `impl Key` in {}", if whole { "its header" } else { &its }));
         }
         Some(format!(": {it} has its own `==`, so write `fn hash(&self, into: &mut Hasher)` too, and `impl Key` in its header"))
+    }
+
+    /// A class whose `<` or `==` may panic can be compared, but not by code that promises not to panic.
+    fn mark_help(&self, ty: Ty, ask: Ask) -> Option<String> {
+        let Some(Lack::Class(id)) = self.lacks(ty, ask) else { return None };
+        let ops = &self.types.tree.ops[id];
+        let symbol = match ask {
+            Ask::Eq | Ask::Key if ops.eq_panics => "==",
+            Ask::Ord if ops.ord_panics => ops::op_symbol(&ops.ord_written.as_ref()?.0),
+            _ => return None,
+        };
+        Some(format!(": its `{symbol}` has a `!`, and this place promises not to panic"))
     }
 
     /// The name of the class, the `any` or the type argument that lacks something.
@@ -1244,7 +1266,7 @@ impl Checker {
         self.trait_given.get(&(owner.clone(), trait_name.to_string())).is_some_and(|list| list.iter().any(|given| {
             let params = if params.is_empty() { &given.params } else { &params };
             let own = params.iter().copied().zip(args.iter().copied()).collect();
-            all(&given.tys, &own) && given.block.is_none_or(|line| self.cond_traits.iter().any(|cond| cond.line == line && cond.class == owner && cond.name == trait_name && self.block_holds(cond, ty, &args)))
+            all(&given.tys, &own) && given.block.is_none_or(|block| self.cond_traits.iter().any(|cond| cond.id == block && cond.class == owner && cond.name == trait_name && self.block_holds(cond, ty, &args)))
         }))
     }
 
@@ -1267,7 +1289,7 @@ impl Checker {
     pub(super) fn trust_check(&mut self, program: &Program) {
         for function in &program.functions {
             let own = function.scope.last().is_some() && function.name.rsplit('.').next() == Some("invertible?");
-            if own && self.struct_ids.contains_key(&function.scope.join(".")) && !program.trust_fns.contains(&function.name) {
+            if own && self.struct_ids.contains_key(&self.block_type(&function.scope)) && !program.trust_fns.contains(&function.name) {
                 let message = "`invertible?` needs `trust fn`, because `/` relies on its answer";
                 self.errors.push(Error::new(function.line, "needs-trust", message));
             }
@@ -1284,6 +1306,11 @@ impl Checker {
         }
         let info = self.types.params[param].clone();
         let describe = self.types.describe(ty);
+        // Only a borrow of a part of a list has a size, so the part itself is no value for a `T`.
+        if let Some((Head::Slice, _)) = self.types.parts(ty).filter(|_| !info.of_std) {
+            let message = format!("this is a borrowed part of a list, and `{}` stands for a whole value; make a list of it first, as in `var part = (&list[1..]).clone();`, or let the function take a part, such as `&[i32]`", info.name);
+            return Err(Error::new(line, "type-mismatch", message));
+        }
         let missing = |what: &str| {
             let message = format!("{describe} does not have `{what}`, which `{}` asks for", info.name);
             Err(Error::new(line, "missing-trait", message))
@@ -1326,7 +1353,7 @@ impl Checker {
         for (ask, name) in bound_asks(&info) {
             if !(ask == Ask::Clone && self.fill_values.contains(&ty)) && !self.can(ty, ask) {
                 let mut error = missing(name).expect_err("it is an error");
-                if let Some(help) = self.key_help(ty, ask) {
+                if let Some(help) = self.key_help(ty, ask).or_else(|| self.mark_help(ty, ask)) {
                     error.message.push_str(&help);
                 }
                 return Err(error);
@@ -1363,21 +1390,37 @@ impl Checker {
                     let message = format!("{describe} does not have `{}<{}>`, which `{}` asks for", &kind[1..], self.types.type_text(target), info.name);
                     return Err(Error::new(line, "missing-trait", message));
                 }
+                // `X impl As<R>`: the bound names a type argument, so only the call says which conversion it needs.
+                if !self.types.conv_targets.contains(&target) {
+                    self.types.conv_targets.push(target);
+                }
             }
         }
         // `Shared<any Entity>` for a `&Shared<T>` of the program: `T` would have no size.
-        if !info.unsized_ok && matches!(self.types.parts(ty), Some((Head::AnyClass(_) | Head::AnyTrait(_), _))) {
+        let any = matches!(self.types.parts(ty), Some((Head::AnyClass(_) | Head::AnyTrait(..), _)));
+        if !info.unsized_ok && any && !self.any_fills(&info) {
             return Err(Error::not_supported(line, &format!("{describe} as the type argument `{}` is", info.name)));
         }
-        let has = self.traits_of(ty);
+        let has = self.any_traits(ty);
+        let shown = ty;
+        let ty = if any { self.class_part(ty).unwrap_or(ty) } else { ty };
         for (bound, marked) in &info.bounds {
             let short = bound.rsplit('.').next().unwrap_or(bound);
             // With type arguments, the set that is asked for says whether it may panic.
             let by_set = has.iter().any(|(name, _)| name == bound) && info.bound_args.iter().any(|(name, _)| name == bound);
+            // Rust gives a trait to `i32`, not to `&i32`. A borrowed text has the traits of the text, but it cannot stand for `Self`.
+            let decl = self.trait_decls.get(bound).filter(|decl| !decl.native);
+            let borrow = matches!(self.types.parts(ty), Some((Head::Ref | Head::RefMut, _)));
+            let text = matches!(self.kind(ty), K::RefStr | K::RefAscii);
+            if decl.is_some_and(|decl| borrow || text && decl.functions.iter().any(|function| function.ret.as_ref().is_some_and(super::classes::names_self))) {
+                let mut error = missing(short).expect_err("it is an error");
+                error.message.push_str("; a borrow is another type than the value, so give a copy, such as `*x` or `x.clone()`");
+                return Err(error);
+            }
             let (has, marked) = if by_set { (vec![(bound.clone(), self.bound_args_fit(ty, bound, &info, line)?)], false) } else { (has.clone(), *marked) };
             match has.iter().find(|(name, _)| name == bound) {
                 // A child has its parent's traits, but not one about the parent itself.
-                None if self.parent_trait(ty, bound) => {
+                None if self.parent_trait(shown, bound) => {
                     let message = format!("{describe} does not have `{short}`, which `{}` asks for: a method of `{short}` takes or gives the class itself, so a child does not get it from its parent", info.name);
                     return Err(Error::new(line, "missing-trait", message));
                 }
@@ -1467,32 +1510,46 @@ impl Checker {
             let mut methods = Vec::new();
             for function in &decl.functions {
                 let self_kind = function.params.first().filter(|param| param.name == "self").map(|param| (param.ty.borrowed, param.ty.mutable));
+                let (generics, asks) = match self.own_params(function, &decl.scope, &decl.params) {
+                    Ok(found) => found,
+                    Err(error) => {
+                        self.errors.push(error);
+                        continue;
+                    }
+                };
+                let own = generics.iter().zip(&function.generics).map(|(id, generic)| (generic.name.clone(), self.types.con(Head::Param(*id), Vec::new()))).collect();
+                self.type_params.push(own);
                 let mut params = Vec::new();
                 let mut ok = true;
-                for param in function.params.iter().filter(|param| param.name != "self") {
+                for (at, param) in function.params.iter().enumerate().filter(|(_, param)| param.name != "self") {
                     match self.resolve_type(&param.ty) {
-                        Ok(ty) => params.push(ty),
+                        // A trait keeps the functions that it is given, when one of its classes may (section 3, "Keeping a lambda").
+                        Ok(ty) => {
+                            let kept = self.kept.contains(&(format!("{}.{}", decl.name, function.name), at));
+                            params.push(self.owned_fn(ty, kept));
+                        }
                         Err(error) => {
                             self.errors.push(error);
                             ok = false;
                         }
                     }
                 }
-                // The signature of a trait is known before any body is checked.
-                if function.ret.as_ref().is_some_and(|ret| ret.name == "#infer") {
-                    self.errors.push(Error::not_supported(function.line, "a method of a trait with `=>` and no written result type (write `-> T`, or `{ ... }` for one that gives nothing) is"));
-                    continue;
-                }
                 let ret = match &function.ret {
-                    Some(ty) => self.resolve_type(ty).unwrap_or_else(|error| {
+                    // Its body tells it, and then the program is read again (`results.rs`). What uses it now has no answer.
+                    ret if crate::results::is_open(ret) => self.types.con(Head::Broken, Vec::new()),
+                    Some(ty) => self.resolve_type(ty).map(|ty| self.owned_fn(ty, true)).unwrap_or_else(|error| {
                         self.errors.push(error);
                         ok = false;
                         VOID
                     }),
                     None => VOID,
                 };
+                self.type_params.pop();
                 if ok {
-                    methods.push(TraitMethod { name: function.name.clone(), panics: function.panics, self_kind, params, ret });
+                    let many = function.params.iter().filter(|param| param.name != "self").enumerate().find(|(_, param)| param.many).map(|(at, param)| (at, param.name.clone()));
+                    let written = || function.params.iter().filter(|param| param.name != "self");
+                    let (names, defaults) = (written().map(|param| param.name.clone()).collect(), written().map(|param| param.default.clone()).collect());
+                    methods.push(TraitMethod { name: function.name.clone(), panics: function.panics, self_kind, generics, asks, params, ret, many, names, defaults });
                 }
             }
             self.type_params.pop();
@@ -1512,9 +1569,9 @@ impl Checker {
             supers.dedup();
             let rust_methods = methods
                 .iter()
-                .map(|method| MethodRust { rust: method_rust(&method.name), self_kind: method.self_kind, params: method.params.clone(), ret: method.ret })
+                .map(|method| MethodRust { rust: method_rust(&method.name), self_kind: method.self_kind, generics: method.generics.clone(), numbers: self.const_places(&method.names, &method.generics).into_iter().map(|(at, _, place)| (at, place)).collect(), params: method.params.clone(), ret: method.ret })
                 .collect();
-            let filled = TraitRust { name: name.clone(), rust: trait_rust(name), params: decl.params.iter().map(|param| param_name(param)).collect(), supers, shows, methods: rust_methods };
+            let filled = TraitRust { name: name.clone(), rust: trait_rust(name), params: decl.params.iter().map(|param| param_name(param)).collect(), ids: trait_params.clone(), supers, shows, methods: rust_methods };
             match self.types.traits.iter().position(|known| known.rust == filled.rust) {
                 Some(at) => self.types.traits[at] = filled,
                 None => self.types.traits.push(filled),
@@ -1527,17 +1584,24 @@ impl Checker {
     /// `class Deg impl As<f64>`: the header says a trait that Rust supplies with a type argument. The class must have it, by
     /// the same check as for a type that is given to a bound.
     fn native_header_checks(&mut self) {
-        for (owner, key, written, scope, line, shown) in std::mem::take(&mut self.native_headers) {
-            let id = match self.struct_ids.get(&owner) {
-                Some(&id) if self.types.structs[id].params.is_empty() => id,
-                _ => {
-                    self.errors.push(Error::not_supported(line, &format!("`impl {shown}` in the header of a type with type arguments, or of a type that is no class, is")));
+        for (owner, key, written, scope, line, shown, cond) in std::mem::take(&mut self.native_headers) {
+            let (head, params) = match (self.struct_ids.get(&owner), self.union_ids.get(&owner)) {
+                (Some(&id), _) => (Head::Struct(id), self.types.structs[id].params.clone()),
+                (None, Some(&id)) => (Head::Union(id), self.types.unions[id].params.clone()),
+                (None, None) => {
+                    self.errors.push(Error::not_supported(line, &format!("`impl {shown}` in the header of a type that is no class is")));
                     continue;
                 }
             };
+            // `Box2<T impl As<str>> impl As<str>`: for the type arguments that fit the block.
+            let params = cond.unwrap_or(params);
+            // `class Wrap<T> impl As<Vec<T>>`: the header may name the type arguments, and it holds for all of them.
+            let map = self.params_map(&params);
+            self.type_params.push(map);
             let outer = std::mem::replace(&mut self.scope, scope);
             let target = self.resolve_type(&written);
             self.scope = outer;
+            self.type_params.pop();
             let target = match target {
                 Ok(target) => target,
                 Err(error) => {
@@ -1545,7 +1609,8 @@ impl Checker {
                     continue;
                 }
             };
-            let ty = self.types.con(Head::Struct(id), Vec::new());
+            let args = params.iter().map(|param| self.types.con(Head::Param(*param), Vec::new())).collect();
+            let ty = self.types.con(head, args);
             let before = self.types.params.len();
             self.types.params.push(ParamInfo { name: owner.clone(), bound_args: vec![(key.to_string(), vec![target])], ..Default::default() });
             let checked = self.check_bound(ty, before, line);
@@ -1558,9 +1623,26 @@ impl Checker {
         }
     }
 
+    /// The targets that only a call named (`check_bound`), when all bodies are checked and so all types are known.
+    pub(super) fn asked_conversions(&mut self) {
+        for target in self.types.conv_targets.split_off(self.conversions_done) {
+            if self.names_a_param(target) || self.types.conv_targets.iter().any(|have| self.same_type(*have, target)) {
+                continue;
+            }
+            let found = self.conversions_to(target);
+            self.types.conversions.extend(found);
+            self.types.conv_targets.push(target);
+        }
+    }
+
+    fn names_a_param(&self, ty: Ty) -> bool {
+        self.types.parts(ty).is_some_and(|(head, parts)| matches!(head, Head::Param(_)) || parts.iter().any(|part| self.names_a_param(*part)))
+    }
+
     /// For the writer: an `impl` of each Rust trait for each type that has it, after the functions are declared.
     pub(super) fn trait_impls(&mut self) {
         self.operator_traits();
+        self.conversions_apart();
         self.native_header_checks();
         // What the `As<T>` and `Cast<T>` bounds of the program name, and the conversions classes wrote to those types (step GB3).
         let mut targets: Vec<Ty> = Vec::new();
@@ -1576,6 +1658,7 @@ impl Checker {
             self.types.conversions.extend(found);
         }
         self.types.conv_targets = targets;
+        self.conversions_done = self.types.conv_targets.len();
         // The type arguments each class gave to a trait in its header, as types (step GB1).
         let mut keys: Vec<(String, String)> = self.trait_given.keys().cloned().collect();
         keys.sort();
@@ -1614,12 +1697,12 @@ impl Checker {
         // Which version is more specific: that asks who has which trait, so it comes here and not with the declarations.
         self.chain_checks();
         self.clear_versions();
-        let mut owners: Vec<(String, Option<(Vec<usize>, usize)>, Vec<(String, bool)>)> = self.owner_traits.iter().map(|(owner, traits)| (owner.clone(), None, traits.clone())).collect();
+        let mut owners: Vec<(String, Option<(Vec<usize>, DeclId)>, Vec<(String, bool)>)> = self.owner_traits.iter().map(|(owner, traits)| (owner.clone(), None, traits.clone())).collect();
         owners.sort();
         // A trait under a condition is an impl for the type arguments of its block: `impl<P_T: Tr_Drawable> Tr for S_Stack<P_T>`.
-        owners.extend(self.cond_traits.iter().map(|cond| (cond.class.clone(), Some((cond.params.clone(), cond.line)), vec![(cond.name.clone(), cond.marked)])));
+        owners.extend(self.cond_traits.iter().map(|cond| (cond.class.clone(), Some((cond.params.clone(), cond.id)), vec![(cond.name.clone(), cond.marked)])));
         for (owner, block, traits) in owners {
-            let from = block.as_ref().map(|(_, line)| *line);
+            let from = block.as_ref().map(|(_, id)| *id);
             let block = block.map(|(params, _)| params);
             let mut fixed = None;
             let ty = match self.struct_ids.get(&owner) {
@@ -1641,9 +1724,9 @@ impl Checker {
                         // `impl<P_T: Tr_Drawable> Tr_Drawable for Vec<P_T>`: a built-in type with type arguments.
                         let Some((head, _)) = self.native_types.get(&owner).copied() else { continue };
                         let ids = block.unwrap_or_default();
-                        let args: Vec<Ty> = ids.iter().map(|param| self.types.con(Head::Param(*param), Vec::new())).collect();
+                        let args: Vec<Ty> = ids.iter().map(|param| self.types.params[*param].is.unwrap_or_else(|| self.types.con(Head::Param(*param), Vec::new()))).collect();
                         // The same for a list with a fixed size: `impl<P_T: Tr_Drawable, const P___vN: usize> .. for [P_T; P___vN]`.
-                        let grows = traits.iter().any(|(name, _)| self.cond_traits.iter().any(|cond| cond.class == owner && cond.name == *name && Some(cond.line) == from && cond.needs_vec));
+                        let grows = traits.iter().any(|(name, _)| self.cond_traits.iter().any(|cond| cond.class == owner && cond.name == *name && Some(cond.id) == from && cond.needs_vec));
                         if head == Head::Vec && !grows {
                             let size = self.types.params.len();
                             self.types.params.push(ParamInfo { name: "N".to_string(), rust: param_name("#N"), const_ty: Some(Prim::Usize), ..Default::default() });
@@ -1670,6 +1753,7 @@ impl Checker {
                     }
                 }
             }
+            let of_block = from;
             for (ty, trait_name, trait_args) in wanted_impls {
                 let Some(sig) = self.trait_sigs.get(&trait_name).cloned() else { continue };
                 let rust = trait_rust(&trait_name);
@@ -1707,6 +1791,10 @@ impl Checker {
                     let full = format!("{giver}.{}", method.name);
                     // A program's block on a text type: its own method, also when the library has one with this name.
                     let mut keys = self.versions.get(&full).cloned().unwrap_or_default();
+                    // Two blocks may give this type the trait, each for other type arguments: the body of this one counts.
+                    if of_block.is_some() && keys.iter().any(|key| self.fn_blocks.get(key) == of_block.as_ref()) {
+                        keys.retain(|key| self.fn_blocks.get(key) == of_block.as_ref());
+                    }
                     // Two traits may ask for a method of the same name: the version with the arguments of this one counts.
                     let wanted: Vec<Ty> = method.params.iter().map(|param| self.subst(*param, &filled)).collect();
                     let skip = usize::from(method.self_kind.is_some());
@@ -1714,7 +1802,19 @@ impl Checker {
                     let keyed = keys.iter().chain(self.trait_only.get(&full)).cloned().collect::<Vec<_>>();
                     let mut takes: HashMap<String, Vec<Ty>> = HashMap::new();
                     for key in keyed {
-                        let mine: Vec<Ty> = self.fns[&key].params.clone().into_iter().map(|param| self.subst(param, &given)).collect();
+                        // The type arguments of the method itself are the ones of the trait's, at the same places.
+                        let own = self.fns[&key].generics.clone();
+                        let mut given = given.clone();
+                        for (mine, theirs) in own.iter().rev().zip(method.generics.iter().rev()) {
+                            given.insert(*mine, self.types.con(Head::Param(*theirs), Vec::new()));
+                        }
+                        let mut mine: Vec<Ty> = self.fns[&key].params.clone().into_iter().map(|param| self.subst(param, &given)).collect();
+                        // A class that only calls a function gets it lent, also where the trait keeps it.
+                        for (param, want) in mine.iter_mut().skip(skip).zip(&wanted) {
+                            if self.is_fn(*param) && !self.is_kept_fn(*param) && self.is_kept_fn(*want) {
+                                *param = self.owned_fn(*param, true);
+                            }
+                        }
                         takes.insert(key, mine);
                     }
                     let fits = |this: &Self, key: &String| {
@@ -1739,6 +1839,14 @@ impl Checker {
                     let mut wrap = self.promised.get(&(giver.clone(), method.name.clone(), self.fns[&key].line)).copied();
                     if self.op_function(&trait_name, &method.name) && self.op_version(&giver, method, &filled, &given).is_some_and(|(_, plain)| plain) {
                         wrap = Some("Some");
+                    }
+                    // A child that replaces the method of its parent may promise more than the trait too. Its header names no trait.
+                    if wrap.is_none() && !self.types.is_unbound_any(self.fns[&key].ret) {
+                        let (have, want) = (self.subst(self.fns[&key].ret, &given), self.subst(method.ret, &filled));
+                        wrap = match self.types.parts(want) {
+                            Some((head @ (Head::Optional | Head::Result), parts)) if !self.same_type(have, want) && self.same_type(have, parts[0]) => Some(if head == Head::Optional { "Some" } else { "Ok" }),
+                            _ => None,
+                        };
                     }
                     // A return type that was left out is the one the trait gives (spec section 3, [P]).
                     let have = self.fns[&key].ret;
@@ -1811,7 +1919,7 @@ impl Checker {
 
     /// Can a child have this trait from its parent? Each method takes `self`, because only those come from a parent, and none
     /// takes or gives `Self`: that is the parent, and a child is no parent. The traits it builds on must allow it too.
-    fn trait_goes_down(&self, trait_name: &str) -> bool {
+    pub(super) fn trait_goes_down(&self, trait_name: &str) -> bool {
         let names = |ty: Ty, param: usize| {
             fn inside(types: &crate::types::Types, ty: Ty, param: usize) -> bool {
                 match types.parts(ty) {
@@ -1823,7 +1931,15 @@ impl Checker {
             inside(&self.types, ty, param)
         };
         let Ok(family) = self.trait_family(trait_name, 0) else { return false };
+        // A trait that Rust supplies has no signature here: what its declaration says counts. One that asks for nothing
+        // (`Copy`, `Clone`, `Send`) is about the value itself, and the child answers for its own.
+        let supplied = |member: &String| {
+            let decl = &self.trait_decls[member];
+            let says_self = |function: &Function| function.params.iter().filter(|param| param.name != "self").map(|param| &param.ty).chain(&function.ret).any(super::classes::names_self);
+            decl.native && !(decl.functions.is_empty() && decl.params.is_empty()) && !decl.functions.iter().any(says_self)
+        };
         family.iter().all(|member| {
+            supplied(member) ||
             self.trait_sigs.get(member).is_some_and(|sig| {
                 sig.methods.iter().all(|method| method.self_kind.is_some() && !names(method.ret, sig.self_param) && !method.params.iter().any(|param| names(*param, sig.self_param)))
             })
@@ -1928,6 +2044,11 @@ impl Checker {
     /// Why one trait with these two sets of type arguments is not clear, if it is not: the method, and the reason. No reason
     /// when `over` says which version is meant.
     fn versions_clash(&mut self, owner: &str, sig: &TraitSig, first: &Given, second: &Given) -> Option<(Option<String>, String)> {
+        // `Vec<i32> impl Holds<i32>` and `Vec<str> impl Holds<str>`: no type is both.
+        let named = |given: &Given, at: usize| given.params.get(at).and_then(|param| self.types.params[*param].is);
+        if (0..first.params.len()).any(|at| matches!((named(first, at), named(second, at)), (Some(a), Some(b)) if !self.same_type(a, b))) {
+            return None;
+        }
         let snapshot = self.snapshot();
         // Each type argument of the type is one unknown type, for both.
         let mut fresh: HashMap<usize, Ty> = HashMap::new();
@@ -2102,11 +2223,11 @@ impl Checker {
                         continue;
                     }
                     let line = mine.line;
-                    self.trait_given.entry((class.clone(), trait_name.clone())).or_default().push(Given { args: Vec::new(), scope: Vec::new(), line, marked: mine.panics, block: block.then_some(line), params: Vec::new(), tys, direct: true, above: false });
+                    self.trait_given.entry((class.clone(), trait_name.clone())).or_default().push(Given { args: Vec::new(), scope: Vec::new(), line, marked: mine.panics, block: block.then_some(mine.id), params: Vec::new(), tys, direct: true, above: false });
                 }
                 if block {
                     if !sig.params.is_empty() || !self.cond_traits.iter().any(|cond| cond.class == *class && cond.name == trait_name) {
-                        self.cond_traits.push(CondTrait { class: class.clone(), name: trait_name.clone(), marked: mine.panics, params: ids, needs_vec: false, line: mine.line });
+                        self.cond_traits.push(CondTrait { class: class.clone(), name: trait_name.clone(), marked: mine.panics, params: ids, needs_vec: false, id: mine.id });
                     }
                 } else {
                     let has = self.owner_traits.entry(class.clone()).or_default();
@@ -2121,7 +2242,7 @@ impl Checker {
 
     /// `T.zero()` where `T` is a type argument: a function without `self` of one of its bounds (step N1).
     /// Gives the type of the call, or `None` when the name is not a type argument.
-    pub(super) fn static_bound_call(&mut self, expr: &mut Expr) -> Result<Option<Ty>> {
+    pub(super) fn static_bound_call(&mut self, expr: &mut Expr, said: Option<Vec<Ty>>) -> Result<Option<Ty>> {
         let line = expr.line;
         let ExprKind::Method { target, path, marked, args, .. } = &mut expr.kind else { return Ok(None) };
         let ExprKind::Name(type_name) = &target.kind else { return Ok(None) };
@@ -2154,19 +2275,10 @@ impl Checker {
             }
             _ => {}
         }
-        if args.len() != method.params.len() || args.iter().any(|arg| arg.name.is_some()) {
-            let message = format!("`{name}` takes {} values, but got {}", method.params.len(), args.len());
-            return Err(Error::new(line, "wrong-argument-count", message));
-        }
+        let slots = self.way_arguments(&name, &method, args, line)?;
         let map = self.way_map(param_ty, &trait_name, &trait_args);
-        let mut values = Vec::new();
-        for (arg, param) in args.iter_mut().zip(&method.params) {
-            let wanted = self.subst(*param, &map);
-            self.trait_argument(&mut arg.value, wanted)?;
-            values.push(arg.value.clone());
-        }
-        let ret = self.subst(method.ret, &map);
-        expr.kind = ExprKind::BoundStatic { owner: param_ty, trait_rust: trait_rust(&trait_name), trait_args, method: name.clone(), args: values };
+        let WayValues { values, first, fills, ret } = self.way_values((&trait_name, &name, &method), args, &slots, &map, said, line)?;
+        expr.kind = ExprKind::BoundStatic { owner: param_ty, trait_rust: trait_rust(&trait_name), trait_args, method: name.clone(), fills, args: values, first: first.map(Box::new) };
         Ok(Some(ret))
     }
 
@@ -2184,7 +2296,7 @@ impl Checker {
 
     /// `x.draw()` where `x` is a `T` (or a borrow of one): a method of one of its bounds (section 6). Gives the
     /// type of the call, or `None` when the receiver is not a type argument.
-    pub(super) fn bound_call(&mut self, expr: &mut Expr) -> Result<Option<Ty>> {
+    pub(super) fn bound_call(&mut self, expr: &mut Expr, said: Option<Vec<Ty>>) -> Result<Option<Ty>> {
         let line = expr.line;
         let ExprKind::Method { target, path, marked, args, .. } = &mut expr.kind else { return Ok(None) };
         // `shared.look!().speak()`: what a call gives is known when the call is checked.
@@ -2196,7 +2308,7 @@ impl Checker {
                 let mut probe = target.clone();
                 self.place_ok = true;
                 let found = self.expr(&mut probe, None).ok().map(|ty| self.types.resolved(ty));
-                let Some(found) = found.filter(|ty| matches!(self.types.parts(self.peel(*ty).0), Some((Head::Param(_) | Head::AnyTrait(_), _)))) else {
+                let Some(found) = found.filter(|ty| matches!(self.types.parts(self.peel(*ty).0), Some((Head::Param(_) | Head::AnyTrait(..), _)))) else {
                     self.restore(snapshot);
                     return Ok(None);
                 };
@@ -2225,9 +2337,9 @@ impl Checker {
             // `U impl Unwrap<T>`: the free methods of `fn ^` answer, after `to.option()` (methods.rs).
             Some((Head::Param(id), _)) if self.types.params[id].bound_args.iter().any(|(name, _)| name == "#Unwrap") && self.versions.contains_key(&format!("$Unwrap.{}", path.join("."))) => return Ok(None),
             Some((Head::Param(id), _)) => self.types.params[id].clone(),
-            Some((Head::AnyTrait(index), _)) => {
+            Some((Head::AnyTrait(index, may_panic), _)) => {
                 let full = self.types.traits[index].name.clone();
-                ParamInfo { name: format!("any {}", full.rsplit('.').next().unwrap_or(&full)), bounds: vec![(full, false)], ..Default::default() }
+                ParamInfo { name: format!("any {}", full.rsplit('.').next().unwrap_or(&full)), bounds: vec![(full, may_panic)], ..Default::default() }
             }
             _ => return Ok(None),
         };
@@ -2267,10 +2379,16 @@ impl Checker {
             return Err(Error::not_supported(line, "calling a method without `self` on a type argument is"));
         }
         // Behind `any` the real class is not known, so there is no `Self` to take or to give.
-        if matches!(self.types.parts(param_ty), Some((Head::AnyTrait(_), _))) {
+        if matches!(self.types.parts(param_ty), Some((Head::AnyTrait(..), _))) {
             let names_self = method.params.iter().chain([&method.ret]).any(|ty| self.types.describe(*ty).split(|letter: char| !letter.is_alphanumeric() && letter != '_').any(|word| word == "Self"));
-            let why = if names_self { "mentions `Self`" } else { "takes `self` itself" };
-            if names_self || matches!(method.self_kind, Some((false, _))) {
+            if !method.generics.is_empty() {
+                let message = format!("`{name}` has type arguments of its own, and the real class behind `any` is not known; use a type argument, `T impl {}` (section 5, \"`any`\")", trait_name.rsplit('.').next().unwrap_or(&trait_name));
+                return Err(Error::new(line, "no-method", message));
+            }
+            // `impl Iterator<i32>` stands for a type argument too.
+            let lists = method.params.iter().any(|ty| matches!(self.types.parts(*ty), Some((Head::Iter, _))));
+            let why = if names_self { "mentions `Self`" } else if lists { "takes an `impl Iterator`" } else { "takes `self` itself" };
+            if names_self || lists || matches!(method.self_kind, Some((false, _))) {
                 let message = format!("`{name}` {why}, and the real class behind `any` is not known; use a type argument, `T impl {}` (section 5, \"`any`\")", trait_name.rsplit('.').next().unwrap_or(&trait_name));
                 return Err(Error::new(line, "no-method", message));
             }
@@ -2287,22 +2405,20 @@ impl Checker {
             }
             _ => {}
         }
-        if args.len() != method.params.len() || args.iter().any(|arg| arg.name.is_some()) {
-            let message = format!("`{name}` takes {} values, but got {}", method.params.len(), args.len());
-            return Err(Error::new(line, "wrong-argument-count", message));
+        // `r.reset()` with `fn reset(&mut self)`: `r` must be something that can change.
+        if matches!(method.self_kind, Some((true, true))) && matches!(target.kind, ExprKind::Name(_) | ExprKind::Dot(..) | ExprKind::Field(..) | ExprKind::Index(..) | ExprKind::Unbox(_)) {
+            let place = self.place(&mut target.clone(), line)?;
+            if !place.data_mutable {
+                return Err(place.not_mutable(line));
+            }
         }
+        let slots = self.way_arguments(&name, &method, args, line)?;
         let map = self.way_map(param_ty, &trait_name, &trait_args);
         self.place_ok = true;
         let from = self.expr(target, None)?;
-        let mut values = Vec::new();
-        for (arg, param) in args.iter_mut().zip(&method.params) {
-            let wanted = self.subst(*param, &map);
-            self.trait_argument(&mut arg.value, wanted)?;
-            values.push(arg.value.clone());
-        }
-        let ret = self.subst(method.ret, &map);
+        let WayValues { mut values, mut first, fills, ret } = self.way_values((&trait_name, &name, &method), args, &slots, &map, said, line)?;
         let target = std::mem::replace(target, Box::new(Expr::new(ExprKind::Unit, line)));
-        if many {
+        if many || first.is_some() {
             // `<P_A as Tr_Eats<i32>>::m_eat(a, ..)`: the value goes in as the method takes it.
             let lent = matches!(self.types.parts(from), Some((Head::Ref | Head::RefMut, _)));
             let target = match method.self_kind {
@@ -2313,16 +2429,37 @@ impl Checker {
                 }
                 _ => *target,
             };
-            values.insert(0, target);
-            expr.kind = ExprKind::BoundStatic { owner: param_ty, trait_rust: trait_rust(&trait_name), trait_args, method: name.clone(), args: values };
+            match &mut first {
+                // The value is worked out before the arguments, as in every call.
+                Some(first) => {
+                    values.insert(0, Expr::typed(ExprKind::Name(given_name("self")), line, target.ty));
+                    first.written.insert(0, (given_name("self"), target));
+                }
+                None => values.insert(0, target),
+            }
+            expr.kind = ExprKind::BoundStatic { owner: param_ty, trait_rust: trait_rust(&trait_name), trait_args, method: name.clone(), fills, args: values, first: first.map(Box::new) };
             return Ok(Some(ret));
         }
         let lent = matches!(self.types.parts(from), Some((Head::Ref | Head::RefMut, _)));
         let lend = match method.self_kind { Some((true, mutable)) if !lent => if mutable { "&mut " } else { "&" }, _ => "" };
         let by = Some(crate::ast::BoundBy { owner: param_ty, trait_rust: trait_rust(&trait_name), trait_args, lend });
-        expr.kind = ExprKind::BoundCall { target, method: name.clone(), args: values, by };
+        expr.kind = ExprKind::BoundCall { target, method: name.clone(), fills, args: values, by };
         Ok(Some(ret))
     }
+}
+
+/// The hidden name of an argument that is worked out before the call (`First`).
+fn given_name(name: &str) -> String {
+    format!("__given_{name}")
+}
+
+/// A call through a bound, checked: the values in the order of the method, what comes before them, the type arguments of the
+/// method itself, and the result.
+struct WayValues {
+    values: Vec<Expr>,
+    first: Option<First>,
+    fills: Vec<Fill>,
+    ret: Ty,
 }
 
 /// One way to call a method through the bounds of a type argument: the trait, its method, the `!` of the bound, and the type
@@ -2389,6 +2526,233 @@ impl Checker {
         !name.starts_with("op_") && self.op_defaults.contains_key(&(trait_name.to_string(), name.to_string()))
     }
 
+    /// The arguments of a call through a bound or `any`: the place of each in the method. A `T...` takes its part as one.
+    fn way_arguments(&mut self, name: &str, method: &TraitMethod, args: &mut Vec<Arg>, line: usize) -> Result<Vec<usize>> {
+        let count = method.params.len();
+        let defaults: Vec<bool> = method.defaults.iter().map(Option::is_some).collect();
+        if let Some((place, shown)) = &method.many {
+            let sig = Sig { key: String::new(), line, id: DeclId::default(), params: method.params.clone(), names: method.names.clone(), defaults: defaults.clone(), dots: vec![false; count], many: Some(*place), threads: vec![None; count], ret: method.ret, panics: false, generics: Vec::new(), asks: Vec::new() };
+            if let Some((gathered, _)) = self.gather(name, &sig, args, &[], line)? {
+                *args = gathered;
+                let list = args.iter().find(|arg| arg.gathered()).expect("just gathered").value.clone();
+                self.right_count(shown, &list, method.params[*place])?;
+            }
+        }
+        if args.len() != count && !defaults.contains(&true) && args.iter().all(|arg| arg.name.is_none()) {
+            let message = format!("`{name}` takes {count} value{}, but got {}", if count == 1 { "" } else { "s" }, args.len());
+            return Err(Error::new(line, "wrong-argument-count", message));
+        }
+        let slots = Self::fill_places(name, &method.names, &defaults, None, args, line)?;
+        args.iter_mut().for_each(|arg| arg.name = None);
+        Ok(slots)
+    }
+
+    /// The arguments of a call through a bound, checked. With type arguments of the method itself, this call says what they are
+    /// (`m.both(&3)`, `m.make<i32>()`). `given` is what the call wrote between `<` and `>`.
+    fn way_values(&mut self, (trait_name, name, method): (&str, &str, &TraitMethod), args: &mut [Arg], slots: &[usize], map: &HashMap<usize, Ty>, given: Option<Vec<Ty>>, line: usize) -> Result<WayValues> {
+        let mut params: Vec<Ty> = method.params.iter().map(|param| self.subst(*param, map)).collect();
+        let mut ret = self.subst(method.ret, map);
+        let mut fills = Vec::new();
+        // A list for an `impl Iterator` is taken as a function takes it.
+        let lists = params.iter().any(|ty| matches!(self.types.parts(*ty), Some((Head::Iter, _))));
+        if method.generics.is_empty() && !lists {
+            for (arg, at) in args.iter_mut().zip(slots) {
+                self.trait_argument(&mut arg.value, params[*at])?;
+            }
+        } else {
+            // As for any generic function. A bound may name a type argument of the trait: `H impl Holds<T>`.
+            let mut around: Vec<(usize, Ty)> = map.iter().filter(|(id, _)| self.types.params[**id].name != "Self").map(|(id, ty)| (*id, *ty)).collect();
+            around.sort_by_key(|(id, _)| *id);
+            let generics = around.iter().map(|(id, _)| *id).chain(method.generics.iter().copied()).collect();
+            let count = params.len();
+            let names = (0..count).map(|at| format!("{name} #{}", at + 1)).collect();
+            let sig = Sig { key: String::new(), line, id: DeclId::default(), params, names, defaults: vec![false; count], dots: vec![false; count], many: None, threads: vec![None; count], ret, panics: method.panics, generics, asks: method.asks.clone() };
+            if let Some(found) = given.as_ref().and_then(|types| self.given_places(&sig, types)) {
+                self.given_kinds(&sig, &found, line)?;
+            }
+            self.given_types = given;
+            let before = around.len();
+            self.given_owner = around;
+            let sig = self.instantiate(sig, line);
+            let made = self.last_fills.split_off(before);
+            let places = self.const_places(&method.names, &method.generics);
+            self.const_arguments(places.clone(), &method.names, slots, args, &made, line)?;
+            fills = made.into_iter().map(Fill::Type).collect();
+            let given_all = std::mem::take(&mut self.given_all);
+            self.check_arguments(&sig, slots, args, &vec![false; args.len()])?;
+            self.given_all = given_all;
+            for (index, _, place) in places {
+                if let Some(at) = slots.iter().position(|slot| *slot == index) {
+                    fills[place] = Fill::Number(Box::new(args[at].value.clone()));
+                }
+            }
+            (params, ret) = (sig.params, sig.ret);
+        }
+        // The defaults of the trait, for what the call left out.
+        let left: Vec<usize> = (0..params.len()).filter(|at| !slots.contains(at)).collect();
+        let uses = |at: usize| method.defaults[at].as_ref().map(|value| names_in(value, &method.names[..at])).unwrap_or_default();
+        let used: Vec<String> = left.iter().flat_map(|at| uses(*at)).collect();
+        let mut made: HashMap<usize, Expr> = HashMap::new();
+        for at in &left {
+            made.insert(*at, self.trait_default(trait_name, method, *at, &params, map)?);
+        }
+        if used.is_empty() && slots.is_sorted() {
+            made.extend(slots.iter().copied().zip(args.iter().map(|arg| arg.value.clone())));
+            let values = (0..params.len()).map(|at| made.remove(&at).expect("written, or a default")).collect();
+            return Ok(WayValues { values, first: None, fills, ret });
+        }
+        let named = |at: usize| Expr::typed(ExprKind::Name(given_name(&method.names[at])), line, params[at]);
+        let written = slots.iter().zip(args).map(|(at, arg)| (given_name(&method.names[*at]), arg.value.clone())).collect();
+        let mut first = First { written, defaults: Vec::new() };
+        let mut values = Vec::new();
+        for at in 0..params.len() {
+            match made.remove(&at) {
+                // Before the call, so that an argument it reads is still there.
+                Some(value) if used.contains(&method.names[at]) || !uses(at).is_empty() => {
+                    first.defaults.push((given_name(&method.names[at]), value));
+                    values.push(named(at));
+                }
+                Some(value) => values.push(value),
+                None => values.push(named(at)),
+            }
+        }
+        Ok(WayValues { values, first: Some(first), fills, ret })
+    }
+
+    /// The default of an argument, for one call through a bound. It is read where the trait stands and sees only the arguments
+    /// before it, so a variable of the caller with such a name is another one.
+    fn trait_default(&mut self, trait_name: &str, method: &TraitMethod, at: usize, params: &[Ty], map: &HashMap<usize, Ty>) -> Result<Expr> {
+        let mut value = method.defaults[at].clone().expect("the places are filled");
+        if self.bad_defaults.contains(&(trait_name.to_string(), method.name.clone())) {
+            return Err(Error::poisoned(value.line));
+        }
+        let lent = self.names_to_lend(&method.names[..at], params);
+        value.walk_mut(&mut |inner| lend_names(inner, &lent));
+        let names = map.iter().map(|(id, ty)| (self.types.params[*id].name.clone(), *ty)).collect();
+        let result = self.in_trait(trait_name, names, |this| {
+            for (name, ty) in method.names[..at].iter().zip(params) {
+                let local = Local { argument: true, ..this.local(*ty, false) };
+                this.scopes[0].insert(name.clone(), local);
+            }
+            this.trait_argument(&mut value, params[at])
+        });
+        result?;
+        value.walk_mut(&mut |part| {
+            if let ExprKind::Name(name) = &mut part.kind {
+                if method.names[..at].contains(name) {
+                    *name = given_name(name);
+                }
+            }
+            true
+        });
+        Ok(value)
+    }
+
+    /// Checks something that stands in the header of a trait: the names around it, and none of the variables here.
+    fn in_trait<R>(&mut self, trait_name: &str, names: HashMap<String, Ty>, check: impl FnOnce(&mut Self) -> R) -> R {
+        let scope = std::mem::replace(&mut self.scope, self.trait_decls[trait_name].scope.clone());
+        let scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
+        let type_params = std::mem::replace(&mut self.type_params, vec![names]);
+        let panic = self.first_panic.take();
+        let result = check(self);
+        (self.scope, self.scopes, self.type_params, self.first_panic) = (scope, scopes, type_params, panic);
+        result
+    }
+
+    /// The defaults in the traits of the program, each checked once where it stands (section 3).
+    pub(super) fn trait_defaults_check(&mut self) {
+        let mut traits: Vec<String> = self.trait_sigs.keys().cloned().collect();
+        traits.sort();
+        for trait_name in traits {
+            let sig = self.trait_sigs[&trait_name].clone();
+            for method in &sig.methods {
+                let own = method.generics.iter().chain(&sig.params).chain([&sig.self_param]);
+                let names: HashMap<String, Ty> = own.copied().collect::<Vec<_>>().into_iter().map(|id| (self.types.params[id].name.clone(), self.types.con(Head::Param(id), Vec::new()))).collect();
+                for (at, value) in method.defaults.iter().enumerate() {
+                    let Some(mut value) = value.clone() else { continue };
+                    let _file = crate::files::at(value.line);
+                    let checked = self.in_trait(&trait_name, names.clone(), |this| {
+                        for (name, ty) in method.names[..at].iter().zip(&method.params) {
+                            let local = Local { argument: true, ..this.local(*ty, false) };
+                            this.scopes[0].insert(name.clone(), local);
+                        }
+                        this.default_value(&mut value, method.params[at], &method.names[..at], &method.params[..at])
+                    });
+                    if let Err(error) = checked {
+                        self.errors.push(error);
+                        self.bad_defaults.insert((trait_name.clone(), method.name.clone()));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The type arguments that a method of a trait has itself, and those of them that a call can write.
+    fn own_params(&mut self, function: &Function, scope: &[String], taken: &[String]) -> Result<(Vec<usize>, Vec<usize>)> {
+        if let Some(generic) = function.generics.iter().find(|generic| taken.contains(&generic.name)) {
+            return Err(Error::new(function.line, "name-taken", format!("`{}` is already a type argument of the trait, so the method cannot take it again", generic.name)));
+        }
+        // The names in its bounds are read where the trait stands.
+        let map = self.generic_params(&Function { scope: scope.to_vec(), ..function.clone() })?;
+        let ids: Vec<usize> = function.generics.iter().filter_map(|generic| match self.types.parts(map[&generic.name]) { Some((Head::Param(id), _)) => Some(id), _ => None }).collect();
+        for (id, generic) in ids.iter().zip(&function.generics) {
+            self.types.params[*id].rust = crate::names::own_param_name(&generic.name);
+        }
+        let asks = ids.iter().zip(&function.generics).filter(|(_, generic)| !generic.name.starts_with("impl#")).map(|(id, _)| *id).collect();
+        Ok((ids, asks))
+    }
+
+    /// The arguments that are `const`: their place, their type, and the place of the type argument that they fill.
+    pub(super) fn const_places(&self, names: &[String], generics: &[usize]) -> Vec<(usize, Prim, usize)> {
+        names.iter().enumerate().filter_map(|(index, name)| {
+            let place = generics.iter().position(|id| self.types.params[*id].fn_const && self.types.params[*id].name == *name)?;
+            Some((index, self.types.params[generics[place]].const_ty?, place))
+        }).collect()
+    }
+
+    /// `roll(6)` for `fn roll(const sides: i32)`: those arguments must be known while compiling.
+    pub(super) fn const_arguments(&mut self, places: Vec<(usize, Prim, usize)>, names: &[String], slots: &[usize], args: &mut [Arg], fills: &[Ty], line: usize) -> Result<()> {
+        for (index, wanted, place) in places {
+            let Some(at) = slots.iter().position(|slot| *slot == index) else { continue };
+            // The `const` argument of the function around goes on as it is.
+            if let Some(ty) = self.const_param_expr(&mut args[at].value) {
+                if ty != Ty::Prim(wanted) {
+                    let message = format!("this is {}, but `{}` is needed here", self.types.describe(ty), wanted.name());
+                    return Err(Error::new(args[at].value.line, "type-mismatch", message));
+                }
+                // `[i32; n]` in the result has that name too.
+                if let (ExprKind::ConstParam { id, .. }, Some(made)) = (&args[at].value.kind, fills.get(place).copied()) {
+                    let around = self.types.con(Head::Param(*id), Vec::new());
+                    let made = self.types.with_consts(made);
+                    self.unify(made, around, line, &format!("the `const` argument `{}`", names[index]))?;
+                }
+                continue;
+            }
+            let known = self.eval_known(&args[at].value)?;
+            // The value is written as it is: Rust gets the number, not a call that it cannot run there.
+            match self.known_as(&args[at].value, known, wanted)?.value {
+                Value::Int(v) => {
+                    args[at].value.kind = ExprKind::Int(v);
+                    if let (Some(made), Ok(number)) = (fills.get(place).copied(), i64::try_from(v)) {
+                        let number = self.types.con(Head::ConstArg(number), Vec::new());
+                        let made = self.types.with_consts(made);
+                        self.unify(made, number, line, &format!("the `const` argument `{}`", names[index]))?;
+                    }
+                }
+                Value::Bool(v) => {
+                    self.number_plain(fills.get(place).copied(), i64::from(v));
+                    args[at].value.kind = ExprKind::Bool(v);
+                }
+                Value::Char(v) => {
+                    self.number_plain(fills.get(place).copied(), i64::from(u32::from(v)));
+                    args[at].value.kind = ExprKind::Char(v);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     /// The way that a call means: as for any function with several versions (section 3, `pick_version`).
     fn pick_way(&mut self, owner: Ty, shown: &str, name: &str, ways: Vec<BoundWay>, marked: bool, args: &mut [Arg], line: usize) -> Result<BoundWay> {
         // One method that two traits ask for in the same words has one body, so it does not matter which one is called.
@@ -2411,9 +2775,9 @@ impl Checker {
         for (at, (way, params, ret)) in different.iter().enumerate() {
             let key = format!("{shown}#way{at}");
             let count = params.len();
-            let names = (0..count).map(|at| format!("#{at}")).collect();
+            let (names, defaults) = (way.method.names.clone(), way.method.defaults.iter().map(Option::is_some).collect());
             let params = params.iter().map(|param| self.lent_text(*param).unwrap_or(*param)).collect();
-            let sig = Sig { key: key.clone(), line, params, names, defaults: vec![false; count], dots: vec![false; count], many: None, threads: vec![None; count], ret: *ret, panics: way.method.panics && way.marked, generics: Vec::new(), asks: Vec::new() };
+            let sig = Sig { key: key.clone(), line, id: DeclId::default(), params, names, defaults, dots: vec![false; count], many: way.method.many.as_ref().map(|(place, _)| *place), threads: vec![None; count], ret: *ret, panics: way.method.panics && way.marked, generics: Vec::new(), asks: Vec::new() };
             self.fns.insert(key.clone(), sig);
             keys.push(key);
         }

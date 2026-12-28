@@ -7,7 +7,7 @@ open class Error { pub code: i32; }
 class Bad inher Error { }
 
 open class Named {
-    pub open fn name(&self) -> str => default;    //~ not-supported
+    pub open fn name(&self) -> str => default;    //~ wrong-place
 }
 
 fn case_dm_default_name_wrong() {
@@ -118,12 +118,8 @@ class A4 inher Box25<i32> {
 fn case_gp_field_type() { }
 
 
-// case: kept_lambda_gives_borrow
-fn case_kept_lambda_gives_borrow() {
-    var v = Vec["a"];
-    var g = fn() => v.first();    //~ not-supported
-    print(g());    //~ type-mismatch
-}
+// case: function_type_that_gives_a_borrow_of_nothing
+fn case_function_type_that_gives_a_borrow_of_nothing(g: fn() -> Option<&str>) { }    //~ not-supported
 
 // case: lambda_hand_up
 fn half(n: i32) -> Option<i32> {
@@ -175,7 +171,7 @@ fn case_borrow_result_no_self() {
 
 // case: char_minus_char
 fn case_char_minus_char() {
-    var offset = 'c' - 'a';    //~ not-supported
+    var offset = 'c' + 'a';    //~ type-mismatch
     print(offset);
 }
 
@@ -224,19 +220,6 @@ fn make() -> Cursor {    //~ needs-from
 }
 
 fn case_db_no_source() { }
-
-// case: db_struct_borrow
-struct Cursor2 {
-    items: &[i32];    //~ not-supported
-    pos: usize;
-}
-
-fn case_db_struct_borrow() { }
-
-// case: div_capped_zero
-fn case_div_capped_zero() {
-    print(7.div.capped(2));    //~ not-supported
-}
 
 // case: ec_join_not_class
 fn f2() -> Result<i32, i32 | str> {    //~ not-supported

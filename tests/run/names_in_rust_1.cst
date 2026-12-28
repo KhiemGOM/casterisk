@@ -149,6 +149,117 @@ cat properties_with_like_names {
     }
 }
 
+// case: index_beside_a_class_with_the_name
+// `LIST21[0]` takes an item of what is called `LIST21` here. A class with that name in another `cat` does not matter.
+cat other21 {
+    pub class LIST21 { pub z: i32; pub fn [,](v: Vec<i32>) => LIST21 { z: v.len() as i32 }; pub fn all21() -> i32 => LIST21[1, 2].z; }
+    pub class NAMES21 { pub z: i32; }
+    pub class INSIDE21 { pub z: i32; }
+    pub class PAIR21 { pub z: i32; pub fn [,](v: Vec<i32>) => PAIR21 { z: v.len() as i32 }; }
+    pub const STEP21 = [7, 8, 9];
+}
+cat third21 { pub class STEP21 { pub z: i32; } }
+import other21.STEP21;
+const LIST21 = [4, 5, 6];
+class Holder21 { pub x: i32; const INSIDE21 = [1, 2, 3]; pub fn get21(&self) -> i32 => INSIDE21[1] + .x; }
+fn item21!(NAMES21: &Vec<i32>, i: usize) -> i32 => NAMES21[i % 3];
+fn index_beside_a_class_with_the_name_case!() {
+    print(LIST21[0], (&LIST21[1..]).len(), other21.LIST21.all21(), STEP21[2]);
+    var NAMES21 = Vec[4, 5, 6];
+    print(NAMES21[0], item21!(&NAMES21, 4), Holder21 { x: 3 }.get21());
+    {
+        import other21.PAIR21;
+        print(PAIR21[7, 2].z);
+    }
+}
+
+// case: method_called_main
+// `main` is a name like any other in a class.
+class Pipe22 { z: i32; pub fn Pipe22(z: i32) => default; pub fn main(&self) => .z; }
+fn method_called_main_case() {
+    print(Pipe22(4).main());
+}
+
+// case: types_beside_a_constant
+// After a dot a constant never counts, and without a dot the nearest one with the name does.
+const put33 = 3;
+const row33 = 3;
+const make33 = 3;
+const same33 = 3;
+class A33 {
+    pub x: i32;
+    pub fn put33<T>(&self, y: T) -> T => y;
+    pub fn row33<const n: i32>(&self) -> i32 => .x * n;
+}
+cat q33 {
+    pub fn make33<T>(x: T) -> T => x;
+    pub fn same33!<T impl Copy>(x: T) -> T { assert!(true); return x; }
+    pub fn go() -> i32 => make33<i32>(4);
+    pub fn all!() => print(same33!<i32>(3), row33 < 4, make33<str>("in"));
+}
+fn types_beside_a_constant_case!() {
+    print(A33(1).put33<str>("k"), A33(2).row33<2>(), q33.go(), put33 < 4 && make33 > 2);
+    var a = A33(5);
+    print(a.row33<3>(), a.put33<Vec<i32>>(Vec[1]).len());
+    if same33 < 4 { q33.all!(); }
+}
+
+// case: case_with_the_name_of_something_else
+// Without a type that is known, a name means what it means without the `enum`.
+class P34<const n: i32> { pub x: i32; }
+syn M34 = P34<7>;
+enum Zz34 { Box, Mutex, M34, print, B34 }
+fn is34(z: Zz34) -> i32 => match z { Box => 1, M34 => 2, _ => 3 };
+fn case_with_the_name_of_something_else_case() {
+    var b = Box(3);
+    var c: Box<i32> = Box(4);
+    var m = M34(5);
+    print(*b, *c, m.x);
+    // Where the type is known, it is the case.
+    var z: Zz34 = Box;
+    print(is34(z), is34(M34), is34(Zz34.print), is34(B34));
+}
+
+// case: the_nearest_name
+// The nearest thing with the name is meant, whatever has the same name further out.
+fn Pos50(x: i32) -> i32 => x;
+enum Kind50 { P, S }
+enum Size50 { P, S }
+class Many50<T> { pub y: T; }
+var LIMIT50: i32 = 7;
+cat near50 {
+    class Pos50 { pub y: i32; }
+    cat Kind50 { pub const y = 6; }
+    const Size50: i32 = -9;
+    fn Many50<T>(x: i32) -> i32 => x + 1;
+    pub fn run() {
+        var a = Pos50(1);
+        print(a.y, Kind50.y, Size50.abs(), Many50<i32>(1));
+        print(glob.Pos50(2), glob.Kind50.P == glob.Kind50.S);
+    }
+}
+fn the_nearest_name_case() {
+    near50.run();
+    print(match 7 { LIMIT50 => "hit", _ => "no" });
+}
+
+// case: a_global_in_a_pattern
+// A pattern compares with a variable outside of functions, by its name or its path, and `glob` reaches past a nearer name.
+var EDGE51: i32 = 3;
+cat far51 {
+    pub var TOP = 5;
+    pub const LOW = 6;
+    pub enum Turn { Left, Right }
+}
+fn global_patterns() {
+    print(match Some(3) { Some(EDGE51) => "hit", _ => "no" }, match &Some(2) { Some(EDGE51) => "hit", _ => "no" });
+    print(match (3, 4) { (EDGE51, var b) => b, _ => 0 }, if var Vec[EDGE51, _...] = &Vec[3, 9] { 1 } else { 0 });
+    print(match 5 { far51.TOP => "hit", _ => "no" }, match 4 { far51.TOP => "hit", _ => "no" });
+    var EDGE51 = 8;
+    print(match 8 { EDGE51 => "hit", _ => "no" }, match 8 { glob.EDGE51 => "hit", _ => "no" }, match 3 { glob.EDGE51 => "hit", _ => "no" });
+    print(match 6 { glob.far51.LOW => "hit", _ => "no" }, match far51.Turn.Right { glob.far51.Turn.Right => "right", _ => "left" });
+}
+
 fn main!() {
     l11_len.run();
     l11_cls.run();
@@ -162,4 +273,10 @@ fn main!() {
     c11_marks.run();
     joined_errors_with_like_names.run();
     properties_with_like_names.run();
+    index_beside_a_class_with_the_name_case!();
+    method_called_main_case();
+    types_beside_a_constant_case!();
+    case_with_the_name_of_something_else_case();
+    the_nearest_name_case();
+    global_patterns();
 }

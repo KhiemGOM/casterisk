@@ -22,7 +22,7 @@ fn case_keyword_as_name() {
 fn case_lambda_list_bad_entry() {
     var bonus = 10;
     var f = fn(x: i32; bonus + 1) => x + bonus;    //~ syntax
-    print(f(1));    //~ type-mismatch
+    print(f(1));
 }
 
 // case: m_positional_after_named
@@ -181,7 +181,7 @@ fn case_rem_int_without_mark() {
 }
 
 // case: ga_cycle
-Vec<Loop<T>> syn Loop<T>;  //~ cycle
+syn Loop<T> = Vec<Loop<T>>;  //~ cycle
 
 fn case_ga_cycle() { }
 

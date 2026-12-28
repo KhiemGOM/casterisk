@@ -160,6 +160,54 @@ fn constructor_runs_set!() {
     print(Crate(9, Vec["a", "b"]).size, Strict!(4).n);
 }
 
+// case: struct_that_holds_a_borrow
+// A `struct` holds any mix of values (spec 714), so also a borrow and a function, and it still has `==`, `<`, `clone` and its text by itself.
+struct LentWord { text: &str; n: i32; fn long(&self) -> &str from .text => .text; }
+struct LentTwo { a: LentWord; b: LentWord; }
+struct LentRun { items: &[i32]; pos: usize = 0; fn now(&self) -> Option<i32> => .items.get(.pos); fn next(&mut self) => .pos += 1; }
+struct LentFirst<T> { x: Option<&T>; n: i32; }
+struct LentMark<T> { text: &str; }
+struct LentMut { list: &mut Vec<i32>; fn put(&mut self, x: i32) => .list.push(x); }
+struct LentCall { go: fn(&str) -> i32; text: &str; both: (fn(i32) -> i32, &str); }
+struct LentParts impl Iterator<&str> { left: Vec<&str>; fn next(&mut self) -> Option<&str> from .left => .left.pop(); }
+union LentCase { One(LentWord), Two }
+trait LentTag { fn tag(&self) -> str; }
+LentWord impl LentTag { fn tag(&self) -> str => f"<{.text}>"; }
+LentWord impl As<i32> { fn as<i32>(&self) -> i32 => .n; }
+fn lent_tag(t: &any LentTag) -> str => t.tag();
+fn lent_gen<T impl LentTag>(t: &T) -> str => t.tag();
+fn lent_make(s: &str) -> LentWord from s => LentWord(s, 2);
+fn lent_first<T>(v: &Vec<T>) -> LentFirst<T> from v => LentFirst(v.first(), v.len() as i32);
+fn struct_that_holds_a_borrow_case() {
+    var t = "b a b";
+    var one = lent_make(&t);
+    var copy = one;
+    print(one.text, copy.n, one == copy, one < copy, &one, one.long(), one as i32);
+    print(LentTwo(one, LentWord("q", 1)), lent_tag(&one), lent_gen(&one));
+    mut words: Vec<LentWord> = Vec[];
+    mut seen: Set<LentWord> = Set();
+    for w in t.split(" ") { words.push(LentWord(w, 1)); seen.insert(LentWord(w, 1)); }
+    words.sort();
+    print(&words, seen.len());
+    var nums = Vec[7, 8, 9];
+    mut run = LentRun(&nums);
+    run.next();
+    print(run.now(), &run, lent_first(&nums));
+    var mark: LentMark<i32> = LentMark { text: &t };
+    var again = mark.clone();
+    print(&again, mark == again);
+    mut list = Vec[1];
+    { mut change = LentMut(&mut list); change.put(5); }
+    print(&list);
+    var call = LentCall(fn(x) => x.len() as i32, "abc", (fn(x) => x + 1, "z"));
+    print(call.go(call.text), (call.both.0)(1), call.both.1);
+    for w in LentParts(t.split(" ").collect()) { print(w); }
+    var case = LentCase.One(one);
+    match case { var One(w) => print(w.text), Two => print("none") }
+    var tags: Vec<Box<any LentTag>> = Vec[Box(one), Box(LentWord("w", 0))];
+    for x in &tags { print(x.tag()); }
+}
+
 fn main!() {
     functions_in_a_struct();
     struct_with_its_own_operators();
@@ -171,4 +219,5 @@ fn main!() {
     literal_at_the_end();
     panic_with_a_message();
     constructor_runs_set!();
+    struct_that_holds_a_borrow_case();
 }

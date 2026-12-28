@@ -1,0 +1,9 @@
+cat game;
+pub;
+
+open class Entity {
+    prot name: str;
+    pub fn Entity(name: str) => default;
+}
+
+fn count() -> i32 => 2;

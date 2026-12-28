@@ -6,7 +6,9 @@ mod asks;
 mod ast;
 mod builtins;
 mod checker;
+mod download;
 mod error;
+mod files;
 mod helper;
 mod hints;
 mod lexer;
@@ -14,10 +16,13 @@ mod matching;
 mod memo;
 mod native;
 mod mode;
+mod named;
 mod names;
 mod own;
 mod parser;
+mod project;
 mod regex_engine;
+mod results;
 mod runtime;
 mod stdc;
 mod twins;
@@ -33,6 +38,10 @@ const USAGE: &str = "usage:
   cstar run FILE     compile and run a C* program
   cstar test FILE    run every `test fn` of a C* program
   cstar rust FILE    show the Rust code it turns into
+  cstar add NAME ADDRESS    write a library from git into the `cstar.toml`, with its newest commit
+
+In the place of FILE, a folder with a `cstar.toml` is a project: all `.cst` files below it are one program. Without a FILE it is the
+project around the folder you are in.
 
 `cstar run --release FILE` makes a release build: `+`, `-` and `*` on whole numbers wrap around. Without it the program stops on an
 overflow and shows the line. `test` and `rust` take the flag too.
@@ -75,10 +84,27 @@ fn start() {
         mode::set_slow();
         words.retain(|word| *word != "--slow");
     }
+    // No FILE: the project around this folder.
+    let around = std::env::current_dir().ok().and_then(|folder| project::around(&folder)).map(|folder| folder.to_string_lossy().into_owned());
+    if let ([_], Some(folder)) = (&words[..], &around) {
+        words.push(folder);
+    }
+    if let ["run" | "test", _] = words[..] {
+        runtime::prepare();
+    }
+    if let (["add", _, _], Some(folder)) = (&words[..], &around) {
+        words.push(folder);
+    }
     match words[..] {
+        ["add", name, address, folder] => match project::add(folder, name, address) {
+            Ok(Ok(done)) => println!("{done}"),
+            Ok(Err(errors)) => report(folder, errors),
+            Err(message) => stop(1, &format!("error: {message}")),
+        },
+        ["add", _, _] => stop(1, &format!("error: there is no `{}` in this folder or around it", project::MANIFEST)),
         ["run", file] => exit(run(file, &compile(file, false), false)),
         ["test", file] => exit(run(file, &compile(file, true), true)),
-        ["rust", file] => print!("{}", compile(file, false).text),
+        ["rust", file] => print!("{}", runtime::one_file(compile(file, false).text)),
         _ => stop(2, USAGE),
     }
 }
@@ -89,17 +115,23 @@ fn stop(code: i32, message: &str) -> ! {
 }
 
 fn compile(file: &str, tests: bool) -> RustCode {
-    let source = std::fs::read_to_string(file)
-        .unwrap_or_else(|error| stop(2, &format!("cannot read {file}: {error}")));
-    mode::set_user_lines(source.lines().count());
-    let mut tokens = lexer::lex(&source).unwrap_or_else(|error| report(file, vec![error]));
+    let mut tokens = if Path::new(file).is_dir() {
+        project::tokens(file).unwrap_or_else(|message| stop(2, &message)).unwrap_or_else(|errors| report(file, errors))
+    } else {
+        let source = std::fs::read_to_string(file)
+            .unwrap_or_else(|error| stop(2, &format!("cannot read {file}: {error}")));
+        mode::set_user_lines(source.lines().count());
+        lexer::lex(&source).unwrap_or_else(|error| report(file, vec![error]))
+    };
     // Std text goes after it, as tokens. It has a scope of its own (`own.rs`).
     let library = stdc::load(&mut tokens).unwrap_or_else(|error| report(file, vec![error]));
     tokens.pop();
     tokens.extend(library);
     let folder = std::path::Path::new(file).parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    let results = std::cell::RefCell::new(results::Known::new());
     let parse = || {
         let (mut program, errors) = parser::parse(tokens.clone());
+        results::put(&mut program, &results.borrow());
         program.folder = folder.clone();
         (program, errors)
     };
@@ -112,6 +144,11 @@ fn compile(file: &str, tests: bool) -> RustCode {
         helper::put(&mut program, &known);
         program.plan.off = !errors.is_empty() || !failed.is_empty();
         let (types, more) = checker::check(&mut program, tests);
+        // What a method of a trait gives, when the trait does not say it: now it is known, and the program is read again.
+        if !program.plan.results.is_empty() {
+            results.borrow_mut().extend(std::mem::take(&mut program.plan.results));
+            continue;
+        }
         errors.extend(more);
         if program.plan.later.is_empty() || program.plan.off || !errors.is_empty() {
             // A use of a constant without a value has no error that is shown.
@@ -131,8 +168,8 @@ fn compile(file: &str, tests: bool) -> RustCode {
     let code = writer::write(&program, &types, tests);
     // An operator, a conversion or a clone that Rust calls by itself, for a class whose type arguments are not known there.
     if !code.lost.is_empty() {
-        let message = |name: &str| format!("`{name}` calls a function with a more specific version (`over`), and it is used where the type arguments are not known; that is");
-        report(file, code.lost.iter().map(|(name, line)| error::Error::not_supported(*line, &message(name))).collect());
+        let message = |name: &str| format!("`{name}` calls a function with a more specific version (`over`), and it is used where the type arguments are not known");
+        report(file, code.lost.iter().map(|(name, line)| error::Error::bug(*line, &message(name))).collect());
     }
     code
 }
@@ -144,20 +181,35 @@ const MOST_ERRORS: usize = 100;
 /// earlier one is left out, and so is a second error with the same line and code.
 fn report(file: &str, mut errors: Vec<error::Error>) -> ! {
     errors.retain(|error| error.code != "poisoned");
+    // Each of them follows from a mistake that was shown, so without one the compiler lost an error.
+    if errors.is_empty() {
+        eprintln!("{file}: this is a bug in cstar, not in your program: it stopped, and it does not know why");
+        exit(2)
+    }
     // An error in std text has no line in the program. Beside a mistake of the program it only follows from that one.
     if errors.iter().any(|error| !mode::std_line(error.line)) {
         errors.retain(|error| !mode::std_line(error.line));
     }
+    if errors.iter().any(|error| error.code != "bug") {
+        errors.retain(|error| error.code != "bug");
+    }
     errors.sort_by_key(|error| error.line);
+    if let Some(error) = errors.first().filter(|error| error.code == "bug") {
+        eprintln!("{}: this is a bug in cstar, not in your program: {}", files::place(file, error.line), own::shown(&error.message));
+        exit(2)
+    }
     errors.dedup_by(|a, b| a.line == b.line && a.code == b.code);
     if let Some(error) = errors.first().filter(|error| mode::std_line(error.line)) {
         eprintln!("{file}: this is a bug in cstar, not in your program: its own library text has an error[{}]: {}", error.code, own::shown(&error.message));
         exit(2)
     }
     for error in errors.iter().take(MOST_ERRORS) {
-        let message = own::shown(&error.message);
-        let hint = hints::hint(&message).map_or_else(String::new, |hint| format!("; {hint}"));
-        eprintln!("{file}:{}: error[{}]: {message}{hint}", error.line, error.code);
+        let message = own::shown(&files::libraries_shown(&error.message, error.line));
+        let place = files::place(file, error.line);
+        // The line as it is written: a mistake from another language shows there.
+        let written = place.rsplit_once(':').and_then(|(path, line)| Some(std::fs::read_to_string(path).ok()?.lines().nth(line.parse::<usize>().ok()?.checked_sub(1)?)?.to_string())).unwrap_or_default();
+        let hint = hints::hint(&message, &written).map_or_else(String::new, |hint| format!("; {hint}"));
+        eprintln!("{place}: error[{}]: {message}{hint}", error.code);
     }
     if errors.len() > MOST_ERRORS {
         eprintln!("{file}: {} more errors are not shown", errors.len() - MOST_ERRORS);
@@ -182,12 +234,12 @@ fn run(file: &str, code: &RustCode, tests: bool) -> i32 {
     warnings.sort_by_key(|warning| warning.line);
     warnings.dedup_by(|a, b| a.line == b.line && a.code == b.code);
     for warning in &warnings {
-        eprintln!("{file}:{}: warning[{}]: {}", warning.line, warning.code, own::shown(&warning.message));
+        eprintln!("{}: warning[{}]: {}", files::place(file, warning.line), warning.code, own::shown(&files::libraries_shown(&warning.message, warning.line)));
     }
     // The program itself shows a panic, with the C* line (`cstart` in the generated Rust). So its stderr is not held back, and
     // everything comes in the order in which it was written.
     let lines = folder.0.join("lines.txt");
-    let text: Vec<String> = std::iter::once(file.to_string()).chain(code.lines.iter().map(|line| if mode::std_line(*line) { 0 } else { *line }.to_string())).collect();
+    let text: Vec<String> = std::iter::once(file.to_string()).chain(code.lines.iter().map(|line| if *line == 0 || mode::std_line(*line) { "0".to_string() } else { files::place(file, *line) })).collect();
     if let Err(error) = std::fs::write(&lines, text.join("\n")) {
         eprintln!("cannot write {}: {error}", lines.display());
         return 2;
@@ -219,7 +271,8 @@ fn test_lines(report: &str, code: &RustCode) -> String {
         out.push_str(&rest[..start]);
         let rust_line: usize = after[..end].parse().unwrap_or(0);
         let line = rust_line.checked_sub(1).and_then(|n| code.lines.get(n)).copied().unwrap_or(0);
-        out.push_str(&line.to_string());
+        let place = files::of(line).map_or_else(|| line.to_string(), |_| files::place("", line));
+        out.push_str(&place);
         rest = &after[end + 1..];
     }
     out.push_str(rest);
@@ -233,18 +286,15 @@ fn build(file: &str, code: &RustCode, source: &Path, program: &Path, overflow_ch
     // `rustc` works in threads of its own, which need the memory for deep code too.
     command.env("RUST_MIN_STACK", (STACK / 4).to_string());
     command.args(["--edition", "2024", "-O", "-C", overflow_checks, "--error-format", "short"]);
-    if runtime::used_by(&code.text) {
-        let fallback = program.parent().unwrap_or(Path::new("."));
-        match runtime::rlib(fallback) {
-            Ok(rlib) => {
-                let mut extern_arg = std::ffi::OsString::from("cstar_rt=");
-                extern_arg.push(rlib);
-                command.arg("--extern").arg(extern_arg);
-            }
-            Err(message) => {
-                eprintln!("{file}: {message}");
-                return Err(2);
-            }
+    match runtime::rlib(program.parent().unwrap_or(Path::new(".")), overflow_checks) {
+        Ok(rlib) => {
+            let mut extern_arg = std::ffi::OsString::from("cstar_rt=");
+            extern_arg.push(rlib);
+            command.arg("--extern").arg(extern_arg);
+        }
+        Err(message) => {
+            eprintln!("{file}: {message}");
+            return Err(2);
         }
     }
     let result = command.arg("-o").args([program, source]).output();
@@ -265,7 +315,8 @@ fn build(file: &str, code: &RustCode, source: &Path, program: &Path, overflow_ch
     // This one has no number: a lambda that gives back a borrow of what it holds itself.
     if message.lines().find(|line| line.contains(": error")).is_some_and(|line| line.contains(": captured variable cannot escape")) {
         let line = first_rust_line(message).and_then(|n| code.lines.get(n - 1)).unwrap_or(&0);
-        eprintln!("{file}:{line}: error[borrow]: this lambda gives back a borrow of something that it holds itself; give a copy instead, such as `*x` or `x.clone()`");
+        let place = files::place(file, *line);
+        eprintln!("{place}: error[borrow]: this lambda gives back a borrow of something that it holds itself; give a copy instead, such as `*x` or `x.clone()`");
         return Err(1);
     }
     let line = first_rust_line(message).and_then(|n| code.lines.get(n - 1)).unwrap_or(&0);
@@ -273,6 +324,7 @@ fn build(file: &str, code: &RustCode, source: &Path, program: &Path, overflow_ch
         eprintln!("{file}: this is a bug in cstar, not in your program: its own library text is refused. rustc said:\n{full}");
         return Err(2);
     }
+    let place = files::place(file, *line);
     // This one has no number either. Where no line of the program made the text, it is a bug of ours.
     let no_number = message.lines().find(|line| line.contains(": error")).filter(|text| *line > 0 && text.contains(": error: lifetime may not live long enough"));
     let message = no_number.unwrap_or(first.as_str());
@@ -281,15 +333,15 @@ fn build(file: &str, code: &RustCode, source: &Path, program: &Path, overflow_ch
         if named(message).is_some_and(|name| code.no_clone.contains(&(*line, name))) {
             text = text.replace("use `.clone()` there to copy it", "it has no `clone`, so use it only once, or get a new one");
         }
-        eprintln!("{file}:{line}: error[moved]: {text}");
+        eprintln!("{place}: error[moved]: {text}");
         return Err(1);
     }
     if let Some(text) = borrow_message(&message) {
-        eprintln!("{file}:{line}: error[borrow]: {text}");
+        eprintln!("{place}: error[borrow]: {text}");
         return Err(1);
     }
     // The checker should have caught every other mistake, so this is our fault.
-    eprintln!("{file}:{line}: this is a bug in cstar, not in your program. rustc said:\n{full}");
+    eprintln!("{place}: this is a bug in cstar, not in your program. rustc said:\n{full}");
     Err(2)
 }
 
@@ -319,6 +371,13 @@ fn borrow_message(message: &str) -> Option<String> {
     if first.contains("lifetime may not live long enough") && text.matches("`'l").count() > 1 {
         return Some("the result has one borrow of the class in the place of another one, and each of them may end at another time; keep each in its own field, or hold a copy".to_string());
     }
+    // Something with a borrow in it goes where it may be longer than what it borrows from.
+    if first.contains("lifetime may not live long enough") && message.contains("must outlive `'static`") {
+        return Some("this value holds a borrow, and what it goes into may live longer than what it borrows from; hold a copy instead, as with `.clone()`".to_string());
+    }
+    if first.contains("lifetime may not live long enough") && message.contains("argument requires that") {
+        return Some(format!("this keeps a borrow of {} in a place that may live longer; if it is a borrow itself, say where it goes, as in `text: &str from .names`, and if not, hold a copy", or("an argument")));
+    }
     // These two have no code or speak of lifetimes, which C* does not have.
     if first.contains("lifetime may not live long enough") || first.contains("error[E0621]") {
         return Some(format!("the result may borrow from {}, and the header does not say so; write `from` with every argument that it can come from", or("another argument")));
@@ -334,7 +393,7 @@ fn borrow_message(message: &str) -> Option<String> {
         return Some(format!("{} is only lent to this function, and here it would be kept for longer; give a copy, such as `x.clone()`", or("this")));
     }
     // E0373: a lambda that borrows a name which ends before the thread of a scope does (LB14b).
-    const CODES: &[&str] = &["E0373", "E0499", "E0502", "E0503", "E0505", "E0506", "E0507", "E0597", "E0712", "E0713", "E0716"];
+    const CODES: &[&str] = &["E0373", "E0499", "E0502", "E0503", "E0505", "E0506", "E0507", "E0508", "E0597", "E0712", "E0713", "E0716"];
     CODES.iter().any(|code| first.contains(&format!("error[{code}]"))).then(|| text.replace("`v_", "`").replace("`*v_", "`*"))
 }
 

@@ -281,6 +281,11 @@ fn const_versions_shapes_case() {
     print(SHAPE_J, kind2(pass(&1u8)), SHAPE_K, kind2(&2.5), SHAPE_L, kind2(&SHAPE_F)); var f: Fix<3> = Fix(1); print(f.x);
 }
 
+// case: versions_on_one_line
+// The line does not tell which version is meant.
+const fn width(a: i32) -> i32 => 1; const fn width(a: i64) -> i32 => 2; const NARROW = width(5); const WIDE = width(5i64);
+fn versions_on_one_line_case() { print(NARROW, WIDE, width(5), width(5i64)); }
+
 fn main!() {
     const_fn_values_case!();
     assert_decided_case();
@@ -288,4 +293,5 @@ fn main!() {
     const_in_class_case();
     const_versions_case();
     const_versions_shapes_case();
+    versions_on_one_line_case();
 }

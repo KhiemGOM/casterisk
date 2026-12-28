@@ -29,7 +29,7 @@ fn case_as_on_number() {
 
 // case: as_number_to_char
 fn case_as_number_to_char() {
-    var letter = 97 as char;    //~ not-supported
+    var letter = 97 as char;    //~ type-mismatch
     print(letter);
 }
 

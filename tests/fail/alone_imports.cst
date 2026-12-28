@@ -1,4 +1,4 @@
-// Mistakes with imports.
+// Mistakes with imports and with `syn`.
 // Each part after a line `//====` is a program of its own, because the compiler stops at its first mistake.
 
 //==== ds_fenwick_not_comparable
@@ -90,7 +90,7 @@ fn main() {
 
 //==== im_import_types
 import geo.*;   //~ name-taken
-import geo.Way syn Kind;   //~ name-taken
+import geo.Way as Kind;   //~ name-taken
 import geo.Nope;   //~ unknown-name
 
 pub cat geo {
@@ -209,7 +209,7 @@ cat geometry {
     pub fn perimeter(side: i32) -> i32 => side * 4;
 }
 
-import geometry.{area, perimeter} syn m;    //~ syntax
+import geometry.{area, perimeter} as m;    //~ syntax
 
 fn main() {
     print(1);
@@ -232,7 +232,7 @@ cat geometry {
     pub fn perimeter(side: i32) -> i32 => side * 4;
 }
 
-import geometry.{area syn a, perimeter syn a};    //~ name-taken
+import geometry.{area as a, perimeter as a};    //~ name-taken
 
 fn main() {
     print(1);
@@ -259,16 +259,6 @@ fn spawn(y: i32) -> i32 => y + 1;
 import game.spawn;    //~ overlap
 
 fn main() {
-    print(spawn(1));
-}
-
-//==== r_import_in_fn
-cat game {
-    pub fn spawn(x: i32) -> i32 => x;
-}
-
-fn main() {
-    import game.spawn;    //~ not-supported
     print(spawn(1));
 }
 
@@ -352,3 +342,69 @@ fn main() {
     mut v = Vec[3, 1, 2];
     v.sort.radix();
 }
+
+//==== old_form_of_syn
+// `Real syn New;` was the form before `syn New = Real;`. Every such line is reported, and the rest of the file is still read.
+import geo.area syn space;    //~ syntax
+import geo.{area as a2, edge syn side};    //~ syntax
+geo.area syn b2;    //~ syntax
+Map<str, T> syn Names<T>;    //~ syntax
+[i32; 3] syn Triple;    //~ syntax
+impl Add, Mul syn Arith;    //~ syntax
+cat geo {
+    pub fn area(n: i32) -> i32 => n * n;
+    pub fn edge(n: i32) -> i32 => n * 4;
+    pub area syn surface;    //~ syntax
+}
+class Deck {
+    n: i32;
+    fn go(&self) -> i32 => .n;
+    pub go syn run;    //~ syntax
+}
+fn main() { }
+
+//==== syn_without_a_name
+syn = i32;    //~ syntax
+fn main() { }
+
+//==== syn_without_equals
+syn Id i32;    //~ syntax
+fn main() { }
+
+//==== syn_without_a_real_thing
+syn Id = ;    //~ syntax
+fn main() { }
+
+//==== syn_of_a_type_in_a_class
+class Deck {
+    n: i32;
+    syn Row = Vec<i32>;
+    syn Bad = Vec<Nope>;    //~ unknown-name
+    bad: Bad;
+}
+fn main() { }
+
+//==== one_line_function_with_syn
+fn f syn g(a: i32) { }    //~ syntax
+fn main() { }
+//==== function_for_a_thread_that_borrows
+import std.thread.*;
+fn run(job: fn() -> i32) -> i32 => thread.spawn(job).join().unwrap.or(0);
+fn main() { var k = 5; print(run(fn() => k)); }    //~ not-owned
+//==== function_for_a_thread_that_takes_one_that_cannot_go
+import std.thread.*;
+fn run(job: fn() -> i32) -> i32 => thread.spawn(fn(; job) => job()).join().unwrap.or(0);
+fn pick() -> fn() -> i32 => fn() => 3;
+fn main() { var f = pick(); print(run(fn(; f) => f())); }    //~ missing-trait
+//==== function_for_a_thread_from_a_field
+import std.thread.*;
+class Keep { f: fn() -> i32; pub fn Keep => default; pub fn go(&self) { thread.spawn(.f.clone()); } }    //~ not-supported
+fn main() { Keep(fn() => 3).go(); }
+//==== function_for_a_thread_that_a_field_keeps_too
+import std.thread.*;
+class Keep { f: fn() -> i32; pub fn Keep => default; }
+fn run(job: fn() -> i32) -> Keep { thread.spawn(job.clone()); Keep(job) }    //~ not-supported
+fn main() { run(fn() => 3); }
+//==== function_in_a_variable_for_a_thread_that_borrows
+import std.thread.*;
+fn main() { var k = 3; var f = fn() => k; print(thread.spawn(f).join()); }    //~ not-owned

@@ -200,31 +200,31 @@ const fn invertible_nonzero?<T impl NonzeroInverse impl Equatable>(value: &T) ->
 
 // The structures: each is a name for a list of traits. A `!` keeps the mark of that part.
 
-impl Add, Zero syn AddMonoid;
+syn AddMonoid = impl Add, Zero;
 
-impl Mul, One syn MulMonoid;
+syn MulMonoid = impl Mul, One;
 
-impl AddMonoid, Sub syn Group;
+syn Group = impl AddMonoid, Sub;
 
-impl MulMonoid, Inverse syn MulGroup;
+syn MulGroup = impl MulMonoid, Inverse;
 
-impl AddMonoid, MulMonoid syn Semiring;
+syn Semiring = impl AddMonoid, MulMonoid;
 
-impl Semiring, Sub syn Ring;
+syn Ring = impl Semiring, Sub;
 
-impl Ring, MulComm, NoZeroDivisors syn Domain;
+syn Domain = impl Ring, MulComm, NoZeroDivisors;
 
 // Every value but zero can divide.
-impl Domain, NonzeroInverse syn Field;
+syn Field = impl Domain, NonzeroInverse;
 
-impl Domain, Div!, Rem! syn Euclidean;
+syn Euclidean = impl Domain, Div!, Rem!;
 
-impl Group, Scale<F> syn Module<F>;
+syn Module<F> = impl Group, Scale<F>;
 
 // The same, when `F` can divide.
-impl Module<F impl Field> syn VecSpace<F>;
+syn VecSpace<F> = impl Module<F impl Field>;
 
-impl VecSpace<F>, Dot<F> syn InnerSpace<F>;
+syn InnerSpace<F> = impl VecSpace<F>, Dot<F>;
 
 // The library functions and classes of spec section 5, "Algebra".
 
@@ -608,6 +608,79 @@ class Fraction<T impl Euclidean impl Copy impl Equatable impl Comparable impl As
         false
     }
     const fn as<str>(&self) -> str => if .bottom == T.one() { f"{.top}" } else { f"{.top}/{.bottom}" };
+}
+
+// Numbers that go around in a circle of `n`, for `Mod<n>` and `ModPrime<p>`. The circle of -7 is the one of 7. `n` is not 0: both
+// classes check it. A value lies from 0 up to the size, and the size is at most 2^63, so no step leaves a `u64`.
+const fn circle_of(value: i64, n: i64) -> i64 {
+    var size = n.abs.diff(0);
+    // the size is not 0, because n is not 0
+    var rest = trust { value.abs.diff(0) % size };
+    if value < 0 && rest > 0 { (size - rest) as i64 } else { rest as i64 }
+}
+const fn circle_add(a: i64, b: i64, n: i64) -> i64 {
+    var size = n.abs.diff(0);
+    var sum = a as u64 + b as u64;
+    if sum >= size { (sum - size) as i64 } else { sum as i64 }
+}
+const fn circle_sub(a: i64, b: i64, n: i64) -> i64 => if a >= b { a - b } else { (n.abs.diff(0) - (b - a) as u64) as i64 };
+const fn circle_mul(a: i64, b: i64, n: i64) -> i64 => times_mod(a as u64, b as u64, n.abs.diff(0)) as i64;
+// The steps of `gcd`, which also count how many times `a` is in each rest. There is an inverse when the last rest is 1.
+const fn circle_inverse(a: i64, n: i64) -> Option<i64> {
+    mut big = n.abs.diff(0);
+    mut small = a as u64;
+    mut before = 0i64;
+    mut now = circle_of(1, n);
+    while small != 0 {
+        var times = circle_mul(circle_of((big / small) as i64, n), now, n);
+        var next = circle_sub(before, times, n);
+        var rest = big % small;
+        big = small;
+        small = rest;
+        before = now;
+        now = next;
+    }
+    if big == 1 { Some(before) } else { None }
+}
+
+// `Mod<n>`: for any `n` but 0. Not every value has an inverse, so it is a `Ring` with `MulComm` and not a `Field`.
+class Mod<const n: i64> impl Copy, Zero, One, Inverse, MulComm {
+    const assert(n != 0, "a circle of 0 numbers has no numbers: `n` may not be 0");
+    value: i64;
+    pub const fn Mod(value: i64) => Mod { value: circle_of(value, n) };
+    const fn zero() => Mod(0);
+    const fn one() => Mod(1);
+    const fn ==(&self, other: &Self) -> bool => .value == other.value;
+    const fn +(&self, other: &Self) -> Self => Mod { value: circle_add(.value, other.value, n) };
+    const fn -(&self, other: &Self) -> Self => Mod { value: circle_sub(.value, other.value, n) };
+    const fn *(&self, other: &Self) -> Self => Mod { value: circle_mul(.value, other.value, n) };
+    const fn inverse(&self) -> Option<Self> {
+        if var Some(value) = circle_inverse(.value, n) { return Some(Mod { value }); }
+        None
+    }
+    const fn as<i64>(&self) -> i64 => .value;
+    const fn as<str>(&self) -> str => f"{.value}";
+}
+
+// `ModPrime<p>`: every value but zero has an inverse, so it is a `Field`.
+class ModPrime<const p: i64> impl Copy, Zero, One, Inverse, MulComm, NonzeroInverse {
+    const assert(prime?(p), f"{p} is not a prime");
+    value: i64;
+    pub const fn ModPrime(value: i64) => ModPrime { value: circle_of(value, p) };
+    const fn zero() => ModPrime(0);
+    const fn one() => ModPrime(1);
+    const fn ==(&self, other: &Self) -> bool => .value == other.value;
+    const fn +(&self, other: &Self) -> Self => ModPrime { value: circle_add(.value, other.value, p) };
+    const fn -(&self, other: &Self) -> Self => ModPrime { value: circle_sub(.value, other.value, p) };
+    const fn *(&self, other: &Self) -> Self => ModPrime { value: circle_mul(.value, other.value, p) };
+    const fn inverse(&self) -> Option<Self> {
+        if var Some(value) = circle_inverse(.value, p) { return Some(ModPrime { value }); }
+        None
+    }
+    // p is a prime, so only zero has no inverse
+    pub trust fn invertible?(&self) -> bool => .value != 0;
+    const fn as<i64>(&self) -> i64 => .value;
+    const fn as<str>(&self) -> str => f"{.value}";
 }
 
 // `Reverse(x)`: the order of `x` the other way, for a sort key.

@@ -19,7 +19,7 @@ impl Checker {
             | ExprKind::Dot(inner, _)
             | ExprKind::Field(inner, _)
             | ExprKind::Index(inner, _)
-            | ExprKind::Index2(inner, _, _) => self.settle_value(inner, false),
+            | ExprKind::IndexMany(inner, _) => self.settle_value(inner, false),
             ExprKind::Unary(_, inner) | ExprKind::Assign { target: inner, .. } => self.settle_inside(inner),
             _ => Ok(()),
         }
@@ -43,7 +43,7 @@ impl Checker {
             ExprKind::Dot(inner, _)
             | ExprKind::Field(inner, _)
             | ExprKind::Index(inner, _)
-            | ExprKind::Index2(inner, _, _)
+            | ExprKind::IndexMany(inner, _)
             | ExprKind::Unbox(inner)
             | ExprKind::Unary(UnOp::Borrow | UnOp::BorrowMut | UnOp::Deref, inner) => self.settle_value(inner, false),
             _ => Ok(()),
@@ -124,7 +124,8 @@ impl Checker {
     /// because each try checks the arguments that take something from their place again.
     pub(super) fn forms_fit(&self, name: &str, key: &str, args: &[Arg], line: usize) -> bool {
         let sig = &self.fns[key];
-        let gathered = self.gather(name, sig, args, &[], line).ok().flatten().map(|(args, _)| args);
+        let Ok(gathered) = self.gather(name, sig, args, &[], line) else { return false };
+        let gathered = gathered.map(|(args, _)| args);
         let args = gathered.as_deref().unwrap_or(args);
         let Ok(slots) = Self::fill_arguments(name, sig, args, line) else { return false };
         args.iter().zip(slots).all(|(arg, at)| self.form_fits(&arg.value, sig.params[at]))
@@ -189,7 +190,7 @@ pub(super) fn lazy_not_kept(full: &str, line: usize) -> Error {
     Error::new(line, "not-supported", message)
 }
 
-fn holds_lambda(value: &Expr) -> bool {
+pub(super) fn holds_lambda(value: &Expr) -> bool {
     let mut found = false;
     value.walk(&mut |inner| {
         found |= matches!(inner.kind, ExprKind::Lambda { .. });

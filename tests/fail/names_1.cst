@@ -159,7 +159,9 @@ class Shut {
     pub v: i64;
     pub fn Shut(v: i64) => default;
 }
-class Kept { prot const K = 1; pub v: i32; }    //~ not-supported
+cat keeps { pub open class Kept { prot const K = 1; pub v: i32; } }
+class Under inher keeps.Kept { fn k() -> i32 => keeps.Kept.K; }
+fn kept() { print(keeps.Kept.K); }    //~ not-visible
 cat shut { pub class Box { const INSIDE = 1; pub v: i32; } }
 
 class Loop { pub const ROUND = Loop.ROUND + 1; pub v: i32; }    //~ cycle
@@ -377,5 +379,29 @@ fn case_fstring_plain_name_unknown() {
         else => print(0),
     }
 }
+
+// case: `_` ignores a value, so it is no name
+fn case_ignored_is_no_name() {
+    var _ = 3;
+    print(_ + 1);    //~ unknown-name
+}
+
+// case: a `cat` with a capital name after a dot has the errors of any other
+cat Kit { pub fn plain(a: i32) -> i32 => a; fn hidden(@a: i32) -> i32 => a; }
+fn case_capital_cat() {
+    var x = 3;
+    print(x.Kit.nothing(4));    //~ no-method
+    print(x.Kit.plain());    //~ no-method
+    print(x.Kit.hidden());    //~ not-visible
+}
+
+// case: an import of a trait takes a free name, and only of a trait that is `pub`
+cat ItOne { pub trait ItNamed { fn it(&self) -> str; } trait ItHidden { fn it(&self) -> str; } }
+cat ItTwo { pub trait ItNamed { fn it(&self) -> str; } }
+cat ItOwn { import ItOne.ItNamed;    //~ name-taken
+    trait ItNamed { fn other(&self) -> str; } }
+cat ItBoth { import ItOne.ItNamed; import ItTwo.ItNamed; }    //~ name-taken
+cat ItStars { import ItOne.*; import ItTwo.*; }    //~ name-taken
+cat ItPrivate { import ItOne.ItHidden; }    //~ not-visible
 
 fn main() { }

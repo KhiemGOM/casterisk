@@ -23,12 +23,13 @@ struct Copies {
 
 impl Checker {
     pub(super) fn copies(&mut self, program: &mut Program) {
-        if self.over_beats.is_empty() {
+        let (borrowed_keys, holders) = self.borrowed_keys(program);
+        if self.over_beats.is_empty() && !borrowed_keys {
             return;
         }
         let mut late_impls: HashSet<usize> = (0..self.types.impls.len()).filter(|at| self.types.impls[*at].by_type).collect();
-        let late = self.late_functions(program, &mut late_impls);
-        if late.is_empty() && late_impls.is_empty() {
+        let late = self.late_functions(program, &mut late_impls, holders);
+        if late.is_empty() && late_impls.is_empty() && !borrowed_keys {
             return;
         }
         self.types.tables = self.tables(&late);
@@ -57,6 +58,11 @@ impl Checker {
             self.types.impls = plain;
             apart
         };
+        for item in &general {
+            if self.all_known(item.owner) {
+                self.impls_for(item.owner, &general, &mut shown, program, &mut copies);
+            }
+        }
         loop {
             while let Some(mut function) = copies.queue.pop() {
                 self.copy_calls(&mut function, program, &mut copies);
@@ -75,11 +81,112 @@ impl Checker {
         program.functions.extend(done);
     }
 
-    /// Does this type name a type argument of a function or a class? A `const n` of a function stays one in a copy.
+    /// Is a call with these types one where a function gives a key that borrows from its argument: `fn(&T) -> K` with an `&str` for
+    /// `K`? One Rust type `K` cannot say that, because the borrow is another one in each call. With the types written out it can:
+    /// `Fn(&(i32, String)) -> &str`. So such a call gets a copy of the function. A `K` that is also an argument or the result comes
+    /// from somewhere else, and Rust can only say which borrow it is when there is one.
+    fn borrows_key(&mut self, key: &str, fills: &[Ty]) -> bool {
+        if !fills.iter().any(|fill| self.has_borrow(*fill)) {
+            return false;
+        }
+        let Some(sig) = self.fns.get(key).cloned() else { return false };
+        let map: HashMap<usize, Ty> = sig.generics.iter().copied().zip(fills.iter().copied()).collect();
+        let mut elsewhere = Vec::new();
+        self.params_in(sig.ret, &mut elsewhere);
+        let mut keys = Vec::new();
+        for param in &sig.params {
+            match self.types.parts(*param) {
+                Some((Head::Fn { .. }, mut parts)) => {
+                    let gives = parts.pop().expect("a function type has a result");
+                    parts.iter().for_each(|part| self.params_in(*part, &mut elsewhere));
+                    if parts.iter().any(|part| matches!(self.types.parts(*part), Some((Head::Ref, _)))) {
+                        keys.push((parts, gives));
+                    }
+                }
+                _ => self.params_in(*param, &mut elsewhere),
+            }
+        }
+        keys.into_iter().any(|(takes, gives)| {
+            let mut inside = Vec::new();
+            self.params_in(gives, &mut inside);
+            let lent = inside.iter().any(|id| !elsewhere.contains(id) && map.get(id).is_some_and(|fill| self.has_borrow(*fill)));
+            lent && takes.iter().map(|ty| { let ty = self.subst(*ty, &map); self.types.borrow_count(ty, &mut Vec::new()) }).sum::<usize>() == 1
+        })
+    }
+
+    /// A function given for `fn(&T) -> &T` where `T` is a text. Rust wants a `&String` back, and that cannot be made out of a
+    /// `&str`. The same for a function inside a list.
+    pub(super) fn text_functions(&mut self, program: &Program) {
+        let takes: HashMap<&str, &Function> = program.functions.iter().filter(|function| !function.generic_ids.is_empty()).map(|function| (function.key.as_str(), function)).collect();
+        let mut lines = Vec::new();
+        for function in program.functions.iter().filter(|function| !function.no_body && !function.native) {
+            function.body.walk(&mut |expr| {
+                if let ExprKind::Call { name, args, .. } = &expr.kind {
+                    if let Some(called) = takes.get(name.strip_prefix("glob.").unwrap_or(name)) {
+                        let misfit = args.iter().enumerate().any(|(at, arg)| {
+                            let param = match arg.place() {
+                                Some(place) => called.params.iter().find(|param| param.name == place),
+                                None => called.params.get(at),
+                            };
+                            param.is_some_and(|param| self.types.text_misfit(param.resolved, arg.value.ty, false))
+                        });
+                        if misfit {
+                            lines.push(expr.line);
+                        }
+                    }
+                }
+                true
+            });
+        }
+        for line in lines {
+            self.errors.push(Error::not_supported(line, "a function that gives a borrow of a text, or one in a list, for a place where the text is a type argument, is"));
+        }
+    }
+
+    /// Is there a call with a key that borrows, and the generic functions that have one: they need copies too.
+    fn borrowed_keys(&mut self, program: &Program) -> (bool, HashSet<String>) {
+        let (mut any, mut holders) = (false, HashSet::new());
+        for function in program.functions.iter().filter(|function| !function.no_body && !function.native) {
+            let mut calls = Vec::new();
+            function.body.walk(&mut |expr| {
+                if let ExprKind::Call { name, fills, .. } = &expr.kind {
+                    if !fills.is_empty() {
+                        calls.push((name.strip_prefix("glob.").unwrap_or(name).to_string(), fills.clone()));
+                    }
+                }
+                true
+            });
+            for (key, fills) in calls {
+                let fills: Vec<Ty> = fills.into_iter().map(|fill| self.settled_type(fill)).collect();
+                if self.borrows_key(&key, &fills) {
+                    any = true;
+                    if fills.iter().any(|fill| self.is_open(*fill)) {
+                        holders.insert(function.key.clone());
+                    }
+                }
+            }
+        }
+        (any, holders)
+    }
+
+    /// Does this type name a type argument of a function or a class? A new `n` that a call made is not one of them.
     fn is_open(&self, ty: Ty) -> bool {
         let mut inside = Vec::new();
-        self.params_in(ty, &mut inside);
-        inside.iter().any(|id| !self.types.params[*id].fn_const && !self.types.params[*id].call_copy)
+        self.params_and_sizes_in(ty, &mut inside);
+        inside.iter().any(|id| !self.types.params[*id].call_copy)
+    }
+
+    /// The type arguments inside a type, also the `n` of a `[T; n]`.
+    fn params_and_sizes_in(&self, ty: Ty, out: &mut Vec<usize>) {
+        self.params_in(ty, out);
+        let Some((head, parts)) = self.types.parts(ty) else { return };
+        out.extend(head.size().and_then(|size| size.checked_sub(crate::types::SIZE_PARAM)));
+        parts.iter().for_each(|part| self.params_and_sizes_in(*part, out));
+    }
+
+    /// What a call gave to the type arguments, where each `n` that the call made is the number it got.
+    fn with_sizes(&mut self, fills: Vec<Ty>) -> Vec<Ty> {
+        fills.into_iter().map(|fill| if self.types.open_const(fill).is_some() { self.types.with_consts(fill) } else { fill }).collect()
     }
 
     /// The versions that say `over` this one.
@@ -132,7 +239,7 @@ impl Checker {
                         fills.push(None);
                         continue;
                     }
-                    match self.call_for(&key, parts.clone(), line, program, copies) {
+                    match self.call_for(&key, parts.clone(), &[], line, program, copies) {
                         Ok((made, _)) => fills.push(Some(made)),
                         Err(error) => self.errors.push(error),
                     }
@@ -155,12 +262,11 @@ impl Checker {
         false
     }
 
-    fn late_functions(&mut self, program: &Program, late_impls: &mut HashSet<usize>) -> HashSet<String> {
-        let mut late: HashSet<String> = HashSet::new();
+    fn late_functions(&mut self, program: &Program, late_impls: &mut HashSet<usize>, mut late: HashSet<String>) -> HashSet<String> {
         // What each generic function calls: the line, the function and its types, and the types that go up to an `any`.
         let mut sites = Vec::new();
         for function in &program.functions {
-            if function.no_body || function.native || function.generic_ids.iter().all(|id| self.types.params[*id].fn_const) {
+            if function.no_body || function.native || function.generic_ids.is_empty() {
                 continue;
             }
             let (mut calls, mut ups, mut built) = (Vec::new(), Vec::new(), Vec::new());
@@ -186,6 +292,7 @@ impl Checker {
                     continue;
                 }
                 let fills = match value { Some(ty) => self.fills_of_value(&key, ty), None => fills };
+                let fills = self.with_sizes(fills);
                 if fills.iter().any(|fill| self.is_open(*fill)) {
                     found.push((key, fills));
                 }
@@ -216,7 +323,15 @@ impl Checker {
             }
             for at in 0..self.types.impls.len() {
                 let item = &self.types.impls[at];
-                if late_impls.contains(&at) || !self.is_open(item.owner) {
+                if late_impls.contains(&at) {
+                    continue;
+                }
+                // The `impl` of one type can call a late method too: the one of a trait, or of a parent with type arguments.
+                let late_method = item.methods.iter().any(|(_, key, _)| late.contains(key));
+                if !self.is_open(item.owner) {
+                    if late_method {
+                        late_impls.insert(at);
+                    }
                     continue;
                 }
                 // A trait that builds on one of them needs it to be there.
@@ -225,7 +340,7 @@ impl Checker {
                     let other = &self.types.impls[*other];
                     self.same_head(other.owner, item.owner) && supers.iter().any(|name| name.split('<').next() == Some(other.trait_rust.as_str()))
                 });
-                if under || item.methods.iter().any(|(_, key, _)| late.contains(key)) {
+                if under || late_method {
                     late_impls.insert(at);
                 }
             }
@@ -236,7 +351,10 @@ impl Checker {
     }
 
     fn same_head(&self, a: Ty, b: Ty) -> bool {
-        matches!((self.types.parts(a), self.types.parts(b)), (Some((x, _)), Some((y, _))) if x == y || matches!((x, y), (Head::Array(_), Head::Array(_))))
+        if self.types.resolved(a) == self.types.resolved(b) {
+            return true;
+        }
+        matches!((self.types.parts(a), self.types.parts(b)), (Some((x, _)), Some((y, _))) if x.like(y))
     }
 
     /// Does this type hold a class with type arguments that are not known, whose traits are written for each type?
@@ -269,10 +387,10 @@ impl Checker {
         let before = self.checks.len();
         let (types, _) = self.takes_with(key, fills);
         let mut inside = Vec::new();
-        types.iter().for_each(|ty| self.params_in(*ty, &mut inside));
+        types.iter().for_each(|ty| self.params_and_sizes_in(*ty, &mut inside));
         let mut map = HashMap::new();
         for id in inside {
-            if self.types.params[id].fn_const || self.types.params[id].call_copy {
+            if self.types.params[id].const_ty.is_some() {
                 let mut copy = self.types.params[id].clone();
                 copy.call_copy = true;
                 self.types.params.push(copy);
@@ -308,12 +426,12 @@ impl Checker {
             if self.version_takes(&other, &types, line) {
                 fit.push(other);
             } else if self.could_take(&other, key, &fills) {
-                let message = format!("`{}` for a list whose size is an argument of the function around, where a version for one size could be meant, is", plain_key(key));
+                let message = format!("`{}` with a `const` argument of the function around, where a version for one value of it could be meant, is", plain_key(key));
                 return Err(Error::not_supported(line, &message));
             }
         }
         let Some(best) = self.chain_winner(&fit) else {
-            return Err(Error::not_supported(line, &format!("`{}` in a generic function, where more than one version fits, is", plain_key(key))));
+            return Err(Error::bug(line, &format!("more than one version of `{}` fits in a generic function", plain_key(key))));
         };
         if best == key {
             return Ok((best, fills));
@@ -327,7 +445,7 @@ impl Checker {
         if !self.same_type(sig.ret, ret) || self.types.rust_type(sig.ret) != self.types.rust_type(ret) {
             let message = format!(
                 "`{}` in a generic function, where the more specific version (line {}) gives {} and the one that was checked gives {}, is",
-                plain_key(key), sig.line, self.types.describe(sig.ret), self.types.describe(ret)
+                plain_key(key), crate::files::line(sig.line), self.types.describe(sig.ret), self.types.describe(ret)
             );
             return Err(Error::not_supported(line, &message));
         }
@@ -346,14 +464,19 @@ impl Checker {
         if new == parts { ty } else { self.types.con(head, new) }
     }
 
-    /// The function to call for these types: the best version, or the copy of it.
-    fn call_for(&mut self, key: &str, fills: Vec<Ty>, line: usize, program: &Program, copies: &mut Copies) -> Result<(String, Vec<Ty>)> {
+    /// The function to call for these types: the best version, or the copy of it. `declared`: the types as the caller wrote them,
+    /// with its own type arguments, when they are known.
+    fn call_for(&mut self, key: &str, fills: Vec<Ty>, declared: &[Ty], line: usize, program: &Program, copies: &mut Copies) -> Result<(String, Vec<Ty>)> {
         let fills: Vec<Ty> = fills.into_iter().map(|fill| self.settled_type(fill)).collect();
+        let raw: Vec<bool> = fills.iter().enumerate().map(|(at, fill)| declared.get(at).is_some_and(|own| self.types.lent_text(*own, *fill))).collect();
+        let asked = key;
         let (key, fills) = self.best_version(key, fills, line)?;
-        if !copies.late.contains(&key) {
+        let raw = if key == asked { raw } else { Vec::new() };
+        let is_raw = |at: usize| raw.get(at).copied().unwrap_or(false);
+        if !copies.late.contains(&key) && !self.borrows_key(&key, &fills) {
             return Ok((key, fills));
         }
-        let name = format!("{key} {}", fills.iter().map(|fill| self.types.rust_type(*fill)).collect::<Vec<_>>().join(", "));
+        let name = format!("{key} {}", fills.iter().enumerate().map(|(at, fill)| if is_raw(at) { self.types.rust_raw(*fill) } else { self.types.rust_type(*fill) }).collect::<Vec<_>>().join(", "));
         if let Some(made) = copies.made.get(&name) {
             return Ok((made.clone(), Vec::new()));
         }
@@ -365,12 +488,27 @@ impl Checker {
         let new = match key.split_once('#') { Some((base, version)) => format!("{base}#{version}c{count}"), None => format!("{key}#c{count}") };
         let mut function = program.functions[copies.place[&key]].clone();
         function.key = new.clone();
-        function.fills = function.generic_ids.iter().copied().zip(fills).filter(|(id, _)| !self.types.params[*id].fn_const).collect();
-        function.generic_ids.retain(|id| self.types.params[*id].fn_const);
-        function.generics.retain(|generic| generic.const_ty.is_some());
+        // An `n` that is an argument of its own stays one: the calls say it. A `bool` or a `char` there has no type for its value.
+        let made = |this: &Self, ty: Ty| matches!(this.types.parts(ty), Some((Head::Param(id), _)) if this.types.params[id].call_copy);
+        function.fills = function.generic_ids.iter().copied().zip(fills).filter(|(_, fill)| !made(self, *fill)).collect();
+        function.raw_fills = function.generic_ids.iter().enumerate().filter(|(at, _)| is_raw(*at)).map(|(_, id)| *id).collect();
+        let said: HashSet<String> = function.params.iter().map(|param| param.name.clone()).collect();
+        function.generic_ids.retain(|id| self.types.params[*id].fn_const && said.contains(&self.types.params[*id].name));
+        function.generics.retain(|generic| generic.const_ty.is_some() && said.contains(&generic.name));
         function.cond.clear();
         if let Some(method) = self.types.tree.methods.get(&key).cloned() {
             self.types.tree.methods.insert(new.clone(), method);
+        }
+        // An `any` for a type argument: in the copy the argument is the `&any Shape` itself.
+        let anys: HashMap<usize, Ty> = function.fills.iter().copied().filter(|(_, ty)| matches!(self.types.parts(*ty), Some((Head::AnyClass(_) | Head::AnyTrait(..), _)))).collect();
+        if !anys.is_empty() {
+            for param in &mut function.params {
+                param.resolved = self.subst(param.resolved, &anys);
+            }
+            function.body.walk_mut(&mut |expr| {
+                expr.ty = self.subst(expr.ty, &anys);
+                true
+            });
         }
         copies.made.insert(name, new.clone());
         copies.queue.push(function);
@@ -404,7 +542,8 @@ impl Checker {
                 }
                 _ => return true,
             };
-            if fills.is_empty() || !self.fns.contains_key(&key) || (map.is_empty() && !copies.late.contains(&key)) {
+            let fills = self.with_sizes(fills);
+            if fills.is_empty() || !self.fns.contains_key(&key) || (map.is_empty() && !copies.late.contains(&key) && !self.borrows_key(&key, &fills)) {
                 return true;
             }
             // Inside a function that is written as it is, the call was chosen with all that is ever known.
@@ -412,7 +551,7 @@ impl Checker {
                 return true;
             }
             let filled: Vec<Ty> = fills.iter().map(|fill| self.subst(*fill, &map)).collect();
-            match self.call_for(&key, filled, line, program, copies) {
+            match self.call_for(&key, filled, &fills, line, program, copies) {
                 Ok((new, new_fills)) => {
                     if new != key {
                         if let Some(given) = given {
@@ -446,7 +585,8 @@ impl Checker {
             return;
         }
         for item in general.iter().filter(|item| self.same_head(item.owner, ty)).cloned().collect::<Vec<_>>() {
-            let (Some((_, holes)), Some((_, parts))) = (self.types.parts(item.owner), self.types.parts(ty)) else { continue };
+            let parts_of = |this: &Self, ty: Ty| this.types.parts(ty).map(|(_, parts)| parts).unwrap_or_default();
+            let (holes, parts) = (parts_of(self, item.owner), parts_of(self, ty));
             let map: HashMap<usize, Ty> = holes.iter().zip(&parts).filter_map(|(hole, part)| match self.types.parts(*hole) { Some((Head::Param(id), _)) => Some((id, *part)), _ => None }).collect();
             if !map.iter().all(|(id, part)| self.types.params[*id].const_ty.is_some() || self.cond_holds(*part, *id, &map)) {
                 continue;
@@ -467,10 +607,10 @@ impl Checker {
                 let line = self.fns[key].line;
                 let fills: Vec<Ty> = self.fns[key].generics.iter().filter_map(|id| given.get(id).copied()).collect();
                 if fills.len() != self.fns[key].generics.len() {
-                    self.errors.push(Error::not_supported(line, &format!("`{}` with type arguments of its own, for a trait of a class with type arguments, where a more specific version could be meant, is", plain_key(key))));
+                    self.errors.push(Error::not_supported(line, &format!("`{}` with type arguments of its own, for a trait, where a more specific version could be meant, is", plain_key(key))));
                     continue;
                 }
-                match self.call_for(key, fills, line, program, copies) {
+                match self.call_for(key, fills, &[], line, program, copies) {
                     Ok((new, _)) => methods.push((*index, new, *wrap)),
                     Err(error) => self.errors.push(error),
                 }
@@ -483,8 +623,7 @@ impl Checker {
     fn all_known(&self, ty: Ty) -> bool {
         match self.types.parts(ty) {
             Some((Head::Param(_), _)) => false,
-            Some((Head::Array(size), parts)) => size < crate::types::SIZE_PARAM && parts.iter().all(|part| self.all_known(*part)),
-            Some((_, parts)) => parts.iter().all(|part| self.all_known(*part)),
+            Some((head, parts)) => head.size().is_none_or(|size| size < crate::types::SIZE_PARAM) && parts.iter().all(|part| self.all_known(*part)),
             None => matches!(self.types.resolved(ty), Ty::Prim(_)),
         }
     }

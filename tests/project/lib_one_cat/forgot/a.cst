@@ -1,0 +1,3 @@
+cat forgot;
+
+pub fn one() -> i32 => 1;

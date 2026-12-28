@@ -178,19 +178,19 @@ fn union_unwrap_case!() {
 }
 
 // case: error_message
-// `Error` has one open method, `message`, and by default it gives the name of the class (spec section 8). A class
+// `Error` is a trait with one method, `message`, and by default it gives the name of the type (spec section 8). A class
 // that writes its own `message` keeps it, a child of an error class gets its own name, and `any Error` reaches the
 // real one.
-class BadAge inher Error { }
+class BadAge impl Error { }
 
-open class Missing inher Error {
+open class Missing impl Error {
     pub key: str;
 }
 
 class Tiny inher Missing { }
 
-class Custom inher Error {
-    over fn message(&self) -> str => f"custom text";
+class Custom impl Error {
+    fn message(&self) -> str => f"custom text";
 }
 
 fn error_message_case() {
@@ -206,24 +206,24 @@ fn error_message_case() {
 
 // case: error_shown
 // An error without a text of its own is shown with its `message()` (spec section 8): in `print`, `f"..."` and `as str`,
-// inside other values, behind `any Error` and where a type asks for `As<str>`. An `over fn as<str>` wins, and `message()`
+// inside other values, behind `any Error` and where a type asks for `As<str>`. A `fn as<str>` wins, and `message()`
 // stays what it was.
-class LineError inher Error {
+class LineError impl Error {
     pub line: i32;
-    over fn message(&self) -> str => f"line {self.line}";
+    fn message(&self) -> str => f"line {self.line}";
 }
 
-open class Shouted inher Error {
-    over fn message(&self) -> str => "loud";
+open class Shouted impl Error {
+    open fn message(&self) -> str => "loud";
 }
 
 class Whispered inher Shouted {
     over fn message(&self) -> str => "soft";
 }
 
-class OwnText inher Error {
-    over fn message(&self) -> str => "the message";
-    over fn as<str>(&self) -> str => "own text";
+class OwnText impl Error {
+    fn message(&self) -> str => "the message";
+    fn as<str>(&self) -> str => "own text";
 }
 
 fn shown_as<T impl As<str>>(x: &T) -> str => f"<{x}>";

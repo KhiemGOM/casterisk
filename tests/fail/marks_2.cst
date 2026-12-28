@@ -397,4 +397,34 @@ class Row5 {
 
 fn case_obb_gives_value() { }
 
+// case: marked_operators_in_std
+class MayStop impl Copy { pub v: i32; pub fn <!(&self, o: &MayStop) -> bool => 10 / .v < 10 / o.v; pub fn ==!(&self, o: &MayStop) -> bool => 10 / .v == 10 / o.v; }
+fn case_sort_marked(mut v: Vec<MayStop>) { v.sort(); }    //~ missing-trait
+fn case_has_marked(v: Vec<MayStop>) { print(v.has?(&MayStop(1))); }    //~ missing-trait
+class Splits { pub v: i32; pub fn /!(&self, o: &Splits) -> Splits => Splits(.v / o.v); }
+fn case_marked_divide(a: &Splits, b: &Splits) { print((a / b).v); }    //~ can-panic
+class CopyStops impl Clone { pub v: i32; pub fn clone!(&self) -> CopyStops => CopyStops(1 / .v); }    //~ broken-promise
+class NextStops impl Iterator<i32> { v: i32; fn next!(&mut self) -> Option<i32> => Some(1 / .v); }    //~ broken-promise
+
+// case: lazy_list_keeps_a_panic
+fn case_lazy_marked!(v: Vec<i32>) -> impl Iterator<i32> => v.iter().map(fn!(x) => 10 / x);    //~ panic-kept
+fn case_lazy_marked_var!(v: Vec<i32>) -> impl Iterator<i32> {
+    var kept = v.iter().filter(fn!(x) => 10 / x > 1);    //~ panic-kept
+    return kept;
+}
+fn case_lazy_from_outside(v: Vec<i32>, f: fn!(i32) -> i32) -> impl Iterator<i32> => v.iter().map(f);
+fn case_lazy_collected!(v: Vec<i32>) -> impl Iterator<i32> => v.iter().map(fn!(x) => 10 / x).collect().iter();
+fn case_lazy_trusted(v: Vec<i32>) -> impl Iterator<i32> => trust { v.iter().map(fn!(x) => 10 / x) };
+
+// case: any_without_the_mark
+trait Reads { fn read_it!(&self) -> i32; }
+trait Named2 { fn name(&self) -> str; }
+class ReadsList impl Reads! { pub v: Vec<i32>; fn read_it!(&self) -> i32 => .v[0]; }
+fn calm_read(x: &any Reads) -> i32 => x.read_it();
+fn case_any_mark(list: &ReadsList) { print(calm_read(list)); }    //~ type-mismatch
+fn case_any_down(x: &any Reads!) -> i32 => calm_read(x);    //~ type-mismatch
+fn case_any_unmarked(x: &any Reads!) -> i32 => x.read_it();    //~ missing-mark
+fn case_any_marked(x: &any Reads!) -> i32 => x.read_it!();    //~ can-panic
+fn case_any_no_mark_there(x: &any Named2!) { }    //~ wrong-mark
+
 fn main() { }

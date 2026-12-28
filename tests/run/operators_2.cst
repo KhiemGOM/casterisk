@@ -211,6 +211,106 @@ cat index_from_get {
     }
 }
 
+// case: hash_and_other_functions_named_so
+class Lamp impl Key {
+    n: i32;
+    fn == => default;
+    fn hash => default;
+    pub fn hash(&self, twice: bool) -> i32 => if twice { .n * 2 } else { .n };
+}
+class Weight impl Comparable { n: i32; fn ==(&self, o: &Self) -> bool => .n == o.n; fn >(&self, o: &Self) -> bool => .n > o.n; }
+fn hash_and_other_functions_named_so_case() {
+    mut h = Hasher();
+    5.hash(&mut h);
+    "a".hash(&mut h);
+    print(Lamp(3).hash(true), Set[Lamp(1), Lamp(1)].len());
+    print(Weight(4) > Weight(3), Weight(4) < Weight(3));
+}
+
+// case: div_assign_by_inverse
+class Ratio impl Zero, One, Inverse, MulComm, NoZeroDivisors, Copy {
+    v: f64;
+    fn zero() => Ratio(0.0); fn one() => Ratio(1.0); fn == => default;
+    fn +(&self, o: &Self) -> Self => Ratio(.v + o.v);
+    fn -(&self, o: &Self) -> Self => Ratio(.v - o.v);
+    fn *(&self, o: &Self) -> Self => Ratio(.v * o.v);
+    fn inverse(&self) -> Option<Self> => if .v == 0.0 { None } else { Some(Ratio(1.0 / .v)) };
+}
+fn div_assign_by_inverse_case() {
+    mut z = Ratio(8.0);
+    trust { z /= Ratio(2.0); }
+    print(z.v);
+    mut d = Deque[2, 3, 1];
+    d.sort(desc?: true);
+    print(&d);
+}
+
+// case: division_with_a_mark_in_a_constant
+const HALF: usize = 7.div.floor!(2);
+const DOWN = (-7).div.floor!(2);
+const PARTS = 3;
+const UP = 7.div.ceil!(PARTS);
+const REST: i64 = (-7).rem.positive!(5);
+const fn halves!(n: i32, by: i32) -> i32 => n.div.floor!(by) + 1;
+const MADE = halves!(9, 2);
+fn division_with_a_mark_in_a_constant_case() {
+    print(HALF, DOWN, UP, REST, MADE);
+    var room: [i32; HALF] = [0; HALF];
+    print(room.len());
+}
+
+// case: chain_of_any_order
+// `a < b < c` works on everything that has an order. Each value is worked out once, and one after a comparison that fails is not.
+const CHAIN_LOW = "a";
+cat chain_limits { pub const HIGH = "z"; pub const PAIR = (1, "b"); }
+enum ChainStep { Low, Mid, High }
+class ChainSize {
+    n: i32;
+    fn ==(&self, other: &ChainSize) -> bool => .n == other.n;
+    fn <(&self, other: &ChainSize) -> bool => .n < other.n;
+}
+class ChainWord { pub text: str; pub fn read(&self) -> &str => &.text; }
+fn chain_size(n: i32) -> ChainSize { print("size", n); ChainSize(n) }
+fn chain_mid<T impl Comparable>(low: &T, item: &T, high: &T) -> bool => low < item <= high;
+fn chain_texts(text: &str, word: &ChainWord) -> bool => "a" <= text < word.text;
+fn chain_of_any_order_case!() {
+    var b = "b";
+    print("a" < b < "c", "a" < b < "b", &b);
+    print(chain_size(1) < chain_size(2) < chain_size(3));
+    print(chain_size(3) < chain_size(2) < chain_size(9));
+    print(chain_mid(&1, &2, &2), chain_mid(&"a", &"c", &"b"));
+    var word = ChainWord("m");
+    print(chain_texts("b", &word), chain_texts("z", &word), word.read() >= "b" > "a", &word.text);
+    print((1, 2) < (1, 3) < (2, 0), Some(1) < Some(2) < Some(3), ChainStep.Low < ChainStep.Mid <= ChainStep.Mid);
+    print(CHAIN_LOW < "b" < chain_limits.HIGH, "a" < chain_limits.PAIR.1 < "b", "b" in "a".."c");
+    var words = Vec["b", "a", "c"];
+    print((&words).iter().filter(fn(x) => "a" <= x < "c").count(), 0 <= words.len() < 3);
+    print(words[0] < words[1] < words[7]);
+}
+
+// case: equal_is_not_from_less
+// Section 5: "`==` does not come from `<`". A class with both keeps the `==` that it asked for.
+struct DuePair { a: i32; b: i32; }
+class DueTask { name: i32; due: i32; fn == => default; fn <(&self, other: &DueTask) -> bool => .due < other.due; }
+class DueWritten { name: i32; due: i32; fn ==(&self, other: &DueWritten) -> bool => .name == other.name; fn >(&self, other: &DueWritten) -> bool => .due > other.due; }
+fn same_due<T impl Equatable>(a: &T, b: &T) -> bool => a == b;
+fn equal_is_not_from_less_case() {
+    var (a, b) = (DueTask(1, 5), DueTask(2, 5));
+    print(a == b, a != b, a == DueTask(1, 5), a < b, a <= b, a >= b, a > b);
+    print(same_due(&a, &b), Some(DueTask(1, 5)) == Some(DueTask(2, 5)), Vec[DueTask(1, 5)] == Vec[DueTask(1, 5)]);
+    print(DueWritten(1, 5) == DueWritten(1, 6), DueWritten(1, 5) < DueWritten(1, 6), DuePair(1, 5) == DuePair(1, 6));
+}
+
+// case: equals_on_loops
+// `equals` works on all that can be looped over, and compares the items (section 5). A copy and its borrow are the same here.
+fn equals_on_loops_case() {
+    var text = "abba";
+    var nums = Vec[1, 2];
+    print(text.rev().equals(&text), nums.equals(&[1, 2]), nums.equals(1..3), (1..3).equals(&nums), nums.equals(&[1]));
+    print(nums.map(fn(x) => *x * 2).equals(&[2, 4]), Vec["a"].equals(&["a"]), (1..3).cmp(&nums));
+    print(Set[1, 2].equals(&Set[2, 1]));
+}
+
 fn main!() {
     other_value_first();
     own_function_of_an_operator.run();
@@ -230,4 +330,10 @@ fn main!() {
     neg_is_a_real_method.run();
     borrow_against_value.run();
     index_from_get.run!();
+    hash_and_other_functions_named_so_case();
+    div_assign_by_inverse_case();
+    division_with_a_mark_in_a_constant_case();
+    chain_of_any_order_case!();
+    equal_is_not_from_less_case();
+    equals_on_loops_case();
 }

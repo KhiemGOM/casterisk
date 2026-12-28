@@ -1,0 +1,13 @@
+cat geometry;
+
+// Every name here is the one of this library, also behind `glob`, and `Map` is the one of std.
+const SIDES = 4;
+fn size() -> i32 => 100;
+
+pub fn report() -> str => f"{size()} {glob.geometry.size()} {SIDES}";
+
+pub fn count() -> usize {
+    mut ages: Map<str, i32> = Map[];
+    ages.insert("Rex", 3);
+    return ages.len();
+}

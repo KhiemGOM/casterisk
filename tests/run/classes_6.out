@@ -12,3 +12,74 @@ true false false
 10 10 30
 1 3 4
 3 true
+7 4 5 3 8
+2 7 6 5 4
+4 0 0 6 a
+3
+4
+three
+true true false true
+5 3
+3 abc xy abc
+10 4 8 10 1
+2 3 4 5 6
+7
+3 7 [1, 2] 5 4
+3 [1, 2] 4
+M23 Near23 Far23
+1 1 1 1 1 1 2 1 1 1 tile <tile>
+10 10 10 10 10 10 20 11 10 10 big <big>
+100 100 100 100 100 100 200 101 100 100 big <big>
+1 1 1 1
+10 10 10 1
+100 100 100 1
+0 7
+1 2 1 2
+9 -2 33 104
+4 3 -1 4 20
+10 12 1
+10 5 0
+10 1 10 -1
+6
+kept
+row 8
+6
+5
+0 5 0
+15000000000
+3 none 1 x
+1 0
+Rex 7 4 1
+x 1 z 2
+x! 2 30 35 7
+3 9 2
+5 5
+42 8 1 hit 0 212 84
+4 46 8 2 9 4
+42 2 10
+6
+2 2 2 Some("b")
+5 5
+2
+b
+two
+1 he 2
+1 he
+9 x
+15 4
+ap 1
+Ba own3 n 16 2 g 12 6
+a Ba own4 16 true g 12
+2 2 [1, 2] true
+6
+7
+lit
+cold
+off red
+off desk
+gone 1
+gone 2
+end
+gone 3
+shelf shelf shelf 5 5 5
+shelf shelf shelf 5 5 5

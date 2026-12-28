@@ -23,3 +23,16 @@ i32 i32 i32 i64 i64
 20 22 1 20
 1 Rex 10 1 10
 2 4
+b a b 2 true false LentWord(text: "b a b", n: 2) b a b 2
+LentTwo(a: LentWord(text: "b a b", n: 2), b: LentWord(text: "q", n: 1)) <b a b> <b a b>
+[LentWord(text: "a", n: 1), LentWord(text: "b", n: 1), LentWord(text: "b", n: 1)] 2
+Some(8) LentRun(items: [7, 8, 9], pos: 1) LentFirst(x: Some(7), n: 3)
+LentMark(text: "b a b") true
+[1, 5]
+3 2 z
+b
+a
+b
+b a b
+<b a b>
+<w>

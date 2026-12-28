@@ -1,0 +1,5 @@
+pub fn helper() -> i32 => 1;
+
+fn main() {
+    print(geometry.area());
+}

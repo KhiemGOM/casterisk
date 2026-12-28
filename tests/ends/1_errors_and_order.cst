@@ -84,10 +84,12 @@ fn main!() { mut d = Deque[1, 2]; d[2] = 1; }
 //==== divide_by_a_zero_fraction
 fn main!() { var a = Fraction!(1, 2); print(a / Fraction!(0, 2)); }
 //==== main_gives_any_error
-class Bad inher Error { pub line: i32; over fn message(&self) -> str => f"line {self.line}"; }
+class Bad impl Error { pub line: i32; fn message(&self) -> str => f"line {self.line}"; }
 fn find(n: i32) -> Result<i32, Bad> => if n > 0 { Ok(n) } else { Err(Bad(n)) };
 fn main() -> Result<void, Box<any Error>> {
     print(find(1)^);
     print(find(0)^);
     Ok()
 }
+//==== position_below_zero
+fn main!() { var v = Vec[1, 2]; mut i = 0; i -= 1; print(v[i]); }

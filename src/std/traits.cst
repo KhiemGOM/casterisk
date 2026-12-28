@@ -22,9 +22,42 @@ Option<T> impl Default { fn default() -> Option<T> => None; }
 
 // `class_name()`: the name of the class of a value, the real one also behind a parent or an `any`. Every class takes this
 // trait without writing it. `=> default` on a method of a trait of std means that: each class gets the method, and its body
-// is the name. A class that writes the method itself keeps its own. A `struct` cannot take a trait yet, so it has none.
+// is the name. A class that writes the method itself keeps its own. A `struct`, a union and an `enum` take it the same way.
 // also named: class_name
 trait ClassName { fn class_name(&self) -> str => default; }
+OutOfRange impl ClassName { fn class_name(&self) -> str => "OutOfRange"; }
+NotANumber impl ClassName { fn class_name(&self) -> str => "NotANumber"; }
+Utf8Error impl ClassName { fn class_name(&self) -> str => "Utf8Error"; }
+
+// `class BadAge impl Error { }` (spec section 8): what a function gives back when it cannot do its work. The message is the name of
+// the type until the type writes its own, and an error is shown with its message until it writes `as<str>`.
+// also named: Error
+trait Error impl ClassName, As<str> {
+    fn message(&self) -> str => self.class_name();
+    fn as<str>(&self) -> str => self.message();
+}
+OutOfRange impl Error { }
+NotANumber impl Error { }
+Utf8Error impl Error { fn message(&self) -> str => f"Utf8Error({self.valid_up_to()})"; }
+
+// The text of a union with no trait, so a program sees the same with and without `Error`.
+// also named: Error
+// with: IoError
+IoError impl Error {
+    fn message(&self) -> str => match self {
+        NotFound(var path) => f"NotFound(path: {$text_quoted(path)})",
+        NotAllowed(var path) => f"NotAllowed(path: {$text_quoted(path)})",
+        AlreadyExists(var path) => f"AlreadyExists(path: {$text_quoted(path)})",
+        NotText(var path) => f"NotText(path: {$text_quoted(path)})",
+        Other(var text) => f"Other({$text_quoted(text)})",
+    };
+}
+
+// also named: Error
+// with: ReadError
+ReadError impl Error {
+    fn message(&self) -> str => match self { Ended => "Ended", WrongValue(var text) => f"WrongValue({$text_quoted(text)})" };
+}
 
 // `x.unwrap.or_default()`: the good value, or the empty one of the type (spec section 5).
 // also named: or_default

@@ -1,0 +1,4 @@
+name = "lib_name_taken"
+
+[dependencies]
+geometry = { path = "geometry" }

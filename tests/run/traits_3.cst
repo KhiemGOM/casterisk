@@ -126,7 +126,7 @@ class Card impl Ranked {                                                // GB
     fn ==(&self, o: &Card) -> bool => .n == o.n;                        // GB
 }                                                                       // GB
 
-impl Comparable, Copy syn Small;                                        // GB
+syn Small = impl Comparable, Copy;                                        // GB
 
 class Tag impl Equatable { t: i32; fn ==(&self, o: &Tag) -> bool => .t == o.t; }   // GB
 
@@ -217,7 +217,7 @@ trait NamedHolder<T> impl Holder2<T>, Named2 {
 trait IntHolder impl Holder2<i32> {
     fn twice(&self) -> i32 => self.get() * 2;
 }
-impl Named2, Holder2<T> syn Labelled<T>;
+syn Labelled<T> = impl Named2, Holder2<T>;
 
 class Box1 impl NamedHolder<i32> {
     pub v: i32;
@@ -279,6 +279,49 @@ fn trait_on_struct_and_union_case() {
     print(show2(&s), show2(&p), show_impl2(&p), show_any2(&s), p.loud());
 }
 
+// case: trait_method_that_takes_a_function
+cat takes {
+    pub trait Adder { fn add(&mut self, f: fn(i32) -> i32) -> i32; }
+    pub trait Base { fn give(&mut self, f: fn(i32) -> i32) -> i32 => f(1); }
+    pub trait Sub impl Base { fn name(&self) -> i32; }
+    pub trait Each { fn each(&self, f: mut fn(i32)); }
+    // Calls it.
+    pub class Sum impl Adder, Sub, Each {
+        pub n: i32;
+        pub fn Sum => default;
+        pub fn add(&mut self, f: fn(i32) -> i32) -> i32 { .n = f(.n); .n }
+        pub fn name(&self) => 1;
+        pub fn each(&self, f: mut fn(i32)) { f(.n); f(.n); }
+    }
+    // Keeps it.
+    pub class List impl Adder, Sub {
+        pub all: Vec<fn(i32) -> i32>;
+        pub fn List => default;
+        pub fn add(&mut self, f: fn(i32) -> i32) -> i32 { .all.push(f); 0 }
+        pub fn give(&mut self, f: fn(i32) -> i32) -> i32 { .all.push(f); 7 }
+        pub fn name(&self) => 2;
+    }
+    pub fn by_argument<T impl Adder>(to: &mut T, f: fn(i32) -> i32) -> i32 => to.add(f);
+    pub fn by_any(to: &mut any Adder, f: fn(i32) -> i32) -> i32 => to.add(f);
+    pub fn by_parent<T impl Sub>(to: &mut T) -> i32 => to.give(fn(a) => a + 1);
+    pub fn twice<T impl Each>(to: &T, f: mut fn(i32)) { to.each(f); }
+    // Shares the name of the trait method, and only calls it.
+    pub fn add(a: i32, f: fn(i32) -> i32) -> i32 => f(a);
+}
+fn trait_method_that_takes_a_function_case() {
+    mut x = 2;
+    mut sum = takes.Sum(1);
+    mut list = takes.List(Vec[]);
+    print(takes.by_argument(&mut sum, fn(a; x) => a + x), takes.by_argument(&mut list, fn(a; x) => a + x));
+    print(takes.by_any(&mut sum, fn(a; x) => a * x), takes.by_any(&mut list, fn(a) => a));
+    print(takes.by_parent(&mut sum), takes.by_parent(&mut list), list.all.len());
+    takes.twice(&sum, mut fn(a; mut t = 0) { t += a; print(t); });
+    // A call on the class itself knows that nothing is kept.
+    print(sum.add(fn(a) => a + x), sum.give(fn(a) => a + x), takes.add(5, fn(a) => a + x));
+    x += 1;
+    print(x);
+}
+
 fn main() {
     as_cast_bound_case();
     bound_in_method_case();
@@ -288,4 +331,5 @@ fn main() {
     trait_under_condition_case();
     trait_parents_with_arguments_case();
     trait_on_struct_and_union_case();
+    trait_method_that_takes_a_function_case();
 }

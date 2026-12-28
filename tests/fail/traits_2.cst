@@ -333,8 +333,8 @@ fn case_n1_one_wrong_type() { print(Unit.one()); }
 
 // case: n2_circular_syn
 // Two structures that are made of each other never end.
-impl Beta, Add syn Alpha;    //~ circular-syn
-impl Alpha, Mul syn Beta;
+syn Alpha = impl Beta, Add;    //~ circular-syn
+syn Beta = impl Alpha, Mul;
 
 fn f<T impl Alpha>(x: &T) -> T => x + x;
 
@@ -378,7 +378,7 @@ fn case_n2_structure_not_met() {
 
 // case: n2_structure_not_a_type
 // A structure is a name for a list of bounds, not a type: `T impl Arith`, never `Arith` alone.
-impl Add, Mul syn Arith;
+syn Arith = impl Add, Mul;
 
 fn f2(x: Arith) { }    //~ needs-any
 
@@ -386,7 +386,7 @@ fn case_n2_structure_not_a_type() { }
 
 // case: n2_syn_unknown_trait
 // A structure is made of traits that exist.
-impl Add, Nothing syn Strange;    //~ unknown-name
+syn Strange = impl Add, Nothing;    //~ unknown-name
 
 fn case_n2_syn_unknown_trait() { }
 

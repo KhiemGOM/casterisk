@@ -49,11 +49,18 @@ class Deque<T> impl Default {
         pub const fn first(&mut self, x: T) {
             self.front.push(x);
         }
+        pub const fn all(&mut self, items: impl $Iter<T>) {
+            for x in items { self.back.push(x); }
+        }
     }
     cat fn pop {
         pub const fn pop(&mut self) -> Option<T> {
             if self.back.empty?() { .fill_back(); }
             return self.back.pop();
+        }
+        pub const fn where(&mut self, f: mut fn(&T) -> bool) -> Option<T> {
+            if self.back.empty?() { .fill_back(); }
+            return self.back.pop.where(f);
         }
         pub const fn first(&mut self) -> Option<T> {
             if self.front.empty?() { .fill_front(); }
@@ -84,6 +91,18 @@ class Deque<T> impl Default {
             return self.back.get(i - f);
         }
         pub const fn &mut(&mut self, i: usize) -> Option<&mut T> => .place(i);
+        // Any whole number is a position here, as on a list. Only the one item is looked at.
+        pub const fn wrapping<N impl Integer>(&self, i: N) -> Option<&T> => if .empty?() { None } else { .get($wrapped(i, .len())) };
+        pub const fn capped<N impl Integer>(&self, i: N) -> Option<&T> => if .empty?() { None } else { .get($capped(i, .len())) };
+        cat fn both { pub const fn &mut(&mut self, i: usize, j: usize) -> Option<(&mut T, &mut T)> {
+            var f = self.front.len();
+            if i < f && j < f { return self.front.get.both.&mut(f - 1 - i, f - 1 - j); }
+            if i >= f && j >= f { return self.back.get.both.&mut(i - f, j - f); }
+            if i < f {
+                return match (self.front.get.&mut(f - 1 - i), self.back.get.&mut(j - f)) { (var Some(a), var Some(b)) => Some((a, b)), _ => None };
+            }
+            return match (self.back.get.&mut(i - f), self.front.get.&mut(f - 1 - j)) { (var Some(a), var Some(b)) => Some((a, b)), _ => None };
+        } }
     }
     pub const fn clear(&mut self) {
         self.front.clear();
@@ -131,7 +150,7 @@ class Deque<T> impl Default {
     // writes `d.map(f)` as `d.$view().map(f)` for a class of std that has a `$view`.
     pub const fn $view(&self) -> Vec<&T> => .refs();
     cat fn iter {
-        pub const fn &(&self) -> impl $Iter<&T> => .refs().iter();
+        pub const fn &(&self) -> impl $Iter<&T> => self.front.rev().chain(&self.back);
         pub const fn &mut(&mut self) -> impl $Iter<&mut T> => .refs_mut().iter();
         pub const fn iter(self) -> impl $Iter<T> {
             mut me = self;
@@ -174,13 +193,41 @@ class Deque<T> impl Default {
         v.reverse();
         .put_all(v);
     }
-    pub const fn rotate(&mut self, k: usize) {
-        var n = .len();
-        if n == 0 { return; }
-        mut by = 0usize;
-        trust { by = k % n; }
+    pub const fn rotate(&mut self, k: isize) {
         mut v = .take_all();
-        v.rotate(by as isize);
+        v.rotate(k);
+        .put_all(v);
+    }
+    pub const fn insert(&mut self, i: usize, x: T) -> Result<void, OutOfRange> {
+        var f = self.front.len();
+        if i <= f { return self.front.insert(f - i, x); }
+        return self.back.insert(i - f, x);
+    }
+    pub const fn fill.with(&mut self, f: mut fn() -> T) {
+        for item in .refs_mut() { *item = f(); }
+    }
+    pub const fn resize.with(&mut self, n: usize, f: mut fn() -> T) {
+        .truncate(n);
+        while .len() < n { .push(f()); }
+    }
+    pub const fn reserve(&mut self, n: usize) { self.back.reserve(n); }
+    // The other list functions work on all items in one row.
+    cat fn split {
+        pub const fn off(&mut self, i: usize) -> Option<Vec<T>> {
+            mut v = .take_all();
+            var out = v.split.off(i);
+            .put_all(v);
+            return out;
+        }
+    }
+    pub const fn sort.by(&mut self, before: fn!(&T, &T) -> bool, stable?: bool = true) {
+        mut v = .take_all();
+        v.sort.by(before, stable?: stable?);
+        .put_all(v);
+    }
+    pub const fn sort.by_key<K impl Comparable>(&mut self, key: fn!(&T) -> K, desc?: bool = false, stable?: bool = true) {
+        mut v = .take_all();
+        v.sort.by_key(key, desc?: desc?, stable?: stable?);
         .put_all(v);
     }
     cat fn remove {
@@ -190,10 +237,22 @@ class Deque<T> impl Default {
             if i < f { return self.front.remove(f - 1 - i); }
             return self.back.remove(i - f);
         }
-        pub const fn where(&mut self, f: fn(&T) -> bool) {
+        pub const fn where(&mut self, f: mut fn(&T) -> bool) {
             mut v = .take_all();
             v.remove.where(f);
             .put_all(v);
+        }
+        pub const fn swap(&mut self, i: usize) -> Option<T> {
+            mut v = .take_all();
+            var out = v.remove.swap(i);
+            .put_all(v);
+            return out;
+        }
+        pub const fn range<R impl Span<usize>>(&mut self, r: R) -> Option<Vec<T>> {
+            mut v = .take_all();
+            var out = v.remove.range(r);
+            .put_all(v);
+            return out;
         }
     }
     pub const fn truncate(&mut self, n: usize) {
@@ -202,11 +261,26 @@ class Deque<T> impl Default {
 }
 
 Deque<T impl Comparable> {
-    pub const fn sort(&mut self) {
+    pub const fn sort(&mut self, desc?: bool = false, stable?: bool = true) {
         mut v = .take_all();
-        v.sort();
+        v.sort(desc?: desc?, stable?: stable?);
         .put_all(v);
     }
+    pub const fn sort.nth(&mut self, k: usize) -> Option<&T> {
+        mut v = .take_all();
+        v.sort.nth(k);
+        .put_all(v);
+        return .get(k);
+    }
+}
+
+Deque<T impl Comparable impl Clone> {
+    pub const fn sort~(&self, desc?: bool = false, stable?: bool = true) -> Vec<T> {
+        mut out = .refs().cloned().collect();
+        out.sort(desc?: desc?, stable?: stable?);
+        return out;
+    }
+    syn sorted = sort~;
 }
 
 Deque<T impl Equatable> impl Has<T> {
@@ -226,6 +300,11 @@ Deque<T impl Equatable> impl Has<T> {
     }
 }
 Deque<T> {
+    pub const fn dedup.by_key<K impl Equatable>(&mut self, key: mut fn(&T) -> K) {
+        mut v = .take_all();
+        v.dedup.by_key(key);
+        .put_all(v);
+    }
     pub const fn [,](items: impl $Iter<T>) -> Deque<T> {
         mut out: Deque<T> = Deque();
         for x in items { out.push(x); }
@@ -235,9 +314,39 @@ Deque<T> {
 
 Deque<T impl Clone> {
     const fn clone => default;
+    pub const fn sort.by~(&self, before: fn!(&T, &T) -> bool, stable?: bool = true) -> Vec<T> {
+        mut out = .refs().cloned().collect();
+        out.sort.by(before, stable?: stable?);
+        return out;
+    }
+    syn sorted.by = sort.by~;
+    pub const fn sort.by_key~<K impl Comparable>(&self, key: fn!(&T) -> K, desc?: bool = false, stable?: bool = true) -> Vec<T> {
+        mut out = .refs().cloned().collect();
+        out.sort.by_key(key, desc?: desc?, stable?: stable?);
+        return out;
+    }
+    syn sorted.by_key = sort.by_key~;
     pub const fn fill(&mut self, x: T) {
         for item in &mut self.front { *item = x.clone(); }
         for item in &mut self.back { *item = x.clone(); }
+    }
+    pub const fn fill.from(&mut self, from: &[T]) -> Result<void, OutOfRange> {
+        mut v = .take_all();
+        var out = v.fill.from(from);
+        .put_all(v);
+        return out;
+    }
+    pub const fn resize(&mut self, n: usize, x: T) {
+        .truncate(n);
+        while .len() < n { .push(x.clone()); }
+    }
+    cat fn replace {
+        pub const fn range<R impl Span<usize>>(&mut self, r: R, items: &[T]) -> Option<Vec<T>> {
+            mut v = .take_all();
+            var out = v.replace.range(r, items);
+            .put_all(v);
+            return out;
+        }
     }
 }
 
@@ -251,6 +360,8 @@ Deque<T impl As<str>> {
 // `$view` for items that are copied: the list methods then see the numbers, not borrows of them.
 Deque<T impl Copy> {
     pub const fn $get_copy(&self, i: usize) -> Option<T> => .get(i).copy();
+    pub const fn $get_wrapping_copy<N impl Integer>(&self, i: N) -> Option<T> => .get.wrapping(i).copy();
+    pub const fn $get_capped_copy<N impl Integer>(&self, i: N) -> Option<T> => .get.capped(i).copy();
     pub const fn $first_copy(&self) -> Option<T> => .first().copy();
     pub const fn $last_copy(&self) -> Option<T> => .last().copy();
     pub const fn $copies(&self) -> Vec<T> {
@@ -258,6 +369,10 @@ Deque<T impl Copy> {
         for x in .refs() { out.push(x.clone()); }
         return out;
     }
+}
+
+Deque<T impl Copy impl Comparable> {
+    pub const fn $sort_nth_copy(&mut self, k: usize) -> Option<T> => .sort.nth(k).copy();
 }
 
 // `[d...]` and `[&d...]`: the items, copied (the compiler writes the call, as for a `Map`).

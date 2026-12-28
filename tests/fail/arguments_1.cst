@@ -62,3 +62,63 @@ fn case_mut_twice() {
 }
 
 fn main() { }
+
+// case: counted
+cat counted {
+    const NONE: usize = 0;
+    fn three(xs: i32...3) -> usize => xs.len();
+    fn any(xs: i32...const n) -> usize => n;
+    class Tensor<const n: usize> {
+        pub sizes: [usize; n];
+        pub fn [;](value: i32, sizes: usize...n) -> Tensor<n> => Tensor { sizes: sizes };
+        pub fn [](&self, at: usize...n) -> &usize => &self.sizes[0];
+    }
+    fn too_few() -> usize => three(1, 2);    //~ wrong-argument-count
+    fn too_many() -> usize => three(1, 2, 3, 4);    //~ wrong-argument-count
+    fn none() -> usize => any();    //~ missing-argument
+    fn array_of_two() -> usize => three([1, 2]...);    //~ wrong-argument-count
+    fn vec_into_count(v: &Vec<i32>) -> usize => three(v...);    //~ bad-spread
+    fn vec_into_open_count(v: &Vec<i32>) -> usize => any(v...);    //~ bad-spread
+    fn slice_beside_others(v: &[i32]) -> usize => any(1, v...);    //~ bad-spread
+    fn wrong_item() -> usize => three(1, "a", 3);    //~ type-mismatch
+    fn positions() {
+        var t = Tensor[0; 2; 3; 4];
+        print(t[1, 2, 3]);
+        print(t[1, 2]);    //~ wrong-argument-count
+        print(t[1, 2, 3, 4]);    //~ wrong-argument-count
+        var u: Tensor<2> = Tensor[0; 2; 3; 4];    //~ wrong-argument-count
+    }
+    trait Adds { fn pair(&self, xs: i32...2) -> i32; }
+    fn by_bound<T impl Adds>(x: &T) -> i32 => x.pair(1, 2, 3);    //~ wrong-argument-count
+    fn by_any(x: &any Adds) -> i32 => x.pair(1);    //~ wrong-argument-count
+    fn list_positions(v: &Vec<i32>) -> i32 => v[1, 2, 3];    //~ type-mismatch
+    fn unknown(xs: i32...m) -> i32 => 1;    //~ unknown-name
+    fn zero(xs: i32...0) -> i32 => 1;    //~ bad-count
+    fn zero_by_name(xs: i32...NONE) -> i32 => 1;    //~ bad-count
+    fn with_default(xs: i32...2 = 3) -> i32 => 1;    //~ syntax
+    fn not_last(xs: i32...2, y: i32) -> i32 => 1;    //~ many-not-last
+    fn two(xs: i32...2) -> i32 => 1;
+    fn two(x: i32, y: i32) -> i32 => 1;    //~ overlap
+    fn open(xs: i32...2) -> i32 => 1;
+    fn open(xs: i32...) -> i32 => 1;    //~ overlap
+    fn counts(xs: i32...2) -> i32 => 1;
+    fn counts(xs: i32...const n) -> i32 => 1;    //~ overlap
+}
+
+// case: sizes_in_brackets
+// More sizes nest only for a class with one `fn [;]`, of one size and a plain `value: T`.
+cat sizes_in_brackets {
+    class Row { cells: Vec<i32>; fn [;](value: i32, count: usize) -> Row => Row { cells: Vec[value; count] }; }
+    class Twice<T impl Clone> {
+        cells: Vec<T>;
+        fn [;](value: T, count: usize) -> Twice<T> => Twice { cells: Vec[value; count] };
+        fn [;](value: T, a: usize, b: usize, c: usize) -> Twice<T> => Twice { cells: Vec[value; a * b * c] };
+    }
+    class Shelf<T impl Clone> { cells: Vec<T>; fn [;](value: T, count: usize) -> Shelf<T> => Shelf { cells: Vec[value; count] }; }
+    class Lists<T impl Clone> { cells: Vec<Vec<T>>; fn [;](value: Vec<T>, count: usize) -> Lists<T> => Lists { cells: Vec[value; count] }; }
+    fn row() { var a = Row[1; 2; 3]; }    //~ wrong-argument-count
+    fn twice() { var a = Twice[0; 3; 4]; }    //~ wrong-argument-count
+    fn lists() { var a = Lists[Vec[1]; 2; 3]; }    //~ wrong-argument-count
+    fn spread() { var sizes: [usize; 2] = [2, 3]; var a = Shelf[0; sizes...]; }    //~ bad-spread
+    fn vec_spread() { var sizes: [usize; 2] = [2, 3]; var a = Vec[0; sizes...]; }    //~ bad-spread
+}

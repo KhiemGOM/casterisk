@@ -1,0 +1,28 @@
+// Classes and inheritance, with Rust's ownership below them.
+trait Speaker { fn sound(&self) -> str; }
+
+open class Animal impl Speaker {
+    pub name: str;
+    fn speak(&self) { print(f"{.name} says {.sound()}"); }
+}
+
+open class Dog inher Animal {
+    open fn sound(&self) -> str => "woof";
+    fn fetch(&self) { print(f"{.name} fetches"); }
+}
+
+class Puppy inher Dog {
+    over fn sound(&self) -> str => f"tiny {super.sound()}";
+}
+
+class Cat inher Animal {
+    fn sound(&self) -> str => "meow";
+}
+
+fn main() {
+    var pets: Vec<Box<any Animal>> = [Box(Dog("Rex")), Box(Puppy("Bit")), Box(Cat("Tom"))];
+    for pet in &pets {
+        pet.speak();
+        if var dog: &any Dog = pet { dog.fetch(); }
+    }
+}

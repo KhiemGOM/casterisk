@@ -36,7 +36,7 @@ class ModPrime<const p: i64> impl Zero, One, Inverse, MulComm, NonzeroInverse, C
     trust fn invertible?(&self) -> bool => .value != 0;
 }
 
-ModPrime<1000000007> syn Num;
+syn Num = ModPrime<1000000007>;
 
 fn main!() {
     print(Num(2).power(100));

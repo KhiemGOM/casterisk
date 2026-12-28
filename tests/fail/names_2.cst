@@ -156,13 +156,13 @@ class A5 {
 fn case_lambda_list_same_name() {
     var name = "ann";
     var f = fn(name: i32; name) => name;    //~ name-taken
-    print(f(1));    //~ type-mismatch
+    print(f(1));
 }
 
 // case: lambda_list_unknown
 fn case_lambda_list_unknown() {
     var f = fn(x: i32; missing) => x;    //~ unknown-name
-    print(f(1));    //~ type-mismatch
+    print(f(1));
 }
 
 // case: lib_writer_class_wrong
@@ -271,13 +271,6 @@ fn connect2(host: &str, port: i32 = 80) {}
 
 fn case_m_given_twice() {
     connect2("a", host: "b");    //~ name-taken
-}
-
-// case: m_default_uses_text_arg
-fn greet(name: str, shout: str = name.to.upper()) {}    //~ not-supported
-
-fn case_m_default_uses_text_arg() {
-    greet("a");
 }
 
 // case: m_default_wrong_type

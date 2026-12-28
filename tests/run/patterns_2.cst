@@ -228,6 +228,458 @@ fn match_on_an_order_case() {
     print(first == Less, first);
 }
 
+// case: borrow_of_a_copyable_part
+enum Side { Left, Right }
+fn side_is(s: Side) -> bool => s == Side.Left;
+fn plus_one(o: &Option<i32>) -> i32 { if var Some(x) = o { return *x + 1; } 0 }
+fn whole(o: Option<i32>) -> i32 => o.unwrap.or(0);
+fn borrow_of_a_copyable_part_case() {
+    for s in &Vec[Side.Left, Side.Right] { var kept: Side = s; print(side_is(s), kept); }
+    print(plus_one(&Some(4)), plus_one(&None), whole(&Some(6)));
+    match &(1, "x") { (var n, _) => print(*n) }
+}
+
+// case: cases_in_a_list_pattern
+union Part { Op(char), Name(str), Num(i32) }
+fn parts(v: &[Part]) -> str => match v {
+    &[Name(var n), Op('=')] => f"set {n}",
+    &[Num(1..=9), Op(var c)] => f"small {c}",
+    &[Num(var a), Num(var b), var rest...] => f"two {a + b} {rest.len()}",
+    else => "no",
+};
+fn first_of(v: &[Option<i32>]) -> i32 => match v { &[] => 0, &[None, _...] => 1, &[Some(var x), _...] => x };
+fn named_first(v: &[(i32, str)]) -> str { if var &[(1, s), _...] = v { return s.clone(); } "none" }
+fn cases_in_a_list_pattern_case() {
+    print(parts(&[Part.Name("a"), Part.Op('=')]), parts(&[Part.Num(3), Part.Op('+')]), parts(&[Part.Num(30), Part.Num(4), Part.Num(1)]), parts(&[]));
+    print(first_of(&[None]), first_of(&[Some(7)]), first_of(&[]), named_first(&[(1, "yes")]), named_first(&[(2, "yes")]));
+    var v = Vec[Part.Op('x')];
+    print(match &v[..] { &[Op(var c)] => c, else => '-' });
+}
+
+// case: class_as_a_list
+// A class with a `fn as<&[T]>` is matched like a list, and `x as &[T]` calls that function.
+cat class_as_a_list {
+    class Dk { cards: Vec<i32>; fn as<&[i32]>(&self) -> &[i32] => &.cards; }
+    class Bag<T> { items: Vec<T>; fn as<&[T]>(&self) -> &[T] => &.items; fn as<Vec<T>>(self) -> Vec<T> => .items; }
+    open class Up { ns: Vec<i32>; fn as<&[i32]>(&self) -> &[i32] => &.ns; }
+    class Down inher Up { }
+    cat geo { pub class Line { pub ns: Vec<i32>; pub fn as<&[i32]>(&self) -> &[i32] => &.ns; } }
+    syn Pile = Dk;
+    fn first(d: &Dk) -> i32 { var Dk[a, _...] = d else { return -1; }; a }
+    pub fn run() {
+        var d = Dk(Vec[1, 2, 3]);
+        print(d as &[i32], d.as<&[i32]>(), as<&[i32]>(d));
+        match d { Dk[] => print("empty"), var Dk[a, r...] => print(a, r) }
+        match &d { Dk[1, _...] => print("one first"), else => print("other") }
+        match d { Dk[_; 2] => print("two"), Dk[_; 3] => print("three"), else => print("many") }
+        match d { var Pile[_, m, _] => print(m), else => print("no") }
+        print(first(&d), first(&Dk(Vec[])));
+        var b = Bag(Vec["x", "y"]);
+        if var Bag[f, l] = b { print(f, l); }
+        if var Bag[f, _] = b && f == "x" { print("row", f); }
+        print(b as &[str]);
+        match Bag(Vec[1]) { var Bag[x] => print(x), else => print("no") }
+        match geo.Line(Vec[4]) { var geo.Line[x] => print(x), else => print("no") }
+        match Down(Vec[8]) { var Down[x] => print(x), else => print("no") }
+        var v = b as Vec<str>; print(&v);
+    }
+}
+
+// case: lists_inside_patterns
+// A list pattern may stand inside every other pattern. When the inner list does not fit, the next arm is tried.
+cat lists_inside_patterns {
+    class Dk { cards: Vec<i32>; fn as<&[i32]>(&self) -> &[i32] => &.cards; }
+    class Bag<T> { items: Vec<T>; fn as<&[T]>(&self) -> &[T] => &.items; }
+    union Cmd { Move(Vec<i32>), Say(words: Vec<str>, times: i32), Stop }
+    fn find(n: i32) -> Option<Vec<i32>> => if n > 0 { Some(Vec[n, n + 1]) } else { None };
+    fn sum(r: Result<Vec<i32>, str>) -> i32 {
+        match r { var Ok(Vec[a, b]) => a + b, Ok(Vec[]) => 0, var Ok(Vec[a, r...]) => a * 100 + r.len() as i32, Err(_) => -1 }
+    }
+    fn cmd(c: &Cmd) -> str {
+        match c {
+            Move(Vec[]) => f"stay",
+            var Move(Vec[x]) => f"by {x}",
+            var Move(Vec[x, y]) if x == y => f"both {x}",
+            var Move(Vec[x, rest...]) => f"{x} and {rest.len()} more",
+            Say(Vec["hi", _...], 1) => f"hello",
+            var Say(Vec[w], n) => f"{w} x{n}",
+            else => f"other",
+        }
+    }
+    fn head(v: Option<Vec<i32>>) -> i32 { var Some(Vec[a, _...]) = v else { return -1; }; a }
+    pub fn run() {
+        // The next arm is tried when the inner list does not fit.
+        match find(1) { Some(Vec[]) => print("none"), Some(Vec[_]) => print("one"), var Some(Vec[a, b]) => print(a, b), else => print("no") }
+        match Some(Vec[1, 2, 3]) { var Some(Vec[a, b]) => print(a, b), else => print("no") }
+        print(sum(Ok(Vec[1, 2])), sum(Ok(Vec[])), sum(Ok(Vec[5, 6, 7])), sum(Err("x")));
+        print(cmd(&Move(Vec[])), cmd(&Move(Vec[4])), cmd(&Move(Vec[4, 4])), cmd(&Move(Vec[4, 5])));
+        print(cmd(&Say(Vec["hi", "you"], 1)), cmd(&Say(Vec["yo"], 3)), cmd(&Stop));
+        print(head(find(7)), head(None));
+        // The value that is taken beside the list, and the list itself in a later arm.
+        var pair = (Vec["a", "b"], "end");
+        match pair { (Vec[_], _) => print("one"), var (Vec[x, y], z) => print(x, y, &z), else => print("no") }
+        match Some(Vec["p", "q"]) { var Some(Vec[a]) => print(a), var Some(all) => print(&all), None => print("none") }
+        // Behind a borrow.
+        mut held = Some(Vec["r", "s"]);
+        match &held { var Some(Vec[a, r...]) => print(a, r), else => print("no") }
+        match &mut held { Some(Vec[]) => print("empty"), var Some(v) => v.push("t"), None => { } }
+        print(&held);
+        // Arrays and slices.
+        var ([a, b], c) = ([1, 2], 3);
+        print(a, b, c);
+        for ([x, y], n) in Vec[([1, 2], "k"), ([3, 4], "l")] { print(x, y, &n); }
+        match Some([1, 2, 3]) { var Some([1, r...]) => print(r.len()), else => print("no") }
+        var part: Option<&[i32]> = Some(&[8, 9]);
+        match part { var Some(&[x, _]) => print(x), else => print("no") }
+        // A list in a list, and in more than one step.
+        match Vec[Vec[1], Vec[2, 3]] { var Vec[Vec[p], Vec[q, r]] => print(p, q, r), else => print("no") }
+        match Some(Some(Vec[(1, "x")])) { var Some(Some(Vec[(n, t)])) => print(n, t), else => print("no") }
+        // A class.
+        match Some(Dk(Vec[1, 2])) { Some(Dk[]) => print("empty"), var Some(Dk[a, b]) => print(a, b), else => print("no") }
+        match (Bag(Vec["u"]), Dk(Vec[6])) { var (Bag[t], Dk[n]) => print(t, n), else => print("no") }
+        // `if var`, a row, `while var`, a guard with a pattern of its own.
+        if var Some(Vec[a, b]) = find(3) { print(a + b); }
+        if var Some(Vec[a, _]) = find(4) && var Some(Vec[b, _]) = find(a) && a == b { print("row", a, b); }
+        mut todo = Vec[Vec[1], Vec[2], Vec[]];
+        while var Some(Vec[n]) = todo.pop() { print(n); }
+        print(todo.len());
+        match find(5) { var Some(Vec[a, _]) if var Some(Vec[b, _]) = find(a + 1) => print("in", a, b), else => print("no") }
+        // `a | b`.
+        match Vec[1, 2] { Vec[1] | Vec[1, 2] => print("or"), else => print("no") }
+        match Some(Vec[3]) { var Some(Vec[a] | Vec[a, _]) => print("some or", a), else => print("no") }
+        match Some([1, 2]) { Some([1, _] | [_, 1]) => print("array or"), else => print("no") }
+        match Some(Vec[0, 0]) { Some(Vec[0; 2]) => print("zeros"), else => print("no") }
+    }
+}
+
+// case: lists_inside_patterns_2
+// The same in a `const fn`, in a lambda, with type arguments, on `&mut`, and with other parts that a guard checks.
+cat lists_inside_patterns_2 {
+    fn first<T impl Clone>(v: &Option<Vec<T>>) -> Option<T> { match v { var Some(Vec[a, _...]) => Some(a.clone()), else => None } }
+    class Bag<T> { items: Vec<T>; fn as<&[T]>(&self) -> &[T] => &.items; }
+    fn both<T impl Clone>(v: &Option<Bag<T>>) -> i32 { match v { Some(Bag[_, _]) => 2, else => 0 } }
+    const fn pick(v: Option<Vec<i32>>) -> i32 { match v { Some(Vec[]) => 0, var Some(Vec[a, r...]) => a + r.len() as i32, None => -1 } }
+    const A = pick(Some(Vec[5, 6]));
+    const B = pick(None);
+    const fn arr(v: Option<[i32; 2]>) -> i32 { match v { var Some([a, b]) => a * b, None => 0 } }
+    const C = arr(Some([3, 4]));
+    class Dk { cards: Vec<i32>; fn as<&[i32]>(&self) -> &[i32] => &.cards; }
+    fn f(d: &mut Option<Dk>) -> i32 { match d { var Some(Dk[a, r...]) => a + r.len() as i32, else => 0 } }
+    fn g(d: (&Dk, i32)) -> i32 { match d { var (Dk[a, _], n) => a + n, else => 0 } }
+    pub fn run() {
+        {
+            print(first(&Some(Vec["a"])), first(&Some(Vec[1, 2])), both(&Some(Bag(Vec[1, 2]))));
+        }
+        {
+            print(A, B, C, pick(Some(Vec[])));
+        }
+        {
+        mut p = (Vec[1, 2], [3, 4]);
+            match &mut p { var (Vec[a, _], [c, d]) => print(a, c, d), else => print("no") }
+            mut o = Some([1, 2]);
+            match &mut o { var Some([a, b]) => print(a, b), None => { } }
+            var f = fn(v: &Option<Vec<str>>) => match v { var Some(Vec["x", f"n{n: i32}"]) => n, else => 0 };
+            print(f(&Some(Vec["x", "n42"])), f(&Some(Vec["y", "n42"])), f(&Some(Vec["x", "m"])));
+            var want = 7;
+            match Some(Vec[7, 1]) { Some(Vec[want, _]) => print("want"), else => print("no") }
+            match (Some(Vec[Vec[1, 2], Vec[3]]), Some(Vec["q"])) { var (Some(Vec[Vec[a, b], c]), Some(Vec[q])) if a < b && c.len() == 1 => print(a, b, c, q), else => print("no") }
+        }
+        {
+        var (Vec[all...], n) = (Vec[1, 2], 3);
+            print(all, n);
+            for (Vec[all...], n) in Vec[(Vec[1], "a"), (Vec[], "b")] { print(all, &n); }
+            var __list1 = 5;
+            var x = match Some(Vec[1]) { Some(Vec[2]) => 1, Some(_) => __list1, None => 3 };
+            print(x);
+            match Vec[1, 2] { var Vec[a, _] | var Vec[a] => print(a), else => print("no") }
+            var r: Result<[str; 2], i32> = Ok(["a", "b"]);
+            match r { var Ok([a, b]) => print(a, b), var Err(n) => print(n) }
+        }
+        {
+        mut d = Some(Dk(Vec[1, 2]));
+            print(f(&mut d), g((&Dk(Vec[3, 4]), 5)));
+            match Vec[Dk(Vec[1]), Dk(Vec[2, 3])] { var Vec[Dk[a], Dk[b, c]] => print(a, b, c), else => print("no") }
+        }
+    }
+}
+
+// case: lists_on_a_mutable_borrow
+// A name in a list pattern on an `&mut` is an `&mut` of its item, as in every other pattern.
+cat lists_on_a_mutable_borrow {
+    class Deck { cards: Vec<i32>; fn as<&[i32]>(&self) -> &[i32] => &.cards; }
+    union Move { Go(Vec<i32>), Stop }
+    fn change(v: &mut Vec<i32>) {
+        match v { var Vec[a, b, _...] => { same_swap(a, b); }, else => { v.push(1); } }
+    }
+    fn same_swap(a: &mut i32, b: &mut i32) { var c = *a; *a = *b; *b = c; }
+    fn part(v: &mut [i32]) { if var &[first, _..., last] = v { *first += *last; } }
+    fn look(v: &Vec<i32>) -> i32 { match v { var Vec[a, _...] => a, else => 0 } }
+    pub fn run() {
+        mut v = Vec[1, 2, 3];
+        change(&mut v); print(&v, look(&v));
+        mut none: Vec<i32> = Vec[];
+        change(&mut none); print(&none);
+        part(&mut v); print(&v);
+        // A guard looks at the names, the arm changes them.
+        match &mut v { var Vec[a, _...] if *a > 100 => { *a = 0; }, var Vec[a, rest...] if *a > 1 => { *a = 100; rest.sort(); }, else => {} }
+        print(&v);
+        mut o = Some(Vec[3, 4]);
+        match &mut o { var Some(Vec[a, b]) if a > b => { *a = 0; }, var Some(Vec[a, b]) if *b == 4 => { *b = 40; *a += 1; }, else => {} }
+        print(&o);
+        // A fixed item beside a name, and texts.
+        match &mut o { var Some(Vec[4, b]) => { *b += 1; }, else => print("no") }
+        print(&o);
+        mut words = Vec["go", "west"];
+        if var Vec["go", where] = &mut words { where.push("!"); }
+        print(&words);
+        // Lists in lists, a tuple, and a case.
+        mut deep = Vec[Vec[1, 2], Vec[3]];
+        match &mut deep { var Vec[Vec[a, _], Vec[b]] => { *a = 10; *b += *a; }, else => {} }
+        print(&deep);
+        mut pair = ([1, 2], Vec["x"]);
+        match &mut pair { var ([a, _], Vec[text]) => { *a = 9; text.push("y"); }, else => {} }
+        print(&pair.0, &pair.1);
+        mut step = Move.Go(Vec[1, 2]);
+        match &mut step { var Go(Vec[a, more...]) => { *a = 5; match more { var &[m] => { *m = 6; }, else => {} } }, else => {} }
+        match &step { var Go(list) => print(list), Stop => print("stop") }
+        var Vec[p, _...] = &mut v else { return; };
+        *p = 77;
+        print(&v);
+        mut rows = Vec[[1, 2], [3, 4]];
+        for [a, b] in rows.iter.&mut() { *a += *b; }
+        print(&rows);
+        mut tuples = Vec[(1, "a"), (2, "b")];
+        match &mut tuples { var Vec[(n, _), (_, s)] => { *n = 8; s.push("c"); }, else => {} }
+        print(&tuples);
+        mut maybe = Vec[Some(1), None];
+        match &mut maybe { var Vec[Some(n), None] => { *n = 3; }, else => {} }
+        print(&maybe);
+        mut left = Vec[3, 2, 1];
+        while var Vec[a, _...] = &mut left && *a > 0 { *a -= 1; }
+        print(&left);
+        // The two sides of `|`.
+        match &mut left { var Vec[a] | var Vec[a, _, _] => { *a = 50; }, else => {} }
+        print(&left);
+        // A class has only `as<&[T]>`, so its items can be looked at.
+        mut deck = Deck(Vec[1, 2]);
+        match &mut deck { var Deck[a, _...] => print(a + 1), else => {} }
+    }
+}
+
+// case: fixed_values_behind_a_borrow
+// A number, a letter, a range or a variable in a pattern is compared with the value behind the borrow.
+cat fixed_values_behind_a_borrow {
+    pub fn run() {
+        mut o = Some(4);
+        match &mut o { Some(4) => print("four"), else => print("no") }
+        mut t = (1, 2);
+        match &mut t { var (1, b) => { *b = 5; }, else => print("no") }
+        match &mut t { var (1..=3, b) => { *b = 6; }, else => print("no") }
+        var x = 1;
+        match &mut t { var (0 | 1, b) => { *b = 7; }, else => print("no") }
+        print(&t);
+        same();
+    }
+    fn same() {
+        var x = 7;
+        mut t = (1, 7);
+        match &mut t { (1, x) => print("same"), else => print("no") }
+        match &mut Vec[7, 1] { Vec[x, 1] => print("same"), else => print("no") }
+        var a = 7;
+        match Vec[&a] { Vec[7] => print("seven"), else => print("no") }
+        match Vec[&a] { Vec[x] => print("same"), else => print("no") }
+        mut yes = Some(true); match &mut yes { Some(true) => print("yes"), Some(false) => print("false"), None => print("none") }
+        match (&a, 'c') { (1..=9, 'a'..='d') => print("range"), else => print("no") }
+    }
+}
+
+// case: lists_on_a_mutable_borrow_with_guards
+// A guard only looks at the names, and the arm changes them.
+cat lists_on_a_mutable_borrow_with_guards {
+    pub fn run() {
+        // A row with patterns behind an arm, and the names of the list used in both.
+        mut o = Some(Vec[3, 4]);
+        match &mut o { var Some(Vec[a, b]) if var Some(c) = Some(1) && *a > c => { *b += *a + c; }, else => print("no") }
+        print(&o);
+        // Three deep.
+        mut deep = Some(Vec[Some(Vec[1]), None]);
+        if var Some(Vec[Some(Vec[n]), None]) = &mut deep { *n += 1; }
+        print(&deep);
+        match &mut deep { var Some(Vec[Some(Vec[n]), None]) if *n == 2 => { *n = 3; }, else => {} }
+        print(&deep);
+    }
+}
+
+// case: a_name_is_compared
+enum Tint60 { Red, Green, Blue }
+const MAIN60: Tint60 = Tint60.Green;
+const Blue: Tint60 = Tint60.Red;
+const GREET60: str = "hi";
+const BYE60: str = "bye";
+const SPOT60: (i32, str) = (1, "a");
+const SOME60: Option<i32> = Some(3);
+const HALF60: f64 = 0.5;
+const PAIR60: [i32; 2] = [1, 2];
+cat look60 { pub const DARK: Tint60 = Tint60.Blue; pub const WORD: str = "w"; }
+class Coin60 { pub worth: i32; pub note: str; fn == => default; }
+fn tint60(t: &Tint60) -> str => match t { MAIN60 => "main", Red => "red", else => "other" };
+fn part60(m: &mut Option<str>) -> str => match m { Some(GREET60) => "greet", Some(var s) => { s.push('!'); "changed" }, None => "none" };
+fn a_name_is_compared_case() {
+    // A constant of any type that has `==`.
+    print(match Tint60.Green { MAIN60 => 1, else => 2 }, tint60(&Tint60.Green), tint60(&Tint60.Red), tint60(&Tint60.Blue));
+    print(match "hi" { GREET60 => 1, else => 2 }, match (1, "a") { SPOT60 => 1, else => 2 }, match 0.5 { HALF60 => 1, else => 2 });
+    var some: Option<i32> = Some(3);
+    print(match some { SOME60 => 1, else => 2 }, match [1, 3] { PAIR60 => 1, else => 2 });
+    // The case is nearer than the constant with its name.
+    print(match Tint60.Blue { Blue => "case", else => "constant" });
+    // Through a `cat`, and inside other patterns.
+    print(match Tint60.Blue { look60.DARK => 1, else => 2 }, match Some("w") { Some(look60.WORD) => 1, else => 2 });
+    print(match (some, Tint60.Red) { (SOME60, MAIN60) => 1, (SOME60, var t) => 2, else => 3 });
+    // `a | b` of constants.
+    print(match "bye" { GREET60 | BYE60 => 1, else => 2 }, match Tint60.Red { MAIN60 | look60.DARK => 1, else => 2 });
+    // A variable. It is only looked at, and so is the value.
+    var word = f"{GREET60}!";
+    var said = "hi!";
+    match said { word => print("same", &said), else => print("no") }
+    var coin = Coin60(5, "x");
+    var mine = Coin60(5, "x");
+    match &mine { coin => print("same coin", coin.worth, mine.note), else => print("no") }
+    match mine { coin => print("kept", mine.worth), var other => print("gone", other.worth) }
+    match (Coin60(6, "y"), 1) { (coin, _) => print("no"), (var c, _) => print("taken", c.note) }
+    // `var` in front makes every plain name new, but a path is still compared.
+    if var Some(look60.WORD) = Some("w") { print("found"); }
+    mut left: Vec<Option<str>> = Vec[Some("end"), Some("w"), Some("w")];
+    mut n = 0;
+    while var Some(Some(look60.WORD)) = left.pop() { n += 1; }
+    print(n);
+    // Behind an `&mut`.
+    mut a: Option<str> = Some("hi"); mut b: Option<str> = Some("yo");
+    print(part60(&mut a), part60(&mut b), &b);
+    print(match Vec["hi!", "a"] { Vec[word, var x] => 1, else => 2 });
+    print(match 0.5 { 0.5 => "half", else => "no" });
+}
+
+// case: a_const_argument_in_a_pattern
+fn full63<const N: usize>(items: [i32; N], n: usize) -> str => match n { N => "full", 0 => "empty", else => "part" };
+fn a_const_argument_in_a_pattern_case() {
+    print(full63([1, 2, 3], 3), full63([1, 2, 3], 0), full63([1, 2], 3));
+}
+
+// case: tuple_of_places_in_a_tuple
+// The left side of `=` may hold a tuple in a tuple, of places, new names and `_`.
+class PlaceBox { pub text: str; }
+fn places_lent(a: &mut i32, pair: &mut (i32, i32)) { ((*a, pair.0), pair.1) = ((pair.1, *a), 9); }
+fn tuple_of_places_in_a_tuple_case!() {
+    mut a = 0;
+    mut b = 0;
+    mut c = 0;
+    ((a, b), c) = ((4, 5), 6);
+    print(a, b, c);
+    ((a, _), (b, c)) = ((c, 1), (a, b));
+    print(a, b, c);
+    ((a, _), var made) = ((7, 5), "new");
+    ((_, b), (var d, mut text)) = ((1, 2), (3, "x"));
+    text.push("y");
+    print(a, b, d, &made, &text);
+    mut held = PlaceBox("a");
+    mut list = Vec[1, 2];
+    mut other = "z";
+    ((held.text, list[0]), other) = ((other, list[1]), held.text);
+    print(&held.text, &list, &other);
+    mut pair = (2, 3);
+    places_lent(&mut a, &mut pair);
+    print(a, pair);
+}
+
+// case: mixed_patterns
+// Lists, names, values and texts stand beside each other, in the lines of a `match` and in the sides of `a | b`.
+class MixDeck { cards: Vec<i32>; fn as<&[i32]>(&self) -> &[i32] => &.cards; pub fn n(&self) -> usize => .cards.len(); }
+union MixShape { Dot, Line(i32, i32), Words(Vec<str>) }
+fn mix_list_or_name(v: Vec<i32>) -> usize => match v { Vec[] => 0, var other if other.len() > 2 => other.len() * 10, Vec[var a, _] => a as usize, var other => other.len() };
+fn mix_slice_or_name(v: &[str]) -> str => match v { &[] => "none", var &["go", rest...] => f"go{rest.len()}", var other => f"{other.len()}" };
+fn mix_list_or_value(v: &Vec<i32>, w: &Vec<i32>) -> i32 => match v { w => 1, Vec[var a] => a, else => 0 };
+fn mix_array_or_name(v: [i32; 2]) -> i32 => match v { [0, var b] => b, var all => all[0] };
+fn mix_deck_or_name(d: MixDeck) -> usize => match d { MixDeck[] => 0, var MixDeck[a, _] => a as usize, var whole => whole.n() * 100 };
+fn mix_deck_or(d: &MixDeck) -> i32 => match d { MixDeck[] | MixDeck[_] => 1, else => 0 };
+fn mix_two_names(i: i32, a: i32, b: i32) -> str => match i { a | b => "y", else => "n" };
+fn mix_name_or_more(i: i32, a: i32) -> str => match i { a | 3 | 7..=9 => "y", else => "n" };
+fn mix_text_name(s: &str, a: &str) -> str => match s { a | "x" | "nope" => "y", else => "n" };
+fn mix_in_tuple(p: &(i32, str), t: i32) -> i32 => match p { (1, "a") | (1, "b") => 1, (t, "c") | (9, _) if t > 4 => 2, else => 0 };
+fn mix_gives(p: (i32, str)) -> i32 => match p { var (n, "a") | var (n, "b") => { var twice = fn(x: i32) => x * 2; twice(n) }, else => 0 };
+fn mix_deep(s: &MixShape) -> i32 => match s { Words(Vec["a" | "b", _...] | Vec[]) | Dot => 1, Line(var x, 0) | Line(0, var x) => x, else => 0 };
+fn mix_deep_some(v: Option<Vec<i32>>) -> i32 => match v { None | Some(Vec[]) => 0, Some(var Vec[a] | var Vec[a, _]) => a, else => 9 };
+fn mix_taken(p: (str, str)) -> str => match p { var ("a", s) | var (s, "a") => s, var (a, b) => f"{a}{b}" };
+fn mix_list_kinds(v: Vec<i32>, w: Vec<i32>) -> i32 => match v { Vec[1] | w => 1, else => 0 };
+fn mix_ends(i: i32, a: i32) -> i32 { for k in 0..3 { match i { a | 1 => { if k == 1 { return k; } continue; }, else => break } } -1 }
+fn mix_pick(p: &(i32, str), on: bool) -> i32 { if on && var (_, "a") | (_, "b") = p { return 1; } if var (n, "c") | (n, "d") = p { return n; } else { return 0; } }
+fn mixed_patterns_case() {
+    print(mix_list_or_name(Vec[]), mix_list_or_name(Vec[1, 2, 3]), mix_list_or_name(Vec[7, 8]), mix_list_or_name(Vec[5]));
+    print(mix_slice_or_name(&[]), mix_slice_or_name(&["go", "x"]), mix_slice_or_name(&["a", "b"]));
+    print(mix_list_or_value(&Vec[1, 2], &Vec[1, 2]), mix_list_or_value(&Vec[7], &Vec[]), mix_list_or_value(&Vec[], &Vec[1]));
+    print(mix_array_or_name([0, 5]), mix_array_or_name([6, 5]));
+    print(mix_deck_or_name(MixDeck(Vec[])), mix_deck_or_name(MixDeck(Vec[4, 5])), mix_deck_or_name(MixDeck(Vec[1])), mix_deck_or(&MixDeck(Vec[1])), mix_deck_or(&MixDeck(Vec[1, 2])));
+    print(mix_two_names(1, 1, 2), mix_two_names(2, 1, 2), mix_two_names(3, 1, 2), mix_name_or_more(5, 5), mix_name_or_more(3, 5), mix_name_or_more(8, 5), mix_name_or_more(4, 5));
+    print(mix_text_name("q", "q"), mix_text_name("x", "q"), mix_text_name("nope", "q"), mix_text_name("z", "q"));
+    print(mix_in_tuple(&(1, "b"), 5), mix_in_tuple(&(5, "c"), 5), mix_in_tuple(&(9, "q"), 5), mix_in_tuple(&(9, "q"), 1), mix_in_tuple(&(1, "c"), 5));
+    print(mix_gives((4, "b")), mix_gives((4, "c")));
+    print(mix_deep(&Words(Vec["b", "z"])), mix_deep(&Words(Vec[])), mix_deep(&Dot), mix_deep(&Line(0, 6)), mix_deep(&Line(5, 0)), mix_deep(&Line(5, 5)), mix_deep(&Words(Vec["z"])));
+    print(mix_deep_some(None), mix_deep_some(Some(Vec[])), mix_deep_some(Some(Vec[3])), mix_deep_some(Some(Vec[4, 1])), mix_deep_some(Some(Vec[1, 1, 1])));
+    print(mix_taken(("a", "q")), mix_taken(("r", "a")), mix_taken(("r", "s")));
+    print(mix_list_kinds(Vec[1], Vec[2]), mix_list_kinds(Vec[2], Vec[2]), mix_list_kinds(Vec[3], Vec[2]), mix_ends(4, 4), mix_ends(9, 4));
+    print(mix_pick(&(1, "b"), true), mix_pick(&(1, "b"), false), mix_pick(&(7, "d"), true), mix_pick(&(7, "e"), true));
+    if var (_, "a") | (_, "b") = (1, "b") { print("in"); }
+}
+
+// case: copied_name_is_a_borrow
+union GKeep { GPut(i32), GNone }
+fn g_more(x: &i32) -> i32 => *x + 1;
+fn g_same<T>(x: &T) -> &T => x;
+fn g_call(f: fn() -> i32) -> i32 => f();
+fn copied_name_is_a_borrow_case() {
+    // A name in a pattern on a borrow stands for a borrow, also of a number (section 7).
+    var o = Some(1);
+    if var Some(x) = &o { print(g_more(x)); }
+    var keep = GKeep.GPut(2);
+    match &keep { var GPut(x) => print(g_more(x)), GNone => {} }
+    var list = Vec[3];
+    match &list[..] { var &[x] => print(g_more(g_same(x))), else => {} }
+    for (_, x) in &Vec[(0, 4)] { print(g_more(x)); }
+    var a = 5;
+    print(g_call(fn(; &a) => g_more(a)));
+}
+
+// case: joined_error_as_one_name
+// `var Err(e: A | B)` is one name (section 7).
+class TornPage impl Error { }
+class WetPage impl Error { }
+class LostPage impl Error { }
+fn page_error(which: i32) -> Result<i32, TornPage | WetPage | LostPage> => match which { 0 => Ok(7), 1 => Err(TornPage()), 2 => Err(WetPage()), else => Err(LostPage()) };
+fn page_kind(which: i32) -> str => match page_error(which) {
+    var Ok(page) => f"page {page}",
+    var Err(e: TornPage | WetPage) => f"spoiled {e}",
+    var Err(e: LostPage) => f"gone {e}",
+};
+fn page_all(which: i32) -> str => match page_error(which) { var Ok(page) => "fine", var Err(e: LostPage | TornPage | WetPage) => f"{e}" };
+fn joined_error_as_one_name_case() {
+    print(page_kind(0), page_kind(1), page_kind(2), page_kind(3), page_all(3));
+    if var Err(e: WetPage | LostPage) = page_error(2) { print("not torn", &e); }
+}
+
+// case: the_name_of_option
+// `Option` and `Result` are unions as any other, so a case can have the name of its union in front (section 7).
+fn shown_option(a: Option<i32>) -> str => match a { var Option.Some(x) => f"{x}", Option.None => "none" };
+fn shown_both(a: Result<Option<i32>, str>) -> str { match a { Result.Ok(Option.Some(var x)) => f"{x}", _ => "no" } }
+cat own_option {
+    pub union Option { None, Other(i32) }
+    pub fn number() -> i32 => match Option.Other(7) { Option.None => 0, var Option.Other(x) => x };
+}
+fn the_name_of_option_case() {
+    var a: Option<i32> = Option.None;
+    var b: Result<i32, str> = Result.Ok(1);
+    print(a, Option.Some(3), Option<i32>.None, Option<u8>.Some(4), &b, Result<i32, str>.Err("x"), a == Option.None);
+    print(shown_option(Some(3)), shown_option(None), shown_both(Ok(Some(2))), shown_both(Err("a")), own_option.number());
+}
+
 fn main!() {
     var_before_a_list();
     patterns_in_a_row.run();
@@ -239,4 +691,19 @@ fn main!() {
     array_patterns_need_no_else_case();
     old_and_new_names_in_one_assignment_case!();
     match_on_an_order_case();
+    borrow_of_a_copyable_part_case();
+    cases_in_a_list_pattern_case();
+    class_as_a_list.run();
+    lists_inside_patterns.run();
+    lists_inside_patterns_2.run();
+    lists_on_a_mutable_borrow.run();
+    fixed_values_behind_a_borrow.run();
+    lists_on_a_mutable_borrow_with_guards.run();
+    a_name_is_compared_case();
+    a_const_argument_in_a_pattern_case();
+    tuple_of_places_in_a_tuple_case!();
+    mixed_patterns_case();
+    copied_name_is_a_borrow_case();
+    joined_error_as_one_name_case();
+    the_name_of_option_case();
 }

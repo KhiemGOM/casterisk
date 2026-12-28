@@ -1,0 +1,3 @@
+cat blue {   //~ project: cat red
+    pub fn two() -> i32 => 2;
+}

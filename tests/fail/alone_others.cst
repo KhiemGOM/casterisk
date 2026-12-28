@@ -131,7 +131,7 @@ fn no_trait() -> i32 {
     var owned = "abc";
     other_any(&owned)  //~ type-mismatch
 }
-fn no_method(s: &str) -> i32 => s.other();  //~ not-supported
+fn no_method(s: &str) -> i32 => s.other();  //~ no-method
 fn main() {
     print(passed_on("a"), written_out(), no_trait(), no_method("b"));
 }
@@ -155,14 +155,13 @@ fn roll(const sides: i32 = 6) -> i32 => sides;    //~ not-supported
 fn main() {}
 
 //==== lf_from_later
-// fn(...) from x lets a stored lambda borrow (section 13); not built yet.
-class Timer {
-    on_end: fn(i32);
-    fn set(&mut self, action: fn(i32) from .on_end) {    //~ not-supported
-        .on_end = action;
-    }
+// `fn(...) from .field` lets a kept lambda borrow (section 3 and 13), but not longer than what it uses.
+class Timer { on_end: fn(i32); pub fn Timer => default; pub fn set(&mut self, action: fn(i32) from .on_end) { .on_end = action; } pub fn go(&self) { .on_end(1); } }
+fn main() {
+    mut t = Timer(fn(x) => print(x));
+    { var s = "x".clone(); t.set(fn(x) => print(x, &s)); }    //~ borrow
+    t.go();
 }
-fn main() { }
 
 //==== m_main_args
 fn main(x: i32 = 4) {    //~ not-supported
@@ -182,3 +181,388 @@ class Bag<T> { one: T; fn as<str>(&self) -> str => make(&.one); }    //~ not-sup
 class Loud<T> impl Drop { one: T; fn drop(&mut self) { var text: str = make(&.one); print(&text); } }    //~ not-supported
 
 fn main() { print(Bag("a")); print(Bag(1)); var loud = Loud(1); }
+
+//==== second_names_of_traits
+trait Named9<T> { fn name(&self) -> T; }
+syn Titled9<T> = impl Named9<T>;
+syn Round9 = impl Round9b;    //~ circular-syn
+syn Round9b = impl Round9;
+fn a(x: &impl Titled9<i32, i32>) { }    //~ wrong-argument-count
+fn b(x: &impl Titled9) { }    //~ wrong-argument-count
+class C9 impl Titled9<i32> { }    //~ missing-method
+fn main() { }
+
+//==== kept_by_type
+class Shelf8<T> { pub items: Vec<T> = Vec[]; fn put(&mut self, x: T) { .items.push(x); } }
+open class Base8<T> { pub items: Vec<T> = Vec[]; fn put(&mut self, x: T) { .items.push(x); } }
+class Low8 inher Base8<&str> { }
+class Desk8 { pub shelf: Shelf8<&str>; }
+fn a(s: &mut Shelf8<&str>, w: &str) { s.put(w); }    //~ needs-from
+fn b(s: &mut Low8, w: &str) { s.put(w); }    //~ needs-from
+fn c(d: &mut Desk8, w: &str) { d.shelf.put(w); }    //~ needs-from
+fn d(d: &mut Desk8, w: &str) { d.shelf.items.push(w); }    //~ needs-from
+fn e(m: &mut Map<&str, i32>, w: &str) { m.insert(w, 1); }    //~ needs-from
+fn main() { }
+
+//==== traits_on_tuples
+trait Named { fn name(&self) -> str; }
+trait Swaps { fn swapped(&self) -> Self; }
+i32 impl Named { fn name(&self) -> str => "i"; }
+class Cat { n: i32; }
+(A impl Named, B impl Named) impl Named { fn name(&self) -> str => "two"; }
+(i32, i32) impl Swaps { fn swapped(&self) -> Self => (self.1, self.0); }
+Option<i32> impl Named { fn name(&self) -> str => "opt"; }
+fn show(x: &impl Named) { print(x.name()); }
+(_, _) impl Equatable { fn ==(&self, o: &Self) -> bool => true; }    //~ not-owned
+fn main() {
+    show(&(1, Cat(2)));
+    show(&(1, 2, 3));
+    show(&Some("a"));
+    print(Some("a").name());    //~ type-mismatch
+    print((1, "a").swapped());
+}
+(i32, str) impl Named { }    //~ missing-method
+(Nope<i32>, i32) impl Swaps { fn swapped(&self) -> Self => self; }    //~ unknown-name
+
+//==== tuples_without_the_trait
+trait Named { fn name(&self) -> str; }
+trait Swaps { fn swapped(&self) -> Self; }
+i32 impl Named { fn name(&self) -> str => "i"; }
+class Cat { n: i32; }
+(A impl Named, B impl Named) impl Named { fn name(&self) -> str => "two"; }
+(i32, i32) impl Swaps { fn swapped(&self) -> Self => (self.1, self.0); }
+Option<i32> impl Named { fn name(&self) -> str => "opt"; }
+fn show(x: &impl Named) { print(x.name()); }
+fn a() { show(&(1, Cat(2))); }    //~ missing-trait
+fn b() { show(&(1, 2, 3)); }    //~ missing-trait
+fn c() { show(&Some("a")); }    //~ missing-trait
+fn d() { print((1, "a").swapped()); }    //~ type-mismatch
+fn e() { print((1, Cat(2)).name()); }    //~ missing-trait
+fn main() { }
+
+//==== methods_with_type_arguments
+trait Named { fn name(&self) -> str; }
+trait Maker { fn both<T impl Clone>(&self, x: &T) -> (T, T); fn id(&self) -> i32; }
+class A impl Maker { fn both<T impl Clone>(&self, x: &T) -> (T, T) => (x.clone(), x.clone()); fn id(&self) -> i32 => 1; }
+class More impl Maker { fn both<T impl Clone impl Named>(&self, x: &T) -> (T, T) => (x.clone(), x.clone()); fn id(&self) -> i32 => 1; }    //~ type-mismatch
+class Two impl Maker { fn both<T impl Clone, U>(&self, x: &T) -> (T, T) => (x.clone(), x.clone()); fn id(&self) -> i32 => 1; }    //~ type-mismatch
+class Not impl Maker { fn both(&self, x: &i32) -> (i32, i32) => (*x, *x); fn id(&self) -> i32 => 1; }    //~ type-mismatch
+class NoCopy { n: i32; }
+fn f(m: &impl Maker) { m.both(&NoCopy(1)); }    //~ missing-trait
+fn g(m: &any Maker) { print(m.id()); m.both(&1); }    //~ no-method
+fn k(m: &impl Maker) { m.both<i32>(&"a"); }    //~ type-mismatch
+fn k2(m: &impl Maker) { m.both<i32, i32>(&1); }    //~ wrong-argument-count
+fn k3(m: &impl Maker) { m.both(&1, &2); }    //~ wrong-argument-count
+trait Same<T> { fn f<T>(&self, x: T); }    //~ name-taken
+fn main() { f(&A()); g(&A()); k(&A()); }
+
+//==== syn_in_a_function
+trait Named { fn name(&self) -> str; }
+fn a() { { syn In = i32; } var x: In = 1; }    //~ unknown-name
+fn b() { syn Two = i32; syn Two = i64; }    //~ name-taken
+fn c() { syn Nope = Missing; var x: Nope = 1; }    //~ unknown-name
+fn d() { syn Loop = Loop; }
+fn e() { syn T = impl Named; syn T = impl Named, Named; }    //~ name-taken
+fn g() { syn i32 = str; }    //~ name-taken
+fn h() { syn Id i32; }    //~ syntax
+fn main() { }
+
+//==== syn_in_a_function_of_nothing
+fn d() { syn Loop = Loop; }    //~ unknown-name
+fn e() { syn A = B; syn B = A; }    //~ cycle
+fn f() { syn Gone = Missing; }    //~ unknown-name
+fn g() { syn m = std.nothing; }    //~ unknown-name
+fn h() { syn Row = Vec<Missing2>; }
+fn main() { }
+
+//==== class_as_a_list
+class Dk { cards: Vec<i32>; fn as<&[i32]>(&self) -> &[i32] => &.cards; }
+class Other { cards: Vec<i32>; fn as<&[i32]>(&self) -> &[i32] => &.cards; }
+class No { n: i32; }
+fn a(d: &Dk) { match d { Other[1] => print(1), else => print(2) } }    //~ type-mismatch
+fn b(d: &No) { match d { No[1] => print(1), else => print(2) } }    //~ no-method
+fn c(d: &Set<i32>) { match d { Set[1] => print(1), else => print(2) } }    //~ no-method
+fn d(d: &Dk) { match d { Dk[1] => print(1), Vec[2] => print(3), else => print(2) } }    //~ type-mismatch
+fn e(d: &Dk) { match d { Vec[1] => print(1), else => print(2) } }    //~ type-mismatch
+fn f(d: &Vec<i32>) { match d { Dk[1] => print(1), else => print(2) } }    //~ type-mismatch
+fn g(d: &Dk) { match d { Nope[1] => print(1), else => print(2) } }    //~ unknown-name
+fn h(d: &Dk) { match d { Dk["a"] => print(1), else => print(2) } }    //~ type-mismatch
+fn i(d: Option<Dk>) { match d { Some(Dk[1]) => print(1), else => print(2) } }
+fn j(d: &No) { print(d as &[i32]); }    //~ no-method
+fn k(d: &Dk) { print(d as &[str]); }    //~ no-method
+fn l(d: &Dk) { match d { Dk[] => print(1), var Dk[a, _...] => print(a), else => print(2) } }    //~ unreachable-arm
+fn main() { }
+
+//==== list_inside_not_covered
+fn main() {
+    match Some(Vec[1]) { Some(Vec[]) => print(0), var Some(Vec[a]) => print(a), None => print(1) }    //~ not-covered
+}
+
+//==== list_inside_unreachable
+fn main() {
+    match Some(Vec[1]) {
+        var Some(Vec[a, _...]) => print(a),
+        var Some(Vec[a, b]) => print(a + b),    //~ unreachable-arm
+        else => print(1),
+    }
+}
+
+//==== list_inside_class_without_slice
+class Dk { cards: Vec<i32>; }
+fn main() {
+    match Some(Dk(Vec[1])) { var Some(Dk[a]) => print(a), else => print(1) }    //~ no-method
+}
+
+//==== list_inside_wrong_type
+fn main() {
+    match Some(3) { var Some(Vec[a]) => print(a), else => print(1) }    //~ type-mismatch
+}
+
+//==== list_inside_needs_else
+fn main() {
+    var (Vec[a], b) = (Vec[1], 2);    //~ needs-else
+    print(a, b);
+}
+
+//==== list_on_a_shared_borrow
+fn main() {
+    var v = Vec[1, 2];
+    match &v { var Vec[a, _] => { *a = 5; }, else => {} }    //~ not-mutable
+}
+
+//==== class_as_a_list_only_looks
+class Deck { cards: Vec<i32>; fn as<&[i32]>(&self) -> &[i32] => &.cards; }
+fn main() {
+    mut deck = Deck(Vec[1, 2]);
+    match &mut deck { var Deck[a, _] => { *a = 5; }, else => {} }    //~ not-mutable
+}
+
+//==== list_and_its_item_at_once
+fn main() {
+    mut v = Vec[1, 2];
+    match &mut v { var Vec[a, _] => { v.push(3); *a = 5; }, else => {} }    //~ borrow
+}
+
+//==== one_class_written_three_times
+class P { x: i32; }
+class P { y: i32; }    //~ name-taken
+class P { z: i32; }    //~ name-taken
+open class Base { n: i32; }
+class Child inher Base { m: i32; }
+fn f(base: Base) { }
+fn main() { }
+
+//==== class_after_a_second_one
+open class A { x: i32; }
+open class A { y: i32; }    //~ name-taken
+class Closed { n: i32; }
+class Child inher Closed { m: i32; }    //~ closed-class
+fn main() { }
+
+//==== methods_that_do_not_exist
+class Chain { x: i32; pub cat fn go { cat fn far { pub fn near(&self) => print(1); } } }
+class Dot { x: i32; y: i32; }
+fn main() {
+    print(Vec[1].contains(1));    //~ no-method
+    [1, 2].nope();    //~ no-method
+    var some = Some(1);
+    some.nope();    //~ no-method
+    Vec[1].iter().nope();    //~ no-method
+    Chain(1).go();    //~ no-method
+    Chain(1).go.far.near();
+    var Dot(x, y) = Dot(1, 2);    //~ type-mismatch
+}
+
+//==== keyword_as_a_value
+fn main() { var a = in; }    //~ syntax
+
+//==== open_in_front_of_a_function
+open fn f() { }    //~ syntax
+fn main() { }
+
+//==== mut_self
+class Tree { h: i32; fn grown(mut self) -> Tree => self; }    //~ syntax
+fn main() { }
+
+//==== const_argument_without_a_type
+fn f<const n>() { }    //~ syntax
+fn main() { }
+
+//==== numbers_of_a_range_taken_apart
+fn main() { for (a, b) in 0..3 { } }    //~ type-mismatch
+
+//==== default_outside_a_class
+fn clone() => default;    //~ wrong-place
+fn main() { }
+
+//==== block_for_a_type_that_does_not_exist
+trait Marked { }
+Nope<T impl Marked> impl Marked { }    //~ unknown-name
+fn main() { }
+
+//==== trait_results_in_a_circle
+trait Round { fn a(&self) => .b(); fn b(&self) => .a(); }    //~ type-unknown
+class K impl Round { }
+fn main() { K().a(); }
+
+//==== function_results_in_a_circle
+fn a(n: i32) => b(n);    //~ type-unknown
+fn b(n: i32) => a(n);
+fn main() { print(a(1)); }
+
+//==== trait_result_with_a_mistake_in_the_body
+trait Wrong { fn n(&self) -> i32; fn a(&self) => .nope(); }    //~ no-method
+fn main() { }
+
+//==== rust_trait_under_a_condition_that_does_not_fit
+class Bare { x: i32; }
+class Box2<T> { pub x: T; }
+Box2<T impl As<str>> impl As<str> { fn as<str>(&self) -> str => f"[{.x}]"; }
+Box2<T impl Key> impl Key { fn == => default; }
+fn show<T impl As<str>>(t: &T) -> str => t as str;
+fn main() {
+    print(show(&Box2(Bare(3))));    //~ missing-trait
+}
+fn keys() {
+    mut s: Set<Box2<f64>> = Set();    //~ missing-trait
+}
+
+//==== rust_trait_under_a_condition_that_is_not_written
+class Box2<T> { pub x: T; }
+Box2<T impl As<str>> impl As<str> { fn other(&self) -> str => "a"; }    //~ missing-method
+Box2<T impl Clone> impl Key { fn == => default; }    //~ missing-trait
+fn main() { }
+
+//==== a_version_of_the_parent_that_takes_self
+open class A { pub t: str = "q"; pub fn A => default; pub fn f(self, x: i32) -> str => .t; }
+class B inher A { pub fn B => default; pub fn f(&self, x: str) -> str => x; }
+fn main() {
+    var b = B();
+    print(b.f("a"));
+    print(b.f(1));
+    print(b.t);    //~ moved
+}
+//==== conversion_of_a_block_whose_condition_does_not_fit
+class Box2<T> { pub x: T; }
+Box2<T impl As<f64>> impl Cast<i32> { fn cast<i32>(&self) -> Option<i32> => Some(1); }
+fn num<T impl Cast<i32>>(t: &T) -> i32 => t.cast<i32>().unwrap.or(0);
+fn main() { print(num(&Box2(1))); print(num(&Box2("a"))); }    //~ missing-trait
+//==== conversion_that_the_block_does_not_name
+struct Spot<T> { n: T; }
+Spot<T> impl As<i32> { fn as<i32>(&self) -> i32 => 1; fn as<f64>(&self) -> f64 => 1.0; }    //~ wrong-kind
+fn main() { }
+//==== kept_lambda_whose_borrow_is_still_used
+fn main() { mut v = Vec["a"]; var g = fn() => v.first(); v.push("b"); print(g()); }    //~ borrow
+//==== trait_method_that_takes_a_list_behind_any
+trait Sum2 { fn all(&self, x: impl Iterator<i32>) -> i32; }
+fn f(x: &any Sum2) -> i32 => x.all(1..3);    //~ no-method
+fn main() { }
+//==== trait_method_that_takes_a_list_of_something_else
+trait Sum2 { fn all(&self, x: impl Iterator<i32>) -> i32; }
+fn f<T impl Sum2>(x: &T) -> i32 => x.all(["a"]);    //~ type-mismatch
+fn main() { }
+//==== open_method_that_takes_a_list
+open class A { pub n: i32; pub fn A => default; pub open fn all(&self, x: impl Iterator<i32>) -> i32 => x.sum() + .n; }    //~ wrong-kind
+fn main() { print(A(1).all(1..3)); }
+//==== answer_of_a_memo_fn_that_still_borrows
+memo fn nth(v: &Vec<str>, n: usize) -> Option<&str> { v.get(n) }
+fn main() { mut v = Vec["a"]; var a = nth(&v, 0); v.push("b"); print(a); }    //~ borrow
+//==== clone_of_a_borrow_copies_what_it_borrows
+fn f<T>(x: &T) { var y = x.clone(); }    //~ no-method
+fn main() { }
+//==== const_argument_of_a_trait_method_that_is_not_known
+trait Die { fn roll(&self, const sides: i32) -> i32; }
+fn f<T impl Die>(x: &T, n: i32) -> i32 => x.roll(n);    //~ not-const
+fn main() { }
+//==== const_argument_of_a_trait_method_that_the_class_leaves_out
+trait Die { fn roll(&self, const sides: i32) -> i32; }
+class A impl Die { pub fn A() => A { }; fn roll(&self, sides: i32) -> i32 => sides * 2; }    //~ type-mismatch
+class B impl Die { pub fn B() => B { }; fn roll(&self, const sides: i64) -> i32 => 2; }    //~ type-mismatch
+fn main() { }
+//==== const_argument_of_a_trait_method_behind_any
+trait Die { fn roll(&self, const sides: i32) -> i32; }
+fn f(x: &any Die) -> i32 => x.roll(3);    //~ no-method
+fn main() { }
+//==== iterator_under_a_condition_that_does_not_hold
+class Once { pub n: i32; pub fn Once(n: i32) => default; fn clone => delete; }
+class Twice<T> { v: Vec<T>; at: usize; pub fn Twice(v: Vec<T>) => Twice { v, at: 0 }; }
+Twice<T impl Clone> impl Iterator<T> { fn next(&mut self) -> Option<T> { .at += 1; .v.get(.at - 1).map(fn(a) => a.clone()) } }
+fn f<T>(x: Twice<T>) { for y in x { } }    //~ missing-trait
+fn main() { for x in Twice(Vec[Once(1)]) { } }    //~ missing-trait
+//==== copy_under_a_condition_that_does_not_hold
+class Two<T> { pub a: T; pub b: T; pub fn Two => default; }
+Two<T impl Copy> impl Copy { }
+fn g() { var s = Two("a", "b"); var r = s; print(s.a); }    //~ moved
+fn main() { }
+//==== clone_of_a_copy_under_a_condition_that_does_not_hold
+class Two<T> { pub a: T; pub b: T; pub fn Two => default; }
+Two<T impl Copy> impl Copy { }
+fn h() { var s = Two("a", "b"); var r = s.clone(); }    //~ missing-trait
+fn main() { }
+//==== copy_under_a_condition_that_is_too_weak
+class Two<T> { pub a: T; pub fn Two => default; }
+Two<T impl Clone> impl Copy { }    //~ missing-trait
+fn main() { }
+//==== drop_under_a_condition
+class Two<T> { pub a: T; pub fn Two => default; }
+Two<T impl Clone> impl Drop { fn drop(&mut self) { } }    //~ not-supported
+fn main() { }
+//==== const_fixed_map_with_a_vec
+const B = ["troll": Vec[1]];    //~ not-const
+fn main() { }
+//==== const_fixed_map_with_the_same_key_inside
+const B = ["t": ["a": 1, "a": 2]];    //~ bad-key
+fn main() { }
+//==== const_fixed_map_with_two_sizes
+const B = ["t": ["a": 1], "u": ["a": 1, "b": 2]];    //~ type-mismatch
+fn main() { }
+//==== const_fixed_map_with_a_call_at_run_time
+fn f() -> i32 => 3;
+const B = ["t": ["a": f()]];    //~ not-const
+fn main() { }
+//==== a_version_of_the_parent_whose_bound_does_not_fit
+trait Eats<F> { fn eat(&self, f: F) -> str; }
+struct Cat { }
+Cat impl Eats<str> { fn eat(&self, f: str) -> str => f; }
+open class Bowl<F impl Clone> { food: F; pub fn Bowl => default; pub fn feed<E impl Eats<F>>(&self, e: &E) -> str => e.eat(self.food.clone()); }
+class Dish inher Bowl<i32> { pub fn Dish(x: i32) => Dish { Bowl(x)... }; pub fn feed(&self, n: i32) -> str => f"{n}"; }
+fn main() { print(Dish(5).feed(&Cat { })); }    //~ no-match
+//==== a_result_that_promises_more_in_one_step
+open class A { pub fn A() => A { }; pub open fn get(&self) -> Option<Option<i32>> => None; }
+class C inher A { pub fn C() => C { A()... }; over fn get(&self) -> i32 => 3; }    //~ type-mismatch
+fn main() { }
+//==== a_more_specific_version_in_a_trait_method_with_type_arguments
+trait Tell { fn tell<U impl As<str>>(&self, u: &U) -> str; }
+fn show<T impl As<str>>(x: &T) -> str => f"any {x}";
+over fn show(x: &i32) -> str => f"int {x}";
+class P impl Tell { pub fn P() => P { }; fn tell<U impl As<str>>(&self, u: &U) -> str => show(u); }    //~ not-supported
+fn main() { print(P().tell(&5)); }
+//==== kept_function_from_a_field_that_is_not_there
+class Bus { one: fn(i32); pub fn Bus => default; pub fn set(&mut self, f: fn(i32) from .two) { .one = f; } }    //~ no-field
+fn main() { }
+//==== kept_function_from_a_field_that_is_a_number
+class Bus { one: fn(i32); n: i32; pub fn Bus => default; pub fn set(&mut self, f: fn(i32) from .n) { .one = f; } }    //~ wrong-kind
+fn main() { }
+//==== kept_function_from_another_field
+class Bus { one: fn(i32); two: fn(i32); pub fn Bus => default; pub fn set(&mut self, f: fn(i32) from .two) { .one = f; } }    //~ not-owned
+fn main() { }
+//==== kept_function_that_borrows_as_one_that_owns
+class Bus { one: fn(i32); pub fn Bus => default; pub fn set(&mut self, f: fn(i32) from .one) { .one = f; } }
+fn keep(b: &Bus) -> fn(i32) => b.one.clone();    //~ not-owned
+fn main() { }
+//==== constructor_that_borrows_a_local
+class A { all: Vec<&str>; pub fn A() -> A { var s = "a".clone(); A { all: Vec[&s] } } }    //~ borrow
+fn main() { A(); }
+//==== function_in_a_variable_that_borrows_and_is_kept
+class Hold { f: fn(i32) -> i32; pub fn Hold => default; }
+fn main() { var k = 2; var f = fn(x: i32) => x + k; print(f(1)); print(Hold(f).f(1)); }    //~ not-owned
+//==== function_that_gives_a_text_borrow_for_a_type_argument
+fn ap<A>(f: fn(&A) -> &A, a: &A) -> &A => f(a);
+fn main() { print(ap(fn(x: &str) => x, "a")); }    //~ not-supported
+
+//==== kept_function_with_an_optional_text_for_a_type_argument
+class T<A> { f: fn(Option<&A>) -> i32; pub fn T => default; }
+fn main() {
+    var t: T<str> = T(fn(x: Option<&str>) => 1);    //~ not-supported
+    print(t.f(None));
+}

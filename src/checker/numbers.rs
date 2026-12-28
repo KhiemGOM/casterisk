@@ -138,7 +138,7 @@ impl Checker {
     fn no_number_line(&self, full: &str, number: Ty, unknown: bool, line: usize) -> Error {
         let what = self.types.describe(number);
         if unknown {
-            return Error::not_supported(line, &format!("`{full}` on {what} is"));
+            return Error::new(line, "no-method", format!("{what} has no method `{full}`"));
         }
         let whole = self.number_of(number) == Some(true);
         let kind = |whole: bool| if whole { "whole numbers" } else { "decimals" };

@@ -104,9 +104,220 @@ fn dotted_pub_case() {
     print(open_shop.price.double(4), open_shop.total(), open_shop.from_back(), top(1), top.next(1));
 }
 
-fn main() {
+// case: a `cat` with a capital name works after a dot as any other
+cat Tools {
+    pub fn Tools(@n: i32) -> i32 => n * 100;
+    pub fn add(@a: i32, b: i32) -> i32 => a + b;
+    pub fn fill(@a: &mut Vec<i32>) { a.push(9); }
+    pub cat Deep { pub fn twice(@a: i32) -> i32 => a * 2; }
+}
+cat Outer { pub cat Inner { pub fn up(@a: i32) -> i32 => a + 1; pub const ONE = 1; } }
+class Bench { pub size: i32; pub fn add(&self, n: i32) -> i32 => .size * n; pub fn grown(&self) -> i32 => .size.Tools.add(1); }
+class Shed { pub Tools: Bench; }
+const FIVE = 5;
+fn give() -> i32 => 7;
+fn capital_cat_case() {
+    var x = 3;
+    print(x.Tools.add(4), 3.Tools.add(4), give().Tools.add(4), FIVE.Tools.add(4), (x + 1).Tools.add(4));
+    print(x.Tools(), x.Tools.Deep.twice(), x.Outer.Inner.up(), Outer.Inner.ONE.Tools.add(1));
+    var bench = Bench { size: 9 };
+    print(bench.size.Tools.add(1), x.Tools.add(4).Tools.add(5), bench.grown(), max(x.Tools.add(4), 2));
+    mut list = Vec[1, 2];
+    list.Tools.fill();
+    print(list.map(fn => it.Tools.add(1)).collect());
+    // A field is the nearer name, and a limit of a type is no `cat`.
+    var shed = Shed { Tools: Bench { size: 10 } };
+    print(shed.Tools.add(4), f64.INFINITY.nan?(), i32.MAX.min(3));
+}
+
+// case: the first letter of a name says nothing about what it is
+open class wolf { pub n: i32; pub fn wolf => default; }
+class cub inher wolf { pub fn cub => default; }
+class shelf { pub n: i32; pub fn shelf => default; pub fn Read<T impl Zero>(&self) -> T => T.zero(); }
+// Std has functions with these names.
+class take { pub n: i32; pub fn take => default; }
+class replace { pub n: i32; pub fn replace => default; }
+cat pack { pub class min { pub n: i32; pub fn min => default; } }
+fn cub?(seen: &any wolf) -> bool => cast<&cub>(seen).some?();
+fn of_take(m: take) -> i32 => m.n;
+fn first_letter_case() {
+    print(cub?(&cub(1)), cub?(&wolf(1)), shelf(1).Read<i64>());
+    print(of_take(take(4)), replace(2).n, pack.min(3).n, min(8, 7), [3, 1].iter().take(1).max(), "abc".replace("b", "x").len());
+}
+
+// case: an `import` counts in the block where it is written (section 4)
+pub cat tools {
+    pub fn twice(x: i32) -> i32 => x * 2;
+    pub fn half(x: i32) -> i32 => x / 2;
+    pub const fn grow(x: i32) -> i32 => x + 1;
+    pub const LIMIT = 50;
+    pub class Pin { pub at: i32; pub fn Pin => default; pub fn far(&self) -> i32 => twice(.at); }
+    pub cat deep { pub fn twice(x: i32) -> i32 => x * 200; }
+}
+fn half(x: str) -> str => f"half of {x}";
+fn thrice(x: i32) -> i32 {
+    import tools.twice;
+    twice(x) + x
+}
+trait Doubles { fn go(&self) -> i32 { import tools.deep.twice as big; big(1) } }
+class Runner impl Doubles { pub fn Runner => default; }
+const fn grown(x: i32) -> i32 { import tools.grow; grow(x) }
+const GROWN = grown(4);
+
+fn import_in_block_case() {
+    print(Runner().go(), GROWN);
+    print(thrice(5));
+    // It counts in the whole block, also above the line itself.
+    print(sqrt(16.0));
+    import std.math.sqrt;
+    {
+        import tools.*;
+        var pin: Pin = Pin(LIMIT);
+        print(twice(4), pin.far(), sqrt(4.0));
+        if pin.at > 3 {
+            import tools.deep.twice;
+            var all: Vec<i32> = [1, 2].iter().map(fn(x) => twice(x)).collect();
+            print(twice(1), &all);
+        }
+        print(twice(1));
+    }
+    // Out of the block the names are free again.
+    print(half("one"));
+    var twice = 7;
+    print(twice);
+    {
+        import tools.twice as double;
+        var twice = fn(x: i32) => x + 1;
+        print(double(10), twice(10));
+    }
+    for n in 0..2 { import tools.{half as cut}; print(cut(n + 5)); }
+}
+
+// A class is a scope, as a `cat` is, so it can hold what a `cat` holds (sections 2, 4 and 5).
+cat prot_const {
+    cat a {
+        pub open class A { prot const K = 3; pub const M = 5; prot { const Q = 7; } pub fn A() => default; pub fn k(&self) -> i32 => K + Q; }
+        pub fn near() -> i32 => A.K;
+    }
+    cat b { pub class B inher a.A { pub fn B() => default; pub fn j(&self) -> i32 => a.A.K * 10 + B.K + a.A.Q + B.M; } }
+    pub fn run() { print(a.A().k(), b.B().j(), a.near(), b.B.M); }
+}
+cat syn_in_a_class {
+    class Card { n: i32; }
+    cat deep { pub class Far { pub n: i32; } }
+    class Deck {
+        syn Row = Vec<i32>;
+        pub syn Table<K> = Map<K, Row>;
+        syn One = Card;
+        syn Other = deep.Far;
+        syn Told = impl Tell, Sum;
+        rows: Row;
+        top: Option<One>;
+        fn total(&self) -> i32 => .rows.iter.&().sum();
+        syn all = total;
+        fn with(row: Row) -> Deck { mut mine: Row = row; mine.push(1); Deck(mine, Some(One(4))) }
+        fn far(&self) -> Other => Other(9);
+        fn say<T impl Told>(&self, x: &T) -> i32 => x.tell() + x.sum();
+    }
+    trait Tell { fn tell(&self) -> i32; }
+    trait Sum { fn sum(&self) -> i32; }
+    class Both impl Tell, Sum { fn tell(&self) -> i32 => 1; fn sum(&self) -> i32 => 2; }
+    class Pile<T> { syn Items = Vec<T>; items: Items; fn first(&self) -> Option<&T> => .items.first(); fn put(&mut self, more: Items) { for x in more { .items.push(x); } } }
+    pub fn run!() {
+        var d = Deck.with(Vec[2, 3]);
+        var t: Deck.Table<str> = Map["a": Vec[1]];
+        var r: Deck.Row = Vec[5];
+        print(d.total(), d.all(), t["a"], &r, d.far().n, d.say(&Both()), d.top.unwrap.or(Card(0)).n);
+        mut p = Pile(Vec["x"]); p.put(Vec["y"]); print(p.first(), p.items.len());
+    }
+}
+cat cat_var_in_a_class {
+    cat g { pub class Boss { pub cat var limits { pub const HP = 100; pub const NAME: str = "boss"; const HID = 2; pub cat var deep { pub const D = 4; } pub const TWO = HID; pub var LIST: Vec<i32> = Vec[1, 2]; }
+        pub hp: i32 = limits.HP; pub fn Boss() => default; pub fn half(&self) -> i32 => limits.HP / limits.TWO + Boss.limits.deep.D; } }
+    pub fn run() { print(g.Boss().hp, g.Boss().half(), g.Boss.limits.HP, g.Boss.limits.NAME, g.Boss.limits.deep.D, g.Boss.limits.LIST.len()); }
+}
+cat names_in_a_start_value {
+    class A { const M = 3; fn two() -> i32 => 2; x: i32 = M; y: i32 = two(); }
+    open class P<T> { prot const M: usize = 3; v: Vec<T>; n: usize = M; }
+    class Q inher P<i32> { k: i32 = 1; }
+    cat c { const M = 8; pub class In { pub x: i32 = M; pub fn In() => default; } pub class On { const M = 9; pub x: i32 = M; pub fn On(x: i32) => default; pub fn On.b() -> On => On { }; } }
+    pub fn run() { print(A().x, A().y, P(Vec["a"]).n, Q(Vec[1]).n, c.In().x, c.On.b().x, c.On(1).x); }
+}
+
+// `cat class shapes` is `cat shapes` that holds only classes, and so on (section 4).
+cat cat_with_a_word {
+    cat class shapes { pub class Dot { pub x: i32; } pub open class Up { pub fn up(&self) -> i32 => 1; } class shapes { pub y: i32; } cat class more { pub class Low { pub z: i32; } } }
+    cat trait tells { pub trait Tell { fn tell(&self) -> str; } }
+    cat enum colors { pub enum Color { Red, Green } }
+    cat union sizes { pub union Size { None2, Some2(i32) } }
+    cat struct spots { pub struct Spot { x: i32; } }
+    class K impl tells.Tell { fn tell(&self) -> str => "k"; }
+    cat class shapes { pub class Late inher Up { } }
+    pub fn run() { print(shapes.Dot(1).x, shapes(2).y, shapes.Late().up(), K().tell(), colors.Color.Red, sizes.Size.Some2(3), spots.Spot(4).x); }
+}
+
+// case: traits_behind_an_import
+cat mtzoo {
+    pub trait Named { fn called(&self) -> str; fn twice(&self) -> str => f"{.called()}{.called()}"; }
+    pub trait Hold<T> { fn held(&self) -> T; }
+    pub trait Both impl Named { fn both(&self) -> str => f"b{.called()}"; }
+    i32 impl Named { fn called(&self) -> str => f"i{self}"; }
+}
+import mtzoo.{Named, Hold as Keeps};
+class MtCat impl Named, Keeps<i32> { fn called(&self) -> str => "cat"; fn held(&self) -> i32 => 3; }
+trait MtMore impl Named { fn more(&self) -> str => f"{.called()}+"; }
+class MtFox impl MtMore { fn called(&self) -> str => "fox"; }
+str impl Named { fn called(&self) -> str => f"s{self}"; }
+Vec<T impl Named> impl Named { fn called(&self) -> str => f"v{self.len()}"; }
+fn mt_bound<T impl Named>(x: &T) -> str => x.twice();
+fn mt_short(x: &impl Named) -> str => x.called();
+fn mt_any(x: &any Named) -> str => x.called();
+fn mt_held<T impl Keeps<i32>>(x: &T) -> i32 => x.held();
+cat mtother { import mtzoo.*; pub class Owl impl Both { fn called(&self) -> str => "owl"; } }
+fn traits_behind_an_import_case() {
+    print(mt_bound(&7), mt_short(&"x"), mt_any(&MtCat { }), mt_held(&MtCat { }), MtFox { }.more());
+    print(Vec[1, 2].called(), mtother.Owl { }.both());
+    var all: Vec<&any Named> = Vec[&1, &MtCat { }];
+    for x in &all { print(x.called()); }
+}
+
+// case: block_for_a_type_of_another_cat
+cat mbzoo {
+    pub class Note { pub n: i32; }
+    pub struct Spot { n: i32; }
+    pub enum Way { Up, Down }
+    pub class Pack<T> { items: Vec<T>; pub fn Pack(@items: Vec<T>) => default; pub fn count(&self) -> usize => .items.len(); }
+    pub union Keep<T> { Put(T), Nope }
+}
+import mbzoo.*;
+trait MbGo { fn go(&self) -> i32; fn twice(&self) -> i32 => .go() * 2; }
+Option<Note> impl MbGo { fn go(&self) -> i32 => match self { var Some(x) => x.n, None => 0 }; }
+Spot impl MbGo { fn go(&self) -> i32 => .n; }
+Way impl MbGo { fn go(&self) -> i32 => match self { Up => 5, Down => 6 }; }
+cat mbin {
+    fn help() -> i32 => 100;
+    Pack<T impl Copy> impl MbGo { fn go(&self) -> i32 => help() + .count() as i32; }
+    Keep<T impl Copy> impl MbGo { fn go(&self) -> i32 => match self { Put(_) => 1, Nope => help() }; }
+}
+fn mb_bound<T impl MbGo>(x: &T) -> i32 => x.twice();
+fn block_for_a_type_of_another_cat_case() {
+    print(Some(Note { n: 4 }).twice(), Spot { n: 2 }.twice(), Way.Down.go());
+    print(Pack(Vec[1, 2]).go(), mb_bound(&Pack(Vec[1])), mb_bound(&Keep<i32>.Nope), Keep.Put(1).go());
+}
+
+fn main!() {
     catalogs_case();
     catalog_three_deep_case();
     option_names_like_args_case();
     dotted_pub_case();
+    capital_cat_case();
+    first_letter_case();
+    import_in_block_case();
+    prot_const.run();
+    syn_in_a_class.run!();
+    cat_var_in_a_class.run();
+    names_in_a_start_value.run();
+    cat_with_a_word.run();
+    traits_behind_an_import_case();
+    block_for_a_type_of_another_cat_case();
 }

@@ -1,6 +1,6 @@
 // LB9: import std (library.md sections 1 and 6, spec section 4 "Importing several things").
 import std.iter.*;
-import std.math.{sqrt, abs syn size, hypot};
+import std.math.{sqrt, abs as size, hypot};
 
 fn main() {
     print(&repeat(7).take(3).collect());

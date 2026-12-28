@@ -16,7 +16,7 @@ fn case_vt_var_inside() {
 
 
 // case: ga_same_parameter
-(T, T) syn Pair<T, T>;  //~ name-taken
+syn Pair<T, T> = (T, T);  //~ name-taken
 
 fn case_ga_same_parameter() { }
 
@@ -33,7 +33,7 @@ fn case_gm_method_same_name() { }
 // case: r_alias_name_taken
 const A = 1;
 const B = 2;
-A syn B;    //~ name-taken
+syn B = A;    //~ name-taken
 
 fn case_r_alias_name_taken() {
     print(A);
@@ -109,7 +109,7 @@ fn case_type_field_still_private() {
 }
 
 // case: type_with_a_primitive_name
-Vec<u8> syn char;    //~ name-taken
+syn char = Vec<u8>;    //~ name-taken
 class i32 { pub x: i32; }    //~ name-taken
 struct str { a: bool; }    //~ name-taken
 union bool { Yes, No }    //~ name-taken
@@ -132,3 +132,13 @@ fn case_own_trait_is_not_the_one_of_std() {
 }
 
 fn main() { }
+
+// case: private_in_std
+// Nothing written means private in a class of std too (section 5, "Privacy")
+class StdHolder { m: Mod<6>; fn look(&self) -> i64 => .m.value; }    //~ not-visible
+fn std_field!() { print(Fraction!(1, 2).top); }    //~ not-visible
+fn std_write() { mut a = Mod<6>(1); a.value = 9; }    //~ not-visible
+fn std_literal() { var a: Mod<6> = Mod { value: 9 }; }    //~ not-visible
+fn std_method() { var h = Heap<i32>(); print(h.pop_order()); }    //~ not-visible
+fn std_change() { mut d = Deque<i32>(); d.fill_back(); }    //~ not-visible
+fn std_static() { print(Fraction<i32>.shared(4, 6)); }    //~ not-visible

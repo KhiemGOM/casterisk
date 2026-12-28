@@ -1,0 +1,4 @@
+name = "lib_private"
+
+[dependencies]
+SUS = { path = "geometry" }

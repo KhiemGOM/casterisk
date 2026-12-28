@@ -64,8 +64,8 @@ pub fn written(entry: &Written, value: Option<Expr>, marked: bool, written: Writ
     };
     let kind = if entry.path == "cast" {
         ExprKind::CheckedCast { value: Box::new(value), to: ty, marked }
-    } else if alone && plain {
-        // `as<T>(x)` is `x as T` for a plain `T`.
+    } else if alone || !plain {
+        // `as<T>(x)` is `x as T`, and so is `x.as<&[i32]>()`.
         ExprKind::Cast(Box::new(value), ty)
     } else {
         ExprKind::Method { target: Box::new(value), path: vec![format!("op_as_{target}")], marked: false, args: Vec::new(), opens: false }

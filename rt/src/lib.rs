@@ -1,4 +1,4 @@
-//! Sorted tree for C*: a B-tree with its nodes in a Vec (an arena). Safe Rust, no `unsafe`.
+//! The native parts of std. First the sorted tree: a B-tree with its nodes in a Vec (an arena). Only `merge` below uses `unsafe`.
 //!
 //! One tree gives `SortedSet` (value `()`), `SortedBag` (value is a count) and `SortedMap`.
 //! The order is `<` of the key, an order with a type (`ordered_by`), or a rule that the owner gives (`with_rule`). The rule is called
@@ -7,7 +7,9 @@
 //!
 //! A node holds up to `MAX_KEYS` items. Items sit in inner nodes too (a B-tree, not a B+ tree), so
 //! no key is ever copied.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
+/// The fixed Rust that every generated program uses.
+pub mod helpers;
 use std::ops::Bound;
 use std::rc::Rc;
 
@@ -190,6 +192,12 @@ impl<'a, K, V> Iterator for Iter<'a, K, V> {
         if self.back.last() == Some(f) {
             self.done = true;
         } else {
+            // The next item of the same leaf: only the index moves.
+            let node = &self.t.nodes[f.0 as usize];
+            if node.kids.is_empty() && f.1 + 1 < node.keys.len() {
+                self.front.a[self.front.n - 1].1 += 1;
+                return Some(item);
+            }
             self.t.step_front(&mut self.front);
             if self.front.is_empty() {
                 self.done = true;
@@ -1233,4 +1241,165 @@ impl LineReader {
         std::fs::File::open(p).map(|f| LineReader(std::io::BufReader::new(f).lines()))
     }
     pub fn next_line(&mut self) -> Option<String> { self.0.next().and_then(Result::ok) }
+}
+
+/// The hash of the hash table of std. It has no random start, so a program does the same in each run.
+struct Mixer(u64);
+/// Both halves of a wide product: each bit of `a` reaches all bits of the answer.
+fn fold(a: u64, b: u64) -> u64 {
+    let wide = u128::from(a) * u128::from(b);
+    wide as u64 ^ (wide >> 64) as u64
+}
+impl std::hash::Hasher for Mixer {
+    fn write(&mut self, bytes: &[u8]) {
+        let (words, rest) = bytes.as_chunks::<8>();
+        for word in words {
+            self.write_u64(u64::from_le_bytes(*word));
+        }
+        if !rest.is_empty() {
+            let mut last = [0; 8];
+            last[..rest.len()].copy_from_slice(rest);
+            self.write_u64(u64::from_le_bytes(last) ^ (rest.len() as u64) << 56);
+        }
+    }
+    fn write_u8(&mut self, x: u8) { self.write_u64(x.into()); }
+    fn write_u16(&mut self, x: u16) { self.write_u64(x.into()); }
+    fn write_u32(&mut self, x: u32) { self.write_u64(x.into()); }
+    fn write_u64(&mut self, x: u64) { self.0 = fold(self.0 ^ x, 0x9E37_79B9_7F4A_7C15).wrapping_add(0xD6E8_FEB8_6659_FD93); }
+    fn write_u128(&mut self, x: u128) { self.write_u64(x as u64); self.write_u64((x >> 64) as u64); }
+    fn write_usize(&mut self, x: usize) { self.write_u64(x as u64); }
+    fn finish(&self) -> u64 { self.0 }
+}
+/// The slot of `key` in a table with `slots` slots. The size goes into the hash: without it the items of a big table come out
+/// in the order in which a smaller one has them, and copying them one by one fills its first half before the rest gets any.
+pub fn hash_slot<K: std::hash::Hash + ?Sized>(key: &K, slots: usize) -> usize {
+    let mut mixer = Mixer((slots as u64).wrapping_mul(0xA076_1D64_78BD_642F));
+    key.hash(&mut mixer);
+    (u128::from(fold(mixer.0, 0xE703_7ED1_A0B4_28DB)) * slots as u128 >> 64) as usize
+}
+
+pub use merge::merge_sort;
+
+/// `sort.by(f)`: `first(a, b)` says that `a` comes before `b`. An `f` that says yes for both ways keeps the two as they are.
+pub fn merge_sort_by<T>(items: &mut [T], mut first: impl FnMut(&T, &T) -> bool) {
+    merge_sort(items, |right, left| first(right, left) && !first(left, right));
+}
+
+/// The sort behind `sort.by` and `sort.by_key`. Rust's own `sort_by` may panic when the order makes no sense, and safe code
+/// cannot move items out of a slice, so this part has `unsafe`. The rule for all of it: each item is in one place at any time
+/// when `before` runs, or a guard puts it back when `before` panics.
+#[allow(unsafe_code)]
+mod merge {
+    use std::mem::{ManuallyDrop, MaybeUninit};
+    use std::ptr;
+
+    /// Up to this many items are sorted by moving each one to its place.
+    const SMALL: usize = 16;
+
+    /// A stable sort. `before(right, left)` says that `right`, which stands after `left` now, must come first.
+    /// It never loses an item, also when `before` makes no sense or panics.
+    pub fn merge_sort<T>(items: &mut [T], mut before: impl FnMut(&T, &T) -> bool) {
+        let mut room = Vec::new();
+        if items.len() > SMALL {
+            room.reserve_exact(items.len() / 2);
+        }
+        sort(items, &mut room, &mut before);
+    }
+
+    fn sort<T>(items: &mut [T], room: &mut Vec<MaybeUninit<T>>, before: &mut impl FnMut(&T, &T) -> bool) {
+        if items.len() <= SMALL {
+            for end in 1..items.len() {
+                place_last(&mut items[..=end], before);
+            }
+            return;
+        }
+        let middle = items.len() / 2;
+        sort(&mut items[..middle], room, before);
+        sort(&mut items[middle..], room, before);
+        if before(&items[middle], &items[middle - 1]) {
+            merge(items, middle, room, before);
+        }
+    }
+
+    /// Copies `count` items from `from` to `to` when it goes away: at the end, and when `before` panics.
+    struct Back<T> {
+        from: *const T,
+        to: *mut T,
+        count: usize,
+    }
+    impl<T> Drop for Back<T> {
+        fn drop(&mut self) {
+            // SAFETY: whoever makes a `Back` keeps `from` as `count` items that live nowhere else, and `to` as the hole for them.
+            unsafe { ptr::copy_nonoverlapping(self.from, self.to, self.count) }
+        }
+    }
+
+    /// All items but the last are in order. Moves the last one to its place.
+    fn place_last<T>(items: &mut [T], before: &mut impl FnMut(&T, &T) -> bool) {
+        let last = items.len() - 1;
+        if last == 0 || !before(&items[last], &items[last - 1]) {
+            return;
+        }
+        let start = items.as_mut_ptr();
+        // SAFETY: `item` is taken out of place `last`, and `hole.to` is always the one place whose item is somewhere else. Each
+        // step copies the neighbour on the left into it, so the neighbour's place is the new hole. `Back` puts `item` in.
+        unsafe {
+            let item = ManuallyDrop::new(ptr::read(start.add(last)));
+            let mut hole = Back { from: &*item, to: start.add(last), count: 1 };
+            let mut at = last;
+            loop {
+                ptr::copy_nonoverlapping(start.add(at - 1), start.add(at), 1);
+                at -= 1;
+                hole.to = start.add(at);
+                if at == 0 || !before(&item, &*start.add(at - 1)) {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// `items[..middle]` and `items[middle..]` are in order. Makes one row of them. `room` has space for `middle` items.
+    fn merge<T>(items: &mut [T], middle: usize, room: &mut Vec<MaybeUninit<T>>, before: &mut impl FnMut(&T, &T) -> bool) {
+        assert!(0 < middle && middle < items.len() && middle <= room.capacity());
+        let (start, end, left) = (items.as_mut_ptr(), items.len(), room.as_mut_ptr().cast::<T>());
+        // SAFETY: the left part moves to `room`, which is big enough (the assert). From then on the items of the left part that
+        // are not placed yet are `rest.count` items at `rest.from`, and `rest.to` is where the next item goes. The free places
+        // are those from `rest.to` to `right`, and there are exactly `rest.count` of them: each step fills one and either takes
+        // one from `rest` or moves `right` on by one. So a copy never meets a place that is in use, and `Back` fills the rest.
+        unsafe {
+            ptr::copy_nonoverlapping(start, left, middle);
+            let mut rest = Back { from: left, to: start, count: middle };
+            let mut right = middle;
+            while rest.count > 0 && right < end {
+                if before(&*start.add(right), &*rest.from) {
+                    ptr::copy_nonoverlapping(start.add(right), rest.to, 1);
+                    right += 1;
+                } else {
+                    ptr::copy_nonoverlapping(rest.from, rest.to, 1);
+                    rest.from = rest.from.add(1);
+                    rest.count -= 1;
+                }
+                rest.to = rest.to.add(1);
+            }
+        }
+    }
+}
+
+/// `Reader(file)` of `import std.files.*;`: the `File` is written in C* (`src/std/files.cst`); the reader takes its native part.
+impl helpers::CIn {
+    pub fn file(f: FileOut) -> helpers::CIn {
+        let src = f.into_reader();
+        helpers::CIn { text: String::new(), at: 0, done: src.is_none(), src, bad: Vec::new() }
+    }
+}
+
+// What `print` shows of a type from here (see `cshow_native` in `helpers.rs`).
+impl<K, V> helpers::CShow for Tree<K, V> {
+    fn show(&self, out: &mut String, _top: bool) { out.push_str("BTree(..)"); }
+}
+impl helpers::CShow for FileOut {
+    fn show(&self, out: &mut String, _top: bool) { out.push_str("FileOut(..)"); }
+}
+impl helpers::CShow for LineReader {
+    fn show(&self, out: &mut String, _top: bool) { out.push_str("LineReader(..)"); }
 }

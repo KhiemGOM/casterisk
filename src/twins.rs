@@ -2,9 +2,9 @@
 //!
 //! `fn sort~ => default;` in a class that has `fn sort(&mut self, ..)`: the twin works on a copy and gives it back. It takes the
 //! same arguments, and there is one for each version of `sort`.
-//! `sort~ syn sorted;` in a class or a block: `sorted` is a second name for `sort~`, for every version.
+//! `syn sorted = sort~;` in a class or a block: `sorted` is a second name for `sort~`, for every version.
 
-use crate::ast::{Arg, Block, Expr, ExprKind, Function, MemberSyn, Prim, Program, Stmt, Ty, TypeName};
+use crate::ast::{Alias, AliasTarget, Arg, Block, Expr, ExprKind, Function, MemberSyn, Prim, Program, Stmt, Ty, TypeName};
 use crate::error::Error;
 
 pub fn add(program: &mut Program, errors: &mut Vec<Error>) {
@@ -101,7 +101,7 @@ fn made(program: &Program, twin: &Function) -> Result<Vec<Function>, Error> {
         function.cond = twin.cond.clone();
         function.params[0].ty.mutable = false;
         function.ret = Some(TypeName { name: "Self".to_string(), borrowed: false, mutable: false, args: Vec::new(), size: None, line });
-        function.body = Block { stmts: vec![take, Stmt::Expr { expr: work, must_be_void: false }], tail: Some(own()), line };
+        function.body = Block { stmts: vec![take, Stmt::Expr { expr: work, must_be_void: false }], tail: Some(own()), line, level: None };
         all.push(function);
     }
     Ok(all)
@@ -122,12 +122,17 @@ fn checks(program: &Program, errors: &mut Vec<Error>) {
 }
 
 fn second_names(program: &mut Program, errors: &mut Vec<Error>) {
-    for MemberSyn { scope, real, alias, line, public } in std::mem::take(&mut program.member_syns) {
+    for MemberSyn { scope: place, real, alias, line, public, prot } in std::mem::take(&mut program.member_syns) {
+        let scope = place.join(".");
         let (from, to) = (format!("{scope}.{real}"), format!("{scope}.{alias}"));
         let found: Vec<Function> = program.functions.iter().filter(|function| function.name == from && std_line(function.line) == std_line(line)).cloned().collect();
         let short = scope.rsplit('.').next().unwrap_or(&scope);
         if found.is_empty() {
-            if !program.broken.contains(&from) {
+            // It may be a type or a `cat`, and then it is what the same line is in a `cat`.
+            if !real.contains(['~', '!', '?']) && real != "self" && crate::ast::Prim::from_name(&alias).is_none() {
+                let target = AliasTarget::Path(real.split('.').map(str::to_string).collect());
+                program.aliases.push(Alias { target, name: Some(alias), line, scope: place, public, prot, params: Vec::new() });
+            } else if !program.broken.contains(&from) {
                 errors.push(Error::new(line, "unknown-name", format!("`{short}` has no method `{real}` that `{alias}` could be a second name for")));
             }
             continue;
@@ -140,6 +145,7 @@ fn second_names(program: &mut Program, errors: &mut Vec<Error>) {
             function.name = to.clone();
             function.key = to.clone();
             function.public |= public;
+            function.prot |= prot && !function.public;
             program.functions.push(function);
         }
     }

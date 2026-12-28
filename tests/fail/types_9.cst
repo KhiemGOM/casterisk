@@ -73,7 +73,7 @@ fn case_array_pattern_length() {
     match a { [1, _, _] => print(1), [_, 2, _...] => print(2) }    //~ not-covered
 }
 fn case_name_in_function() {
-    Vec<i32> syn Nums;    //~ not-supported
+    syn Nums = Vec<i32>;
     var x = 1;
     print(x + "a");    //~ type-mismatch
 }
@@ -90,5 +90,86 @@ fn case_size_right<const n: usize>(a: [i32; n]) -> usize => n;
 // case: a `match` on an `Ordering` names all three, and an import of its values is an error and no crash
 import Ordering.*;    //~ unknown-name
 fn case_order_match() { match 1.cmp(2) { Less => print(1), Equal => print(2) } }    //~ not-covered
+
+// case: class_size_from_arrays_differs
+// The arrays of one call give the `const n` of a class one number, and something has to give it.
+class SizedRow<const n: usize> {
+    pub sizes: [usize; n];
+    pub fn at(&self, at: [usize; n]) -> usize => n;
+    pub fn made(sizes: [usize; n], more: [usize; n]) -> SizedRow<n> => SizedRow { sizes: sizes };
+    pub fn size() -> usize => n;
+}
+fn size_of_nothing<const n: usize>() -> usize => n;
+fn case_class_size_from_arrays_differs() {
+    var t = SizedRow { sizes: [1, 2, 3] };
+    print(t.at([1, 2]));    //~ type-mismatch
+    print(SizedRow.made([1], [1, 2]).sizes);    //~ type-mismatch
+    var told: SizedRow<2> = SizedRow.made([1, 2, 3], [1, 2, 3]);    //~ type-mismatch
+    print(size_of_nothing());    //~ type-unknown
+}
+fn case_class_size_never_given() {
+    print(SizedRow.size());    //~ type-unknown
+}
+
+// case: equal_is_not_from_less
+class OnlyLess { a: i32; b: i32; fn <(&self, other: &OnlyLess) -> bool => .a < other.a; }
+class OnlyMore<T impl Comparable> { a: T; fn >(&self, other: &OnlyMore<T>) -> bool => .a > other.a; }
+fn case_equal_is_not_from_less() {
+    print(OnlyLess(1, 1) == OnlyLess(1, 2));    //~ no-method
+    print(OnlyMore(1) != OnlyMore(2));    //~ no-method
+}
+
+// case: a function of a property cannot have a name that the type of the property has, also when the type is of std
+class Words { cat words: Vec<str> { fn get => default; fn len(&self) -> i32 => 77; } }    //~ name-taken
+class Title { cat text: str { fn get => default; fn trim(&self) -> i32 => 1; fn loud(&self) -> str => f"{text}!"; } }    //~ name-taken
+
+// case: between two types there is one conversion
+class TwoWays { a: i32; fn as<i32>(&self) -> i32 => .a; fn cast<i32>(&self) -> Option<i32> => None; }    //~ name-taken
+class TwoTypes { a: i32; fn as<i32>(&self) -> i32 => .a; fn cast<u8>(&self) -> Option<u8> => None; }
+
+// case: `as` goes up and never down or aside
+open class Plant { }
+class Rose inher Plant { }
+class Stone { }
+fn case_as_goes_up(rose: &Rose, stone: &Stone, plant: &any Plant) {
+    var a = stone as &any Plant;    //~ no-method
+    var b = plant as &Rose;    //~ no-method
+    var c = rose as &any Plant;
+}
+
+// case: a `drop` gives nothing, also with `=>`
+class Shut impl Drop { fn drop(&mut self) => 5; }    //~ type-mismatch
+
+// case: the types in front of a list or a case count
+union Pack<T> { Full(T), Empty }
+fn case_types_in_front_of_a_list() { var a = Vec<u8>[300]; }    //~ literal-too-big
+fn case_types_in_front_of_a_case() { var a = Pack<u8>.Full(300); }    //~ literal-too-big
+fn case_types_in_front() {
+    var b = Vec<i32>["a"];    //~ type-mismatch
+    var d: Option<i32> = Option.Nothing;    //~ unknown-name
+    var e: Option<i32> = Option.Ok(1);    //~ unknown-name
+}
+
+// case: an `impl Iterator` overlaps every list of its items
+fn lazy_or_list(x: impl Iterator<i32>) => 1;
+fn lazy_or_list(x: &[i32]) => 2;    //~ overlap
+fn lazy_or_set(x: impl Iterator<i32>) => 1;
+fn lazy_or_set(x: &Set<i32>) => 2;    //~ overlap
+fn lazy_or_any_list<T>(x: impl Iterator<T>) => 1;
+fn lazy_or_any_list<T>(x: &Vec<T>) => 2;    //~ overlap
+
+// case: a number is not always a letter
+fn case_letter_of_a_number() { var a = 97 as char; }    //~ type-mismatch
+
+// case: one error for a lambda with a missing mark, and none for its uses
+fn case_lambda_without_a_mark() {
+    var f = fn(x: i32) => 10 / x;    //~ can-panic
+    print(f(2));
+}
+
+// case: a trait asks for `tidy`, not for `hidden`
+trait Sorted { cat fn tidy { fn tidy(&self); } }
+class Drawer impl Sorted { cat fn tidy { fn tidy(&self) { } fn hidden(&self) { } } }
+fn case_hidden_in_a_catalog(x: &Drawer) { x.tidy(); x.tidy.hidden(); }    //~ not-visible
 
 fn main() { }

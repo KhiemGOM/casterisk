@@ -53,6 +53,33 @@ var LIMITS = make_limits();
 fn make_limits() -> Vec<i32> => Vec[1, 2, 3];
 fn a_global_and_random_numbers_case() { mut rng = Rng(5); print(LIMITS.len(), rng.int(4..5)); }
 
+// case: declared_below_its_use
+// It does not matter where something is written, also when its type is left out.
+fn doubled_text(text: &str) { match parsed_below(text) { Ok(var n) => print(n * 2), Err(_) => print("no number") } }
+fn parsed_below(text: &str) => number_below(text);
+fn number_below(text: &str) => cast<i32>(text);
+class Desk { slot: Slot = Slot { }; first: i32 = Desk.usual() * 2; list: Vec<i32> = LATE_START.clone(); sum: i32 = LATE_SUM + plus_one(1); fn usual() => 7; }
+struct Slot { at: i32 = plus_one(2) * 2; }
+var LATE_SUM = plus_one(4) * 2;
+var LATE_START = Vec[1, 2];
+fn plus_one(x: i32) => x + 1;
+fn ages() { print(Years(-7).v, Years.weak().v * 2); }
+class Years { v: i32; pub cat fn Years { pub fn Years(v: i32) => Years { v: max(v, 0) }; pub fn weak() => Years { v: 1 }; } }
+fn put_together() { print((Dist(1) + Dist(2)).n * 2); }
+class Dist { n: i32; fn Dist(n: i32) => default; fn +(&self, other: &Dist) => Dist(.n + other.n); }
+fn bounded.low.strict(x: i32) -> i32 => max(x, 1);
+fn bounded.low(x: i32) -> i32 => max(x, 0);
+fn bounded(x: i32) -> i32 => x.clamp(0, 10);
+fn declared_below_its_use_case() {
+    doubled_text("4");
+    doubled_text("x");
+    var desk = Desk();
+    print(desk.slot.at, desk.first, desk.list, desk.sum);
+    ages();
+    put_together();
+    print(bounded(50), bounded.low(-3), bounded.low.strict(-3));
+}
+
 fn main() {
     print("start");
     print(PRIMES.len(), &PRIMES, COUNT);
@@ -81,4 +108,5 @@ fn main() {
     print(CAGES + zoo.inner.CAGES, &ANIMALS, ANIMALS == glob.zoo.ANIMALS);
     match LATER { 42 => print("yes"), _ => print("no") }
     a_global_and_random_numbers_case();
+    declared_below_its_use_case();
 }

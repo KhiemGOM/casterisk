@@ -182,8 +182,15 @@ fn case_p_var_const_changes() {
 }
 
 // case: p_cat_class
-cat class shapes {    //~ not-supported
+cat class shapes {
+    fn area() -> i32 => 1;    //~ wrong-kind
 }
+cat trait tells { class Loud { } }    //~ wrong-kind
+cat enum colors { union Size { Small, Wide(i32) } }    //~ wrong-kind
+cat union sizes { enum Color { Red, Green } }    //~ wrong-kind
+cat struct spots { const X = 1; }    //~ wrong-kind
+cat class more { cat fn go { fn go() { } } }    //~ wrong-kind
+class Limits { cat var top { fn go() { } } }    //~ wrong-kind
 
 fn case_p_cat_class() {
     print(1);
@@ -274,3 +281,45 @@ fn case_p_cat_var_kind() {
 }
 
 fn main() { }
+
+// case: fields_in_a_cat_var
+// A field in a `cat var` is read through it (section 5, "Properties").
+cat grouped {
+    pub open class Unit {
+        pub cat var stats { pub hp: i32 = 1; mp: i32 = 2; prot low: i32 = 3; pub cat old: i32 = 4 { fn get => default; } }
+        cat var body { pub height: f64 = 1.0; pub cat wide: i32 = 1 { fn get => default; } }
+        pub fn Unit() => default;
+    }
+}
+class UnitChild inher grouped.Unit { fn low(&self) -> i32 => .stats.low; fn mp(&self) -> i32 => .stats.mp; }    //~ not-visible
+fn fields_in_a_cat_var_case() {
+    mut u = grouped.Unit();
+    print(u.hp);    //~ no-field
+    print(u.stats.nope);    //~ no-field
+    print(u.stats.mp);    //~ not-visible
+    print(u.stats.low);    //~ not-visible
+    print(u.body.height);    //~ not-visible
+    print(u.body.wide);    //~ not-visible
+    var all = u.stats;    //~ no-field
+    u.stats.old = 5;    //~ read-only
+    u.stats = 5;    //~ no-field
+}
+class FilledGroup { cat var stats { hp: i32; mp: i32 = 0; } }
+fn filled_group_case() {
+    var a = FilledGroup(hp: 1);    //~ unknown-name
+    var b = FilledGroup { stats.mp: 1 };    //~ missing-field
+    var c = FilledGroup { stats.hp: 1, stats.hp: 2 };    //~ name-taken
+    var d = FilledGroup { stats.hp };    //~ syntax
+    var e = FilledGroup { hp: 1 };    //~ no-field
+}
+class TwoStats { stats: i32; cat var stats { hp: i32; } }    //~ name-taken
+class TwoStatsToo { cat var stats { hp: i32; } cat stats: i32 { fn get => 3; } }    //~ name-taken
+open class StatsField { stats: i32; }
+class StatsGroup inher StatsField { cat var stats { hp: i32; } }    //~ name-taken
+class TwiceHp { cat var stats { hp: i32; hp: str; } }    //~ name-taken
+class ConstHp { cat var stats { hp: i32; const hp = 3; } }    //~ name-taken
+open class GroupBase { cat var stats { hp: i32; } }
+class GroupChild inher GroupBase { cat var stats { hp: i32; } }    //~ name-taken
+class OwnCall { cat var stats { cat hp: i32 = 1 { fn get => .stats.hp; } } }    //~ recursive-property
+cat var no_object { cat a: i32 { fn get => 3; } }    //~ wrong-place
+struct MarkedGroup { cat var w { prot a: i32; } }    //~ wrong-kind

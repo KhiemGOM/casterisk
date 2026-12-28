@@ -260,7 +260,7 @@ fn loop_pair_order_lines_in_std_case() {
     for (n, letter) in nums.zip("ab".iter()) {
         print(n, letter);
     }
-    print(nums.zip(own).count(), (0..9).zip(&nums).count(), nums.zip(&more).map(fn(p) => p.0 * p.1).count());
+    print(nums.zip(&own).count(), (0..9).zip(&nums).count(), nums.zip(&more).map(fn(p) => p.0 * p.1).count());
     print(&nums.chain(&more).map(fn(x) => x + 0).collect(), nums.chain(&nums).count());
     print(&nums.rev().map(fn(x) => x + 0).collect(), &(0..4).rev().collect(), &"abc".rev().collect());
     print(nums.find(fn(x) => x > 3), nums.find(fn(x) => x > 9), own_lens(&own).find(fn(x) => x == 3));

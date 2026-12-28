@@ -90,12 +90,12 @@ impl Checker {
 
     /// A member of the `cat fn` with this name, when the class wrote one without a function for the name itself. The second part
     /// is true when a chain of the class goes on after a member too.
-    pub(super) fn chain_after(&self, ty: Ty, name: &str) -> Option<(String, bool)> {
+    pub(super) fn chain_after(&self, ty: Ty, name: &str) -> Option<String> {
         let front = format!("{name}.");
         let chains = self.chains();
         let mut rest: Vec<&str> = chains.iter().filter(|chain| self.class_wrote(ty, chain).is_some()).filter_map(|chain| chain.strip_prefix(&front)).collect();
         rest.sort_by_key(|rest| (rest.contains('.'), *rest));
-        rest.first().map(|first| (first.to_string(), rest.iter().any(|rest| rest.contains('.'))))
+        rest.first().map(|first| first.to_string())
     }
 
     /// Does one version of this function of the class take so many values?
@@ -160,6 +160,16 @@ impl Checker {
             expr.kind = ExprKind::ClassLit { class: format!("glob.{class}"), items: std::mem::take(keys), values: Some(std::mem::take(values)), counts: None };
         }
         let ExprKind::ClassLit { class, items, values, counts } = &mut expr.kind else { return Ok(()) };
+        // The nearest name counts, also when it is no class.
+        let other = match self.value_named(class) {
+            Some(Meaning::Function) => Some("a function"),
+            Some(Meaning::Cat) => Some("a `cat`"),
+            Some(Meaning::Union(_)) => Some("a union or an enum"),
+            _ => None,
+        };
+        if let Some(kind) = other {
+            return Err(Error::new(line, "not-a-value", format!("`{class}` is {kind} here, so it has no items; a class further out needs its path, as in `glob.{class}[...]`")));
+        }
         let Some(id) = self.struct_named(class) else {
             return Err(Error::new(line, "unknown-name", format!("there is no class `{class}` here")));
         };
@@ -177,6 +187,13 @@ impl Checker {
             let short = full.rsplit('.').next().unwrap_or(&full);
             return Err(Error::new(line, "no-method", format!("`{short}` did not write `fn {sign}`, so it cannot be built this way")));
         }
+        if let Some(counts) = counts {
+            if let Some(nested) = self.sizes_in_brackets(&full, class, &items[0], counts, line)? {
+                *expr = nested;
+                // One size is left in each pair of brackets, or a block with those.
+                return self.desugar_literal(expr, expect);
+            }
+        }
         // `&name` where `name` is a text: the class keeps its own copy (the literal of a `Vec` takes `&str` items, a class does not).
         let owned = |this: &Self, item: &mut Expr| {
             let borrowed_text = matches!(&item.kind, ExprKind::Unary(UnOp::Borrow, inner) if this.peek_type(inner).is_some_and(|ty| this.kind(ty) == K::Str));
@@ -187,19 +204,8 @@ impl Checker {
         };
         let mut items = std::mem::take(items);
         let args: Vec<Expr> = match (values.take(), counts.take()) {
-            // `fn [;](value: T, sizes: [usize; const n])` gets all the sizes in one array.
-            (_, Some(counts)) => {
-                let keys = self.versions.get(&format!("{full}.{op}")).cloned().unwrap_or_default();
-                let takes = |this: &Self, count: usize, array: bool| {
-                    keys.iter().map(|key| &this.fns[key].params).any(|params| params.len() == count + 1 && matches!(this.types.parts(params[1]), Some((Head::Array(_), _))) == array)
-                };
-                if !takes(self, counts.len(), false) && takes(self, 1, true) {
-                    items.push(Expr::new(ExprKind::ArrayLit(counts), line));
-                    items
-                } else {
-                    items.into_iter().chain(counts).collect()
-                }
-            }
+            // `Tensor[0; 2; 3]`: the value and then each size, as plain arguments.
+            (_, Some(counts)) => items.into_iter().chain(counts).collect(),
             // A spread (`&defaults...`) has no value: it stands in the list of pairs as it is.
             (Some(values), _) => {
                 let pairs = items
@@ -224,6 +230,41 @@ impl Checker {
         let args = args.into_iter().map(|value| crate::ast::Arg { name: None, value }).collect();
         expr.kind = ExprKind::Call { name: format!("glob.{full}.{op}"), marked: false, args, opens: false, fills: Vec::new() };
         Ok(())
+    }
+
+    /// `X[v; a; b]` of a class whose only `fn [;]` takes one size and a value of any type is `X[X[v; b]; a]`, which this gives. A class
+    /// that takes several sizes itself gets them all, and any other number of sizes is an error.
+    fn sizes_in_brackets(&self, full: &str, class: &str, value: &Expr, counts: &[Expr], line: usize) -> Result<Option<Expr>> {
+        let key = format!("{full}.op_fill");
+        let sigs: Vec<&Sig> = match self.versions.get(&key) {
+            Some(keys) => keys.iter().filter_map(|key| self.fns.get(key)).collect(),
+            None => self.fns.get(&key).into_iter().collect(),
+        };
+        // Sizes that are collected are counted by the call.
+        if sigs.is_empty() || sigs.iter().any(|sig| sig.many.is_some()) {
+            return Ok(None);
+        }
+        let short = full.rsplit('.').next().unwrap_or(full);
+        if let Some(spread) = counts.iter().find(|count| matches!(count.kind, ExprKind::Spread { .. })) {
+            let message = format!("`{short}[x; n]` takes each size by itself, so nothing can be spread into it; a `fn [;]` with `sizes: usize...` takes a spread");
+            return Err(Error::new(spread.line, "bad-spread", message));
+        }
+        if sigs.iter().any(|sig| sig.params.len() > counts.len() && sig.defaults.iter().skip(counts.len() + 1).all(|has| *has)) {
+            return Ok(None);
+        }
+        if let [sig] = &sigs[..] {
+            let any_value = matches!(sig.params.first().and_then(|ty| self.types.parts(*ty)), Some((Head::Param(_), _)));
+            if any_value && sig.params.len() == 2 && self.types.resolved(sig.params[1]) == Ty::Prim(Prim::Usize) && counts.len() > 1 {
+                let one = |value, count| ExprKind::ClassLit { class: class.to_string(), items: vec![value], values: None, counts: Some(vec![count]) };
+                return Ok(Some(crate::ast::nested_fill(value.clone(), counts.to_vec(), line, one)));
+            }
+        }
+        let mut takes: Vec<usize> = sigs.iter().map(|sig| sig.params.len().saturating_sub(1)).collect();
+        takes.sort_unstable();
+        let last = *takes.last().expect("not empty");
+        let takes = takes.iter().map(usize::to_string).collect::<Vec<_>>().join(" or ");
+        let message = format!("`{short}[x; ...]` takes {takes} size{}, but got {}", if last == 1 { "" } else { "s" }, counts.len());
+        Err(Error::new(line, "wrong-argument-count", message))
     }
 
     /// `bag.range(a..b)` on a class that wrote `cat fn range`: a range written in place is turned into the call of a catalog,

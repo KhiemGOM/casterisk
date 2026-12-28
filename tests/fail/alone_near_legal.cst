@@ -38,13 +38,6 @@ fn main() {
     print(len_of(m.get("a"), "z"));    //~ not-supported
 }
 
-//==== l6_vars
-fn main() {
-    var a = 1;
-    var b = 2;
-    match 2 { a | b => print("y"), else => print("n") }    //~ not-supported
-}
-
 //==== l8_deep
 class P<A, B> { a: A; b: B; fn nest(self) -> P<P<B, A>, Vec<A>> impl Clone; }    //~ syntax
 fn main() {
@@ -118,18 +111,18 @@ fn main() {
 
 //==== c10_13
 fn main() {
-    var a = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13);    //~ not-supported
+    var a = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13);    //~ tuple-size
     print(a.12);
 }
 
 //==== c10_type13
-fn f(a: (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32)) { }    //~ not-supported
+fn f(a: (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32)) { }    //~ tuple-size
 fn main() {
 }
 
 //==== c10_many
 fn main() {
-    var a = (1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1);    //~ not-supported
+    var a = (1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1);    //~ tuple-size
     print(a);
 }
 
@@ -155,7 +148,7 @@ fn main() {
 }
 
 //==== c12_syn
-impl A syn B2;    //~ cycle
+syn B2 = impl A;    //~ cycle
 trait A impl B2 { fn a(&self) -> i32; }
 fn main() {
     print(1);
@@ -251,9 +244,9 @@ fn main() {
 }
 
 //==== l5_struct
-struct H<T> { x: Option<&T>; }    //~ not-supported
+struct H<T> { x: Option<&T>; }
 fn main() {
     var m = Map["a": "x"];
-    var h = H { x: m.get("a") };
+    var h = H { x: m.get("a") };    //~ not-supported
     print(h.x);
 }

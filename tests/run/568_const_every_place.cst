@@ -11,7 +11,7 @@ cat set {
     pub const WIDE: usize = 2;
 }
 import set.WIDE;
-import set.DEEP syn DEPTH;
+import set.DEEP as DEPTH;
 
 const fn sq(n: i64) -> i64 => n * n;
 const CALLED = sq(4);
@@ -30,8 +30,8 @@ class Shift<const n: i64> {
     pub fn plus(&self) -> i64 => .v + roll(n) + Mod<n>(1).size();
 }
 
-Mod<N> syn Num;
-Mod<DEPTH> syn Deep;
+syn Num = Mod<N>;
+syn Deep = Mod<DEPTH>;
 
 struct Row { xs: [i32; SIZE]; }
 enum Level { Low = SIZE, High }

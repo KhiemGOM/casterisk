@@ -36,7 +36,7 @@ class ModPrime<const p: i64> impl Zero, One, Inverse, MulComm, NonzeroInverse, C
     trust fn invertible?(&self) -> bool => .value != 0;
 }
 
-ModPrime<1000000007> syn Num;
+syn Num = ModPrime<1000000007>;
 
 class Matrix<T impl Semiring impl Copy, const size: usize> impl Zero, One, Copy {
     cells: [T; size; size];

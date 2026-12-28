@@ -104,9 +104,9 @@ $FixedMap<K, V> {
     pub const native fn to_spread(&self) -> Vec<($Own<K>, V)>;
     pub const native fn len(&self) -> usize;
     pub const native fn empty?(&self) -> bool;
-    pub const native fn has?(&self, key: K) -> bool;
-    pub const native fn get(&self, key: K) -> Option<&V>;
-    pub const native fn get.&mut(&mut self, key: K) -> Option<&mut V>;
+    pub const native fn has?(&self, key: &K) -> bool;
+    pub const native fn get(&self, key: &K) -> Option<&V>;
+    pub const native fn get.&mut(&mut self, key: &K) -> Option<&mut V>;
     pub const native fn keys(&self) -> impl $Iter<K>;
     pub const native fn values(&self) -> impl $Iter<&V>;
     pub const native fn iter(&self) -> impl $Iter<(K, &V)>;
@@ -205,6 +205,11 @@ const native fn $vec_room<T>(n: usize) -> Vec<T>;
 const native fn $order<T impl Comparable>(a: &T, b: &T) -> Ordering;
 // `a.cmp(b) == Less`, for std text: a program may have a `Less` of its own.
 const native fn $before<T impl Comparable>(a: &T, b: &T) -> bool;
+// The place that any whole number means among `n` items, which are at least one: counted around, or the nearest one.
+const native fn $wrapped<N impl Integer>(i: N, n: usize) -> usize;
+const native fn $capped<N impl Integer>(i: N, n: usize) -> usize;
+// `from + by`, when that is a position below `n`.
+const native fn $moved<N impl Integer>(from: usize, by: N, n: usize) -> Option<usize>;
 Vec<T> {
     // `items: [T]` is any list. A borrowed one stays, so its items are copied.
     pub const native fn push.all(&mut self, items: [T]);
@@ -225,7 +230,7 @@ cat Vec {
 }
 [T impl Clone] {
     pub const native fn rotate~(&self, k: isize) -> Vec<T>;
-    rotate~ syn rotated;
+    syn rotated = rotate~;
 }
 [T impl Equatable impl Clone] {
     pub const native fn unique(&self) -> Vec<T>;
@@ -246,9 +251,9 @@ cat Vec {
 }
 [T impl Clone] {
     pub const native fn sort.by~(&self, before: fn!(&T, &T) -> bool, stable?: bool = true) -> Vec<T>;
-    sort.by~ syn sorted.by;
+    syn sorted.by = sort.by~;
     pub const native fn sort.by_key~<K impl Comparable>(&self, key: fn!(&T) -> K, desc?: bool = false, stable?: bool = true) -> Vec<T>;
-    sort.by_key~ syn sorted.by_key;
+    syn sorted.by_key = sort.by_key~;
 }
 // Binary search, on a list that is in order. `x` is a look at an item, so text is searched with an `&str`.
 [T impl Comparable] {
@@ -261,7 +266,7 @@ cat Vec {
 }
 [T impl Comparable impl Clone] {
     pub const native fn sort~(&self, desc?: bool = false, stable?: bool = true) -> Vec<T>;
-    sort~ syn sorted;
+    syn sorted = sort~;
 }
 // Everything that can be looped over: a list, text, a range and a lazy list. `T` is what a loop gives: an `&i32` for a list
 // of `i32`, a `char` for text, an `i32` for `0..9`. An `&T` here is a look at the item: the item itself when it can be copied.
@@ -281,11 +286,11 @@ $Iter<T> {
     pub const native fn next.where(&mut self, f: fn(&T) -> bool) -> Option<T>;
     // These collect the items first.
     pub const native fn sort~(self, desc?: bool = false, stable?: bool = true) -> Vec<T>;
-    sort~ syn sorted;
+    syn sorted = sort~;
     pub const native fn sort.by~(self, before: fn!(&T, &T) -> bool, stable?: bool = true) -> Vec<T>;
-    sort.by~ syn sorted.by;
+    syn sorted.by = sort.by~;
     pub const native fn sort.by_key~<K impl Comparable>(self, key: fn!(&T) -> K, desc?: bool = false, stable?: bool = true) -> Vec<T>;
-    sort.by_key~ syn sorted.by_key;
+    syn sorted.by_key = sort.by_key~;
     pub const native fn any?(&mut self, f: mut fn(T) -> bool) -> bool;
     pub const native fn all?(&mut self, f: mut fn(T) -> bool) -> bool;
     pub const native fn take(self, n: usize) -> impl $Iter<T>;
@@ -305,7 +310,6 @@ $Iter<T> {
     pub const native fn chain(self, other: impl $Iter<T>) -> impl $Iter<T>;
     pub const native fn rev(self) -> impl $Iter<T>;
     pub const native fn cycle(self) -> impl $Iter<T>;
-    pub const native fn find(&mut self, f: mut fn(&T) -> bool) -> Option<T>;
     pub const native fn find.last(self, f: mut fn(&T) -> bool) -> Option<T>;
     pub const native fn find.last_index(self, f: mut fn(T) -> bool) -> Option<usize>;
     pub const native fn map.flat<U>(self, f: mut fn(T) -> impl $Iter<U>) -> impl $Iter<U>;
@@ -316,6 +320,11 @@ $Iter<T> {
     pub const native fn sorted?.by(self, before: mut fn(&T, &T) -> bool) -> bool;
     pub const native fn min.by(self, before: mut fn(&T, &T) -> bool) -> Option<T>;
     pub const native fn max.by(self, before: mut fn(&T, &T) -> bool) -> Option<T>;
+    // On what gives the item at any position (the rows with `~at`): a range or a list, and `map`, `step`,
+    // `take` and `skip` of them. Nothing is stored: only the items in the middle are worked out.
+    pub const native fn find.binary.first(self, f: mut fn(&T) -> bool) -> Option<T>;
+    pub const native fn find.binary.last(self, f: mut fn(&T) -> bool) -> Option<T>;
+    pub const native fn find.binary.split(self, f: mut fn(&T) -> bool) -> usize;
     pub const native fn filter.split(self, f: mut fn(&T) -> bool) -> (Vec<T>, Vec<T>);
 }
 // Lines of one name: the first block that fits what a loop gives. A list of `i32` gives `&i32`, and a block for `Integer` or
@@ -323,23 +332,16 @@ $Iter<T> {
 $Iter<T impl Integer> {
     pub const native fn sum(self) -> T;
     pub const native fn product(self) -> T;
-    pub const native fn collect(self) -> Vec<T>;
     pub const native fn max(self) -> Option<T>;
     pub const native fn min(self) -> Option<T>;
-    // On a range that is written there: `(0..100).find.binary.first(f)`. Nothing is stored.
-    pub const native fn find.binary.first(self, f: mut fn(T) -> bool) -> Option<T>;
-    pub const native fn find.binary.last(self, f: mut fn(T) -> bool) -> Option<T>;
-    pub const native fn find.binary.split(self, f: mut fn(T) -> bool) -> usize;
 }
 $Iter<T impl Float> {
     pub const native fn sum(self) -> T;
     pub const native fn product(self) -> T;
-    pub const native fn collect(self) -> Vec<T>;
     pub const native fn max(self) -> Option<T>;
     pub const native fn min(self) -> Option<T>;
 }
 $Iter<&bool> {
-    pub const native fn collect(self) -> Vec<bool>;
     pub const native fn max(self) -> Option<bool>;
     pub const native fn min(self) -> Option<bool>;
 }
@@ -365,16 +367,40 @@ $Iter<achar> {
 $Iter<&T impl Copy> {
     pub const native fn copied(self) -> impl $Iter<T>;
     // What can be copied is copied, as on a list.
+    pub const native fn find(&mut self, f: mut fn(&T) -> bool) -> Option<T>;
     pub const native fn first(self) -> Option<T>;
     pub const native fn last(self) -> Option<T>;
+    pub const native fn collect(self) -> Vec<T>;
+}
+// What cannot be copied stays a borrow.
+$Iter<&B> {
+    pub const native fn find(&mut self, f: mut fn(&B) -> bool) -> Option<&B>;
+    pub const native fn first(self) -> Option<&B>;
+    pub const native fn last(self) -> Option<&B>;
+    pub const native fn collect(self) -> Vec<&B>;
 }
 $Iter<&T impl Equatable> {
     pub const native fn has?(&mut self, item: &T) -> bool;
 }
+// What can be copied is compared as values, so the other list may give values or borrows.
+$Iter<&T impl Copy impl Equatable> {
+    pub const native fn equals(self, other: impl $Iter<T>) -> bool;
+}
+$Iter<&T impl Copy impl Comparable> {
+    pub const native fn cmp(self, other: impl $Iter<T>) -> Ordering;
+}
+$Iter<&B impl Equatable> {
+    pub const native fn equals(self, other: impl $Iter<&B>) -> bool;
+}
+$Iter<&B impl Comparable> {
+    pub const native fn cmp(self, other: impl $Iter<&B>) -> Ordering;
+}
 $Iter<T impl Equatable> {
+    pub const native fn equals(self, other: impl $Iter<T>) -> bool;
     pub const native fn has?(&mut self, item: T) -> bool;
 }
 $Iter<T> {
+    pub const native fn find(&mut self, f: mut fn(&T) -> bool) -> Option<T>;
     pub const native fn first(self) -> Option<T>;
     pub const native fn last(self) -> Option<T>;
     pub const native fn collect(self) -> Vec<T>;
@@ -408,6 +434,12 @@ $Iter<Option<T>> {
 $Iter<Result<T, E>> {
     pub const native fn collect.all(self) -> Result<Vec<T>, E>;
 }
+$Iter<&Option<T> impl Clone> {
+    pub const native fn collect.all(self) -> Option<Vec<T>>;
+}
+$Iter<&Result<T, E> impl Clone> {
+    pub const native fn collect.all(self) -> Result<Vec<T>, E>;
+}
 $Iter<T impl Comparable> {
     pub const native fn max(self) -> Option<T>;
     pub const native fn min(self) -> Option<T>;
@@ -438,7 +470,7 @@ Vec<T> {
     pub const native fn dedup.by_key<K impl Equatable>(&mut self, key: mut fn(&T) -> K);
 }
 Vec<T impl Clone> {
-    pub const native fn replace.range<R impl Span<usize>>(&mut self, r: R, items: &[T]) -> Option<Vec<T>>;
+    pub const native fn replace.range<R impl Span<usize>>(&mut self, r: R, items: [T]) -> Option<Vec<T>>;
 }
 Vec<T impl Equatable> {
     pub const native fn dedup(&mut self);

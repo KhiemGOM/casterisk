@@ -15,7 +15,7 @@ pub(super) struct Global {
     pub line: usize,
     ty: Ty,
     /// The type is written, or the value was checked already.
-    known: bool,
+    pub(super) known: bool,
 }
 
 impl Checker {
@@ -34,7 +34,7 @@ impl Checker {
             return Err(Error::new(function.line, "name-taken", format!("there is already a global called `{name}`")));
         }
         function.key = key_of(&name);
-        self.fns.insert(function.key.clone(), Sig { key: function.key.clone(), line: function.line, params: Vec::new(), names: Vec::new(), defaults: Vec::new(), dots: Vec::new(), many: None, threads: Vec::new(), ret: ty, panics: false, generics: Vec::new(), asks: Vec::new() });
+        self.fns.insert(function.key.clone(), Sig { key: function.key.clone(), line: function.line, id: function.id, params: Vec::new(), names: Vec::new(), defaults: Vec::new(), dots: Vec::new(), many: None, threads: Vec::new(), ret: ty, panics: false, generics: Vec::new(), asks: Vec::new() });
         self.item_pub.insert(name.clone(), function.public);
         self.globals.insert(name.clone(), Global { name, line: function.line, ty, known });
         Ok(())
@@ -59,7 +59,7 @@ impl Checker {
 
     /// The global as a variable: it cannot change. No lambda has it from outside, so it stands at no depth.
     pub(super) fn global_local(&self, name: &str) -> Option<Local> {
-        self.global_at(name).map(|global| Local { ty: global.ty, mutable: false, id: usize::MAX - global.line, constant: None })
+        self.global_at(name).map(|global| Local { ty: global.ty, mutable: false, id: usize::MAX - global.line, constant: None, argument: false })
     }
 
     /// A use of a global: its full path is written, and its type is known.
@@ -71,48 +71,14 @@ impl Checker {
             return Err(Error::poisoned(line));
         }
         if !known {
+            // When its value is only not checked yet, this one is checked again after it (`order.rs`).
+            self.types.resolved(ty);
             return Err(circle(&full, line));
         }
         Ok(Some(ty))
     }
 
-    /// The globals are checked before the other functions, and each one after those that its value names.
-    pub(super) fn global_bodies(&mut self, program: &mut Program) {
-        let places: Vec<usize> = (0..program.functions.len()).filter(|at| program.functions[*at].global).collect();
-        let short = |name: &str| name.rsplit('.').next().unwrap_or(name).to_string();
-        let named: HashMap<usize, HashSet<String>> = places.iter().map(|at| {
-            let mut names = HashSet::new();
-            program.functions[*at].body.walk(&mut |part| {
-                if let ExprKind::Name(name) | ExprKind::Dot(_, name) = &part.kind {
-                    names.insert(name.clone());
-                }
-                if let ExprKind::Method { path, .. } = &part.kind {
-                    names.extend(path.iter().cloned());
-                }
-                true
-            });
-            (*at, names)
-        }).collect();
-        let mut order = Vec::new();
-        let mut seen = HashSet::new();
-        for start in &places {
-            // A name goes on the way twice: first to put what it needs before it, then itself.
-            let mut todo = vec![(*start, false)];
-            while let Some((at, ready)) = todo.pop() {
-                if ready {
-                    order.push(at);
-                } else if seen.insert(at) {
-                    todo.push((at, true));
-                    todo.extend(places.iter().filter(|other| named[&at].contains(&short(&program.functions[**other].name))).map(|other| (*other, false)));
-                }
-            }
-        }
-        for at in order {
-            self.global_body(&mut program.functions[at]);
-        }
-    }
-
-    fn global_body(&mut self, function: &mut Function) {
+    pub(super) fn global_body(&mut self, function: &mut Function) {
         self.scope = function.scope.clone();
         let before = self.errors.len();
         let mut result = self.function(function);
@@ -193,6 +159,6 @@ impl Checker {
     }
 }
 
-fn circle(name: &str, line: usize) -> Error {
+pub(super) fn circle(name: &str, line: usize) -> Error {
     Error::new(line, "cycle", format!("`{name}` needs itself to get its value"))
 }

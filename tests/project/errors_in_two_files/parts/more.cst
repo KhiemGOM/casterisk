@@ -1,0 +1,3 @@
+fn more() -> i32 {
+    return absent();   //~ unknown-name
+}

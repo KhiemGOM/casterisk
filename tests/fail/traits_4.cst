@@ -115,4 +115,24 @@ trait Second8 { fn go(&self) -> i32; }
 u8 impl First8 { fn go(&self) -> i32 => 1; }
 u8 impl Second8 { fn go(&self) -> i32 => 2; }    //~ overlap
 
+// case: inher_a_trait
+// `Error` is a trait (section 8), and no trait can be a parent.
+class Bad9 inher Error { }    //~ wrong-kind
+trait Calm9 { }
+class Lake9 inher Calm9 { }    //~ wrong-kind
+class Late9 impl Error { over fn message(&self) -> str => "late"; }    //~ nothing-to-override
+
+// case: down_from_any_trait_refused
+trait Fault9 { fn say(&self) -> str => "x"; }
+trait Other9 { }
+class Never9 { }
+class Lent9 impl Fault9 { t: &str; pub fn Lent9 => default; }
+class Of9<T> impl Fault9 { t: T; }
+class Fits9 impl Fault9 { }
+fn never9(e: &any Fault9) { if var x: &Never9 = e { } }    //~ type-mismatch
+fn other9(e: &any Fault9) { if var Some(x) = cast<&any Other9>(e) { } }    //~ type-mismatch
+fn lent9(e: &any Fault9) { if var x: &Lent9 = e { } }    //~ not-supported
+fn of9(e: &any Fault9) { if var x: &Of9<i32> = e { } }    //~ not-supported
+fn covered9(e: &any Fault9) -> i32 => match e { var x: &Fits9 => 1 };    //~ not-covered
+
 fn main() { }

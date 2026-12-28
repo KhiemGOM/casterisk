@@ -1,0 +1,3 @@
+cat game {
+    pub fn max(text: &str) -> str => f"game {text}";
+}

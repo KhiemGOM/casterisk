@@ -1,22 +1,29 @@
 //! Step 2 of compiling: tokens to a tree.
 
+use std::collections::HashMap;
+
 use crate::ast::*;
 use crate::error::{Error, Result};
 use crate::lexer::{FToken, Token, TokenKind};
+use crate::own::GROUP;
 
 /// Words that always mean the language itself. Other words, such as `trust` and `from`,
 /// are special only in the place where the spec uses them, so they stay free as names.
 /// The words that cannot be names (section 1, "Words that cannot be names").
-const KEYWORDS: &[&str] = &[
+pub const KEYWORDS: &[&str] = &[
     "var", "mut", "const", "fn", "class", "impl", "if", "else", "match", "for", "in", "while", "loop", "break",
     "continue", "return", "trust", "as", "import", "self", "super", "glob", "true", "false",
 ];
 
-/// Words that start something at the top of a file that is not built yet. Everywhere else they are names.
 /// How deep code can stand inside code.
 const MOST_LEVELS: usize = 1000;
 
-const LATER_ITEMS: &[&str] = &["open", "override", "inher", "prot"];
+/// Words that mean something only for a class and what it holds, and where each one stands. Everywhere else they are names.
+const CLASS_WORDS: &[(&str, &str)] = &[
+    ("open", "in front of a `class`, and of a method inside one"),
+    ("inher", "after the name of a class: `class Boss inher Enemy { ... }`"),
+    ("prot", "in front of what a class holds"),
+];
 
 /// Joins the parts of a dotted function name until `resolve_dotted` has turned it into a catalog.
 const DOT: char = '\u{1}';
@@ -42,12 +49,161 @@ fn same_type(a: &TypeName, b: &TypeName) -> bool {
 
 /// The program, and every syntax error. Parts with an error are left out (step 3b).
 pub fn parse(tokens: Vec<Token>) -> (Program, Vec<Error>) {
+    let again = |names: &TraitNames| !names.imports.is_empty() || names.traits.values().any(|(_, second)| second.is_some());
+    let (program, errors) = parse_with(tokens.clone(), TraitNames::default());
+    // `syn Titled = impl Named;`: with these names known, the program is read again, and `Named` stands wherever `Titled` was written.
+    let names = TraitNames::of(&program);
+    if again(&names) { parse_with(tokens, names) } else { (program, errors) }
+}
+
+/// Every trait, with the trait that it is a second name of: `syn Titled = impl Named;`. Swapping the two never changes the program
+/// (section 4, "Aliases"), so the parser puts the real one in. A list of two traits or more is no second name.
+#[derive(Default)]
+struct TraitNames {
+    /// By the full name: can others use it, and what it stands for.
+    traits: std::collections::HashMap<String, (bool, Option<SecondName>)>,
+    /// `import zoo.Named;` and `import zoo.*;`: the full name where the import puts it, and the trait. It is a second name too.
+    imports: std::collections::HashMap<String, String>,
+    /// The full names of the types.
+    types: std::collections::HashSet<String>,
+    /// The blocks that have an `import` or a `syn`.
+    levels: std::collections::HashSet<String>,
+}
+
+#[derive(Clone)]
+struct SecondName {
+    params: Vec<String>,
+    scope: Vec<String>,
+    line: usize,
+    /// As it is written after the `impl`.
+    real: String,
+    args: Vec<TypeName>,
+    marked: bool,
+}
+
+impl TraitNames {
+    fn of(program: &Program) -> TraitNames {
+        let base = |name: &str| name.split('<').next().unwrap_or(name).to_string();
+        let loops = |second: &TraitDecl, real: &str| {
+            let real = crate::files::levels(&second.scope, &base(real)).find_map(|full| program.traits.iter().find(|decl| decl.name == full));
+            real.is_some_and(|real| real.parents.iter().any(|parent| crate::files::levels(&real.scope, &base(parent)).any(|full| full == second.name)))
+        };
+        let traits = program.traits.iter().map(|decl| {
+            let second = match &decl.parents[..] {
+                // A trait that builds on its own second name is a loop, and the error names both.
+                [real] if decl.structure && decl.param_bounds.is_empty() && !crate::mode::std_line(decl.line) && !loops(decl, real) => Some(SecondName {
+                    params: decl.params.clone(),
+                    scope: decl.scope.clone(),
+                    line: decl.line,
+                    real: real.split('<').next().unwrap_or(real).to_string(),
+                    args: program.trait_args.get(real).cloned().unwrap_or_default(),
+                    marked: decl.marked_parents.contains(real),
+                }),
+                _ => None,
+            };
+            (decl.name.clone(), (decl.public, second))
+        }).collect();
+        let aliases = program.aliases.iter().filter_map(|alias| alias.name.as_ref().map(|name| crate::own::join(&alias.scope, name)));
+        let types = program.structs.iter().map(|decl| decl.name.clone()).chain(program.unions.iter().map(|decl| decl.name.clone())).chain(aliases).collect();
+        let scopes = program.aliases.iter().map(|alias| &alias.scope).chain(program.traits.iter().map(|decl| &decl.scope));
+        let levels = scopes.flatten().filter(|part| part.starts_with(crate::own::BLOCK)).cloned().collect();
+        let mut names = TraitNames { traits, imports: Default::default(), types, levels };
+        // One import may take a name from another.
+        let mut known = usize::MAX;
+        while known != names.imports.len() {
+            known = names.imports.len();
+            for alias in &program.aliases {
+                names.import(alias);
+            }
+        }
+        names
+    }
+
+    fn import(&mut self, alias: &Alias) {
+        let AliasTarget::Path(path) = &alias.target else { return };
+        let _file = crate::files::at(alias.line);
+        let at = |name: &str| crate::own::join(&alias.scope, &crate::own::key(name));
+        if let Some(name) = &alias.name {
+            if let Some(found) = self.find(&alias.scope, &path.join(".")).filter(|found| *found != at(name)) {
+                self.imports.entry(at(name)).or_insert(found);
+            }
+            return;
+        }
+        // The nearest `cat` with this name: one that has something in it.
+        for full in crate::files::places(&alias.scope, &path.join(".")) {
+            let prefix = format!("{full}.");
+            let inside = |full: &String| full.strip_prefix(&prefix).filter(|rest| !rest.contains('.')).map(str::to_string);
+            let found: Vec<(String, String)> = self.traits.iter().filter(|(_, (public, _))| *public).filter_map(|(full, _)| Some((at(&inside(full)?), full.clone()))).collect();
+            if !found.is_empty() {
+                for (name, target) in found {
+                    self.imports.entry(name).or_insert(target);
+                }
+                return;
+            }
+        }
+    }
+
+    /// The trait that this name means here, when it can be used here.
+    fn find(&self, scope: &[String], name: &str) -> Option<String> {
+        let full = crate::files::places(scope, name).find(|full| self.traits.contains_key(full) || self.imports.contains_key(full))?;
+        if let Some(real) = self.imports.get(&full).filter(|_| !self.traits.contains_key(&full)) {
+            return Some(real.clone());
+        }
+        let parent: Vec<&str> = full.split('.').collect();
+        // A name of a block is found only from inside the block.
+        let inside = full.starts_with(crate::own::BLOCK) || scope.len() + 1 >= parent.len() && scope.iter().zip(&parent[..parent.len() - 1]).all(|(a, b)| a == b);
+        (self.traits[&full].0 || inside).then_some(full)
+    }
+
+    /// The real trait of a second name, with its type arguments, and is it marked with a `!`? `None` when the name is no second name, or
+    /// when the real one cannot be written here, because its name means something else here.
+    fn real(&self, scope: &[String], name: &str, args: &[TypeName], line: usize) -> Option<(String, Vec<TypeName>, bool)> {
+        let _file = crate::files::at(line);
+        let (mut full, mut args, mut marked) = (self.find(scope, name)?, args.to_vec(), false);
+        // What an import names is found only here, so its full name goes on.
+        let mut found = !crate::files::levels(scope, name).any(|own| own == full);
+        // Names that lead back to themselves are an error of their own.
+        for _ in 0..self.traits.len() {
+            let Some(second) = &self.traits[&full].1 else { break };
+            if second.params.len() != args.len() {
+                return None;
+            }
+            let given: std::collections::HashMap<&str, &TypeName> = second.params.iter().map(String::as_str).zip(&args).collect();
+            args = second.args.iter().map(|arg| self.filled(arg, &given, &second.scope, scope)).collect::<Option<_>>()?;
+            full = {
+                let _file = crate::files::at(second.line);
+                self.find(&second.scope, &second.real)?
+            };
+            marked |= second.marked;
+            found = true;
+        }
+        (found && self.traits[&full].1.is_none() && self.find(scope, &full).as_ref() == Some(&full)).then_some((full, args, marked))
+    }
+
+    /// A type argument of the real trait. Its own names are read where the second name is written, so they must mean the same here.
+    fn filled(&self, ty: &TypeName, given: &std::collections::HashMap<&str, &TypeName>, there: &[String], here: &[String]) -> Option<TypeName> {
+        if let Some(given) = given.get(ty.name.as_str()).filter(|_| ty.args.is_empty()) {
+            return Some(TypeName { borrowed: ty.borrowed || given.borrowed, mutable: ty.mutable || given.mutable, ..(*given).clone() });
+        }
+        let declared = |scope: &[String], name: &str| crate::files::levels(scope, name).find(|full| self.types.contains(full));
+        let name = declared(there, &ty.name);
+        let name = match &name {
+            Some(full) => (declared(here, full) == name).then(|| full.clone())?,
+            None => declared(here, &ty.name).is_none().then(|| ty.name.clone())?,
+        };
+        Some(TypeName { name, args: ty.args.iter().map(|arg| self.filled(arg, given, there, here)).collect::<Option<_>>()?, ..ty.clone() })
+    }
+}
+
+fn parse_with(tokens: Vec<Token>, trait_names: TraitNames) -> (Program, Vec<Error>) {
     // The names of the classes, of the program and of std: `Name[...]` builds one of them.
     let classes = tokens.windows(2).filter_map(|pair| match (&pair[0].kind, &pair[1].kind) {
         (TokenKind::Name(word), TokenKind::Name(name)) if word == "class" => Some(name.clone()),
         _ => None,
     }).collect();
+    let declared = declared_names(&tokens);
     let mut parser = Parser {
+        declared,
         tokens,
         position: 0,
         deep: 0,
@@ -58,6 +214,7 @@ pub fn parse(tokens: Vec<Token>) -> (Program, Vec<Error>) {
         levels: vec![Level { kind: None, public_rest: false }],
         trust_rest: false,
         size_decls: None,
+        sizes: std::collections::HashMap::new(),
         file_cat: false,
         errors: Vec::new(),
         no_struct_lit: false,
@@ -74,29 +231,75 @@ pub fn parse(tokens: Vec<Token>) -> (Program, Vec<Error>) {
         property_stored: None,
         property_used: false,
         not_stored: Vec::new(),
+        group_fields: Vec::new(),
+        property_group: None,
+        group_prot: false,
         stored_by_view: Vec::new(),
         prot_rest: false,
         cat_kinds: Vec::new(),
         labels: Vec::new(),
+        block_levels: Vec::new(),
+        block_imports: Vec::new(),
+        block_traits: Vec::new(),
+        bound: Vec::new(),
+        bound_constants: Vec::new(),
         label_next: false,
         trait_args: std::collections::HashMap::new(),
+        trait_names,
     };
-    let mut program = Program { native_types: Vec::new(), consts: Vec::new(), functions: Vec::new(), cats: Vec::new(), aliases: Vec::new(), broken: Vec::new(), structs: Vec::new(), unions: Vec::new(), traits: Vec::new(), impls: Vec::new(), cond_impls: Vec::new(), written_in: Default::default(), trust_fns: Vec::new(), member_syns: Vec::new(), const_asserts: Vec::new(), folder: std::path::PathBuf::new(), trait_args: std::collections::HashMap::new(), plan: Default::default(), labels: Vec::new() };
-    while parser.current().kind != TokenKind::End {
-        // `cat game;` holds the rest of the program, not the std text that the compiler puts after it.
-        if parser.file_cat && crate::mode::std_line(parser.line()) && !crate::mode::dev_native() {
-            parser.file_cat = false;
-            parser.scope.clear();
-            parser.levels.truncate(1);
-        }
-        parser.item_again(&mut program, false);
+    let mut program = Program { native_types: Vec::new(), consts: Vec::new(), functions: Vec::new(), cats: Vec::new(), aliases: Vec::new(), broken: Vec::new(), structs: Vec::new(), unions: Vec::new(), traits: Vec::new(), impls: Vec::new(), cond_impls: Vec::new(), written_in: Default::default(), trust_fns: Vec::new(), member_syns: Vec::new(), const_asserts: Vec::new(), folder: std::path::PathBuf::new(), trait_args: std::collections::HashMap::new(), plan: Default::default(), labels: Vec::new(), sizes: Default::default() };
+    // Each file of a project ends for itself: what is open in it does not go on in the next one.
+    for file in by_file(std::mem::take(&mut parser.tokens)) {
+        parser.start_file(file);
+        parser.file(&mut program);
     }
+    // The tests of a library run in its own project.
+    program.functions.retain(|function| !function.test || !crate::files::in_library(function.line));
     parser.resolve_dotted(&mut program);
     crate::twins::add(&mut program, &mut parser.errors);
     parser.check_class_cats(&program);
+    join_groups(&mut program);
     program.trait_args = std::mem::take(&mut parser.trait_args);
     program.labels = std::mem::take(&mut parser.labels);
+    // A block that was read twice has its imports twice.
+    let mut seen = std::collections::HashSet::new();
+    program.aliases.extend(std::mem::take(&mut parser.block_imports).into_iter().filter(|import| seen.insert(format!("{import:?}"))));
+    let mut seen = std::collections::HashSet::new();
+    program.traits.extend(std::mem::take(&mut parser.block_traits).into_iter().filter(|decl| seen.insert(format!("{} {} {:?}", decl.name, decl.line, decl.parents))));
+    program.sizes = std::mem::take(&mut parser.sizes);
     (program, parser.errors)
+}
+
+/// The tokens of each file, and of the std text after them, with an `End` each. A program of one file stays in one piece.
+fn by_file(mut tokens: Vec<Token>) -> Vec<Vec<Token>> {
+    let mut files = Vec::new();
+    while let Some(first) = tokens.first().filter(|token| token.kind != TokenKind::End).and_then(|token| crate::files::of(token.line)) {
+        let next = tokens.iter().position(|token| crate::files::of(token.line) != Some(first) || token.kind == TokenKind::End).unwrap_or(tokens.len());
+        let rest = tokens.split_off(next);
+        let line = tokens.last().map_or(1, |token| token.line);
+        tokens.push(Token { kind: TokenKind::End, line });
+        files.push(std::mem::replace(&mut tokens, rest));
+    }
+    // A file that is cut short must not read on into std.
+    let std = tokens.iter().position(|token| crate::mode::std_line(token.line)).filter(|at| *at > 0 && !crate::mode::dev_native());
+    if let Some(at) = std {
+        let rest = tokens.split_off(at);
+        let line = tokens.last().map_or(1, |token| token.line);
+        tokens.push(Token { kind: TokenKind::End, line });
+        files.push(std::mem::replace(&mut tokens, rest));
+    }
+    files.push(tokens);
+    files
+}
+
+/// The size of an array: a number, or a name or the text of a longer expression (`Program::sizes`).
+type Size = (Option<usize>, Option<String>);
+
+/// `[T; size]`.
+fn array_type(ty: TypeName, (size, word): Size, line: usize) -> TypeName {
+    let mut args = vec![ty];
+    args.extend(word.map(|word| TypeName { name: format!("#size:{word}"), borrowed: false, mutable: false, args: Vec::new(), size: None, line }));
+    TypeName { name: "[".to_string(), borrowed: false, mutable: false, args, size, line }
 }
 
 /// A type argument of a trait as text, for the name of `impl Holder<i32>`.
@@ -139,12 +342,26 @@ struct Parser {
     trust_rest: bool,
     /// Every `#[...]` so far.
     labels: Vec<Label>,
+    /// The blocks around this place, each with a name of its own, and if an `import` stands in it.
+    block_levels: Vec<(String, bool)>,
+    /// The imports of blocks. The scope has the level of every block around it, until `block_inside` takes the ones without an `import` out.
+    block_imports: Vec<Alias>,
+    /// The lists of traits that a `syn` in a block names.
+    block_traits: Vec<TraitDecl>,
+    /// The variables and arguments that can be seen here. Each one is a value, also when a type or a function has its name.
+    bound: Vec<String>,
+    /// The constants of this function that can be seen from here.
+    bound_constants: Vec<String>,
     /// The function that is read is a `label`.
     label_next: bool,
     /// While the arguments of a function are read: the sizes that `[T; const n]` makes (spec section 6).
     size_decls: Option<Vec<(String, usize)>>,
+    /// The sizes that are longer than a name or a number (`Program::sizes`).
+    sizes: std::collections::HashMap<String, Expr>,
     /// The type arguments of the traits in the lists after `impl`, by the name they get there (`Holder<i32>`).
     trait_args: std::collections::HashMap<String, Vec<TypeName>>,
+    /// The second names of the traits, when the program is read again.
+    trait_names: TraitNames,
     tokens: Vec<Token>,
     position: usize,
     /// How many levels of code are open around this place.
@@ -164,6 +381,8 @@ struct Parser {
     errors: Vec<Error>,
     /// In the head of `if`, `while`, `for` and `match`, `Name {` starts the block, not a `struct` (as in Rust).
     no_struct_lit: bool,
+    /// What the names of the program and of std are.
+    declared: Declared,
     /// How deep the condition is that is read now. Only there a pattern can follow a `&&`.
     condition_at: Option<usize>,
     /// The short name of the class whose body is being read: its functions may take `self` (section 5).
@@ -187,6 +406,11 @@ struct Parser {
     property_used: bool,
     /// The properties of this class that store nothing, and the ones that a view uses.
     not_stored: Vec<String>,
+    /// The fields that stand in a `cat var` of the class that is read, and if that `cat var` is `prot`.
+    group_fields: Vec<FieldDecl>,
+    /// The `cat var` that the property stands in: `stats`.
+    property_group: Option<String>,
+    group_prot: bool,
     stored_by_view: Vec<String>,
     /// `prot;` or `prot { ... }` in a class: what follows without a mark is `prot`.
     prot_rest: bool,
@@ -208,12 +432,12 @@ fn shape_names(shape: &[TypeName], found: &mut Vec<Generic>) {
         if !part.args.is_empty() {
             shape_names(&part.args, found);
         } else if capital(&part.name) && !found.iter().any(|generic| generic.name == part.name) {
-            found.push(Generic { name: part.name.clone(), bounds: Vec::new(), line: part.line, const_ty: None });
+            found.push(Generic { name: part.name.clone(), bounds: Vec::new(), line: part.line, const_ty: None, is: None });
         }
     }
 }
 
-/// Does the name start with a capital letter, as the name of a type does? The `$` of a name that std keeps for itself
+/// Does the name start with a capital letter, as a type argument in a shape of std text does? No name of a program is judged by this. The `$` of a name that std keeps for itself
 /// is not a letter of the name, and neither is the mark in front of a `Map` of the program (`own.rs`).
 fn capital(name: &str) -> bool {
     crate::own::plain(name).trim_start_matches('$').starts_with(|letter: char| letter.is_ascii_uppercase())
@@ -231,7 +455,7 @@ fn above(program: &Program, mut class: usize) -> Vec<usize> {
     while let Some((parent, _)) = &program.structs[class].parent {
         let scope = &program.structs[class].scope;
         let parent = parent.strip_prefix("glob.").unwrap_or(parent);
-        let Some(next) = (0..=scope.len()).rev().find_map(|depth| program.structs.iter().position(|decl| decl.name == crate::own::join(&scope[..depth], parent))) else { break };
+        let Some(next) = crate::files::levels(scope, parent).find_map(|full| program.structs.iter().position(|decl| decl.name == full)) else { break };
         if found.contains(&next) || next == class {
             break;
         }
@@ -241,19 +465,346 @@ fn above(program: &Program, mut class: usize) -> Vec<usize> {
     found
 }
 
+/// The names that are declared anywhere, by what they are. Only this and `Parser::bound` say what `a < b, c > (d)` is, and never
+/// the first letter of a name.
+#[derive(Default)]
+struct Declared {
+    types: std::collections::HashSet<String>,
+    functions: std::collections::HashSet<String>,
+    /// Variables, constants, and fields and arguments (`name: T`).
+    values: std::collections::HashSet<String>,
+    /// The functions with `<...>` after the name: a call can write their types.
+    typed: std::collections::HashSet<String>,
+    /// The constants, variables, classes and functions outside of functions, with the `cat`s and the class around them.
+    places: std::collections::HashMap<Vec<String>, Vec<(String, Kind)>>,
+    /// What each `import` and `syn` brings.
+    brought: Vec<Brought>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// A constant or a variable outside of functions. It wins over a function of std.
+    Global,
+    Class,
+    Function,
+}
+
+/// The names that an `import` or a `syn` brings into sight.
+struct Brought {
+    /// The `cat`s around it.
+    cats: Vec<String>,
+    /// The lines of the file or block that an `import` counts in. A `syn` of a `cat` is a member of it, and has none.
+    lines: Option<(usize, usize)>,
+    path: Vec<String>,
+    /// The new name; nothing for every member of `path` (`*`).
+    name: Option<String>,
+}
+
+impl Declared {
+    /// Is `name` a constant or a variable outside of functions, seen from this place? Then it wins over a function of std.
+    fn global(&self, scope: &[String], name: &str, line: usize) -> bool {
+        self.seen(scope, name, line) == Some(Kind::Global)
+    }
+
+    /// What `name` is, seen from this place: the nearest one counts.
+    fn seen(&self, scope: &[String], name: &str, line: usize) -> Option<Kind> {
+        (0..=scope.len()).rev().find_map(|level| {
+            let imported = || self.brought.iter().filter(|one| one.cats == scope[..level] && one.lines.is_some_and(|(from, to)| (from..=to).contains(&line))).find_map(|one| self.brings(one, name, 8));
+            imported().or_else(|| self.kind(&[&scope[..level], &[name.to_string()]].concat(), 8))
+        })
+    }
+
+    /// What this line brings with this name. It can name a `syn` again, so `deep` ends a circle.
+    fn brings(&self, one: &Brought, name: &str, deep: usize) -> Option<Kind> {
+        let last = match &one.name {
+            Some(new) if new != name => return None,
+            Some(_) => None,
+            None => Some(name.to_string()),
+        };
+        let path: Vec<String> = one.path.iter().cloned().chain(last).collect();
+        (0..=one.cats.len()).rev().find_map(|level| self.kind(&[&one.cats[..level], &path].concat(), deep))
+    }
+
+    /// What stands at this full path. A function (one with `@`) may share its name with a constant there, and `name <` means the constant.
+    fn kind(&self, full: &[String], deep: usize) -> Option<Kind> {
+        let (name, cats) = full.split_last()?;
+        let own = self.places.get(cats).and_then(|names| names.iter().filter(|(other, _)| other == name).map(|(_, kind)| *kind).min_by_key(|kind| *kind == Kind::Function));
+        let named = || self.brought.iter().filter(|one| one.lines.is_none() && one.cats == cats).find_map(|one| self.brings(one, name, deep - 1));
+        own.or_else(|| if deep > 0 { named() } else { None })
+    }
+}
+
+/// The paths of an `import` from this token on, with the new name of each, or nothing for `*`. What cannot be read brings nothing:
+/// the parser says what is wrong with it.
+fn import_paths(tokens: &[Token], at: &mut usize, front: &[String], found: &mut Vec<(Vec<String>, Option<String>)>) {
+    let mut path = front.to_vec();
+    loop {
+        match tokens.get(*at).map(|token| &token.kind) {
+            Some(TokenKind::Symbol("*")) => {
+                *at += 1;
+                return found.push((path, None));
+            }
+            Some(TokenKind::Symbol("{")) => {
+                loop {
+                    *at += 1;
+                    import_paths(tokens, at, &path, found);
+                    if !matches!(tokens.get(*at).map(|token| &token.kind), Some(TokenKind::Symbol(","))) {
+                        break;
+                    }
+                }
+                *at += 1;
+                return;
+            }
+            Some(TokenKind::Name(name)) => path.push(name.clone()),
+            _ => return,
+        }
+        *at += 1;
+        match tokens.get(*at).map(|token| &token.kind) {
+            Some(TokenKind::Symbol(".")) => *at += 1,
+            Some(TokenKind::Name(word)) if word == "as" => {
+                if let Some(TokenKind::Name(new)) = tokens.get(*at + 1).map(|token| &token.kind) {
+                    found.push((path, Some(new.clone())));
+                }
+                *at += 2;
+                return;
+            }
+            _ => {
+                let name = path.last().cloned();
+                return found.push((path, name));
+            }
+        }
+    }
+}
+
+fn declared_names(tokens: &[Token]) -> Declared {
+    let mut found = Declared::default();
+    let symbol = |at: usize, wanted: &str| matches!(tokens.get(at).map(|token| &token.kind), Some(TokenKind::Symbol(symbol)) if *symbol == wanted);
+    // The `{` around this place: the names of a `cat`, or nothing for any other one.
+    let mut around: Vec<Option<Vec<String>>> = Vec::new();
+    // The `cat game;` of this file, and where the file is: std is one too.
+    let mut file_cat: Vec<String> = Vec::new();
+    let file = |line: usize| (crate::mode::std_line(line), crate::files::of(line));
+    // The first line of the file and of each block that is open, and its imports: they count in all of it.
+    let mut open: Vec<(usize, Vec<usize>)> = vec![(0, Vec::new())];
+    for (at, token) in tokens.iter().enumerate() {
+        if at > 0 && file(token.line) != file(tokens[at - 1].line) {
+            (file_cat, open, around) = (Vec::new(), vec![(token.line, Vec::new())], Vec::new());
+        }
+        // Until its end is seen, an `import` counts up to here.
+        for one in open.iter().flat_map(|(_, imports)| imports) {
+            found.brought[*one].lines.as_mut().expect("an `import` has lines").1 = token.line;
+        }
+        if symbol(at, "{") {
+            let (mut start, mut names) = (at, Vec::new());
+            // `cat a.b {`, read from its end.
+            while let Some(TokenKind::Name(name)) = start.checked_sub(1).map(|front| &tokens[front].kind) {
+                names.insert(0, name.clone());
+                start -= 1;
+                if start == 0 || !symbol(start - 1, ".") {
+                    break;
+                }
+                start -= 1;
+            }
+            let cat = matches!(start.checked_sub(1).map(|front| &tokens[front].kind), Some(TokenKind::Name(word)) if word == "cat");
+            // `class Deck<T> impl Copy {`: from its end to the item before it.
+            let head = (0..at).rev().take_while(|at| !["{", "}", ";"].iter().any(|end| symbol(*at, end))).filter(|at| matches!(&tokens[*at].kind, TokenKind::Name(word) if word == "class")).last();
+            let class = head.and_then(|at| if let TokenKind::Name(name) = &tokens[at + 1].kind { Some(vec![name.clone()]) } else { None });
+            around.push(if cat { Some(names) } else { class });
+            open.push((token.line, Vec::new()));
+        } else if symbol(at, "}") {
+            around.pop();
+            if open.len() > 1 {
+                open.pop();
+            }
+        }
+        let TokenKind::Name(name) = &token.kind else { continue };
+        let before = match at.checked_sub(1).map(|at| &tokens[at].kind) {
+            Some(TokenKind::Name(word)) => word.as_str(),
+            _ => "",
+        };
+        // `cat game;` holds for the rest of its file.
+        if name == "cat" && around.is_empty() {
+            let mut names = Vec::new();
+            let mut end = at + 1;
+            while let Some(TokenKind::Name(part)) = tokens.get(end).map(|token| &token.kind) {
+                names.push(part.clone());
+                end += 1;
+                if !symbol(end, ".") {
+                    break;
+                }
+                end += 1;
+            }
+            if symbol(end, ";") {
+                file_cat = names;
+            }
+        }
+        let cats: Vec<String> = file_cat.iter().chain(around.iter().map_while(Option::as_ref).flatten()).cloned().collect();
+        let in_block = around.iter().any(Option::is_none);
+        if name == "import" {
+            let mut paths = Vec::new();
+            import_paths(tokens, &mut (at + 1), &[], &mut paths);
+            for (path, name) in paths {
+                let (from, imports) = open.last_mut().expect("the file");
+                imports.push(found.brought.len());
+                found.brought.push(Brought { cats: cats.clone(), lines: Some((*from, token.line)), path, name });
+            }
+        }
+        // A `syn` in a function is not supported.
+        if before == "syn" && !in_block && symbol(at + 1, "=") {
+            let mut paths = Vec::new();
+            import_paths(tokens, &mut (at + 2), &[], &mut paths);
+            if let Some((path, Some(_))) = paths.pop() {
+                found.brought.push(Brought { cats: cats.clone(), lines: None, path, name: Some(name.clone()) });
+            }
+        }
+        match before {
+            "class" | "struct" | "union" | "enum" | "trait" | "syn" => {
+                found.types.insert(name.clone());
+                if before == "class" && !in_block {
+                    found.places.entry(cats).or_default().push((name.clone(), Kind::Class));
+                }
+            }
+            // `&mut Vec<i32>` is a type.
+            "mut" if at > 1 && symbol(at - 2, "&") => {}
+            // `var Option.Some(x)` names `x`, not `Option`.
+            "var" | "mut" if symbol(at + 1, ".") => {}
+            "var" | "mut" | "const" => {
+                found.values.insert(name.clone());
+                if before != "mut" && !in_block {
+                    found.places.entry(cats).or_default().push((name.clone(), Kind::Global));
+                }
+            }
+            "fn" => {
+                if !in_block {
+                    found.places.entry(cats).or_default().push((name.trim_end_matches('!').to_string(), Kind::Function));
+                }
+                // `fn sort.quick<T>`: the last part is called with types.
+                let mut last = at;
+                while symbol(last + 1, ".") && matches!(tokens.get(last + 2).map(|token| &token.kind), Some(TokenKind::Name(_))) {
+                    last += 2;
+                }
+                for part in (at..=last).step_by(2) {
+                    let TokenKind::Name(part) = &tokens[part].kind else { continue };
+                    found.functions.insert(part.trim_end_matches('!').to_string());
+                }
+                if let (TokenKind::Name(last), true) = (&tokens[last].kind, symbol(last + 1, "<")) {
+                    found.typed.insert(last.trim_end_matches('!').to_string());
+                }
+            }
+            _ if symbol(at + 1, ":") => drop(found.values.insert(name.clone())),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// Tokens as a person writes them: `Map<str, T>`.
+fn written(tokens: &[Token]) -> String {
+    let mut text = String::new();
+    let mut after_word = false;
+    for token in tokens {
+        let (part, is_word) = match &token.kind {
+            TokenKind::Name(word) | TokenKind::Number(word) => (word.trim_start_matches(crate::own::OWN), true),
+            TokenKind::Symbol(symbol) => (*symbol, false),
+            _ => ("..", false),
+        };
+        if after_word && is_word || part == "->" {
+            text.push(' ');
+        }
+        text.push_str(part);
+        if matches!(part, "," | ";" | ":" | "->") {
+            text.push(' ');
+        }
+        after_word = is_word;
+    }
+    text
+}
+
 impl Parser {
+    /// Is this the name of a variable or a constant here? Then `name[0]` takes an item of it, whatever class has that name elsewhere.
+    fn has_value(&self, name: &str) -> bool {
+        self.bound.iter().chain(&self.bound_constants).any(|bound| bound == name) || self.declared.global(&self.scope, name, self.line())
+    }
+
+    /// Is `name<args>(` or `name<args>.` a use of types? If not, `<` compares. Asked when all of it is read up to the `>`.
+    /// `member` says that the last name stands after a dot: then no constant, no variable and no function of the same name counts.
+    fn takes_types(&self, name: &str, member: bool, args: &[TypeName]) -> bool {
+        let Declared { types, functions, values, typed, .. } = &self.declared;
+        let variable = |path: &str| self.bound.iter().any(|bound| bound == path.split('.').next().unwrap_or(path));
+        let (is_type, is_function) = if member {
+            let last = name.rsplit('.').next().unwrap_or(name);
+            (types.contains(last), typed.contains(last))
+        } else {
+            // The nearest thing with the name is meant.
+            if self.bound_constants.iter().any(|constant| constant == name) || self.declared.global(&self.scope, name, self.line()) {
+                return false;
+            }
+            (types.contains(name), functions.contains(name))
+        };
+        // `a < b > (c)` compares nothing, so with one argument there is no doubt.
+        if args.len() == 1 && (is_type || is_function) {
+            return true;
+        }
+        // A variable is no type, and no number for a `const` argument.
+        if !member && variable(name) || args.iter().any(|arg| arg.args.is_empty() && variable(&arg.name) && !types.contains(&arg.name)) {
+            return false;
+        }
+        // A field and a function can have one name: only one with types of its own is meant after a dot.
+        is_type || is_function || !values.contains(name.rsplit('.').next().unwrap_or(name))
+    }
+
+    /// The names of a pattern can be seen from here on.
+    fn bind(&mut self, pat: &Pattern) {
+        pat.names(&mut self.bound);
+    }
+
+    /// The names of the line `var (a, b) = name;` that an argument with a pattern makes.
+    fn bind_line(&mut self, line: &Stmt) {
+        if let Stmt::LetPat { pat, .. } = line {
+            self.bind(pat);
+        }
+    }
+
+    /// Reads something whose new names end with it.
+    fn own_names<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let before = (self.bound.len(), self.bound_constants.len());
+        let found = read(self);
+        self.bound.truncate(before.0);
+        self.bound_constants.truncate(before.1);
+        found
+    }
+
+    /// Goes on with the next file. What `cat game;`, `pub;` and `trust;` said was for the file before.
+    fn start_file(&mut self, tokens: Vec<Token>) {
+        self.tokens = tokens;
+        self.position = 0;
+        self.scope.clear();
+        self.levels = vec![Level { kind: None, public_rest: false }];
+        self.file_cat = false;
+        self.trust_rest = false;
+    }
+
+    fn file(&mut self, program: &mut Program) {
+        while self.current().kind != TokenKind::End {
+            // `cat game;` holds the rest of the program, not the std text that the compiler puts after it.
+            if self.file_cat && crate::mode::std_line(self.line()) && !crate::mode::dev_native() {
+                self.file_cat = false;
+                self.scope.clear();
+                self.levels.truncate(1);
+            }
+            self.item_again(program, false);
+        }
+    }
+
     /// `fn sort() {}` with `fn sort.quick() {}` is `cat fn sort { fn sort; fn quick; }`. Every part before the last must exist
     /// (a function, a `cat`, a class), so a typo cannot start a catalog. A function that is found becomes the default of the new
     /// catalog. Inside a class, or beside it, `fn Boss.weak` is a function of `Boss` (spec section 4, rules 5, and "Scopes").
     fn resolve_dotted(&mut self, program: &mut Program) {
-        let mut at = 0;
         // The old and the new name of each function, for the blocks that list them.
         let mut moved: Vec<(String, String)> = Vec::new();
-        while at < program.functions.len() {
-            if !program.functions[at].name.contains(DOT) {
-                at += 1;
-                continue;
-            }
+        // `sort.quick` before `sort.quick.stable`, wherever they stand.
+        let depth = |function: &Function| function.scope.len() + function.name.matches(DOT).count();
+        while let Some(at) = (0..program.functions.len()).filter(|at| program.functions[*at].name.contains(DOT)).min_by_key(|at| depth(&program.functions[*at])) {
             // `fn map.err(...)` in a block for `Option` or `Result` of std is one method with a dot in its name.
             let in_block = matches!(program.functions[at].scope.as_slice(), [only] if crate::native::built_in_block(only).is_some() || crate::native::TEXT_TYPES.contains(&only.as_str())) && crate::mode::native_allowed(program.functions[at].line);
             // The same in a block for a built-in type: there is no class or `cat` with that name.
@@ -263,7 +814,6 @@ impl Parser {
             if in_block || program.functions[at].native && program.functions[at].scope.last().is_some_and(|last| crate::native::block_owner(last)) {
                 let name = program.functions[at].name.replace(DOT, ".");
                 moved.push((std::mem::replace(&mut program.functions[at].name, name.clone()), name));
-                at += 1;
                 continue;
             }
             let line = program.functions[at].line;
@@ -323,7 +873,6 @@ impl Parser {
             moved.push((std::mem::replace(&mut function.name, name.clone()), name));
             program.written_in.insert(function.name.clone(), scope);
             function.scope = current;
-            at += 1;
         }
         let listed = program.impls.iter_mut().flat_map(|block| block.functions.iter_mut());
         for name in listed.chain(program.cond_impls.iter_mut().flat_map(|block| block.functions.iter_mut())) {
@@ -380,6 +929,8 @@ impl Parser {
                 }
                 TokenKind::Name(word) => name.push_str(word.trim_end_matches(['?', '!'])),
                 TokenKind::Symbol(sign) => name.push_str(&"_".repeat(sign.len())),
+                // `<[i32; 3]>`: the size of an array.
+                TokenKind::Number(size) => name.push_str(size),
                 _ => return None,
             }
             count += 1;
@@ -496,7 +1047,7 @@ impl Parser {
                 Err(Error::syntax(self.line(), "this `else` has no `if`: it stands right after the `}` of one, with nothing between them"))
             }
             TokenKind::Name(name) if KEYWORDS.contains(&name.as_str()) => {
-                Err(Error::not_supported(self.line(), &format!("`{name}` is")))
+                Err(Error::syntax(self.line(), format!("`{name}` is a C* keyword, and it means nothing in this place")))
             }
             _ => Ok(()),
         }
@@ -565,9 +1116,11 @@ impl Parser {
     }
 
     /// A name goes into the scope. Below the top its path tells it apart, so the mark of an own name goes (`own.rs`).
-    fn enter(&mut self, name: &str) {
+    fn enter(&mut self, name: &str) -> Result<()> {
         let name = if self.scope.is_empty() { name } else { crate::own::plain(name) };
+        self.too_deep(self.scope.len())?;
         self.scope.push(name.to_string());
+        Ok(())
     }
 
     /// `cat fn` holds only functions and `cat var` only variables (section 4, "One `cat`, many kinds").
@@ -575,7 +1128,7 @@ impl Parser {
         let level = self.levels.last().expect("the file level");
         match level.kind {
             Some(wanted) if wanted != kind => {
-                let what = if wanted == "fn" { "functions" } else { "variables" };
+                let what = things(wanted);
                 let message = format!("a `cat {wanted}` holds only {what}");
                 Err(Error::new(line, "wrong-kind", message))
             }
@@ -657,6 +1210,21 @@ impl Parser {
             self.trust_rest = true;
             return Ok(());
         }
+        // `trust { ... }` around items: the same for what is written in it.
+        if self.at_word("trust") && matches!(self.peek_kind(1), TokenKind::Symbol("{")) {
+            let line = self.advance().line;
+            self.advance();
+            let outer = std::mem::replace(&mut self.trust_rest, true);
+            while !self.accept("}") {
+                if self.current().kind == TokenKind::End {
+                    self.trust_rest = outer;
+                    return Err(Error::syntax(line, "this `trust` is never closed with `}`"));
+                }
+                self.item_again(program, public);
+            }
+            self.trust_rest = outer;
+            return Ok(());
+        }
         // `pub fn`, `pub { ... }` and `pub;` (section 5, "Privacy").
         if self.at_word("pub") && !matches!(self.peek_kind(1), TokenKind::Symbol("(" | "=" | "." | ":")) {
             self.advance();
@@ -674,6 +1242,9 @@ impl Parser {
                 return Ok(());
             }
             return self.item(program, true);
+        }
+        if self.in_group() && self.group_member(program, public)? {
+            return Ok(());
         }
         // `native fn f(a: i32) -> i32;`: a signature and no body. Rust supplies the body. Only std may write it (P7).
         if self.at_word("native") && matches!(self.peek_kind(1), TokenKind::Name(_)) {
@@ -786,12 +1357,19 @@ impl Parser {
                 return self.conditional_block(program);
             }
         }
+        // `(A impl Named, B impl Named) impl Named { ... }`: a block for a tuple.
+        if self.at("(") && self.tuple_block_ahead() {
+            return self.conditional_block(program);
+        }
         if (self.at_word("union") || self.at_word("enum")) && matches!(self.peek_kind(1), TokenKind::Name(_)) {
-            self.kind_allows("union", self.line())?;
+            self.kind_allows(if self.at_word("enum") { "enum" } else { "union" }, self.line())?;
             return self.union_item(program, public);
         }
         if self.syn_ahead() {
-            return self.syn_item(program, public);
+            return self.syn_item(&mut program.aliases, &mut program.traits, public);
+        }
+        if self.old_syn(public) {
+            return Ok(());
         }
         if self.at_word("test") && matches!(self.peek_kind(1), TokenKind::Name(next) if next == "fn") {
             let line = self.advance().line;
@@ -817,7 +1395,7 @@ impl Parser {
         } else if self.at_word("fn") {
             self.kind_allows("fn", self.line())?;
             let mut function = self.function()?;
-            if function.name == "main" && !self.scope.is_empty() {
+            if function.name == "main" && !self.scope.is_empty() && self.class_name.is_none() {
                 return Err(Error::new(function.line, "no-main", "`main` must be outside every `cat`"));
             }
             function.name = self.full_name(&function.name);
@@ -855,13 +1433,13 @@ impl Parser {
             let Const { name, ty, value, line, .. } = self.const_item()?;
             let ret = ty.or_else(|| Some(TypeName { name: "#infer".to_string(), borrowed: false, mutable: false, args: Vec::new(), size: None, line }));
             let name = self.full_name(&name);
-            let body = Block { stmts: Vec::new(), tail: Some(Box::new(value)), line };
-            program.functions.push(Function { key: name.clone(), name, ret, body, line, global: true, scope: self.scope.clone(), public, ..Function::empty() });
+            let body = Block { stmts: Vec::new(), tail: Some(Box::new(value)), line, level: None };
+            program.functions.push(Function { key: name.clone(), name, ret, body, line, global: true, trusted: self.trust_rest, scope: self.scope.clone(), public, ..Function::empty() });
         } else {
             self.reject_keyword()?;
             if let TokenKind::Name(name) = &self.current().kind {
-                if LATER_ITEMS.contains(&name.as_str()) {
-                    return Err(Error::not_supported(self.line(), &format!("`{name}` is")));
+                if let Some((_, place)) = CLASS_WORDS.iter().find(|(word, _)| word == name) {
+                    return Err(Error::syntax(self.line(), format!("`{name}` stands only {place}")));
                 }
             }
             return Err(self.unexpected("`fn`"));
@@ -1024,7 +1602,7 @@ impl Parser {
             let (field, field_line) = self.plain_name("a field")?;
             self.expect(":")?;
             let ty = self.type_name()?;
-            let default = if self.accept("=") { Some(self.expr()?) } else { None };
+            let default = if self.accept("=") { Some(self.start_value()?) } else { None };
             self.expect_semicolon()?;
             fields.push(FieldDecl { name: field, ty, default, line: field_line, public: true, prot: false });
             self.labels_end(labels.unwrap_or(self.labels.len()), false, &mut []);
@@ -1044,10 +1622,12 @@ impl Parser {
         if self.at("<") {
             return Err(Error::not_supported(line, &format!("{kind} with type arguments is")));
         }
-        if self.at_word("impl") {
-            return Err(Error::not_supported(line, &format!("{kind} with traits is")));
-        }
+        // `union Lost impl Error { .. }` is the same as a block for each trait, and the functions between the cases are the ones
+        // of those blocks (section 6).
+        let traits = self.trait_list()?;
         self.expect("{")?;
+        let before = program.functions.len();
+        let mut names = Vec::new();
         let mut cases = Vec::new();
         let mut good = Vec::new();
         while !self.accept("}") {
@@ -1068,8 +1648,19 @@ impl Parser {
                 good.push((case, case_line));
                 continue;
             }
+            if self.at_word("fn") && !traits.is_empty() {
+                let outer_class = self.class_name.replace(name.clone());
+                let outer_path = self.self_path.take();
+                self.enter(&name)?;
+                let read = self.impl_function(program, "", &mut names, labels);
+                self.scope.pop();
+                self.class_name = outer_class;
+                self.self_path = outer_path;
+                read?;
+                continue;
+            }
             if self.at_word("fn") || self.at_word("pub") {
-                return Err(Error::not_supported(self.line(), &format!("a function inside {kind} is")));
+                return Err(Error::not_supported(self.line(), &format!("a function inside {kind}, other than one of a trait in its header, is")));
             }
             let (case, case_line) = self.plain_name("a case")?;
             let mut fields = Vec::new();
@@ -1107,6 +1698,14 @@ impl Parser {
             if !self.accept(",") && !self.at("}") {
                 return Err(self.unexpected("`,` or `}`"));
             }
+        }
+        if !traits.is_empty() {
+            let id = DeclId::fresh();
+            for function in &mut program.functions[before..] {
+                (function.block, function.cond) = (id, generics.clone());
+            }
+            let empty = names.is_empty();
+            program.cond_impls.push(CondImpl { class: name.clone(), scope: self.scope.clone(), generics: generics.clone(), traits, line, id, empty, functions: names });
         }
         program.unions.push(UnionDecl { name: self.full_name(&name), cases, line, scope: self.scope.clone(), public, is_enum, generics, good });
         Ok(())
@@ -1150,13 +1749,16 @@ impl Parser {
         program.cats.push(Cat { path: full.clone(), public: true, line });
         let outer_class = self.class_name.replace(name.clone());
         let outer_path = self.self_path.replace(full.clone());
-        self.enter(&name);
+        self.enter(&name)?;
         let mut fields = Vec::new();
         let mut rest_public = false;
         let trusted = self.trust_rest;
         let outer_native = std::mem::replace(&mut self.in_native_class, native);
         let outer_props = (std::mem::take(&mut self.not_stored), std::mem::take(&mut self.stored_by_view), std::mem::replace(&mut self.prot_rest, false));
+        // A body has marks of its own: the `pub;` or the word of the `cat` around it says nothing about it.
+        self.levels.push(Level { kind: None, public_rest: false });
         let result = self.class_body(program, &mut fields, &mut rest_public, false);
+        self.levels.pop();
         for name in std::mem::replace(&mut self.not_stored, outer_props.0) {
             if !self.stored_by_view.contains(&name) {
                 fields.retain(|field| field.name != name);
@@ -1202,12 +1804,15 @@ impl Parser {
         let outer_class = self.class_name.replace(name.clone());
         let outer_path = self.self_path.replace(full.clone());
         let outer_struct = std::mem::replace(&mut self.in_struct, true);
-        self.enter(&name);
+        self.enter(&name)?;
         let mut fields = Vec::new();
         let mut rest_public = true;
         let trusted = self.trust_rest;
         let (functions, cats, consts) = (program.functions.len(), program.cats.len(), program.consts.len());
+        // A body has marks of its own: the `pub;` or the word of the `cat` around it says nothing about it.
+        self.levels.push(Level { kind: None, public_rest: false });
         let result = self.class_body(program, &mut fields, &mut rest_public, false);
+        self.levels.pop();
         // Also in a catalog inside it.
         program.functions[functions..].iter_mut().for_each(|function| function.public = true);
         program.cats[cats..].iter_mut().for_each(|cat| cat.public = true);
@@ -1229,6 +1834,7 @@ impl Parser {
         let start = self.position;
         let mut shape: Vec<TypeName> = Vec::new();
         let mut item_bounds = Vec::new();
+        let mut tuple = Vec::new();
         // `[T] { .. }` in std text: a block for every list (docs/core_sig_plan.md, C4). `self` is `&[T]` or `&mut [T]`.
         let name = if self.at("[") {
             self.advance();
@@ -1236,6 +1842,9 @@ impl Parser {
             item_bounds = self.trait_list_with(false)?;
             self.expect("]")?;
             "[".to_string()
+        } else if self.accept("(") {
+            tuple = self.block_arguments(")")?;
+            crate::native::tuple_block(tuple.len()).ok_or_else(|| Error::syntax(line, &format!("a tuple has at most {} items", crate::types::TUPLE_MAX)))?.to_string()
         } else {
             self.plain_name("a class")?.0
         };
@@ -1257,8 +1866,10 @@ impl Parser {
                 _ => self.position = after,
             }
         }
-        let generics = if shape.is_empty() {
-            self.type_arguments()?
+        let generics = if !tuple.is_empty() {
+            tuple
+        } else if shape.is_empty() {
+            if self.accept("<") { self.block_arguments(">")? } else { Vec::new() }
         } else {
             let mut found = Vec::new();
             shape_names(&shape, &mut found);
@@ -1271,16 +1882,19 @@ impl Parser {
         let traits = self.trait_list()?;
         self.expect("{")?;
         // The traits after the bounds: the class has them when its type arguments fit (section 6).
-        let cond_impl = (!traits.is_empty() && shape.is_empty()).then(|| CondImpl { class: name.clone(), scope: self.scope.clone(), generics: generics.clone(), traits, line, empty: false, functions: Vec::new() });
+        let cond_impl = (!traits.is_empty() && shape.is_empty()).then(|| CondImpl { class: name.clone(), scope: self.scope.clone(), generics: generics.clone(), traits, line, id: DeclId::fresh(), empty: false, functions: Vec::new() });
         let full = self.full_name(&name);
         let outer_class = self.class_name.replace(name.clone());
         let outer_path = self.self_path.replace(full);
-        self.enter(&name);
+        self.enter(&name)?;
         let before = program.functions.len();
         let mut fields = Vec::new();
         let mut rest_public = false;
         let trusted = self.trust_rest;
+        // A body has marks of its own: the `pub;` or the word of the `cat` around it says nothing about it.
+        self.levels.push(Level { kind: None, public_rest: false });
         let result = self.class_body(program, &mut fields, &mut rest_public, false);
+        self.levels.pop();
         self.trust_rest = trusted;
         self.scope.pop();
         self.class_name = outer_class;
@@ -1290,6 +1904,7 @@ impl Parser {
             return Err(Error::new(line, "syntax", "a block like this holds functions only, the fields are in the class"));
         }
         if let Some(mut cond_impl) = cond_impl {
+            program.functions[before..].iter_mut().for_each(|function| function.block = cond_impl.id);
             cond_impl.empty = program.functions.len() == before;
             cond_impl.functions = program.functions[before..].iter().map(|function| function.name.clone()).collect();
             program.cond_impls.push(cond_impl);
@@ -1304,6 +1919,52 @@ impl Parser {
         Ok(())
     }
 
+    /// Is this `(..) impl` or `(..) {`, the header of a block for a tuple?
+    fn tuple_block_ahead(&self) -> bool {
+        let (mut at, mut depth) = (1, 1);
+        while depth > 0 {
+            match self.peek_kind(at) {
+                TokenKind::End | TokenKind::Symbol("{" | ";") => return false,
+                TokenKind::Symbol("(") => depth += 1,
+                TokenKind::Symbol(")") => depth -= 1,
+                _ => {}
+            }
+            at += 1;
+        }
+        matches!(self.peek_kind(at), TokenKind::Name(word) if word == "impl") || matches!(self.peek_kind(at), TokenKind::Symbol("{"))
+    }
+
+    /// The type arguments in the header of a block, up to `close`: a new name with its bounds, `_`, a `const`, or a type that
+    /// exists (`Option<i32>`, `(i32, &str)`). A plain name that a type has already is found later, when the types are known.
+    fn block_arguments(&mut self, close: &'static str) -> Result<Vec<Generic>> {
+        let mut generics: Vec<Generic> = Vec::new();
+        while !self.accept(close) {
+            let line = self.line();
+            if self.at_word("const") {
+                self.advance();
+                let (name, _) = self.plain_name("a name for the number")?;
+                self.expect(":")?;
+                let ty = self.plain_name("the type of the number")?.0;
+                generics.push(Generic { name, bounds: Vec::new(), line, const_ty: Some(ty), is: None });
+            } else if matches!(self.current().kind, TokenKind::Name(_)) && (matches!(self.peek_kind(1), TokenKind::Symbol(next) if *next == "," || *next == close) || matches!(self.peek_kind(1), TokenKind::Name(word) if word == "impl")) {
+                let mut name = self.plain_name("a type argument")?.0;
+                // Each `_` is a type of its own.
+                if name == "_" && generics.iter().any(|generic| generic.name == "_") {
+                    name = format!("_{}", generics.len() + 1);
+                }
+                let bounds = self.trait_list_with(false)?;
+                generics.push(Generic { name, bounds, line, const_ty: None, is: None });
+            } else {
+                let ty = self.type_name()?;
+                generics.push(Generic { name: format!("#{}", generics.len()), bounds: Vec::new(), line, const_ty: None, is: Some(ty) });
+            }
+            if !self.accept(",") && !self.at(close) {
+                return Err(self.unexpected(&format!("`,` or `{close}`")));
+            }
+        }
+        Ok(generics)
+    }
+
     /// `<T impl Drawable, U>` after a name (section 6): the type arguments with their bounds.
     fn type_arguments(&mut self) -> Result<Vec<Generic>> {
         let mut generics = Vec::new();
@@ -1315,7 +1976,7 @@ impl Parser {
                     let (name, _) = self.plain_name("a name for the number")?;
                     self.expect(":")?;
                     let ty = self.plain_name("the type of the number")?.0;
-                    generics.push(Generic { name, bounds: Vec::new(), line: generic_line, const_ty: Some(ty) });
+                    generics.push(Generic { name, bounds: Vec::new(), line: generic_line, const_ty: Some(ty), is: None });
                     if !self.accept(",") && !self.at(">") {
                         return Err(self.unexpected("`,` or `>`"));
                     }
@@ -1323,7 +1984,7 @@ impl Parser {
                 }
                 let (generic, generic_line) = self.plain_name("a type argument")?;
                 let bounds = self.trait_list_with(false)?;
-                generics.push(Generic { name: generic, bounds, line: generic_line, const_ty: None });
+                generics.push(Generic { name: generic, bounds, line: generic_line, const_ty: None, is: None });
                 if !self.accept(",") && !self.at(">") {
                     return Err(self.unexpected("`,` or `>`"));
                 }
@@ -1363,9 +2024,9 @@ impl Parser {
                 }
                 // `impl Holder<i32>`, `impl Has<(i32, i32)>`: a trait with type arguments. The arguments are kept apart, and the
                 // name carries their text, so two lists with the same arguments agree. Any type may stand there.
+                let mut args = Vec::new();
                 if self.at("<") {
                     self.advance();
-                    let mut args = Vec::new();
                     loop {
                         args.push(self.type_name()?);
                         if !self.accept(",") {
@@ -1373,6 +2034,12 @@ impl Parser {
                         }
                     }
                     self.expect(">")?;
+                }
+                if let Some((real, given, real_marked)) = self.trait_names.real(&self.here(), &name, &args, self.line()) {
+                    (name, args) = (real, given);
+                    marked |= real_marked;
+                }
+                if !args.is_empty() {
                     name = format!("{name}<{}>", args.iter().map(trait_arg_text).collect::<Vec<_>>().join(", "));
                     self.trait_args.insert(name.clone(), args);
                 }
@@ -1450,7 +2117,7 @@ impl Parser {
         self.class_name = outer_class;
         self.in_trait = outer_trait;
         result?;
-        program.traits.push(TraitDecl { name: full, parents, functions, line, scope: self.scope.clone(), public, structure: false, params, marked_parents: Vec::new(), param_bounds: Vec::new(), native: false });
+        program.traits.push(TraitDecl { name: full, parents, functions, line, id: DeclId::fresh(), scope: self.scope.clone(), public, structure: false, params, marked_parents: Vec::new(), param_bounds: Vec::new(), native: false });
         Ok(())
     }
 
@@ -1493,36 +2160,55 @@ impl Parser {
         self.expect("{")?;
         let outer_class = self.class_name.replace(ty.clone());
         let outer_path = self.self_path.take();
-        self.enter(&ty);
+        self.enter(&ty)?;
         let mut names = Vec::new();
-        let result = (|| -> Result<()> {
-            while !self.accept("}") {
-                if self.current().kind == TokenKind::End {
-                    return Err(Error::syntax(line, "this `impl` is never closed with `}`"));
-                }
-                let labels = self.labels_above()?;
-                if labels.is_none() && self.at("}") {
-                    continue;
-                }
-                if !self.at_word("fn") {
-                    return Err(Error::new(self.line(), "wrong-kind", "an `impl` of a type that exists holds only the methods of its trait"));
-                }
-                let mut function = self.function()?;
-                self.labels_end(labels.unwrap_or(self.labels.len()), true, std::slice::from_mut(&mut function));
-                // `fn eat.fast(..)` is one method with a dot in its name, as in the trait.
-                function.name = self.full_name(&function.name.replace(DOT, "."));
-                function.scope = self.scope.clone();
-                function.public = true;
-                names.push(function.name.clone());
-                program.functions.push(function);
-            }
-            Ok(())
-        })();
+        let result = self.impl_functions(program, "", &mut names, line);
         self.scope.pop();
         self.class_name = outer_class;
         self.self_path = outer_path;
         result?;
-        program.impls.push(ImplBlock { ty, trait_name, marked, functions: names, line, scope: self.scope.clone() });
+        program.impls.push(ImplBlock { ty, trait_name, marked, functions: names, line, id: DeclId::fresh(), scope: self.scope.clone() });
+        Ok(())
+    }
+
+    /// The methods in such a block, up to its `}`. `cat fn sort { .. }` holds the ones of a catalog that the trait asks for.
+    fn impl_functions(&mut self, program: &mut Program, prefix: &str, names: &mut Vec<String>, line: usize) -> Result<()> {
+        while !self.accept("}") {
+            if self.current().kind == TokenKind::End {
+                let what = if prefix.is_empty() { "impl" } else { "cat" };
+                return Err(Error::syntax(line, format!("this `{what}` is never closed with `}}`")));
+            }
+            let labels = self.labels_above()?;
+            if labels.is_none() && self.at("}") {
+                continue;
+            }
+            if labels.is_none() && self.at_word("cat") && matches!(self.peek_kind(1), TokenKind::Name(word) if word == "fn") {
+                let line = self.advance().line;
+                self.advance();
+                let (name, _) = self.plain_name("a `cat`")?;
+                self.expect("{")?;
+                self.impl_functions(program, &format!("{prefix}{name}."), names, line)?;
+                continue;
+            }
+            if !self.at_word("fn") {
+                return Err(Error::new(self.line(), "wrong-kind", "an `impl` of a type that exists holds only the methods of its trait"));
+            }
+            self.impl_function(program, prefix, names, labels)?;
+        }
+        Ok(())
+    }
+
+    /// One method of such a block, with the labels above it.
+    fn impl_function(&mut self, program: &mut Program, prefix: &str, names: &mut Vec<String>, labels: Option<usize>) -> Result<()> {
+        let mut function = self.function()?;
+        self.labels_end(labels.unwrap_or(self.labels.len()), true, std::slice::from_mut(&mut function));
+        // `fn eat.fast(..)` is one method with a dot in its name, as in the trait.
+        let name = function.name.replace(DOT, ".");
+        function.name = self.full_name(&if prefix.is_empty() { name } else { method_name(&format!("{prefix}{name}")) });
+        function.scope = self.scope.clone();
+        function.public = true;
+        names.push(function.name.clone());
+        program.functions.push(function);
         Ok(())
     }
 
@@ -1668,14 +2354,8 @@ impl Parser {
             }
             // `const assert(cond, text);` (section 6).
             if self.at_word("const") && matches!(self.peek_kind(1), TokenKind::Name(next) if next == "assert") {
-                let line = self.advance().line;
-                self.advance();
-                self.expect("(")?;
-                let cond = self.expr()?;
-                let msg = if self.accept(",") { Some(self.expr()?) } else { None };
-                self.expect(")")?;
-                self.expect_semicolon()?;
-                program.const_asserts.push(ConstAssert { class: self.scope.join("."), cond, msg, line });
+                let (line, cond, msg) = self.const_assert()?;
+                program.const_asserts.push(ConstAssert { class: self.scope.join("."), cond, msg, line, id: DeclId::fresh() });
                 continue;
             }
             // `over const fn size(..)`: the word is read there.
@@ -1688,12 +2368,22 @@ impl Parser {
                 continue;
             }
             // `const MAX_HP = 100;`: an item of the class, like a function without `self` (section 2).
-            if !(prot || open || over) && (self.at_word("const") || (self.at_word("var") && matches!(self.peek_kind(1), TokenKind::Name(next) if next == "const"))) {
+            if !(open || over) && (self.at_word("const") || (self.at_word("var") && matches!(self.peek_kind(1), TokenKind::Name(next) if next == "const"))) {
+                let before = program.consts.len();
                 self.item(program, public)?;
+                program.consts[before..].iter_mut().for_each(|item| item.prot |= prot);
                 continue;
             }
-            if self.at_word("const") {
-                return Err(Error::not_supported(self.line(), "a `prot`, `open` or `over` constant is"));
+            // `cat var limits { pub const MAX = 3; }`: a class is a scope, so it can hold one (section 4).
+            if self.at_word("cat") && matches!(self.peek_kind(1), TokenKind::Name(word) if word == "var") && matches!(self.peek_kind(2), TokenKind::Name(_)) && !matches!(self.peek_kind(3), TokenKind::Symbol(":")) {
+                let outer = std::mem::take(&mut self.group_fields);
+                self.group_prot = prot;
+                if let Err(error) = self.cat(program, public) {
+                    self.errors.push(error);
+                }
+                self.group_prot = false;
+                fields.extend(std::mem::replace(&mut self.group_fields, outer));
+                continue;
             }
             for word in ["prot", "open", "over", "cat", "class", "struct"] {
                 if self.at_word(word) && !field_next {
@@ -1724,65 +2414,128 @@ impl Parser {
             if self.in_native_class {
                 return Err(Error::new(self.line(), "native-field", "a `native class` has no fields. Rust holds what it needs"));
             }
-            if let Some(count) = self.member_syn_ahead() {
-                let line = self.line();
-                let mut names = [String::new(), String::new()];
-                let mut side = 0;
-                for _ in 1..count {
-                    match &self.advance().kind {
-                        TokenKind::Name(word) if word == "syn" => side = 1,
-                        TokenKind::Name(word) => names[side].push_str(word),
-                        _ => names[side].push('.'),
-                    }
+            if self.old_syn(public) {
+                continue;
+            }
+            // `syn sorted = sort~;`: a second name for a method.
+            if self.syn_ahead() {
+                // Names with dots between them, up to the `;`, may be a method. Everything else is what a `cat` can hold too.
+                let mut at = 1;
+                while matches!(self.peek_kind(at), TokenKind::Name(_) | TokenKind::Symbol("." | "=")) {
+                    at += 1;
                 }
+                if !matches!(self.peek_kind(at), TokenKind::Symbol(";")) || self.structure_ahead() {
+                    let before = program.aliases.len();
+                    self.syn_item(&mut program.aliases, &mut program.traits, public)?;
+                    program.aliases[before..].iter_mut().for_each(|alias| alias.prot |= prot);
+                    continue;
+                }
+                let line = self.advance().line;
+                let alias = self.member_path()?;
+                self.expect("=")?;
+                let real = self.member_path()?;
                 self.expect_semicolon()?;
-                let [real, alias] = names;
-                program.member_syns.push(MemberSyn { scope: self.scope.join("."), real, alias, line, public });
+                program.member_syns.push(MemberSyn { scope: self.scope.clone(), real, alias, line, public, prot });
                 continue;
             }
             let (field, field_line) = self.plain_name("a field")?;
             self.expect(":")?;
             let ty = self.type_name()?;
-            let default = if self.accept("=") { Some(self.expr()?) } else { None };
+            let default = if self.accept("=") { Some(self.start_value()?) } else { None };
             self.expect_semicolon()?;
             fields.push(FieldDecl { name: field, ty, default, line: field_line, public, prot });
         }
     }
 
-    /// Is the member here `sort~ syn sorted;`, a second name for a method? Gives how many tokens it takes.
-    fn member_syn_ahead(&self) -> Option<usize> {
-        let path = |mut at: usize| loop {
-            let TokenKind::Name(word) = self.peek_kind(at) else { return None };
-            if KEYWORDS.contains(&word.as_str()) {
-                return None;
-            }
-            at += 1;
-            if !matches!(self.peek_kind(at), TokenKind::Symbol(".")) {
-                return Some(at);
-            }
-            at += 1;
-        };
-        let middle = path(0)?;
-        if !matches!(self.peek_kind(middle), TokenKind::Name(word) if word == "syn") {
-            return None;
+    /// `sort.by~`: the name of a method, with its catalog.
+    fn member_path(&mut self) -> Result<String> {
+        let mut path = self.new_name("a method")?.0;
+        while self.accept(".") {
+            path = format!("{path}.{}", self.new_name("a method")?.0);
         }
-        let end = path(middle + 1)?;
-        matches!(self.peek_kind(end), TokenKind::Symbol(";")).then_some(end + 1)
+        Ok(path)
     }
 
     /// After `Name`: is `{` the start of `Name { x: 1 }`? Not in the head of `if` and the like, and only when
     /// what follows looks like fields: `}`, or a name followed by `:`, `,` or `}`.
     fn struct_lit_ahead(&self, word: &str) -> bool {
-        if self.no_struct_lit || !capital(word) || !self.at("{") {
+        if self.no_struct_lit || KEYWORDS.contains(&word) || !self.at("{") {
             return false;
         }
         match self.peek_kind(1) {
             TokenKind::Symbol("}") => true,
             TokenKind::Name(_) if matches!(self.peek_kind(2), TokenKind::Symbol(":" | "," | "}" | "...")) => true,
+            // `Unit { stats.hp: 3 }`: a field in a `cat var`.
+            TokenKind::Name(_) if self.path_to_colon(1) => true,
             // `Boss { game.Entity(name, 60)..., phase: 1 }`: a spread that is a longer expression (step I).
             TokenKind::Name(_) if matches!(self.peek_kind(2), TokenKind::Symbol("." | "(" | "{" | "<")) => self.spread_from(1),
             _ => false,
         }
+    }
+
+    /// `stats.hp:` from `at` tokens on.
+    fn path_to_colon(&self, mut at: usize) -> bool {
+        while matches!(self.peek_kind(at), TokenKind::Name(_)) && matches!(self.peek_kind(at + 1), TokenKind::Symbol(".")) {
+            at += 2;
+        }
+        matches!(self.peek_kind(at), TokenKind::Name(_)) && matches!(self.peek_kind(at + 1), TokenKind::Symbol(":"))
+    }
+
+    /// Is a `cat var` of a class read? Then a field may stand here.
+    fn in_group(&self) -> bool {
+        self.class_name.is_some() && !self.in_trait && self.levels.last().expect("the file level").kind == Some("var")
+    }
+
+    /// `hp: i32;` and `cat age: i32 { .. }` in `cat var stats { .. }` of a class: the field `stats.hp` of the class. False for
+    /// everything else that a `cat var` holds.
+    fn group_member(&mut self, program: &mut Program, public: bool) -> Result<bool> {
+        let line = self.line();
+        let prot = !public && self.at_word("prot") && matches!(self.peek_kind(1), TokenKind::Name(_));
+        let after = usize::from(prot);
+        let property = matches!(self.peek_kind(after), TokenKind::Name(word) if word == "cat" || word == "var") && {
+            self.position += after;
+            let found = self.property_ahead(true);
+            self.position -= after;
+            found
+        };
+        let field = matches!(self.peek_kind(after), TokenKind::Name(_)) && matches!(self.peek_kind(after + 1), TokenKind::Symbol(":"));
+        if !property && !field {
+            return Ok(false);
+        }
+        if self.in_native_class {
+            return Err(Error::new(line, "native-field", "a `native class` has no fields. Rust holds what it needs"));
+        }
+        if self.in_struct && (property || prot) {
+            return Err(Error::new(line, "wrong-kind", "everybody sees all of a `struct`, so nothing in it is marked and it has no properties; that needs a `class`"));
+        }
+        self.position += after;
+        let depth = self.class_depth();
+        if field {
+            let (name, line) = self.plain_name("a field")?;
+            self.expect(":")?;
+            let ty = self.type_name()?;
+            let default = if self.accept("=") { Some(self.start_value()?) } else { None };
+            self.expect_semicolon()?;
+            let name = format!("{}{GROUP}{name}", self.scope[depth..].join(&GROUP.to_string()));
+            self.group_fields.push(FieldDecl { name, ty, default, line, public: public || self.in_struct, prot });
+            return Ok(true);
+        }
+        // The functions of a property are functions of the class.
+        let group = self.scope.split_off(depth);
+        let outer = self.property_group.replace(group.join(&GROUP.to_string()));
+        let mut fields = std::mem::take(&mut self.group_fields);
+        let read = self.property(program, &mut fields, public, prot, None);
+        self.group_fields = fields;
+        self.property_group = outer;
+        self.scope.truncate(depth);
+        self.scope.extend(group);
+        read.map(|_| true)
+    }
+
+    /// How many levels of the scope the path of the class has.
+    fn class_depth(&self) -> usize {
+        let class = self.self_path.as_deref().unwrap_or_default();
+        (0..=self.scope.len()).find(|depth| self.scope[..*depth].join(".") == class).unwrap_or(self.scope.len())
     }
 
     /// Is there a `...` from `at` tokens on, before the first `,`, `;` or `}` outside brackets?
@@ -1826,7 +2579,14 @@ impl Parser {
                 }
                 continue;
             }
-            let (field, field_line) = self.plain_name("a field")?;
+            let (mut field, field_line) = self.plain_name("a field")?;
+            while self.accept(".") {
+                field = format!("{field}{GROUP}{}", self.plain_name("a field")?.0);
+                if !self.at(".") && !self.at(":") {
+                    self.no_struct_lit = saved;
+                    return Err(self.unexpected("`:` and a value"));
+                }
+            }
             let value = if self.accept(":") { self.expr()? } else { Expr::new(ExprKind::Name(field.clone()), field_line) };
             fields.push(FieldInit { name: field, value, line: field_line });
             if !self.accept(",") && !self.at("}") {
@@ -1838,33 +2598,83 @@ impl Parser {
         Ok(Expr::new(ExprKind::StructLit { name, fields, id: 0, spread, own: Ty::Never }, line))
     }
 
-    /// Is the item here `real syn alias;`? A `syn` comes before the `;` at the same depth.
+    /// Is the item here `syn New = Real;`? The word is a normal name in every other place.
     fn syn_ahead(&self) -> bool {
-        let mut depth = 0i32;
-        for token in &self.tokens[self.position..] {
-            match &token.kind {
-                TokenKind::Symbol("(" | "[" | "<") => depth += 1,
-                TokenKind::Symbol(")" | "]" | ">") => depth -= 1,
-                TokenKind::Symbol(";") if depth <= 0 => return false,
-                TokenKind::Symbol("{" | "}" | "=" | "=>") | TokenKind::End => return false,
-                TokenKind::Name(word) if word == "syn" && depth == 0 => return true,
-                _ => {}
-            }
-        }
-        false
+        self.at_word("syn") && matches!(self.peek_kind(1), TokenKind::Name(_))
     }
 
-    /// `geometry.shapes syn sh;` and `(i32, i32) syn Point;` (section 4, "Aliases").
-    fn syn_item(&mut self, program: &mut Program, public: bool) -> Result<()> {
-        let line = self.line();
-        // `impl Add, Zero syn AddMonoid;`: a name for a list of traits (section 5, "Algebra").
-        if self.at_word("impl") {
+    /// `syn Group = impl Add, Zero;`: a name for a list of traits.
+    fn structure_ahead(&self) -> bool {
+        let equals = (0..).find(|at| matches!(self.peek_kind(*at), TokenKind::Symbol("=" | ";" | "{" | "}") | TokenKind::End));
+        equals.is_some_and(|at| matches!(self.peek_kind(at + 1), TokenKind::Name(word) if word == "impl"))
+    }
+
+    /// The older `Real syn New;`: where its `syn` and its `;` are, counted from here.
+    fn old_syn_ahead(&self) -> Option<(usize, usize)> {
+        if matches!(&self.current().kind, TokenKind::Name(word) if matches!(word.as_str(), "syn" | "import" | "fn" | "var" | "mut" | "const")) {
+            return None;
+        }
+        let mut depth = 0i32;
+        let mut at = 0;
+        let middle = loop {
+            match self.peek_kind(at) {
+                TokenKind::Symbol("(" | "[" | "<") => depth += 1,
+                TokenKind::Symbol(")" | "]" | ">") => depth -= 1,
+                TokenKind::Symbol(";") if depth <= 0 => return None,
+                TokenKind::Symbol("{" | "}" | "=" | "=>") | TokenKind::End => return None,
+                TokenKind::Name(word) if word == "syn" && depth == 0 && at > 0 => break at,
+                _ => {}
+            }
+            at += 1;
+        };
+        // After it stands a name, with dots or type arguments, and then the `;`.
+        if !matches!(self.peek_kind(middle + 1), TokenKind::Name(_)) {
+            return None;
+        }
+        let mut end = middle + 2;
+        while matches!(self.peek_kind(end), TokenKind::Name(_) | TokenKind::Symbol("." | "<" | ">" | ",")) {
+            end += 1;
+        }
+        matches!(self.peek_kind(end), TokenKind::Symbol(";")).then_some((middle, end))
+    }
+
+    /// Reports `Real syn New;` with the line to write in its place, and goes on after it.
+    fn old_syn(&mut self, public: bool) -> bool {
+        let Some((middle, end)) = self.old_syn_ahead() else { return false };
+        let here = self.position;
+        let real = written(&self.tokens[here..here + middle]);
+        let new = written(&self.tokens[here + middle + 1..here + end]);
+        let message = format!("the new name stands first: write `{}syn {new} = {real};`", if public { "pub " } else { "" });
+        self.errors.push(Error::syntax(self.line(), message));
+        self.position += end + 1;
+        true
+    }
+
+    /// `syn sh = geometry.shapes;` and `syn Point = (i32, i32);` (section 4, "Aliases").
+    fn syn_item(&mut self, aliases: &mut Vec<Alias>, traits: &mut Vec<TraitDecl>, public: bool) -> Result<()> {
+        let line = self.advance().line;
+        // `syn AddMonoid = impl Add, Zero;`: a name for a list of traits (section 5, "Algebra").
+        if self.structure_ahead() {
+            let name = self.type_item_name("a structure")?;
+            // The names in `< >` are new names, as for a trait.
+            let mut params: Vec<String> = Vec::new();
+            for generic in self.type_arguments()? {
+                if generic.const_ty.is_some() || !generic.bounds.is_empty() {
+                    return Err(Error::not_supported(generic.line, "a number or a bound on a type argument of a structure is"));
+                }
+                if params.contains(&generic.name) {
+                    let message = format!("the structure already has a type argument called `{}`", generic.name);
+                    return Err(Error::new(generic.line, "name-taken", message));
+                }
+                params.push(generic.name);
+            }
+            self.expect("=")?;
             self.advance();
             let mut parents = Vec::new();
             let mut marked_parents = Vec::new();
             let mut param_bounds: Vec<(String, String, bool)> = Vec::new();
             loop {
-                // A part of a structure may carry the mark: `impl Domain, Rem! syn Euclidean;`.
+                // A part of a structure may carry the mark: `syn Euclidean = impl Domain, Rem!;`.
                 let mut name = self.new_name("a trait")?.0;
                 let marked = name.ends_with('!');
                 if marked {
@@ -1874,7 +2684,7 @@ impl Parser {
                     self.advance();
                     name = format!("{name}.{}", self.plain_name("a trait")?.0);
                 }
-                // `impl Group, Scale<F> syn Module<F>;`: a part may take type arguments, as in a header.
+                // `syn Module<F> = impl Group, Scale<F>;`: a part may take type arguments, as in a header.
                 if self.at("<") {
                     self.advance();
                     let mut args = Vec::new();
@@ -1901,56 +2711,17 @@ impl Parser {
                     break;
                 }
             }
-            if !self.accept_word("syn") {
-                return Err(self.unexpected("`syn`"));
-            }
-            let name = self.type_item_name("a structure")?;
-            // The names in `< >` are new names, as for a trait.
-            let mut params: Vec<String> = Vec::new();
-            for generic in self.type_arguments()? {
-                if generic.const_ty.is_some() || !generic.bounds.is_empty() {
-                    return Err(Error::not_supported(generic.line, "a number or a bound on a type argument of a structure is"));
-                }
-                if params.contains(&generic.name) {
-                    let message = format!("the structure already has a type argument called `{}`", generic.name);
-                    return Err(Error::new(generic.line, "name-taken", message));
-                }
-                params.push(generic.name);
-            }
             if let Some((other, _, _)) = param_bounds.iter().find(|(name, _, _)| !params.contains(name)) {
                 let message = format!("`{other}` is not a type argument of `{name}`, so nothing can be asked of it here");
                 return Err(Error::new(line, "unknown-name", message));
             }
             self.expect_semicolon()?;
             let full = self.full_name(&name);
-            program.traits.push(TraitDecl { name: full, parents, functions: Vec::new(), line, scope: self.scope.clone(), public, structure: true, params, marked_parents, param_bounds, native: false });
+            traits.push(TraitDecl { name: full, parents, functions: Vec::new(), line, id: DeclId::fresh(), scope: self.scope.clone(), public, structure: true, params, marked_parents, param_bounds, native: false });
             return Ok(());
         }
-        // Names with dots between them are a path; anything else is a type.
-        let mut ahead = self.position;
-        let mut path_like = matches!(self.tokens[ahead].kind, TokenKind::Name(_));
-        while path_like {
-            ahead += 1;
-            match &self.tokens[ahead].kind {
-                TokenKind::Symbol(".") if matches!(self.tokens[ahead + 1].kind, TokenKind::Name(_)) => ahead += 1,
-                TokenKind::Name(word) if word == "syn" => break,
-                _ => path_like = false,
-            }
-        }
-        let target = if path_like {
-            let mut path = vec![self.plain_name("an alias")?.0];
-            while self.accept(".") {
-                path.push(self.plain_name("an alias")?.0);
-            }
-            AliasTarget::Path(path)
-        } else {
-            AliasTarget::Type(self.type_name()?)
-        };
-        if !self.accept_word("syn") {
-            return Err(self.unexpected("`syn`"));
-        }
         let name = self.type_item_name("an alias")?;
-        // `Map<str, T> syn Names<T>;`: the names that the type arguments of the alias will take.
+        // `syn Names<T> = Map<str, T>;`: the names that the type arguments of the alias will take.
         let mut params: Vec<String> = Vec::new();
         if self.accept("<") {
             loop {
@@ -1969,15 +2740,72 @@ impl Parser {
             }
             self.expect(">")?;
         }
+        self.expect("=")?;
+        // Names with dots between them are a path; anything else is a type.
+        let mut ahead = self.position;
+        let mut path_like = matches!(self.tokens[ahead].kind, TokenKind::Name(_));
+        while path_like {
+            ahead += 1;
+            match &self.tokens[ahead].kind {
+                TokenKind::Symbol(".") if matches!(self.tokens[ahead + 1].kind, TokenKind::Name(_)) => ahead += 1,
+                TokenKind::Symbol(";") => break,
+                _ => path_like = false,
+            }
+        }
+        let target = if path_like {
+            let mut path = vec![self.plain_name("an alias")?.0];
+            while self.accept(".") {
+                path.push(self.plain_name("an alias")?.0);
+            }
+            AliasTarget::Path(path)
+        } else {
+            AliasTarget::Type(self.type_name()?)
+        };
         self.expect_semicolon()?;
-        program.aliases.push(Alias { target, name: Some(name), line, scope: self.scope.clone(), public, params });
+        aliases.push(Alias { target, name: Some(name), line, scope: self.scope.clone(), public, prot: false, params });
         Ok(())
     }
 
-    /// `import a.b.f;`, `import a.b.*;`, `import a.b.f syn g;`, `import a.b.f as g;`, and groups in braces,
-    /// `import a.{b, c.d syn e};`, which are one `import` for each name (section 4).
+    /// `import a.b.f;`, `import a.b.*;`, `import a.b.f as g;`, and groups in braces,
+    /// `import a.{b, c.d as e};`, which are one `import` for each name (section 4).
     fn import(&mut self, program: &mut Program) -> Result<()> {
+        let scope = crate::files::import_scope(&self.scope, self.line());
+        let found = self.import_line(scope)?;
+        program.aliases.extend(found);
+        Ok(())
+    }
+
+    /// An `import` in a block counts in the whole block, and only there (section 4). Its names stand on a level of the block.
+    fn block_import(&mut self) -> Result<()> {
+        let scope = self.scope.iter().chain(self.block_levels.iter().map(|(level, _)| level)).cloned().collect();
+        let found = self.import_line(scope)?;
+        self.block_imports.extend(found);
+        self.block_levels.last_mut().expect("a statement stands in a block").1 = true;
+        Ok(())
+    }
+
+    /// A `syn` in a block lives there, as an `import` does.
+    fn block_syn(&mut self) -> Result<()> {
+        let inside = self.scope.iter().chain(self.block_levels.iter().map(|(level, _)| level)).cloned().collect();
+        let scope = std::mem::replace(&mut self.scope, inside);
+        let (mut aliases, mut traits) = (Vec::new(), Vec::new());
+        let done = self.syn_item(&mut aliases, &mut traits, false);
+        self.scope = scope;
+        self.block_imports.append(&mut aliases);
+        self.block_traits.append(&mut traits);
+        self.block_levels.last_mut().expect("a statement stands in a block").1 = true;
+        done
+    }
+
+    /// Where this text stands: the `cat` and class around it, and the blocks that have names of their own.
+    fn here(&self) -> Vec<String> {
+        let levels = self.block_levels.iter().map(|(level, _)| level).filter(|level| self.trait_names.levels.contains(*level));
+        self.scope.iter().chain(levels).cloned().collect()
+    }
+
+    fn import_line(&mut self, scope: Vec<String>) -> Result<Vec<Alias>> {
         let line = self.advance().line;
+        let mut aliases = Vec::new();
         let items = self.import_items(Vec::new(), line)?;
         self.expect_semicolon()?;
         let mut names: Vec<&str> = Vec::new();
@@ -1995,9 +2823,9 @@ impl Parser {
                 let message = format!("`import {}` names a `cat` or a member of one, such as `import {}.name`", path[0], path[0]);
                 return Err(Error::syntax(line, message));
             }
-            program.aliases.push(Alias { target: AliasTarget::Path(path), name, line, scope: self.scope.clone(), public: false, params: Vec::new() });
+            aliases.push(Alias { target: AliasTarget::Path(path), name, line, scope: scope.clone(), public: false, prot: false, params: Vec::new() });
         }
-        Ok(())
+        Ok(aliases)
     }
 
     /// The names of one `import`, after `prefix`: a path, a path with `.*`, or a group in braces.
@@ -2022,7 +2850,7 @@ impl Parser {
                     break;
                 }
                 if self.at_word("syn") || self.at_word("as") {
-                    let message = "a group of imports cannot have one alias; give the scope a short name instead, such as `a.b syn m;`";
+                    let message = "a group of imports cannot have one alias; give the scope a short name instead, such as `syn m = a.b;`";
                     return Err(Error::syntax(line, message));
                 }
                 return Ok(items);
@@ -2034,6 +2862,11 @@ impl Parser {
             if !self.accept(".") {
                 break;
             }
+        }
+        // The older `import a.b syn c;` is read too, so that the rest of the file is checked.
+        if self.at_word("syn") && matches!(self.peek_kind(1), TokenKind::Name(_)) {
+            let message = format!("an `import` takes `as` for a new name: write `{} as {}`", path.last().map_or("", String::as_str), written(&self.tokens[self.position + 1..self.position + 2]));
+            self.errors.push(Error::syntax(self.line(), message));
         }
         let name = if self.accept_word("syn") || self.accept_word("as") {
             Some(self.plain_name("an alias")?.0)
@@ -2051,19 +2884,24 @@ impl Parser {
             match word.as_str() {
                 "fn" => kind = Some("fn"),
                 "var" => kind = Some("var"),
-                "class" | "trait" | "enum" | "union" | "struct" => {
-                    return Err(Error::not_supported(line, &format!("`cat {word}` is")));
-                }
+                "class" => kind = Some("class"),
+                "trait" => kind = Some("trait"),
+                "enum" => kind = Some("enum"),
+                "union" => kind = Some("union"),
+                "struct" => kind = Some("struct"),
                 _ => {}
             }
             if kind.is_some() {
                 self.advance();
             }
         }
+        if self.levels.last().expect("the file level").kind == Some("var") && kind.is_none() && matches!(self.peek_kind(1), TokenKind::Symbol(":")) {
+            return Err(Error::new(line, "wrong-place", "a property belongs to an object, so it stands in a class, or in a `cat var` of a class"));
+        }
         // A `cat` inside a `cat fn` must hold functions too.
         if let Some(outer) = self.levels.last().expect("the file level").kind {
             if kind != Some(outer) {
-                let what = if outer == "fn" { "functions" } else { "variables" };
+                let what = things(outer);
                 return Err(Error::new(line, "wrong-kind", format!("a `cat {outer}` holds only {what}, so a `cat` inside it is `cat {outer}` too")));
             }
         }
@@ -2096,10 +2934,13 @@ impl Parser {
         if file_wide && (!self.scope.is_empty() || self.levels.len() > 1 || self.file_cat) {
             return Err(Error::not_supported(line, "`cat name;` inside another `cat`, or twice in a file, is"));
         }
+        if self.scope.is_empty() && crate::own::plain(&path[0]) == "std" && !crate::mode::native_allowed(line) {
+            return Err(Error::new(line, "wrong-place", "`std` belongs to the library, so its `cat` cannot be reopened (section 4); give yours another name"));
+        }
         let depth = self.scope.len();
         // `cat core.game` makes `core` too, as a public `cat`; the `pub` belongs to `game` (spec issue 54).
         for (index, part) in path.iter().enumerate() {
-            self.enter(part);
+            self.enter(part)?;
             let full = self.scope.join(".");
             let last = index + 1 == path.len();
             program.cats.push(Cat { path: full, public: if last { public } else { true }, line });
@@ -2114,11 +2955,20 @@ impl Parser {
         self.expect("{")?;
         self.levels.push(Level { kind, public_rest: false });
         let trusted = self.trust_rest;
+        let (fields, functions) = (self.group_fields.len(), program.functions.len());
+        let prot = std::mem::take(&mut self.group_prot);
         while !self.accept("}") {
             if self.current().kind == TokenKind::End {
                 return Err(Error::syntax(line, "this `cat` is never closed with `}`"));
             }
             self.item_again(program, false);
+        }
+        if self.in_group() && !public && !self.in_struct {
+            // Nobody sees more of a field than of the `cat var` around it.
+            let less = |public: &mut bool, seen: &mut bool| (*public, *seen) = (false, prot && (*public || *seen));
+            self.group_fields[fields..].iter_mut().for_each(|field| less(&mut field.public, &mut field.prot));
+            let accessors = program.functions[functions..].iter_mut().filter(|function| function.group().is_some());
+            accessors.for_each(|function| less(&mut function.public, &mut function.prot));
         }
         self.trust_rest = trusted;
         self.levels.pop();
@@ -2134,7 +2984,7 @@ impl Parser {
         self.expect("=")?;
         let value = self.expr()?;
         self.expect_semicolon()?;
-        Ok(Const { name, ty, value, line, scope: Vec::new(), public: false })
+        Ok(Const { name, ty, value, line, scope: Vec::new(), public: false, prot: false })
     }
 
     /// After a `(`: the `,)` of `(,)`, the tuple with no items (section 3).
@@ -2153,6 +3003,10 @@ impl Parser {
 
     /// After `as`, a `<` is left alone, so the caller can say "put the cast in brackets".
     fn type_name_with(&mut self, generics: bool) -> Result<TypeName> {
+        self.nested(|parser| parser.type_name_inside(generics))
+    }
+
+    fn type_name_inside(&mut self, generics: bool) -> Result<TypeName> {
         let line = self.line();
         if self.at_word("impl") {
             // `-> impl Iterator<&mut i32>`: what a function gives back is a lazy list of those items (the `iter.&mut` of your
@@ -2181,9 +3035,6 @@ impl Parser {
         // The lexer reads `fn!` as one name.
         let fn_mut = self.at_word("mut") && matches!(self.peek_kind(1), TokenKind::Name(word) if word == "fn" || word == "fn!");
         if fn_mut || self.at_word("fn") || self.at_word("fn!") {
-            if !generics {
-                return Err(Error::not_supported(line, "function types here are"));
-            }
             if fn_mut {
                 self.advance();
             }
@@ -2203,13 +3054,6 @@ impl Parser {
             };
             args.push(ret);
             let name = format!("{}fn{}", if fn_mut { "mut " } else { "" }, if panics { "!" } else { "" });
-            // `action: fn(i32) from .on_end` lets a kept lambda borrow (section 13).
-            if self.at_word("from") {
-                self.errors.push(Error::not_supported(line, "`from` after a function type (section 13) is"));
-                self.advance();
-                self.accept(".");
-                self.advance();
-            }
             return Ok(TypeName { name, borrowed: false, mutable: false, args, size: None, line });
         }
         // `Mod<7>`: a number where a type argument stands (section 6).
@@ -2229,67 +3073,43 @@ impl Parser {
         // `&any Entity`, `Box<any Named>` (section 5, "`any`").
         if self.at_word("any") && matches!(self.peek_kind(1), TokenKind::Name(_)) {
             self.advance();
-            let inner = self.type_name()?;
+            let mut inner = self.type_name()?;
+            if let Some((name, args, _)) = self.trait_names.real(&self.here(), &inner.name, &inner.args, self.line()) {
+                inner = TypeName { name, args, ..inner };
+            }
             return Ok(TypeName { name: "any".to_string(), borrowed, mutable, args: vec![inner], size: None, line });
         }
         if self.at("[") {
-            if !generics {
-                return Err(Error::not_supported(line, "array types here are"));
-            }
             self.advance();
             let elem = self.type_name()?;
             // `[T; n; m]` is `[[T; m]; n]`: the first number is the outer one (spec section 9). A name is a `const` argument.
-            let mut sizes: Vec<(Option<usize>, Option<String>)> = Vec::new();
+            let mut sizes: Vec<Size> = Vec::new();
             while self.accept(";") {
-                match self.current().kind.clone() {
-                    TokenKind::Number(text) => {
-                        self.advance();
-                        match text.parse::<usize>() {
-                            Ok(size) => sizes.push((Some(size), None)),
-                            Err(_) => return Err(Error::syntax(line, format!("`{text}` is not an array size"))),
-                        }
-                    }
-                    TokenKind::Name(word) if word == "const" && matches!(self.peek_kind(1), TokenKind::Name(_)) => {
-                        self.advance();
-                        let (name, name_line) = self.plain_name("a name for the size")?;
-                        match self.size_decls.as_mut() {
-                            Some(decls) => decls.push((name.clone(), name_line)),
-                            _ => return Err(Error::syntax(name_line, "`const n` as a size is read from an argument, so it stands in the type of an argument")),
-                        }
-                        sizes.push((None, Some(name)));
-                    }
-                    TokenKind::Name(mut word) => {
-                        self.advance();
-                        // `set.SIZE`: a constant in a `cat` or a class.
-                        while self.at(".") && matches!(self.peek_kind(1), TokenKind::Name(_)) {
-                            self.advance();
-                            word.push('.');
-                            word.push_str(&self.plain_name("a size")?.0);
-                        }
-                        sizes.push((None, Some(word)));
-                    }
-                    _ => return Err(self.unexpected("a size")),
+                if self.at("]") || self.at(";") {
+                    return Err(self.unexpected("a size"));
                 }
+                let start = self.position;
+                let size = self.short_size(line);
+                if size.is_ok() && (self.at("]") || self.at(";")) || matches!(self.tokens[start].kind, TokenKind::Name(ref word) if word == "const") {
+                    sizes.push(size?);
+                    continue;
+                }
+                // `[i32; K * 2 - 1]`: any constant expression.
+                self.position = start;
+                sizes.push(self.long_size()?);
             }
             self.expect("]")?;
             if sizes.is_empty() {
                 return Ok(TypeName { name: "[".to_string(), borrowed, mutable, args: vec![elem], size: None, line });
             }
             let mut ty = elem;
-            for (at, (size, word)) in sizes.into_iter().enumerate().rev() {
+            for (at, size) in sizes.into_iter().enumerate().rev() {
                 let (borrowed, mutable) = if at == 0 { (borrowed, mutable) } else { (false, false) };
-                let mut args = vec![ty];
-                if let Some(word) = word {
-                    args.push(TypeName { name: format!("#size:{word}"), borrowed: false, mutable: false, args: Vec::new(), size: None, line });
-                }
-                ty = TypeName { name: "[".to_string(), borrowed, mutable, args, size, line };
+                ty = TypeName { borrowed, mutable, ..array_type(ty, size, line) };
             }
             return Ok(ty);
         }
         if self.at("(") {
-            if !generics {
-                return Err(Error::not_supported(line, "tuple types here are"));
-            }
             self.advance();
             if self.empty_tuple() {
                 return Ok(TypeName { name: "(".to_string(), borrowed, mutable, args: Vec::new(), size: None, line });
@@ -2360,12 +3180,19 @@ impl Parser {
         // It is written `cat celsius.kelvin: ...` or, in the full form, `cat kelvin: ...` inside the body of `celsius`.
         let (name, view) = match parent.clone() {
             Some(outer) => (outer, Some(first)),
-            None if self.accept(".") => (first, Some(self.plain_name("a view")?.0)),
-            None => (first, None),
+            None => {
+                let full = match &self.property_group {
+                    Some(group) => format!("{group}{GROUP}{first}"),
+                    None => first,
+                };
+                (full, if self.accept(".") { Some(self.plain_name("a view")?.0) } else { None })
+            }
         };
+        // Its name without the `cat var`: the stored value, inside `get` and `set`.
+        let bare = name.rsplit(GROUP).next().unwrap_or(&name).to_string();
         self.expect(":")?;
         let ty = self.type_name()?;
-        let init = if self.accept("=") { Some(self.expr()?) } else { None };
+        let init = if self.accept("=") { Some(self.start_value()?) } else { None };
         if view.is_some() && init.is_some() {
             return Err(Error::syntax(name_line, "a view stores nothing, so it has no start value; give it to the property it belongs to"));
         }
@@ -2409,7 +3236,7 @@ impl Parser {
                 }
                 // `fn in_months(&self) -> i32`: a function in the scope of the property, used as `person.age.in_months()`.
                 if !matches!(self.peek_kind(1), TokenKind::Name(which) if matches!(which.trim_end_matches('!'), "get" | "set")) {
-                    self.property_stored = Some(name.clone());
+                    self.property_stored = Some(bare.clone());
                     let mut function = self.function()?;
                     self.property_stored = None;
                     if function.params.first().is_none_or(|param| param.name != "self") {
@@ -2475,7 +3302,7 @@ impl Parser {
                     None
                 };
                 // An argument with the name of the property wins over the stored value, as any local would.
-                self.property_stored = if is_get || arg != name { Some(name.clone()) } else { None };
+                self.property_stored = if is_get || arg != bare { Some(bare.clone()) } else { None };
                 let this = |mutable: bool| Param {
                     name: "self".to_string(),
                     ty: TypeName { name: class.clone(), borrowed: true, mutable, args: Vec::new(), size: None, line: fn_line },
@@ -2512,10 +3339,10 @@ impl Parser {
                         (None, written.unwrap_or_else(|| ty.clone()))
                     };
                     let body = match value {
-                        Some(value) => Block { stmts: Vec::new(), tail: Some(Box::new(value)), line: fn_line },
+                        Some(value) => Block { stmts: Vec::new(), tail: Some(Box::new(value)), line: fn_line, level: None },
                         None => self.block()?,
                     };
-                    (vec![this(false)], Some(ret), body)
+                    (vec![this(false)], Some(ret), self.below_trust(body))
                 } else {
                     let value_param = Param { name: arg.clone(), ty: ty.clone(), line: fn_line, default: None, dot: false, resolved: Ty::Prim(Prim::Void), many: false };
                     let body = if self.accept("=>") {
@@ -2528,11 +3355,11 @@ impl Parser {
                             self.expr()?
                         };
                         self.expect_semicolon()?;
-                        Block { stmts: vec![Stmt::Expr { expr, must_be_void: false }], tail: None, line: fn_line }
+                        Block { stmts: vec![Stmt::Expr { expr, must_be_void: false }], tail: None, line: fn_line, level: None }
                     } else {
                         self.block()?
                     };
-                    (vec![this(true), value_param], None, body)
+                    (vec![this(true), value_param], None, self.below_trust(body))
                 };
                 // A second `get.&`, or a `.&` in a wrong place, was reported: it is read and left out.
                 if left_out {
@@ -2547,9 +3374,10 @@ impl Parser {
                 }
                 let short = if by_ref { format!("$get${suffix}$&") } else { format!("${which}${suffix}") };
                 let mut function = Function {
-                    name: short.clone(), panics, params, ret, body, line: fn_line, ret_ty: Ty::Prim(Prim::Void), test: false, key: short.clone(),
-                    scope: Vec::new(), public: false, default_body: false, all_fields: false, no_body: false, constant: false, global: false, memo: None, native: false, chooses: None, generics: Vec::new(), generic_ids: Vec::new(), fills: Vec::new(),
-                    prot: false, open: false, over: false, passes_on: false, from: Vec::new(), arg_from: Vec::new(), cond: Vec::new(), label: false, labels: Vec::new(),
+                    name: short.clone(), panics, params, ret, body, line: fn_line, id: DeclId::fresh(), ret_ty: Ty::Prim(Prim::Void), test: false, key: short.clone(),
+                    scope: Vec::new(), public: false, default_body: false, all_fields: false, no_body: false, constant: false, trusted: false,
+                    global: false, memo: None, native: false, chooses: None, generics: Vec::new(), generic_ids: Vec::new(), fills: Vec::new(), raw_fills: Vec::new(),
+                    prot: false, open: false, over: false, passes_on: false, from: Vec::new(), arg_from: Vec::new(), cond: Vec::new(), block: DeclId::default(), label: false, labels: Vec::new(),
                 };
                 function.name = self.full_name(&short);
                 function.scope = self.scope.clone();
@@ -2649,6 +3477,13 @@ impl Parser {
     }
 
     fn function(&mut self) -> Result<Function> {
+        let outer = (std::mem::take(&mut self.bound), std::mem::take(&mut self.bound_constants));
+        let found = self.function_inside();
+        (self.bound, self.bound_constants) = outer;
+        found
+    }
+
+    fn function_inside(&mut self) -> Result<Function> {
         let line = self.advance().line;
         let mut native = std::mem::take(&mut self.native_next) || self.in_native_class;
         // `fn &` and `fn &mut`: variants named after types (section 4). The lexer reads `mut!` as one name.
@@ -2693,21 +3528,18 @@ impl Parser {
                     let (name, _) = self.plain_name("a name for the number")?;
                     self.expect(":")?;
                     let ty = self.plain_name("the type of the number")?.0;
-                    generics.push(Generic { name, bounds: Vec::new(), line: generic_line, const_ty: Some(ty) });
+                    generics.push(Generic { name, bounds: Vec::new(), line: generic_line, const_ty: Some(ty), is: None });
                     if !self.accept(",") && !self.at(">") {
                         return Err(self.unexpected("`,` or `>`"));
                     }
                     continue;
                 }
                 if self.at_word("const") {
-                    return Err(Error::not_supported(self.line(), "a `const` argument of a function is"));
+                    return Err(Error::syntax(self.line(), "a `const` argument has a name and a type, as in `const n: usize`"));
                 }
                 let (generic, generic_line) = self.plain_name("a type argument")?;
-                if generic == "const" {
-                    return Err(Error::not_supported(generic_line, "a `const` type argument is"));
-                }
                 let bounds = self.trait_list_with(false)?;
-                generics.push(Generic { name: generic, bounds, line: generic_line, const_ty: None });
+                generics.push(Generic { name: generic, bounds, line: generic_line, const_ty: None, is: None });
                 if !self.accept(",") && !self.at(">") {
                     return Err(self.unexpected("`,` or `>`"));
                 }
@@ -2743,7 +3575,7 @@ impl Parser {
             }
             self.position = self_at;
             if self.at_word("mut") && matches!(self.peek_kind(1), TokenKind::Name(next) if next == "self") {
-                return Err(Error::not_supported(self.line(), "`mut self` is; write `mut` and another name in the body, such as `mut grown = self;`, and that"));
+                return Err(Error::syntax(self.line(), "there is no `mut self`; write `self`, and give it a name of its own in the body, such as `mut grown = self;`"));
             }
             let changes = self.mut_argument();
             // `const sides: i32`: a value the caller gives while compiling (spec section 6).
@@ -2758,7 +3590,7 @@ impl Parser {
                 if self.at("=") {
                     return Err(Error::not_supported(const_line, "a default for a `const` argument is"));
                 }
-                generics.push(Generic { name: param.clone(), bounds: Vec::new(), line: const_line, const_ty: Some(ty) });
+                generics.push(Generic { name: param.clone(), bounds: Vec::new(), line: const_line, const_ty: Some(ty), is: None });
                 params.push(Param { name: param, ty: ty_name, line: const_line, resolved: Ty::Prim(Prim::Void), many: false, default: None, dot: false });
                 if !self.accept(",") && !self.at(")") {
                     return Err(self.unexpected("`,` or `)`"));
@@ -2785,15 +3617,19 @@ impl Parser {
                 // A comma ends the argument here, so more traits are written `impl A impl B`.
                 let bounds = self.trait_list_with(false)?;
                 let generic = format!("impl#{}", generics.len());
-                generics.push(Generic { name: generic.clone(), bounds, line: param_line, const_ty: None });
+                generics.push(Generic { name: generic.clone(), bounds, line: param_line, const_ty: None, is: None });
                 TypeName { name: generic, borrowed, mutable, args: Vec::new(), size: None, line: param_line }
             } else {
                 self.position = type_at;
                 self.type_name()?
             };
-            // `numbers: i32...`: every argument from here on, as a `&[i32]` (section 3).
+            // `numbers: i32...`: every argument from here on, as a `&[i32]`, or as an array when a count follows (section 3).
             let many = self.accept("...");
-            let ty = if many { TypeName { name: "[".to_string(), borrowed: true, mutable: false, args: vec![ty], size: None, line: param_line } } else { ty };
+            let ty = match if many { self.many_count()? } else { None } {
+                Some(size) => array_type(ty, size, param_line),
+                None if many => TypeName { name: "[".to_string(), borrowed: true, mutable: false, args: vec![ty], size: None, line: param_line },
+                None => ty,
+            };
             // `word: &str from .words`: the argument is kept in that field, so it lives as long as what the field borrows (section 13).
             if self.at_word("from") {
                 self.advance();
@@ -2807,7 +3643,7 @@ impl Parser {
             if many && self.at("=") {
                 return Err(Error::syntax(param_line, format!("`{param}` takes at least one argument, so it has no default")));
             }
-            let default = if self.accept("=") { Some(self.expr()?) } else { None };
+            let default = if self.accept("=") { Some(self.start_value()?) } else { None };
             if let Some(before) = params.iter().find(|before| before.many && default.is_none()) {
                 let message = format!("`{}` takes every argument that is left, so it comes last; only an argument with a default can stand after it, and a call gives it by its name", before.name);
                 return Err(Error::new(param_line, "many-not-last", message));
@@ -2818,9 +3654,12 @@ impl Parser {
             }
         }
         // `[T; const n]` in an argument makes `n` a `const` type argument of the function.
+        // A `const` argument can be a type argument of what is called, so it is no variable.
+        self.bound.extend(params.iter().filter(|param| !generics.iter().any(|generic| generic.name == param.name)).map(|param| param.name.clone()));
+        opened.iter().for_each(|line| self.bind_line(line));
         for (name, line) in self.size_decls.take().unwrap_or_default() {
             if !generics.iter().any(|generic| generic.name == name) {
-                generics.push(Generic { name, bounds: Vec::new(), line, const_ty: Some("usize".to_string()) });
+                generics.push(Generic { name, bounds: Vec::new(), line, const_ty: Some("usize".to_string()), is: None });
             }
         }
         let mut ret = if self.accept("->") { Some(self.type_name()?) } else { None };
@@ -2868,7 +3707,7 @@ impl Parser {
             chooses = Some(owner);
         }
         let body = if chooses.is_some() {
-            Block { stmts: Vec::new(), tail: None, line }
+            Block { stmts: Vec::new(), tail: None, line, level: None }
         } else if native && !self.at("=>") {
             if self.at("{") {
                 if self.label_next {
@@ -2877,11 +3716,11 @@ impl Parser {
                 return Err(Error::new(self.line(), "native-body", "a `native fn` has no body: end it with `;`. Rust supplies the body"));
             }
             self.expect(";")?;
-            Block { stmts: Vec::new(), tail: None, line }
+            Block { stmts: Vec::new(), tail: None, line, level: None }
         } else if self.in_trait && self.at(";") {
             self.advance();
             no_body = true;
-            Block { stmts: Vec::new(), tail: None, line }
+            Block { stmts: Vec::new(), tail: None, line, level: None }
         } else if self.at("=>") {
             let arrow = self.advance().line;
             // A line of a `native class` may also be plain C* over its other lines.
@@ -2894,7 +3733,7 @@ impl Parser {
                 }
                 self.expect_semicolon()?;
                 default_body = true;
-                Block { stmts: Vec::new(), tail: Some(Box::new(Expr::new(ExprKind::Name("#delete".to_string()), arrow))), line: arrow }
+                Block { stmts: Vec::new(), tail: Some(Box::new(Expr::new(ExprKind::Name("#delete".to_string()), arrow))), line: arrow, level: None }
             } else if self.at_word("default") && matches!(self.peek_kind(1), TokenKind::Symbol(";")) {
                 // `fn == => default;`, `fn clone => default;`, `fn as<str> => default;` (step Oa).
                 let default_op = name.starts_with("op_") || name == "clone" || name == "hash" && self.class_name.is_some() || name.ends_with('~');
@@ -2902,7 +3741,7 @@ impl Parser {
                 // `fn default => default;` gives the class with every field at its default (section 5).
                 let default_fn = name == "default" && self.class_name.is_some();
                 if !constructor && !default_op && !default_fn && !crate::mode::native_allowed(arrow) {
-                    return Err(Error::not_supported(arrow, "`=> default` on anything but a constructor, an operator, `clone`, `default` or `as<str>` is"));
+                    return Err(Error::new(arrow, "wrong-place", "`=> default` is only for a constructor, an operator, `clone`, `default` and `as<str>`; any other method has a body of its own"));
                 }
                 if default_fn && ret.is_none() {
                     ret = Some(TypeName { name: "Self".to_string(), borrowed: false, mutable: false, args: Vec::new(), size: None, line });
@@ -2910,21 +3749,30 @@ impl Parser {
                 self.advance();
                 self.expect_semicolon()?;
                 default_body = true;
-                Block { stmts: Vec::new(), tail: None, line: arrow }
+                Block { stmts: Vec::new(), tail: None, line: arrow, level: None }
             } else {
                 // The type of the body is the return type (spec section 3, [P]): the checker reads `#infer`.
                 if ret.is_none() {
-                    ret = Some(TypeName { name: "#infer".to_string(), borrowed: false, mutable: false, args: Vec::new(), size: None, line: arrow });
+                    // A name with a `?` says it already.
+                    let known = if name.ends_with('?') { "bool" } else { crate::results::INFER };
+                    ret = Some(TypeName { name: known.to_string(), borrowed: false, mutable: false, args: Vec::new(), size: None, line: arrow });
                 }
                 let value = self.expr()?;
                 self.expect_semicolon()?;
-                Block { stmts: Vec::new(), tail: Some(Box::new(value)), line: arrow }
+                if ret.as_ref().is_some_and(|ty| ty.name == "#infer") {
+                    ret = self.built_by(&name, Some(&value), line).or(ret);
+                }
+                Block { stmts: Vec::new(), tail: Some(Box::new(value)), line: arrow, level: None }
             }
         } else {
             if bare {
                 return Err(self.unexpected("`(`"));
             }
-            self.block()?
+            let body = self.block()?;
+            if ret.is_none() {
+                ret = self.built_by(&name, body.tail.as_deref(), line);
+            }
+            body
         };
         Self::argument_names(&opened, params.iter().map(|param| param.name.clone()))?;
         let mut body = body;
@@ -2945,13 +3793,36 @@ impl Parser {
         let name = if name == "op_index" && params.first().is_some_and(|param| param.name == "self" && param.ty.mutable) { "op_index_mut".to_string() } else { name };
         let key = name.clone();
         // After `trust;` the whole body is a `trust { ... }`.
-        let body = if self.trust_rest && !default_body && !no_body && !native && chooses.is_none() {
-            let body_line = body.line;
-            Block { stmts: Vec::new(), tail: Some(Box::new(Expr::new(ExprKind::Trust(body), body_line))), line: body_line }
-        } else {
-            body
-        };
-        Ok(Function { name, panics, params, ret, body, line, key, default_body, all_fields: default_body && constructor && bare, no_body, native, chooses, generics, from, arg_from, ..Function::empty() })
+        let body = if default_body || no_body || native || chooses.is_some() { body } else { self.below_trust(body) };
+        Ok(Function { name, panics, params, ret, body, line, key, default_body, trusted: self.trust_rest && default_body, all_fields: default_body && constructor && bare, no_body, native, chooses, generics, from, arg_from, ..Function::empty() })
+    }
+
+    /// `fn Boss.weak() => Boss { ... }` is a constructor too, so it needs no `->` (section 3): it gives its class.
+    fn built_by(&self, name: &str, value: Option<&Expr>, line: usize) -> Option<TypeName> {
+        let class = self.class_name.as_deref()?;
+        let builds = matches!(&value?.kind, ExprKind::StructLit { name, .. } | ExprKind::Call { name, .. } if name == class);
+        let named = name.strip_prefix(class).is_some_and(|rest| rest.starts_with(DOT));
+        (named && builds).then(|| TypeName { name: class.to_string(), borrowed: false, mutable: false, args: Vec::new(), size: None, line })
+    }
+
+    /// After `trust;` the whole body is a `trust { ... }`.
+    fn below_trust(&self, body: Block) -> Block {
+        if !self.trust_rest {
+            return body;
+        }
+        let line = body.line;
+        Block { stmts: Vec::new(), tail: Some(Box::new(Expr::new(ExprKind::Trust(body), line))), line, level: None }
+    }
+
+    /// The value after `=` of a field, a property or an argument. After `trust;` it is a `trust { ... }`, unless it is a plain value.
+    fn start_value(&mut self) -> Result<Expr> {
+        let value = self.expr()?;
+        let plain = matches!(value.kind, ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Char(_) | ExprKind::Str(_) | ExprKind::Name(_) | ExprKind::None);
+        if !self.trust_rest || plain {
+            return Ok(value);
+        }
+        let line = value.line;
+        Ok(Expr::new(ExprKind::Trust(Block { stmts: Vec::new(), tail: Some(Box::new(value)), line, level: None }), line))
     }
 
     // -- Statements ------------------------------------------------------------------------------
@@ -2974,10 +3845,34 @@ impl Parser {
 
     /// The statements of a block after its `{`, up to and with its `}`.
     fn block_rest(&mut self, start: usize) -> Result<Block> {
-        self.nested(|this| this.block_inside(start))
+        self.nested(|this| this.own_names(|this| this.block_inside(start)))
     }
 
     fn block_inside(&mut self, start: usize) -> Result<Block> {
+        let (first, first_trait) = (self.block_imports.len(), self.block_traits.len());
+        // `$` stands in no name of a program, and no two blocks start at the same token.
+        self.block_levels.push((format!("{}{start}_{}", crate::own::BLOCK, self.position), false));
+        let block = self.block_lines(start);
+        let (level, used) = self.block_levels.pop().expect("pushed above");
+        let mut block = block.inspect_err(|_| {
+            self.block_imports.truncate(first);
+            self.block_traits.truncate(first_trait);
+        })?;
+        if used {
+            block.level = Some(level);
+        } else {
+            for import in &mut self.block_imports[first..] {
+                import.scope.retain(|part| *part != level);
+            }
+            for decl in &mut self.block_traits[first_trait..] {
+                decl.scope.retain(|part| *part != level);
+                decl.name = decl.name.split('.').filter(|part| *part != level).collect::<Vec<_>>().join(".");
+            }
+        }
+        Ok(block)
+    }
+
+    fn block_lines(&mut self, start: usize) -> Result<Block> {
         let mut stmts = Vec::new();
         let mut labels: Option<usize> = None;
         loop {
@@ -2985,7 +3880,7 @@ impl Parser {
                 self.labels_end(first, false, &mut []);
             }
             if self.accept("}") {
-                return Ok(Block { stmts, tail: None, line: start });
+                return Ok(Block { stmts, tail: None, line: start, level: None });
             }
             if self.at("#") {
                 match self.labels_above() {
@@ -3025,7 +3920,7 @@ impl Parser {
                     self.labels_end(first, false, &mut []);
                 }
                 let expr = Expr::new(ExprKind::Trust(inner), line);
-                return Ok(Block { stmts, tail: Some(Box::new(expr)), line: start });
+                return Ok(Block { stmts, tail: Some(Box::new(expr)), line: start, level: None });
             }
             let at = self.position;
             let (loops, short) = (self.loops.len(), self.in_short_lambda);
@@ -3062,6 +3957,7 @@ impl Parser {
                                 self.position = at;
                             }
                         }
+                        self.bound.extend(names.iter().cloned());
                         for name in names {
                             let init = Expr::new(ExprKind::Broken, line);
                             stmts.push(Stmt::Let { mutable: true, constant: false, name, ty: None, init, line, var_ty: Ty::Prim(Prim::Void) });
@@ -3072,7 +3968,7 @@ impl Parser {
                     let mut depth = 0i32;
                     loop {
                         match &self.current().kind {
-                            TokenKind::End => return Err(Error::poisoned(start)),
+                            TokenKind::End => return Err(Error::syntax(start, "this `{` is never closed with `}`")),
                             TokenKind::Symbol("{") => depth += 1,
                             TokenKind::Symbol("}") if depth == 0 => break,
                             TokenKind::Symbol("}") => depth -= 1,
@@ -3089,41 +3985,55 @@ impl Parser {
         }
     }
 
+    /// `const assert(cond, text);`: in a class, or in a function (section 6).
+    fn const_assert(&mut self) -> Result<(usize, Expr, Option<Expr>)> {
+        let line = self.advance().line;
+        self.advance();
+        self.expect("(")?;
+        let cond = self.expr()?;
+        let msg = if self.accept(",") { Some(self.expr()?) } else { None };
+        self.expect(")")?;
+        self.expect_semicolon()?;
+        Ok((line, cond, msg))
+    }
+
     /// One statement of a block, or its last expression: then the block is done.
     fn statement(&mut self, stmts: &mut Vec<Stmt>, start: usize) -> Result<Option<Block>> {
         {
             let var_const = self.at_word("var") && matches!(self.peek_kind(1), TokenKind::Name(next) if next == "const");
             if self.at_word("import") {
-                return Err(Error::not_supported(self.line(), "an `import` inside a function is"));
+                self.block_import()?;
+                return Ok(None);
             }
             if (self.at_word("var") || self.at_word("mut")) && !var_const {
                 stmts.push(self.let_statement()?);
             } else if self.at("(") && self.new_names_ahead() {
                 self.assign_with_names(stmts)?;
+            } else if self.at_word("const") && matches!(self.peek_kind(1), TokenKind::Name(next) if next == "assert") && matches!(self.peek_kind(2), TokenKind::Symbol("(")) {
+                let (line, cond, msg) = self.const_assert()?;
+                stmts.push(Stmt::Expr { expr: Expr::new(ExprKind::ConstAssert { cond: Box::new(cond), msg: msg.map(Box::new), id: DeclId::fresh() }, line), must_be_void: false });
             } else if self.at_word("const") || var_const {
                 // `var const X` is the long form of `const X` (section 2).
                 if var_const {
                     self.advance();
                 }
                 let item = self.const_item()?;
+                self.bound_constants.push(item.name.clone());
                 stmts.push(Stmt::Let { mutable: false, constant: true, name: item.name, ty: item.ty, init: item.value, line: item.line, var_ty: Ty::Prim(Prim::Void) });
             } else if self.at_word("let") && matches!(self.peek_kind(1), TokenKind::Name(_)) {
                 let changes = matches!(self.peek_kind(1), TokenKind::Name(next) if next == "mut");
                 let message = format!("there is no `let` in C*; write `{} x = ...`", if changes { "mut" } else { "var" });
                 return Err(Error::syntax(self.line(), message));
-            } else if !self.at_word("syn") && self.syn_ahead() {
-                let line = self.line();
-                self.errors.push(Error::not_supported(line, "a `syn` inside a function, and not next to it, is"));
-                while !self.accept(";") {
-                    self.advance();
-                }
+            } else if self.syn_ahead() {
+                self.block_syn()?;
+            } else if self.old_syn(false) {
             } else if self.item_ahead() {
                 let what = self.describe_current();
                 return Err(Error::syntax(self.line(), format!("{what} cannot stand inside a function; write it outside, beside the function")));
             } else if self.block_like_start() {
                 let expr = self.primary()?;
                 if self.accept("}") {
-                    return Ok(Some(Block { stmts: std::mem::take(stmts), tail: Some(Box::new(expr)), line: start }));
+                    return Ok(Some(Block { stmts: std::mem::take(stmts), tail: Some(Box::new(expr)), line: start, level: None }));
                 }
                 let semicolon = self.accept(";");
                 stmts.push(Stmt::Expr { expr, must_be_void: !semicolon });
@@ -3132,7 +4042,7 @@ impl Parser {
                 if self.accept(";") {
                     stmts.push(Stmt::Expr { expr, must_be_void: false });
                 } else if self.accept("}") {
-                    return Ok(Some(Block { stmts: std::mem::take(stmts), tail: Some(Box::new(expr)), line: start }));
+                    return Ok(Some(Block { stmts: std::mem::take(stmts), tail: Some(Box::new(expr)), line: start, level: None }));
                 } else {
                     let found = self.describe_current();
                     return Err(Error::syntax(self.previous_line(), format!("expected `;`, found {found}")));
@@ -3151,13 +4061,18 @@ impl Parser {
 
     /// `(best, var index) = ...` and `(_, b) = ...`: a tuple before a `=`, with a new name or a `_` in it.
     fn new_names_ahead(&self) -> bool {
-        let (mut depth, mut at, mut new) = (0, 0, false);
+        let (mut depth, mut tuples, mut at, mut new) = (0, 0, 0, false);
         loop {
             match self.peek_kind(at) {
+                // `((a, _), c) = ..`: a tuple inside the tuple counts, and the arguments of a call do not.
+                TokenKind::Symbol("(") if tuples == depth && (at == 0 || matches!(self.peek_kind(at - 1), TokenKind::Symbol("(" | ","))) => (depth, tuples) = (depth + 1, tuples + 1),
                 TokenKind::Symbol("(" | "[" | "{") => depth += 1,
-                TokenKind::Symbol(")" | "]" | "}") => depth -= 1,
+                TokenKind::Symbol(")" | "]" | "}") => {
+                    depth -= 1;
+                    tuples = tuples.min(depth);
+                }
                 TokenKind::Symbol(";") | TokenKind::End => return false,
-                TokenKind::Name(word) if depth == 1 && matches!(self.peek_kind(at - 1), TokenKind::Symbol("(" | ",")) => {
+                TokenKind::Name(word) if tuples == depth && matches!(self.peek_kind(at - 1), TokenKind::Symbol("(" | ",")) => {
                     new |= matches!(word.as_str(), "var" | "mut") || word == "_" && matches!(self.peek_kind(at + 1), TokenKind::Symbol("," | ")"));
                 }
                 _ => {}
@@ -3172,25 +4087,13 @@ impl Parser {
     /// `(best, var index) = find_best();` is `var ($set0, index) = find_best(); best = $set0;` (section 7).
     fn assign_with_names(&mut self, stmts: &mut Vec<Stmt>) -> Result<()> {
         let line = self.line();
-        self.expect("(")?;
-        let (mut items, mut places) = (Vec::new(), Vec::new());
-        while !self.accept(")") {
-            let make = |kind| Pattern { kind, line, ty: Ty::Prim(Prim::Void) };
-            if self.at_word("var") || self.at_word("mut") || self.at_word("_") {
-                items.push(self.pattern_top(Names::Same)?);
-            } else {
-                let name = format!("{SET_PART}{line}_{}", places.len());
-                places.push((self.expr()?, name.clone()));
-                items.push(make(PatKind::Bind { name, mutable: false }));
-            }
-            if !self.accept(",") && !self.at(")") {
-                return Err(self.unexpected("`,` or `)`"));
-            }
-        }
+        let mut places = Vec::new();
+        let pat = self.names_and_places(line, &mut places)?;
         self.expect("=")?;
         let init = self.expr()?;
         self.expect_semicolon()?;
-        stmts.push(Stmt::LetPat { pat: Pattern { kind: PatKind::Tuple(items), line, ty: Ty::Prim(Prim::Void) }, init, otherwise: None, line });
+        self.bind(&pat);
+        stmts.push(Stmt::LetPat { pat, init, otherwise: None, line });
         for (target, name) in places {
             let value = Box::new(Expr::new(ExprKind::Name(name), line));
             let expr = Expr::new(ExprKind::Assign { op: None, target: Box::new(target), value }, line);
@@ -3199,13 +4102,35 @@ impl Parser {
         Ok(())
     }
 
+    /// One tuple of them. A place gets a hidden name in the pattern, and stands with it in `places`.
+    fn names_and_places(&mut self, line: usize, places: &mut Vec<(Expr, String)>) -> Result<Pattern> {
+        self.expect("(")?;
+        let mut items = Vec::new();
+        let make = |kind| Pattern { kind, line, ty: Ty::Prim(Prim::Void) };
+        while !self.accept(")") {
+            if self.at("(") {
+                items.push(self.names_and_places(line, places)?);
+            } else if self.at_word("var") || self.at_word("mut") || self.at_word("_") {
+                items.push(self.pattern_top(Names::Same)?);
+            } else {
+                let name = format!("{SET_PART}{line}_{}", places.len());
+                places.push((self.expr()?, name.clone()));
+                items.push(make(PatKind::Bind { name, mutable: false, ty: None }));
+            }
+            if !self.accept(",") && !self.at(")") {
+                return Err(self.unexpected("`,` or `)`"));
+            }
+        }
+        Ok(make(PatKind::Tuple(items)))
+    }
+
     fn let_statement(&mut self) -> Result<Stmt> {
         let mut mutable = self.advance().kind == TokenKind::Name("mut".to_string());
         // `var mut x` is the long form of `mut x` (section 2).
         if !mutable && self.accept_word("mut") {
             mutable = true;
         }
-        let list_start = self.at("[") || self.at("&") || (self.at_word("Vec") && matches!(self.peek_kind(1), TokenKind::Symbol("[")));
+        let list_start = self.at("[") || self.at("&") || self.class_list_ahead() || (self.at_word("Vec") && matches!(self.peek_kind(1), TokenKind::Symbol("[")));
         let text_start = matches!(self.current().kind, TokenKind::FText(_) | TokenKind::AFText(_));
         // `var Heal(amount) = ... else { ... };`: a case of a union (section 7).
         let case_start = matches!(self.current().kind, TokenKind::Name(_)) && (matches!(self.peek_kind(1), TokenKind::Symbol("(")) || self.dotted_case_ahead(false));
@@ -3216,6 +4141,8 @@ impl Parser {
             let init = self.expr()?;
             let otherwise = if self.accept_word("else") { Some(self.block()?) } else { None };
             self.expect_semicolon()?;
+            // The value does not see the new names: `var same = same<i32>(5);`.
+            self.bind(&pat);
             return Ok(Stmt::LetPat { pat, init, otherwise, line });
         }
         let (name, line) = self.plain_name("a variable")?;
@@ -3226,6 +4153,7 @@ impl Parser {
         self.advance();
         let init = self.expr()?;
         self.expect_semicolon()?;
+        self.bound.push(name.clone());
         Ok(Stmt::Let { mutable, constant: false, name, ty, init, line, var_ty: Ty::Prim(Prim::Void) })
     }
 
@@ -3441,8 +4369,7 @@ impl Parser {
                 Err(error) => {
                     // `n as i64 < limit`: no types follow the `<`, so the cast needs brackets.
                     self.position = start;
-                    self.type_name_with(false)?;
-                    if !self.at("<") {
+                    if self.type_name_with(false).is_err() || !self.at("<") {
                         return Err(error);
                     }
                     let message = "after `as T`, `<` could start types: put the cast in brackets, `(x as T) < n`";
@@ -3465,24 +4392,19 @@ impl Parser {
                 expr = call;
                 continue;
             }
-            // `Stack<str>(3)`: the type arguments of a generic class or `struct` written on the call (step Dc). Only
-            // when `>(` follows a capital name; else `<` compares.
+            // `Stack<str>(3)`: the type arguments of a generic class or `struct` written on the call (step Dc),
+            // else `<` compares (`takes_types`).
             let mut typed: Option<TypeName> = None;
             // `tools.make<i32>()` and `words.read<i32>()` say the type arguments of the function in the same way.
             if let (true, Some(name)) = (self.at("<"), Self::dotted_name(&expr)) {
                 if !matches!(name.as_str(), "Some" | "Ok" | "Err") {
                     let (line, saved) = (expr.line, self.position);
-                    // `print(a < b, c > (d))`: a small name that is no built-in type is a variable, so `<` compares.
-                    let small = |arg: &TypeName| {
-                        let last = |text: &str| text.rsplit('.').next().unwrap_or_default().to_string();
-                        !capital(&last(&name)) && arg.args.is_empty() && last(&arg.name).starts_with(|c: char| c.is_lowercase() || c == '_') && arg.name != "ascii" && crate::ast::Prim::from_name(&arg.name).is_none()
-                    };
                     self.advance();
                     let mut args = Vec::new();
                     let mut ok = true;
                     loop {
                         match self.type_name() {
-                            Ok(arg) if !small(&arg) => args.push(arg),
+                            Ok(arg) => args.push(arg),
                             _ => {
                                 ok = false;
                                 break;
@@ -3492,9 +4414,9 @@ impl Parser {
                             break;
                         }
                     }
-                    let closed = ok && self.accept(">");
-                    // A type before the dot: its last name starts with a capital.
-                    let on_type = closed && capital(name.rsplit('.').next().unwrap_or_default()) && self.at(".") && matches!(self.peek_kind(1), TokenKind::Name(_));
+                    let closed = ok && self.accept(">") && self.takes_types(&name, matches!(expr.kind, ExprKind::Dot(..)), &args);
+                    // A type before the dot.
+                    let on_type = closed && self.at(".") && matches!(self.peek_kind(1), TokenKind::Name(_));
                     if closed && (self.at("(") || self.at("#")) {
                         typed = Some(TypeName { name, borrowed: false, mutable: false, args, size: None, line });
                     } else if on_type {
@@ -3512,6 +4434,12 @@ impl Parser {
                         let found_line = found.line;
                         let written = TypeName { name, borrowed: false, mutable: false, args, size: None, line };
                         expr = Expr::new(ExprKind::Typed(Box::new(found), written, Vec::new()), found_line);
+                        continue;
+                    } else if closed && self.at("[") && (name == "Vec" || self.classes.contains(name.rsplit('.').next().unwrap_or(&name))) {
+                        // `Vec<i32>[1, 2]`: a class that builds itself, with its types in front (section 6).
+                        let literal = if name == "Vec" { self.vec_literal(line)? } else { self.class_literal(name.clone(), line)? };
+                        let written = TypeName { name, borrowed: false, mutable: false, args, size: None, line };
+                        expr = Expr::new(ExprKind::Typed(Box::new(literal), written, Vec::new()), line);
                         continue;
                     } else {
                         self.position = saved;
@@ -3550,14 +4478,15 @@ impl Parser {
                 expr = Expr::new(ExprKind::HandUp(Box::new(expr)), line);
             } else if self.at("[") {
                 let line = self.advance().line;
-                let index = self.expr()?;
-                if self.accept(",") {
-                    let col = self.expr()?;
-                    if self.at(",") {
-                        return Err(Error::not_supported(line, "indexing with three positions is"));
+                let index = self.list_item()?;
+                // `t[1, 2, 3]`, and `t[at...]` with an array of positions.
+                if self.at(",") || matches!(index.kind, ExprKind::Spread { .. }) {
+                    let mut at = vec![index];
+                    while self.accept(",") {
+                        at.push(self.list_item()?);
                     }
                     self.expect("]")?;
-                    expr = Expr::new(ExprKind::Index2(Box::new(expr), Box::new(index), Box::new(col)), line);
+                    expr = Expr::new(ExprKind::IndexMany(Box::new(expr), at), line);
                     continue;
                 }
                 self.expect("]")?;
@@ -3700,9 +4629,8 @@ impl Parser {
                 // `target.name(...)` or `target.name.variant(...)`
                 let mut path = vec![op];
                 let mut root = *inner;
-                // `f64.NAN.nan?()`: a limit is written in capitals and is not part of the method's name.
-                while matches!(&root.kind, ExprKind::Dot(_, name) if !capital(name)) {
-                    let ExprKind::Dot(next, name) = root.kind else { unreachable!() };
+                // The checker knows which of the names are values: `f64.NAN.nan?()`, `color.red.class_name()`, `man.age.get()`.
+                while let ExprKind::Dot(next, name) = root.kind {
                     path.insert(0, name);
                     root = *next;
                 }
@@ -3734,12 +4662,15 @@ impl Parser {
         let mut args = Vec::new();
         let mut named = false;
         while !self.accept(")") {
-            let is_named = matches!(&self.current().kind, TokenKind::Name(_))
-                && matches!(self.peek_kind(1), TokenKind::Symbol(":"));
-            let mut name = None;
+            let is_named = self.path_to_colon(0);
+            let mut name: Option<String> = None;
             if is_named {
-                if let TokenKind::Name(word) = self.advance().kind {
-                    name = Some(word);
+                // `stats.hp: 3` fills a field in a `cat var`.
+                while let TokenKind::Name(word) = self.advance().kind {
+                    name = Some(name.map_or(word.clone(), |front| format!("{front}{GROUP}{word}")));
+                    if !self.accept(".") {
+                        break;
+                    }
                 }
                 self.advance();
                 named = true;
@@ -3914,23 +4845,10 @@ impl Parser {
             }
             "Vec" if matches!(self.peek_kind(1), TokenKind::Symbol("[")) => {
                 self.advance();
-                let (items, fill) = self.list_items()?;
-                Ok(Expr::new(
-                    match fill {
-                        Some(counts) => {
-                            let mut value = items.into_iter().next().expect("a value");
-                            for count in counts.into_iter().rev() {
-                                value = Expr::new(ExprKind::VecFill { value: Box::new(value), count: Box::new(count) }, line);
-                            }
-                            return Ok(value);
-                        }
-                        None => ExprKind::VecLit(items),
-                    },
-                    line,
-                ))
+                self.vec_literal(line)
             }
             // `Deck[ace, king]`: a class of the program or of std builds itself (section 5, "Brackets").
-            class if self.classes.contains(class) && matches!(self.peek_kind(1), TokenKind::Symbol("[")) => {
+            class if self.classes.contains(class) && matches!(self.peek_kind(1), TokenKind::Symbol("[")) && !self.has_value(class) => {
                 let class = class.to_string();
                 self.advance();
                 self.class_literal(class, line)
@@ -4026,6 +4944,10 @@ impl Parser {
     /// Reads `[a, b, c]` or `[value; count]`. The count is given back for the second form.
     /// `fn(x) => e`, `fn(x: i32) { ... }`, `fn!(x) => e`. `mut` is already read when `mutable`.
     fn lambda(&mut self, mutable: bool, line: usize) -> Result<Expr> {
+        self.own_names(|this| this.lambda_inside(mutable, line))
+    }
+
+    fn lambda_inside(&mut self, mutable: bool, line: usize) -> Result<Expr> {
         let panics = self.advance().kind == TokenKind::Name("fn!".to_string());
         if self.at("=>") || self.at("{") {
             return self.short_lambda(mutable, panics, line);
@@ -4055,11 +4977,14 @@ impl Parser {
                 return Err(self.unexpected("`,`, `;` or `)`"));
             }
         }
+        self.bound.extend(params.iter().map(|param| param.name.clone()));
+        self.bound.extend(captures.iter().flatten().map(|capture: &Capture| capture.name.clone()));
+        opened.iter().for_each(|line| self.bind_line(line));
         // A loop outside the lambda cannot be left from inside it.
         let outside = std::mem::take(&mut self.loops);
         let body = if self.at("=>") {
             let arrow = self.advance().line;
-            self.expr().map(|value| Block { stmts: Vec::new(), tail: Some(Box::new(value)), line: arrow })
+            self.expr().map(|value| Block { stmts: Vec::new(), tail: Some(Box::new(value)), line: arrow, level: None })
         } else if self.at("{") {
             self.block()
         } else {
@@ -4079,12 +5004,13 @@ impl Parser {
             let message = "a short lambda (`fn => it`) inside another one; give the outer one a name, as in `fn(x) => ...`";
             return Err(Error::new(line, "nested-it", message));
         }
+        self.bound.push("it".to_string());
         let params = vec![LambdaParam { name: "it".to_string(), ty: None, line, inside: None }];
         let outside = std::mem::take(&mut self.loops);
         self.in_short_lambda = true;
         let body = if self.at("=>") {
             let arrow = self.advance().line;
-            self.expr().map(|value| Block { stmts: Vec::new(), tail: Some(Box::new(value)), line: arrow })
+            self.expr().map(|value| Block { stmts: Vec::new(), tail: Some(Box::new(value)), line: arrow, level: None })
         } else {
             self.block()
         };
@@ -4137,6 +5063,70 @@ impl Parser {
             }
         }
         Ok(captures)
+    }
+
+    /// A size that is a number, `const n` or a name.
+    fn short_size(&mut self, line: usize) -> Result<Size> {
+        match self.current().kind.clone() {
+            TokenKind::Number(text) => {
+                self.advance();
+                match text.parse::<usize>() {
+                    Ok(size) => Ok((Some(size), None)),
+                    Err(_) => Err(Error::syntax(line, format!("`{text}` is not an array size"))),
+                }
+            }
+            TokenKind::Name(word) if word == "const" && matches!(self.peek_kind(1), TokenKind::Name(_)) => {
+                self.advance();
+                let (name, name_line) = self.plain_name("a name for the size")?;
+                match self.size_decls.as_mut() {
+                    Some(decls) => decls.push((name.clone(), name_line)),
+                    _ => return Err(Error::syntax(name_line, "`const n` as a size is read from an argument, so it stands in the type of an argument")),
+                }
+                Ok((None, Some(name)))
+            }
+            TokenKind::Name(mut word) => {
+                self.advance();
+                // `set.SIZE`: a constant in a `cat` or a class.
+                while self.at(".") && matches!(self.peek_kind(1), TokenKind::Name(_)) {
+                    self.advance();
+                    word.push('.');
+                    word.push_str(&self.plain_name("a size")?.0);
+                }
+                Ok((None, Some(word)))
+            }
+            _ => Err(self.unexpected("a size")),
+        }
+    }
+
+    /// A size that is a longer expression. It is kept by its text, and the checker works it out where the type is used.
+    fn long_size(&mut self) -> Result<Size> {
+        let start = self.position;
+        let value = self.expr()?;
+        let text: String = self.tokens[start..self.position].iter().map(|token| match &token.kind {
+            TokenKind::Name(text) | TokenKind::Number(text) => format!(" {text}"),
+            TokenKind::Symbol(symbol) => format!(" {symbol}"),
+            other => format!(" {other:?}"),
+        }).collect();
+        let text = format!("({})", text.trim_start());
+        self.sizes.insert(text.clone(), value);
+        Ok((None, Some(text)))
+    }
+
+    /// The count after the dots of `at: usize...const n`, `usize...n`, `usize...3` or `usize...(2 * 3)`. None for a plain `usize...`.
+    fn many_count(&mut self) -> Result<Option<Size>> {
+        // `words: &str... from .words` says where the argument is kept (section 13).
+        let from = self.at_word("from") && matches!(self.peek_kind(1), TokenKind::Symbol(".") | TokenKind::Name(_));
+        match self.current().kind {
+            TokenKind::Symbol("(") => {
+                self.advance();
+                let size = self.long_size()?;
+                self.expect(")")?;
+                Ok(Some(size))
+            }
+            TokenKind::Number(_) => self.short_size(self.line()).map(Some),
+            TokenKind::Name(_) if !from => self.short_size(self.line()).map(Some),
+            _ => Ok(None),
+        }
     }
 
     /// One item of a list: a value, or `value...` that spreads.
@@ -4205,9 +5195,10 @@ impl Parser {
         }
         if self.accept(";") {
             // `[0; rows; cols]` reads as `[row][col]`: the first count is the outer one (spec section 5).
-            let mut counts = vec![self.expr()?];
+            // `Tensor[0; sizes...]` spreads an array into the sizes.
+            let mut counts = vec![self.list_item()?];
             while self.accept(";") {
-                counts.push(self.expr()?);
+                counts.push(self.list_item()?);
             }
             self.expect("]")?;
             return Ok((items, Some(counts)));
@@ -4230,6 +5221,18 @@ impl Parser {
         self.expect("[")?;
         let (keys, values) = self.map_items(None)?;
         Ok(Expr::new(ExprKind::MapLit { keys, values }, line))
+    }
+
+    /// What stands after `Vec`: `[a, b]`, `[v; n]` or `[]`.
+    fn vec_literal(&mut self, line: usize) -> Result<Expr> {
+        let (items, fill) = self.list_items()?;
+        let Some(counts) = fill else { return Ok(Expr::new(ExprKind::VecLit(items), line)) };
+        let value = items.into_iter().next().expect("a value");
+        // The checker has the message for a spread.
+        if let Some(spread) = counts.iter().find(|count| matches!(count.kind, ExprKind::Spread { .. })) {
+            return Ok(Expr::new(ExprKind::VecFill { value: Box::new(value), count: Box::new(spread.clone()) }, line));
+        }
+        Ok(crate::ast::nested_fill(value, counts, line, |value, count| ExprKind::VecFill { value: Box::new(value), count: Box::new(count) }))
     }
 
     /// What stands after the name of a class: `[a, b]`, `[k: v]`, `[v; n]`, `[]` or `[:]`. A `:` between the items makes
@@ -4316,6 +5319,7 @@ impl Parser {
                 self.expect("=")?;
                 // The `&&` ends the value.
                 let value = self.nested(|parser| parser.binary(3))?;
+                self.bind(&pat);
                 Expr::new(ExprKind::PatCond { pat, value: Box::new(value) }, line)
             } else if patterns {
                 self.nested(|parser| parser.binary(3))?
@@ -4340,10 +5344,12 @@ impl Parser {
     fn if_expr(&mut self) -> Result<Expr> {
         let line = self.advance().line;
         let saved = std::mem::replace(&mut self.no_struct_lit, true);
-        let head = self.condition();
-        self.no_struct_lit = saved;
-        let head = head?;
-        let then = self.block()?;
+        // The names of `if var` are for the block, not for its `else`.
+        let (head, then) = self.own_names(|this| {
+            let head = this.condition();
+            this.no_struct_lit = saved;
+            Ok((head?, this.block()?))
+        })?;
         let otherwise = if self.accept_word("else") {
             let else_line = self.line();
             if self.at_word("if") {
@@ -4376,10 +5382,11 @@ impl Parser {
     fn while_expr(&mut self) -> Result<Expr> {
         let line = self.advance().line;
         let saved = std::mem::replace(&mut self.no_struct_lit, true);
-        let cond = self.condition();
-        self.no_struct_lit = saved;
-        let cond = cond?;
-        let (id, body) = self.loop_body()?;
+        let (cond, (id, body)) = self.own_names(|this| {
+            let cond = this.condition();
+            this.no_struct_lit = saved;
+            Ok((cond?, this.loop_body()?))
+        })?;
         if let ExprKind::PatCond { pat, value } = cond.kind {
             return Ok(Expr::new(ExprKind::WhileVar { id, pat, value, body }, line));
         }
@@ -4387,6 +5394,10 @@ impl Parser {
     }
 
     fn for_expr(&mut self) -> Result<Expr> {
+        self.own_names(Self::for_inside)
+    }
+
+    fn for_inside(&mut self) -> Result<Expr> {
         let line = self.advance().line;
         if self.at_word("var") {
             let message = "`for` is already the `var` of the loop, write `for x in ...`";
@@ -4399,7 +5410,7 @@ impl Parser {
             self.pattern_top(Names::Bind { mutable })?
         } else {
             let (name, _) = self.plain_name("a loop variable")?;
-            Pattern { kind: PatKind::Bind { name, mutable }, line: pat_line, ty: Ty::Prim(Prim::Void) }
+            Pattern { kind: PatKind::Bind { name, mutable, ty: None }, line: pat_line, ty: Ty::Prim(Prim::Void) }
         };
         if !self.accept_word("in") {
             return Err(self.unexpected("`in`"));
@@ -4407,12 +5418,18 @@ impl Parser {
         let saved = std::mem::replace(&mut self.no_struct_lit, true);
         let from = self.binary(1);
         self.no_struct_lit = saved;
-        let from = from?;
+        let mut from = from?;
+        // `for n in 1.. { }`: a loop over the numbers from 1 up.
+        if self.at("..") && matches!(self.peek_kind(1), TokenKind::Symbol("{")) {
+            self.advance();
+            from = Expr::new(ExprKind::OpenRange { from: Some(Box::new(from)), to: None, inclusive: false }, line);
+        }
         let inclusive = if self.accept("..=") {
             true
         } else if self.accept("..") {
             false
         } else {
+            self.bind(&pat);
             let (id, body) = self.loop_body()?;
             // A pattern that can fail skips the items that do not fit: `for $item in items { if var Some(x) = $item { .. } }`.
             fn takes_all(pat: &Pattern) -> bool {
@@ -4425,16 +5442,17 @@ impl Parser {
             if !takes_all(&pat) {
                 let item = Expr::new(ExprKind::Name(EACH_ITEM.to_string()), pat_line);
                 let test = Expr::new(ExprKind::IfVar { pat, value: Box::new(item), then: body, otherwise: None }, pat_line);
-                let body = Block { stmts: vec![Stmt::Expr { expr: test, must_be_void: false }], tail: None, line };
-                let pat = Pattern { kind: PatKind::Bind { name: EACH_ITEM.to_string(), mutable: false }, line: pat_line, ty: Ty::Prim(Prim::Void) };
+                let body = Block { stmts: vec![Stmt::Expr { expr: test, must_be_void: false }], tail: None, line, level: None };
+                let pat = Pattern { kind: PatKind::Bind { name: EACH_ITEM.to_string(), mutable: false, ty: None }, line: pat_line, ty: Ty::Prim(Prim::Void) };
                 return Ok(Expr::new(ExprKind::ForEach { id, pat, iter: Box::new(from), body }, line));
             }
             return Ok(Expr::new(ExprKind::ForEach { id, pat, iter: Box::new(from), body }, line));
         };
-        let PatKind::Bind { name, mutable } = pat.kind else {
-            return Err(Error::not_supported(line, "taking apart the numbers of a range is"));
+        let PatKind::Bind { name, mutable, .. } = pat.kind else {
+            return Err(Error::new(line, "type-mismatch", "a range gives one number at a time, so one name stands here, as in `for i in 0..3`"));
         };
         let to = self.binary(1)?;
+        self.bound.push(name.clone());
         let (id, body) = self.loop_body()?;
         let kind = ExprKind::For {
             id, name, mutable, from: Box::new(from), to: Box::new(to), inclusive, body,
@@ -4459,16 +5477,15 @@ impl Parser {
             }
             let arm_line = self.line();
             let pat = self.pattern_top(Names::Same)?;
-            let guard = if self.accept_word("if") { Some(self.condition()?) } else { None };
-            self.expect("=>")?;
-            let is_block = self.at("{");
-            let body = if is_block {
-                let body_line = self.line();
-                let block = self.block()?;
-                Expr::new(ExprKind::Block(block), body_line)
-            } else {
-                self.expr()?
-            };
+            let (guard, is_block, body) = self.own_names(|this| {
+                this.bind(&pat);
+                let guard = if this.accept_word("if") { Some(this.condition()?) } else { None };
+                this.expect("=>")?;
+                let is_block = this.at("{");
+                let body_line = this.line();
+                let body = if is_block { Expr::new(ExprKind::Block(this.block()?), body_line) } else { this.expr()? };
+                Ok((guard, is_block, body))
+            })?;
             if !self.accept(",") && !is_block && !self.at("}") {
                 return Err(self.unexpected("`,` or `}`"));
             }
@@ -4512,7 +5529,7 @@ impl Parser {
                 return self.pattern(Names::Bind { mutable: false });
             }
             // The same for a list and for a text: `var &[a, r...]`, `var Vec[a]` and `var f"{a}-{b}"`.
-            let list = self.at("[") || self.at("&") || self.at_word("Vec") && matches!(self.peek_kind(1), TokenKind::Symbol("["));
+            let list = self.at("[") || self.at("&") || self.class_list_ahead() || self.at_word("Vec") && matches!(self.peek_kind(1), TokenKind::Symbol("["));
             if list || matches!(self.current().kind, TokenKind::FText(_) | TokenKind::AFText(_)) {
                 return self.pattern(Names::Bind { mutable: false });
             }
@@ -4528,10 +5545,10 @@ impl Parser {
                 return Ok(make(PatKind::Rest(Some(name))));
             }
             if self.accept(":") {
-                let ty = self.type_name()?;
+                let ty = self.joined_type()?;
                 return Ok(make(PatKind::Down { name, mutable: false, ty, class: 0, root: 0, how: DownHow::Ref }));
             }
-            return Ok(make(PatKind::Bind { name, mutable: false }));
+            return Ok(make(PatKind::Bind { name, mutable: false, ty: None }));
         }
         if let TokenKind::FText(parts) = self.current().kind.clone() {
             self.advance();
@@ -4549,6 +5566,12 @@ impl Parser {
             Some(ListPat::Slice)
         } else if self.at("[") {
             Some(ListPat::Array)
+        } else if self.class_list_ahead() {
+            let mut name = self.plain_name("a class")?.0;
+            while self.accept(".") {
+                name = format!("{name}.{}", self.plain_name("a class")?.0);
+            }
+            Some(ListPat::Class(name))
         } else {
             None
         };
@@ -4637,6 +5660,10 @@ impl Parser {
             return Ok(make(PatKind::Range { from: Box::new(from), to: Box::new(to), inclusive }));
         }
         if let TokenKind::Name(name) = self.current().kind.clone() {
+            // `glob.LIMIT` and `glob.Kind.P`: the full path, past every nearer name.
+            if name == "glob" && self.dotted_case_ahead(true) {
+                return self.case_pattern(names);
+            }
             if KEYWORDS.contains(&name.as_str()) {
                 return Err(self.unexpected("a pattern"));
             }
@@ -4672,11 +5699,11 @@ impl Parser {
             // `var boss: &Boss`: a type on the name goes down (step Ab).
             if let (Names::Bind { mutable }, true) = (names, self.at(":")) {
                 self.advance();
-                let ty = self.type_name()?;
+                let ty = self.joined_type()?;
                 return Ok(make(PatKind::Down { name, mutable, ty, class: 0, root: 0, how: DownHow::Ref }));
             }
             return Ok(make(match names {
-                Names::Bind { mutable } => PatKind::Bind { name, mutable },
+                Names::Bind { mutable } => PatKind::Bind { name, mutable, ty: None },
                 Names::Same => PatKind::Same(name),
             }));
         }
@@ -4694,11 +5721,25 @@ impl Parser {
         dots > 0 && !matches!(self.peek_kind(at), TokenKind::Symbol(".")) && (tested || !matches!(self.peek_kind(at), TokenKind::Symbol("=")))
     }
 
+    /// `Deck[` or `cards.Deck[`: a class that is matched like a list.
+    fn class_list_ahead(&self) -> bool {
+        let mut at = 0;
+        while matches!(self.peek_kind(at), TokenKind::Name(_)) && matches!(self.peek_kind(at + 1), TokenKind::Symbol(".")) {
+            at += 2;
+        }
+        matches!(self.peek_kind(at), TokenKind::Name(_)) && matches!(self.peek_kind(at + 1), TokenKind::Symbol("["))
+    }
+
     /// A case as a pattern: a path, then its values in brackets, if it holds any.
     fn case_pattern(&mut self, names: Names) -> Result<Pattern> {
         let line = self.line();
-        let (first, _) = self.plain_name("a case")?;
-        let mut path = vec![first];
+        let mut path = Vec::new();
+        if self.at_word("glob") {
+            self.advance();
+            path.push("glob".to_string());
+        } else {
+            path.push(self.plain_name("a case")?.0);
+        }
         while self.at(".") && matches!(self.peek_kind(1), TokenKind::Name(_)) {
             self.advance();
             let (part, _) = self.plain_name("a case")?;
@@ -4849,5 +5890,68 @@ impl Parser {
         let target = self.loops[self.loops.len() - depth];
         let kind = if word == "break" { ExprKind::Break { target } } else { ExprKind::Continue { target } };
         Ok(Expr::new(kind, line))
+    }
+}
+
+/// What a `cat` with this word holds.
+fn things(kind: &str) -> &'static str {
+    match kind {
+        "fn" => "functions",
+        "var" => "variables",
+        "class" => "classes",
+        "trait" => "traits",
+        "enum" => "`enum`s",
+        "union" => "unions",
+        _ => "`struct`s",
+    }
+}
+
+/// In a class with `cat var stats { hp: i32; }`, `self.stats.hp` is the one field `stats.hp` before anything looks at the bodies.
+fn join_groups(program: &mut Program) {
+    let groups: HashMap<String, Vec<String>> = program.structs.iter()
+        .map(|decl| (decl.name.clone(), decl.fields.iter().filter_map(|field| field.name.trim_start_matches('#').rsplit_once(GROUP)).map(|(group, _)| group.to_string()).collect::<Vec<_>>()))
+        .filter(|(_, groups)| !groups.is_empty())
+        .collect();
+    if groups.is_empty() {
+        return;
+    }
+    let is_self = |expr: &Expr| matches!(&expr.kind, ExprKind::Name(name) if name == "self");
+    for function in &mut program.functions {
+        let Some(groups) = groups.get(&function.scope.join(".")) else { continue };
+        function.body.walk_mut(&mut |expr| {
+            match &mut expr.kind {
+                ExprKind::Method { target, path, .. } if is_self(target) => join_path(path, |front| groups.iter().any(|group| begins(group, front))),
+                ExprKind::Dot(..) => {
+                    let mut names = Vec::new();
+                    let mut root = &*expr;
+                    while let ExprKind::Dot(inner, name) = &root.kind {
+                        names.insert(0, name.clone());
+                        root = inner;
+                    }
+                    if is_self(root) {
+                        let (root, line, count) = (root.clone(), expr.line, names.len());
+                        join_path(&mut names, |front| groups.iter().any(|group| begins(group, front)));
+                        if names.len() < count {
+                            *expr = names.into_iter().fold(root, |inner, name| Expr::new(ExprKind::Dot(Box::new(inner), name), line));
+                        }
+                    }
+                }
+                _ => {}
+            }
+            true
+        });
+    }
+}
+
+/// Is `front` the `cat var` with this path, or one around it?
+pub fn begins(group: &str, front: &str) -> bool {
+    group.strip_prefix(front).is_some_and(|rest| rest.is_empty() || rest.starts_with(GROUP))
+}
+
+/// Puts the first names of a path together, as long as they are a `cat var`: `stats`, `hp`, `abs` is `stats.hp`, `abs`.
+pub fn join_path(path: &mut Vec<String>, is_group: impl Fn(&str) -> bool) {
+    while path.len() >= 2 && is_group(&path[0]) {
+        let next = path.remove(1);
+        path[0] = format!("{}{GROUP}{next}", path[0]);
     }
 }

@@ -1,0 +1,11 @@
+import SUS.round.Circle;
+import SUS.Point;
+import algebra.math as alg;
+
+fn main() {
+    var circle: SUS.round.Circle = Circle(2).twin();
+    var point = Point(1, 5);
+    print(circle.width(), point.sum());
+    // Both libraries write `cat shapes`, and have a `cat math` in it. This program sees only the names of its project file.
+    print(SUS.math.twice(10), alg.twice(10), algebra.math.twice(1));
+}

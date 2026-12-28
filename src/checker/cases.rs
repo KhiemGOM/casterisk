@@ -10,11 +10,12 @@ impl Checker {
         if self.param_named(name) {
             return None;
         }
+        // `glob.` and the whole path, as the compiler writes it.
+        if let Some(found) = name.strip_prefix("glob.").and_then(|full| self.union_ids.get(full)) {
+            return Some(*found);
+        }
         let name = name.strip_prefix("glob.").unwrap_or(name);
-        (0..=self.scope.len()).rev().find_map(|depth| {
-            let full = Self::alias_full(&self.scope[..depth], name);
-            self.union_ids.get(&full).or_else(|| self.type_imports.get(&full).and_then(|target| self.union_ids.get(target))).copied()
-        })
+        self.nearest_type(name).and_then(|full| self.union_ids.get(&full).copied())
     }
 
     /// Takes in the name of every `union`, so that types can use it.
@@ -43,6 +44,8 @@ impl Checker {
                 continue;
             }
             self.scope = decl.scope.clone();
+            self.plan.by = crate::helper::By::Type(decl.name.clone());
+            let _file = crate::files::at(decl.line);
             let map = self.params_map(&self.types.unions[id].params.clone());
             self.type_params.push(map);
             let mut cases: Vec<CaseInfo> = Vec::new();
@@ -61,12 +64,8 @@ impl Checker {
                             self.errors.push(Error::new(case.line, "name-taken", message));
                         }
                     }
-                    let ty = match self.resolve_type(ty) {
-                        // A union may hold a borrow, as a class may; a function that it keeps is not built.
-                        Ok(ty) if self.holds_borrow(ty) && (self.has_fn(ty) || !self.has_borrow(ty)) => {
-                            self.errors.push(Error::not_supported(case.line, "a union that holds a function is"));
-                            self.types.con(Head::Broken, Vec::new())
-                        }
+                    let ty = match self.resolve_type(ty).map(|ty| self.owned_fn(ty, true)) {
+                        // A union may hold a borrow and keep a function, as a class may (B1).
                         Ok(ty) => ty,
                         Err(error) => {
                             self.errors.push(error);
@@ -162,7 +161,11 @@ impl Checker {
     /// `Command.Hit` or `game.Command.Enrage`: the union and the last name, when the path before it names a union.
     fn union_path(&self, parts: &[String]) -> Option<(usize, String)> {
         let (last, before) = parts.split_last()?;
-        if before.is_empty() || self.lookup(&before[0]).is_some() {
+        if before.is_empty() || self.front_is_value(&before[0]) {
+            return None;
+        }
+        // The nearest name counts: a `cat` of the same name hides the union.
+        if before.len() == 1 && matches!(self.value_named(&before[0]), Some(Meaning::Cat | Meaning::Struct(_) | Meaning::Function)) {
             return None;
         }
         let id = self.union_named(&before.join("."))?;
@@ -171,6 +174,88 @@ impl Checker {
 
     /// Makes cases out of calls and names (section 7): `Command.Hit(0, 25)`, `Command.Enrage`, `Direction.all()`,
     /// and `Hit(0, 25)` or `Enrage` where a union is expected.
+    /// `Option.None`, `Option.Some(3)` and `Result.Ok(1)`: `Option` and `Result` are unions as any other (section 7), and
+    /// the compiler has their cases under the short names. `None` when the front is not one of the two.
+    fn library_case(&self, union: &str, case: &str) -> Option<bool> {
+        let cases: &[&str] = match union {
+            "Option" => &["Some", "None"],
+            "Result" => &["Ok", "Err"],
+            _ => return None,
+        };
+        (self.union_named(union).is_none() && self.struct_named(union).is_none() && self.lookup(union).is_none()).then(|| cases.contains(&case))
+    }
+
+    /// Is it the name of a case of this union?
+    pub(super) fn is_case_of(&self, ty: Ty, name: Option<&String>) -> bool {
+        matches!((self.types.parts(ty), name), (Some((Head::Union(id), _)), Some(name)) if self.case_index(id, name).is_some())
+    }
+
+    /// Takes the name of the union off such a case.
+    pub(super) fn library_cases(&mut self, expr: &mut Expr) -> Result<()> {
+        let line = expr.line;
+        let no_case = |union: &str, case: &str| Err(Error::new(line, "unknown-name", format!("`{union}` has no case called `{case}`")));
+        match &mut expr.kind {
+            ExprKind::Dot(inner, case) => {
+                let ExprKind::Name(union) = &inner.kind else { return Ok(()) };
+                match self.library_case(union, case) {
+                    Some(true) => expr.kind = if case == "None" { ExprKind::None } else { ExprKind::Name(case.clone()) },
+                    Some(false) => return no_case(union, case),
+                    None => {}
+                }
+            }
+            ExprKind::Method { target, path, marked, args, .. } => {
+                let ExprKind::Name(union) = &target.kind else { return Ok(()) };
+                match self.library_case(union, &path[0]) {
+                    // `Option.None.is_none?()`
+                    Some(true) if path.len() > 1 => {
+                        let case = path.remove(0);
+                        target.kind = if case == "None" { ExprKind::None } else { ExprKind::Name(case) };
+                    }
+                    Some(true) if *marked => return Err(Error::new(line, "wrong-mark", "building a case cannot panic")),
+                    Some(true) if path[0] == "None" => return Err(Error::new(line, "wrong-argument-count", "`None` holds nothing, so write it without brackets")),
+                    Some(true) => {
+                        let named = args.iter().any(|arg| arg.name.is_some());
+                        let case = Expr::new(ExprKind::Name(path.remove(0)), line);
+                        if let Some(built) = crate::builtins::call(&case, args, named, line)? {
+                            *expr = built;
+                        }
+                    }
+                    // `Option.default()` is a function of the type.
+                    Some(false) if path[0].starts_with(char::is_uppercase) => return no_case(union, &path[0]),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The same in a pattern: `Option.None` and `var Option.Some(x)`.
+    pub(super) fn library_case_pattern(&self, pat: &mut Pattern) -> Result<()> {
+        let PatKind::Case { path, items, .. } = &mut pat.kind else { return Ok(()) };
+        let Some((union, case)) = path.split_once('.') else { return Ok(()) };
+        let wrong = |message: String| Err(Error::new(pat.line, "bad-pattern", message));
+        match self.library_case(union, case) {
+            None => return Ok(()),
+            Some(false) => return Err(Error::new(pat.line, "unknown-name", format!("`{union}` has no case called `{case}`"))),
+            Some(true) if case == "None" && !items.is_empty() => return wrong("`None` holds nothing, so write it without brackets".to_string()),
+            // `Result.Ok()` is the one that holds a `void`.
+            Some(true) if case != "Some" && case != "None" && items.is_empty() => {
+                items.push(Pattern { kind: PatKind::Nothing, line: pat.line, ty: Ty::Prim(Prim::Void) });
+            }
+            Some(true) if case != "None" && items.len() != 1 => return wrong(format!("the case `{case}` holds 1 value, so write `{path}(_)`, or `var {path}(x)` to name it")),
+            Some(true) => {}
+        }
+        let kind = match (case, items.pop()) {
+            ("Some", Some(item)) => PatKind::Some(Box::new(item)),
+            ("Ok", Some(item)) => PatKind::Ok(Box::new(item)),
+            ("Err", Some(item)) => PatKind::Err(Box::new(item)),
+            _ => PatKind::None,
+        };
+        pat.kind = kind;
+        Ok(())
+    }
+
     pub(super) fn union_rewrite(&mut self, expr: &mut Expr, expect: Option<Ty>) -> Result<()> {
         let line = expr.line;
         let expected = expect.and_then(|ty| self.union_of(ty));
@@ -225,10 +310,7 @@ impl Checker {
                 expr.kind = self.case_lit(id, case, Vec::new(), line)?;
             }
             ExprKind::Call { name, marked, args, .. } if !name.contains('.') => {
-                if self.lookup(name).is_some() || self.versions.contains_key(&self.full_of(name)) || self.fns.contains_key(name.as_str()) {
-                    return Ok(());
-                }
-                if self.struct_named(name).is_some() {
+                if matches!(self.called(name), Some(Meaning::Local | Meaning::Global | Meaning::Function | Meaning::Struct(_))) {
                     return Ok(());
                 }
                 let name = name.clone();
@@ -242,7 +324,6 @@ impl Checker {
                         return Ok(());
                     }
                 }
-                self.bare_case_unknown(&name, line)?;
             }
             ExprKind::Name(name) => {
                 let name = name.clone();
@@ -255,19 +336,23 @@ impl Checker {
                         return Ok(());
                     }
                 }
-                let full = self.full_of(&name);
-                if self.versions.contains_key(&full) || self.fns.contains_key(&full) || self.cats.contains_key(&full) {
-                    return Ok(());
-                }
-                self.bare_case_unknown(&name, line)?;
             }
             _ => {}
         }
         Ok(())
     }
 
-    /// `Hit(0, 1)` where no union is expected: an error when some union has that case (section 7).
-    fn bare_case_unknown(&self, name: &str, line: usize) -> Result<()> {
+    /// Is an argument of this call a case without the name of its union?
+    pub(super) fn bare_case_in(&self, call: &Expr) -> bool {
+        let (ExprKind::Call { args, .. } | ExprKind::Method { args, .. }) = &call.kind else { return false };
+        args.iter().any(|arg| {
+            let (ExprKind::Name(name) | ExprKind::Call { name, .. }) = &arg.value.kind else { return false };
+            self.value_named(name).is_none() && !self.unions_with_case(name).is_empty()
+        })
+    }
+
+    /// `Hit(0, 1)` where no union is expected, and the name means nothing else: an error when some union has that case (section 7).
+    pub(super) fn bare_case_unknown(&self, name: &str, line: usize) -> Result<()> {
         let unions = self.unions_with_case(name);
         if let Some(first) = unions.first() {
             let message = format!("`{name}` is a case, but here the type is not known; write `{first}.{name}`");
@@ -291,6 +376,7 @@ impl Checker {
         let sig = Sig {
             key: String::new(),
             line,
+            id: DeclId::default(),
             params: info.fields.iter().map(|(_, ty)| *ty).collect(),
             names: info.fields.iter().enumerate().map(|(at, (name, _))| name.clone().unwrap_or_else(|| at.to_string())).collect(),
             defaults: vec![false; info.fields.len()],
@@ -311,9 +397,8 @@ impl Checker {
     }
 
     /// The type of a built case. The values are checked in the order they are written.
-    pub(super) fn case_lit_type(&mut self, union: usize, case: usize, args: &mut [Expr], expect: Option<Ty>) -> Result<Ty> {
+    pub(super) fn case_lit_type(&mut self, union: usize, case: usize, args: &mut [Expr], line: usize, expect: Option<Ty>) -> Result<Ty> {
         // `Maybe.Yes(3)`: each type argument of the union is filled from the values and the use (step Gb).
-        let line = args.first().map_or(0, |arg| arg.line);
         let filled = self.fresh_args(&self.types.unions[union].params.clone(), line);
         let own = self.types.con(Head::Union(union), filled);
         // The type that is expected fills them first, so a wrong value is a plain `type-mismatch`.
@@ -359,7 +444,9 @@ impl Checker {
             None => path.split('.').map(str::to_string).collect(),
         };
         let Some(id) = self.union_of(expected) else {
-            let message = format!("`{path}` is a case, but this value is {}", self.types.describe(expected));
+            let shown = self.types.describe(expected);
+            let whole = matches!(self.types.parts(self.peel(expected).0), Some((Head::Struct(_), _)));
+            let message = if whole { format!("a pattern cannot take {shown} apart; give it a name, and read its fields") } else { format!("`{path}` is a case, but this value is {shown}") };
             return Err(Error::new(line, "type-mismatch", message));
         };
         let info = self.types.unions[id].clone();
@@ -400,15 +487,11 @@ impl Checker {
                     return Err(Error::new(item.line, "bad-pattern", message));
                 }
             }
-            if matches!(item.kind, PatKind::List { .. }) {
-                return Err(Error::not_supported(item.line, "a list pattern inside a case is"));
-            }
             // On `&mut` every value is an `&mut`, so it can be changed in place (section 7, "Borrowing works as in
             // Rust"). On `&` a value that can be copied is copied, which reads the same.
             let item_ty = match how {
                 Some(true) => self.types.con(Head::RefMut, vec![*ty]),
-                Some(false) if self.types.copyable(*ty) => *ty,
-                Some(false) => self.ref_to(*ty),
+                Some(false) => self.through_borrow(Some(false), *ty),
                 None => *ty,
             };
             self.pattern(item, item_ty, binds)?;

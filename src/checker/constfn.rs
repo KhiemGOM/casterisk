@@ -6,6 +6,7 @@
 //! type with it. Constants are read before the functions are checked, and then the type of `mut r = 1;` is not known yet. So
 //! every call runs again at the end on the checked body, where every type is known (`const_runs_check`).
 
+use super::names::Meaning;
 use super::*;
 use std::rc::Rc;
 
@@ -28,10 +29,12 @@ impl Known {
 #[derive(Default)]
 pub(super) struct ConstDefs {
     functions: Rc<Vec<Function>>,
-    /// The name and the line of each version that says `const fn`.
-    consts: HashSet<(String, usize)>,
+    /// The name of each version, and which one it is, for those that says `const fn`.
+    consts: HashSet<(String, DeclId)>,
     /// The full name of every function, `struct` and union.
     names: HashSet<String>,
+    /// The variables outside of functions, which are among those names.
+    globals: HashSet<String>,
     /// The functions that an `import` names, by the full name they have there.
     imports: HashMap<String, String>,
     /// The calls that ran before the bodies were checked. They run again at the end.
@@ -60,7 +63,7 @@ impl ConstDefs {
 #[derive(Clone, Debug)]
 struct Ran {
     name: String,
-    at: usize,
+    at: DeclId,
     written: Vec<(Option<String>, Known)>,
     marked: bool,
     args: Vec<Known>,
@@ -97,20 +100,21 @@ struct Run<'a> {
 impl Checker {
     /// Remembers the functions as they are written, before their bodies change.
     pub(super) fn const_defs_from(program: &Program) -> ConstDefs {
-        let consts: HashSet<(String, usize)> = program.functions.iter().filter(|function| function.constant).map(|function| (function.name.clone(), function.line)).collect();
+        let consts: HashSet<(String, DeclId)> = program.functions.iter().filter(|function| function.constant).map(|function| (function.name.clone(), function.id)).collect();
         let mut functions = const_versions(program);
         for function in &mut functions {
             function.key.clear();
         }
+        let globals = program.functions.iter().filter(|function| function.global).map(|function| function.name.clone()).collect();
         let names = program.functions.iter().map(|function| &function.name).chain(program.structs.iter().map(|decl| &decl.name)).chain(program.unions.iter().map(|decl| &decl.name));
-        ConstDefs { functions: Rc::new(functions), consts, names: names.cloned().collect(), imports: HashMap::new(), runs: Vec::new() }
+        ConstDefs { functions: Rc::new(functions), consts, names: names.cloned().collect(), globals, imports: HashMap::new(), runs: Vec::new() }
     }
 
     /// The versions of a name have their keys now, and checked code calls a version by its key.
     pub(super) fn const_defs_keys(&mut self, program: &Program) {
         let mut functions = (*self.const_defs.functions).clone();
         for function in &mut functions {
-            if let Some(same) = program.functions.iter().find(|other| other.name == function.name && other.line == function.line) {
+            if let Some(same) = program.functions.iter().find(|other| other.name == function.name && other.id == function.id) {
                 function.key = same.key.clone();
             }
         }
@@ -152,10 +156,41 @@ impl Checker {
             }
             return Err(Error::new(line, "unknown-name", format!("there is no constant or `const` argument called `{word}`")));
         }
-        let known = self.eval_known(&expr)?;
-        match self.known_as(&expr, known, want)?.value {
+        self.const_number(&expr, word, want)
+    }
+
+    /// The size `K * 2 - 1` of `[i32; K * 2 - 1]`, kept under its text. `line` is where the type is written this time.
+    pub(super) fn long_size(&mut self, text: &str, line: usize) -> Result<i128> {
+        let mut size = self.sizes[text].clone();
+        size.walk_mut(&mut |part| {
+            part.line = line;
+            true
+        });
+        if let Some(error) = self.open_size(&size) {
+            return Err(error);
+        }
+        self.const_number(&size, text, Prim::Usize)
+    }
+
+    /// The error for `n + 1` where `n` is a type argument around it: its number is not known here.
+    pub(super) fn open_size(&self, size: &Expr) -> Option<Error> {
+        let mut open = None;
+        size.walk(&mut |part| {
+            if let ExprKind::Name(name) = &part.kind {
+                if self.type_params.iter().any(|map| map.contains_key(name)) {
+                    open = Some(name.clone());
+                }
+            }
+            true
+        });
+        open.map(|name| Error::not_supported(size.line, &format!("a size that is worked out from `{name}`, which is not known yet here, is")))
+    }
+
+    fn const_number(&mut self, expr: &Expr, text: &str, want: Prim) -> Result<i128> {
+        let known = self.eval_known(expr)?;
+        match self.known_as(expr, known, want)?.value {
             Value::Int(value) => Ok(value),
-            _ => Err(Error::new(line, "type-mismatch", format!("`{word}` is not a whole number"))),
+            _ => Err(Error::new(expr.line, "type-mismatch", format!("`{text}` is not a whole number"))),
         }
     }
 
@@ -183,15 +218,15 @@ impl Checker {
         let mut seen = HashSet::new();
         for ran in runs {
             let Ran { name, at, args, result: before, line, .. } = ran.clone();
-            if !seen.insert(format!("{name} {at} {:?} {args:?}", ran.written)) {
+            if !seen.insert(format!("{name} {at:?} {:?} {args:?}", ran.written)) {
                 continue;
             }
-            let Some(index) = functions.iter().position(|function| function.name == name && function.line == at) else { continue };
+            let Some(index) = functions.iter().position(|function| function.name == name && function.id == at) else { continue };
             // The version that a call in the running program takes, found by the same code.
             let fills = match self.const_call_version(&ran) {
                 Ok((key, fills)) if key == functions[index].key => fills,
                 Ok((key, _)) => {
-                    let message = format!("`{name}` here is the version on line {at} while compiling, and a call in the running program takes the one on line {}; write the types of the arguments, such as `5i64`", self.fns[&key].line);
+                    let message = format!("`{name}` here is the version on line {} while compiling, and a call in the running program takes the one on line {}; write the types of the arguments, such as `5i64`", crate::files::line(functions[index].line), crate::files::line(self.fns[&key].line));
                     self.errors.push(Error::new(line, "type-unknown", message));
                     continue;
                 }
@@ -254,7 +289,7 @@ impl Checker {
         self.first_panic = None;
         checked?;
         let inner = match call.kind { ExprKind::Typed(inner, ..) => inner.kind, kind => kind };
-        let ExprKind::Call { name, fills, .. } = inner else { return Err(Error::not_supported(line, "this call in a constant is")) };
+        let ExprKind::Call { name, fills, .. } = inner else { return Err(Error::bug(line, "a call in a constant that is no call after it was checked")) };
         let key = name.strip_prefix("glob.").unwrap_or(&name).to_string();
         Ok((key, fills.into_iter().map(|fill| self.settled_type(fill)).collect()))
     }
@@ -284,56 +319,40 @@ impl Checker {
         Rc::new(const_versions(program))
     }
 
-    /// Runs the `const assert`s of every class that was made with numbers, once for each set of numbers.
-    pub(super) fn const_asserts_check(&mut self, program: &Program) {
-        let combos = self.types.const_combos.clone();
-        if combos.is_empty() || program.const_asserts.is_empty() {
-            return;
+    /// Runs one `const assert` with these numbers. The text says why it is false.
+    pub(super) fn const_assert_run(&mut self, assert: &crate::ast::ConstAssert, numbers: &[(usize, i64)], functions: &Rc<Vec<Function>>, typed: bool) -> Result<Option<String>> {
+        let mut frame = HashMap::new();
+        for (id, number) in numbers {
+            let (name, Some(prim)) = (self.types.params[*id].name.clone(), self.types.params[*id].const_ty) else { continue };
+            let known = match prim {
+                Prim::Bool => Known::plain(Value::Bool(*number != 0)),
+                Prim::Char => Known::plain(Value::Char(u32::try_from(*number).ok().and_then(char::from_u32).unwrap_or_default())),
+                _ => Known { value: Value::Int(*number as i128), prim: Some(prim), lent: false },
+            };
+            frame.insert(name, known);
         }
-        // With an error in a body, not every type is known.
-        let typed = self.errors.is_empty();
-        let functions = if typed { self.checked_const_fns(program) } else { self.const_defs.functions.clone() };
-        let mut seen: Vec<(usize, Vec<i64>)> = Vec::new();
-        for (at, line, numbers) in combos {
-            if seen.iter().any(|(other, same)| *other == at && *same == numbers) {
-                continue;
-            }
-            seen.push((at, numbers.clone()));
-            let info = self.types.structs[at].clone();
-            let mut frame = HashMap::new();
-            let consts = info.params.iter().filter_map(|id| Some((&self.types.params[*id].name, self.types.params[*id].const_ty?)));
-            for ((name, prim), number) in consts.zip(&numbers) {
-                let known = if prim == Prim::Bool { Known::plain(Value::Bool(*number != 0)) } else { Known { value: Value::Int(*number as i128), prim: Some(prim), lent: false } };
-                frame.insert(name.clone(), known);
-            }
-            for assert in program.const_asserts.iter().filter(|assert| assert.class == info.name || assert.class.ends_with(&format!(".{}", info.name))) {
-                let outer = std::mem::replace(&mut self.scope, assert.class.split('.').map(str::to_string).collect());
-                let mut run = Run { checker: self, functions: functions.clone(), typed, steps: 0, depth: 0, names: HashMap::new(), fills: HashMap::new() };
-                let mut scopes: Frame = vec![frame.clone()];
-                let outcome = run.expr(&assert.cond, &mut scopes).and_then(|known| match known.value {
-                    Value::Bool(true) => Ok(None),
-                    Value::Bool(false) => match &assert.msg {
-                        Some(msg) => {
-                            let known = run.expr(msg, &mut scopes)?;
-                            Ok(Some(show(&known, "").unwrap_or_default()))
-                        }
-                        None => Ok(Some(format!("the `const assert` on line {} is false", assert.line))),
-                    },
-                    _ => Err(Error::new(assert.line, "type-mismatch", "a `const assert` needs a `bool`")),
-                });
-                self.scope = outer;
-                match outcome {
-                    Ok(None) => {}
-                    Ok(Some(text)) => self.errors.push(Error::new(line, "const-assert", text)),
-                    Err(error) => {
-                        // The error of the condition itself is shown once, at the assert.
-                        if !self.errors.iter().any(|seen| seen.line == error.line && seen.code == error.code) {
-                            self.errors.push(error);
-                        }
-                    }
+        let outer = std::mem::replace(&mut self.scope, assert.class.split('.').filter(|part| !part.is_empty()).map(str::to_string).collect());
+        let mut run = Run { checker: self, functions: functions.clone(), typed, steps: 0, depth: 0, names: HashMap::new(), fills: HashMap::new() };
+        let mut scopes: Frame = vec![frame];
+        let outcome = run.expr(&assert.cond, &mut scopes).and_then(|known| match known.value {
+            Value::Bool(true) => Ok(None),
+            Value::Bool(false) => match &assert.msg {
+                Some(msg) => {
+                    let known = run.expr(msg, &mut scopes)?;
+                    Ok(Some(show(&known, "").unwrap_or_default()))
                 }
-            }
-        }
+                None => Ok(Some(format!("the `const assert` on line {} is false", crate::files::line(assert.line)))),
+            },
+            _ => Err(Error::new(assert.line, "type-mismatch", "a `const assert` needs a `bool`")),
+        });
+        self.scope = outer;
+        outcome
+    }
+
+    /// The functions that a `const assert` can call. With an error in a body, not every type is known.
+    pub(super) fn assert_functions(&self, program: &Program) -> (Rc<Vec<Function>>, bool) {
+        let typed = self.errors.is_empty();
+        (if typed { self.checked_const_fns(program) } else { self.const_defs.functions.clone() }, typed)
     }
 }
 
@@ -533,7 +552,11 @@ impl Run<'_> {
 
     fn block(&mut self, block: &Block, scopes: &mut Frame) -> Result<Flow> {
         scopes.push(HashMap::new());
+        self.checker.scope.extend(block.level.clone());
         let result = self.block_inner(block, scopes);
+        if block.level.is_some() {
+            self.checker.scope.pop();
+        }
         scopes.pop();
         result
     }
@@ -641,6 +664,7 @@ impl Run<'_> {
 
     /// An expression with a value. `scopes` is empty for a constant of the program: no function is around it.
     fn expr(&mut self, expr: &Expr, scopes: &mut Frame) -> Result<Known> {
+        let _file = crate::files::at(expr.line);
         self.tick(expr.line)?;
         let known = self.expr_inner(expr, scopes)?;
         self.settle(known, expr.ty, expr)
@@ -648,6 +672,8 @@ impl Run<'_> {
 
     fn expr_inner(&mut self, expr: &Expr, scopes: &mut Frame) -> Result<Known> {
         let line = expr.line;
+        // `game.N` where `game` is a variable: a `cat game` further out is not meant.
+        let of_value = matches!(expr.kind, ExprKind::Dot(..)) && path_of(expr).is_some_and(|path| self.front_is_value(&path[0], scopes));
         Ok(Known::plain(match &expr.kind {
             ExprKind::Int(v) => Value::Int(*v),
             ExprKind::Float(text) => Value::Float(text.parse().map_err(|_| self.not_const(line, scopes))?),
@@ -697,9 +723,9 @@ impl Run<'_> {
                 return Ok(Known { value: limit_value(prim, &name), prim: Some(prim), lent: false });
             }
             ExprKind::Limit { prim, name } => return Ok(Known { value: limit_value(*prim, name), prim: Some(*prim), lent: false }),
-            ExprKind::Dot(..) => match self.checker.dotted_const(expr, line)? {
+            ExprKind::Dot(..) => match if of_value { None } else { self.checker.dotted_const(expr, line)? } {
                 Some(index) => return self.constant(index),
-                None if scopes.is_empty() && path_of(expr).is_some_and(|path| self.case_of(&path)) => Value::Written,
+                None if scopes.is_empty() && !of_value && path_of(expr).is_some_and(|path| self.case_of(&path)) => Value::Written,
                 None if scopes.is_empty() => return Err(self.beyond(Error::new(line, "not-const", "this is not a constant, and a constant must be known while compiling"))),
                 None => return Err(self.not_const(line, scopes)),
             },
@@ -725,9 +751,7 @@ impl Run<'_> {
                         let message = format!("the key {text} is written twice; a fixed map has each key once");
                         return Err(Error::new(key.line, "bad-key", message));
                     }
-                    if matches!(self.expr(value, scopes)?.value, Value::Written) {
-                        return Err(Error::not_supported(line, "a fixed map inside a fixed map is"));
-                    }
+                    self.expr(value, scopes)?;
                     self.expr(key, scopes)?;
                 }
                 Value::Written
@@ -742,6 +766,20 @@ impl Run<'_> {
             ExprKind::Method { target, path, marked, args, .. } => {
                 match path_of(target) {
                     Some(mut names) if !self.has_value(target, &names[0], line, scopes)? => {
+                        // `game.LIVES.max(3)` and `i8.MIN.abs()`: the first of the names stand for a value.
+                        let mut front = (**target).clone();
+                        for at in 1..path.len() {
+                            front = Expr::new(ExprKind::Dot(Box::new(front), path[at - 1].clone()), target.line);
+                            if matches!(self.has_value(&front, &names[0], line, scopes), Ok(true)) {
+                                return self.method(&front, &path[at..].join("."), *marked, args, line, scopes);
+                            }
+                        }
+                        if self.front_is_value(&names[0], scopes) {
+                            return Err(match self.meaning(&names[0], false, scopes) {
+                                Some(Meaning::Const) => self.not_const(line, scopes),
+                                meaning => Self::no_constant(&names[0], meaning, line),
+                            });
+                        }
                         names.extend(path.iter().cloned());
                         return self.call(&names.join("."), *marked, args, &[], line, scopes);
                     }
@@ -829,6 +867,10 @@ impl Run<'_> {
         if let Some(known) = find(scopes, name) {
             return Ok(known);
         }
+        let meaning = self.meaning(name, false, scopes);
+        if !matches!(meaning, None | Some(Meaning::Const | Meaning::Param)) {
+            return Err(Self::no_constant(name, meaning, line));
+        }
         // The body of a `const fn` does not see the names of the function that is being checked.
         let index = if scopes.is_empty() { self.checker.const_at(name) } else { self.checker.const_index.get(&self.checker.full_of(name)).copied() };
         if let Some(index) = index {
@@ -838,9 +880,52 @@ impl Run<'_> {
             return Ok(Known::plain(Value::Written));
         }
         if scopes.is_empty() {
-            return Err(Error::new(line, "not-const", format!("`{name}` is not a constant, and a constant must be known while compiling")));
+            return Err(Self::no_constant(name, meaning, line));
         }
         Err(Error::new(line, "unknown-name", format!("there is no variable, `const` argument or constant called `{name}` here")))
+    }
+
+    /// The nearest thing with this name, as `value_named` says it. The body of a `const fn` does not see the variables of the function that
+    /// is being checked, and its own ones are in `scopes`. The functions of the program are not all known yet when a size asks for one.
+    fn meaning(&self, name: &str, call: bool, scopes: &Frame) -> Option<Meaning> {
+        if scopes.is_empty() && !name.starts_with("glob.") {
+            if let Some(local) = self.checker.nearest_local(name) {
+                return Some(if local.constant.is_some() { Meaning::Const } else { Meaning::Local });
+            }
+            if self.checker.param_named(name) {
+                return Some(Meaning::Param);
+            }
+        }
+        let at = |full: &str| {
+            if self.checker.const_defs.globals.contains(full) {
+                return Some(Meaning::Global);
+            }
+            let function = || (self.checker.const_defs.names.contains(full) || self.checker.const_defs.imports.contains_key(full)).then_some(Meaning::Function);
+            let found = self.checker.value_named(&format!("glob.{full}"));
+            // A function with an `@` can have the name of a constant in the same place.
+            if call && found == Some(Meaning::Const) { function().or(found) } else { found.or_else(function) }
+        };
+        match name.strip_prefix("glob.") {
+            Some(full) => at(full),
+            None => crate::files::places(&self.checker.scope, name).find_map(|full| at(&full)),
+        }
+    }
+
+    /// Is the first name of `a.b.c` a value, and no `cat` or type? Then nothing further out with that name is meant.
+    fn front_is_value(&self, front: &str, scopes: &Frame) -> bool {
+        find(scopes, front).is_some() || matches!(self.meaning(front, false, scopes), Some(Meaning::Local | Meaning::Const | Meaning::Global))
+    }
+
+    /// The error for a name that has a meaning, but none that is known while compiling.
+    fn no_constant(name: &str, meaning: Option<Meaning>, line: usize) -> Error {
+        let name = name.strip_prefix("glob.").unwrap_or(name);
+        let what = match meaning {
+            Some(Meaning::Function) => "a function, not a constant",
+            Some(Meaning::Struct(_) | Meaning::Union(_) | Meaning::TypeAlias) => "a type, not a constant",
+            Some(Meaning::Cat) => "a `cat`, not a constant",
+            _ => "not a constant",
+        };
+        Error::new(line, "not-const", format!("`{name}` is {what}, and a constant must be known while compiling"))
     }
 
     /// Do these names stand for a value? `N` of `N.abs()` does, and `game` of `game.speed()` does not.
@@ -888,7 +973,12 @@ impl Run<'_> {
         for arg in args {
             values.push(self.expr(&arg.value, scopes)?);
         }
-        self.call_one_of(word, marked, &versions, &all, values, Vec::new(), line, scopes)
+        // `a.div.floor!(b)`: the line gives an `Option`, and the call with `!` panics like `/` does (`number_method`).
+        let divides = crate::native::divides_by(&full).filter(|_| marked).and_then(|name| functions[versions[0]].params.iter().position(|param| param.name == name));
+        if divides.and_then(|at| values.get(at)).is_some_and(|by| matches!(by.value, Value::Int(0))) {
+            return Err(Error::new(line, "divide-by-zero", "dividing by zero always panics"));
+        }
+        self.call_one_of(word, marked && divides.is_none(), &versions, &all, values, Vec::new(), line, scopes)
     }
 
     /// Both values with one type. A literal takes the type of the other side.
@@ -943,8 +1033,7 @@ impl Run<'_> {
         };
         let scope = &self.checker.scope;
         let depths = if absolute.is_some() { 0 } else { scope.len() };
-        for depth in (0..=depths).rev() {
-            let full = crate::own::join(&scope[..depth], name);
+        for full in crate::files::places(&scope[..depths], name) {
             let found = called(&full);
             // A nearer function that is no `const fn` hides one that is.
             if !found.is_empty() || self.checker.const_defs.names.contains(&full) {
@@ -974,10 +1063,21 @@ impl Run<'_> {
                 (name, fills) = (format!("glob.{key}"), given);
             }
         }
+        // A checked body names one version already. Everywhere else the nearest thing with the name counts, also when it cannot be called.
+        if !(self.typed && self.depth > 0) && !name.contains(['.', '#']) {
+            let meaning = self.meaning(&name, true, scopes);
+            let value = find(scopes, &name).is_some() || matches!(meaning, Some(Meaning::Local | Meaning::Const | Meaning::Global));
+            if value {
+                let what = if meaning == Some(Meaning::Const) && find(scopes, &name).is_none() { "constant" } else { "variable" };
+                return Err(Error::new(line, "type-mismatch", format!("`{short}` is a {what}, not a function")));
+            }
+            if matches!(meaning, Some(Meaning::Struct(_) | Meaning::Union(_) | Meaning::TypeAlias)) {
+                return Err(self.not_const(line, scopes));
+            }
+        }
         let versions = self.versions(&name);
         if versions.is_empty() {
-            let known = (0..=self.checker.scope.len()).any(|depth| {
-                let full = crate::own::join(&self.checker.scope[..depth], short);
+            let known = crate::files::places(&self.checker.scope, short).any(|full| {
                 self.checker.const_defs.names.contains(&full) || self.checker.const_defs.imports.contains_key(&full)
             });
             // `print` and the like are part of the language and have no text. A path can be a type of the language too.
@@ -1003,7 +1103,7 @@ impl Run<'_> {
         let functions = self.functions.clone();
         let (at, slots) = self.pick(short, marked, versions, args, &values, line)?;
         let function = &functions[at];
-        if !self.checker.const_defs.consts.contains(&(function.name.clone(), function.line)) {
+        if !self.checker.const_defs.consts.contains(&(function.name.clone(), function.id)) {
             return Err(Self::not_const_fn(short, line));
         }
         if scopes.is_empty() && !self.checker.visible(&function.name, function.public) {
@@ -1038,7 +1138,7 @@ impl Run<'_> {
         if self.depth == 0 && !self.typed && std_block(&function.scope).is_none() {
             let written = args.iter().map(|arg| arg.name.clone()).zip(values).collect();
             let scope = self.checker.scope.clone();
-            self.checker.const_defs.runs.push(Ran { name: function.name.clone(), at: function.line, written, marked, args: full, result: result.clone(), line, scope });
+            self.checker.const_defs.runs.push(Ran { name: function.name.clone(), at: function.id, written, marked, args: full, result: result.clone(), line, scope });
         }
         Ok(result)
     }
@@ -1248,7 +1348,7 @@ impl Run<'_> {
         let result = result.map_err(|mut error| {
             // The mistake may be far from the call, so the message names the call that ran.
             if self.depth == 0 && error.line != line && !error.message.is_empty() {
-                error.message.push_str(&format!(" (while compiling the call of `{}` on line {line})", function.name));
+                error.message.push_str(&format!(" (while compiling the call of `{}` on line {})", function.name, crate::files::line(line)));
             }
             error
         })?;

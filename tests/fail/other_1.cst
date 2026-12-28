@@ -65,7 +65,7 @@ fn case_dc_for_variant_not_iterator() {
 }
 
 // case: ga_not_a_parameter
-Vec<T> syn Bad<i32>;  //~ syntax
+syn Bad<i32> = Vec<T>;  //~ syntax
 
 
 // case: hand_up_none_in_result
@@ -96,7 +96,7 @@ struct P inher Q {    //~ syntax
 fn case_lambda_list_call_changes_type() {
     var nums = Vec[1, 2];
     var f = fn(; nums.len()) => nums;    //~ bad-list-entry
-    print(f());    //~ type-mismatch
+    print(f());
 }
 
 // case: lambda_list_constant
@@ -104,7 +104,7 @@ const LIMIT = 3;
 
 fn case_lambda_list_constant() {
     var f = fn(x: i32; LIMIT) => x + LIMIT;    //~ bad-list-entry
-    print(f(1));    //~ type-mismatch
+    print(f(1));
 }
 
 // case: lambda_list_function
@@ -112,7 +112,7 @@ fn double(x: i32) -> i32 => x * 2;
 
 fn case_lambda_list_function() {
     var f = fn(x: i32; double) => double(x);    //~ bad-list-entry
-    print(f(1));    //~ type-mismatch
+    print(f(1));
 }
 
 // case: lambda_list_missing
@@ -120,7 +120,7 @@ fn case_lambda_list_missing() {
     var bonus = 10;
     var extra = 1;
     var f = fn(x: i32; bonus) => x + bonus + extra;    //~ not-in-list
-    print(f(1));    //~ type-mismatch
+    print(f(1));
 }
 
 // case: lf_move_fn_local

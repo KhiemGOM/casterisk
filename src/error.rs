@@ -20,6 +20,12 @@ impl Error {
         Error::new(line, "poisoned", "")
     }
 
+    /// A place that no program should reach: an earlier check says something better. `what` tells which place it was. It is shown as
+    /// a mistake of the compiler, never of the program, and only when there is no other error (`report` in `main.rs`).
+    pub fn bug(line: usize, what: &str) -> Self {
+        Error::new(line, "bug", what)
+    }
+
     /// Valid C*, but this version of the compiler cannot handle it.
     pub fn not_supported(line: usize, what: &str) -> Self {
         Error::new(line, "not-supported", format!("{what} not supported yet"))

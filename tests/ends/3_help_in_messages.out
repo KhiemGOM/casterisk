@@ -1,6 +1,6 @@
 //==== names_of_other_languages
-3_help_in_messages.cst:5: error[not-supported]: the method `is_some` on `Option<i32>` is not supported yet; a name that asks something ends with `?`: `.some?()`
-3_help_in_messages.cst:6: error[not-supported]: `Vec<i32>` has no method `contains`, it is not supported yet; `x in list` asks that, and `.has?(..)` is the same as a method
+3_help_in_messages.cst:5: error[no-method]: `Option<i32>` has no method `is_some`; a name that asks something ends with `?`: `.some?()`
+3_help_in_messages.cst:6: error[no-method]: `Vec<i32>` has no method `contains`; `x in list` asks that, and `.has?(..)` is the same as a method
 3_help_in_messages.cst:7: error[no-method]: `&str` has no method `get`, it is for `FixedMap`; a text has no position by number, because a letter can be more than one byte: `s.at.letter(i)` counts the letters, and `s.find(..)` gives a position
 3_help_in_messages.cst:8: error[unknown-name]: there is no function called `println`; `print(..)` writes a line
 3_help_in_messages.cst:9: error[unknown-name]: there is no function called `sqrt`; it comes with `import std.math.sqrt;`
@@ -29,7 +29,7 @@ exit 1
 3_help_in_messages.cst:37: error[moved]: `v` is used here, but its value was moved earlier; use `.clone()` there to copy it
 exit 1
 //==== the_text_of_a_parent
-3_help_in_messages.cst:39: error[missing-over]: `as<str>` replaces the `open fn` of `Error`, so it must be written `over fn as<str>`
+3_help_in_messages.cst:39: error[missing-over]: `as<str>` replaces the `open fn` of `Low`, so it must be written `over fn as<str>`
 exit 1
 //==== a_moved_value_without_clone
 3_help_in_messages.cst:47: error[moved]: `ticket` is used here, but its value was moved earlier; it has no `clone`, so use it only once, or get a new one
@@ -41,3 +41,21 @@ exit 1
 a
 3_help_in_messages.cst:58: panic: `get` of `Shelf` gave `None` for this `[]`
 exit 101
+//==== fixed_map_and_drop
+3_help_in_messages.cst:61: error[not-supported]: a fixed map has fixed keys, written out as in `'a': 1` or `"red": 1`; for a key that is known only at run time, write `Map[name: 1]`
+3_help_in_messages.cst:62: error[no-method]: a fixed map has no method `insert`; it has exactly the keys that are written; use `Map[...]` for a map that changes
+3_help_in_messages.cst:63: error[can-panic]: `D.drop` can panic (indexing panics when the position or key is not there), and a `drop` must never panic; handle the problem, or write `trust { }` around it
+exit 1
+//==== object_with_a_borrow_is_kept
+3_help_in_messages.cst:67: error[borrow]: this keeps a borrow of an argument in a place that may live longer; if it is a borrow itself, say where it goes, as in `text: &str from .names`, and if not, hold a copy
+exit 1
+//==== borrow_in_a_box_of_any
+3_help_in_messages.cst:72: error[borrow]: the result may borrow from `v`, and the header does not say so; write `from` with every argument that it can come from
+exit 1
+//==== a_key_that_is_no_key
+3_help_in_messages.cst:76: error[missing-trait]: `f64` does not have `Key`, which `K` asks for; decimals cannot be keys: use whole numbers, such as `(x * 100.0).to.round<i64>()`
+3_help_in_messages.cst:77: error[missing-trait]: `P` does not have `Equatable`, which `K` asks for
+exit 1
+//==== any_value_in_a_box_of_any
+3_help_in_messages.cst:81: error[type-mismatch]: the result of `f`: expected `Box<any N>`, found `Box<T>` (`T` may hold a borrow, and this box may not; take a Box<any N> as the argument)
+exit 1

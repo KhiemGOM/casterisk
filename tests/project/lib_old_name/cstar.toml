@@ -1,0 +1,4 @@
+name = "lib_old_name"
+
+[dependencies]
+SUS = { path = "geometry" }

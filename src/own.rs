@@ -17,6 +17,8 @@ use crate::lexer::{FToken, Token, TokenKind};
 pub const OWN: char = '\u{e0c5}';
 /// In front of a function of std.
 pub const STD: char = '\u{e0c6}';
+/// Between the parts of a field in a `cat var` of a class: `stats.hp` is one field with this letter in place of the dot.
+pub const GROUP: char = '\u{e0c7}';
 
 /// The marked names at the top of this program: its types, and the functions of std.
 static MARKED: Mutex<Option<(HashSet<String>, HashSet<String>)>> = Mutex::new(None);
@@ -53,11 +55,22 @@ pub fn case(name: &str) -> &str {
 
 /// A message as the user reads it.
 pub fn shown(text: &str) -> String {
-    let mut text = crate::memo::written(&text.replace([OWN, STD], ""));
+    let mut text = crate::memo::written(&crate::files::shown(&text.replace([OWN, STD], "")));
     // The `get` or `set` of a property is a function `Person.$set$age` (`checker/props.rs`), and of a view `$get$celsius$kelvin`.
     while let Some(at) = ["$get$", "$set$"].iter().filter_map(|mark| text.find(mark)).min() {
         let name = text[at + 5..].split('`').next().unwrap_or_default().replace('$', ".");
         text.replace_range(at..at + 5 + name.len(), &name);
+    }
+    // A name of a block of code is written without the level of the block.
+    while let Some(at) = text.find(BLOCK) {
+        let Some(level) = text[at..].find('.').filter(|end| text[at + BLOCK.len()..at + end].chars().all(|c| c.is_ascii_digit() || c == '_')) else { break };
+        text.replace_range(at..=at + level, "");
+    }
+    // The blocks for tuples: `$Tuple2` is `(_, _)`.
+    for name in crate::native::TUPLES.iter().rev() {
+        if text.contains(name) {
+            text = text.replace(name, crate::native::block_shown(name).as_ref());
+        }
     }
     // `Grid.get.get` is the default of a catalog: it is called as `Grid.get`. One of std for values that are copied is `$get_copy`.
     if !text.contains('"') {
@@ -70,7 +83,7 @@ pub fn shown(text: &str) -> String {
         let from = if text[..at].ends_with("the argument ") { at - 4 - "argument ".len() } else { at };
         text.replace_range(from..at + 2 + PATTERN_ARG.len() + number.len(), &format!("argument {number}"));
     }
-    text
+    text.replace(GROUP, ".")
 }
 
 /// The path of a function as a call writes it.
@@ -90,9 +103,15 @@ fn called(path: &str) -> String {
     parts.join(".")
 }
 
+/// The start of the level that a block of code with an `import` has.
+pub const BLOCK: &str = "$block";
+
 /// The full path of a name in a scope. Inside a `cat` or a class the path tells the names apart, so there the mark goes. Only
 /// a constructor keeps the name of its class as it is.
 pub fn join(scope: &[String], name: &str) -> String {
+    // The level of a block of code (`BLOCK`) is there once in the program, so what is around it says nothing more. The code of a trait
+    // runs in each class that takes it, and finds the same names there.
+    let scope = &scope[scope.iter().position(|level| level.starts_with(BLOCK)).unwrap_or(0)..];
     match scope.last() {
         None => name.to_string(),
         // The name may go on: `Boss.weak`, or with the sign that the parser puts between the parts of a dotted function.
@@ -141,6 +160,9 @@ struct Import {
     path: Vec<String>,
     /// The name that it puts here. Nothing for `*`.
     name: Option<String>,
+    /// The file of an `import`, when there is more than one. A `syn` is for all of them.
+    file: Option<usize>,
+    line: usize,
 }
 
 #[derive(Default)]
@@ -154,6 +176,12 @@ pub struct Names {
     /// Functions, constants and `cat`s.
     others: HashSet<(Vec<String>, String)>,
     imports: Vec<Import>,
+    /// The blocks of code with an `import` in them.
+    levels: HashSet<usize>,
+    /// The types that an `import` names in one file of a project.
+    file_types: HashSet<(usize, Vec<String>, String)>,
+    /// The types that std declares. A `cat` or a function with such a name (`cat Vec`) is told apart as a type is.
+    pub std_types: HashSet<String>,
 }
 
 fn word(token: Option<&Token>) -> Option<&str> {
@@ -179,7 +207,13 @@ impl Names {
         let mut start = 0;
         let mut parens = 0i32;
         let mut at = 0;
+        let mut file = tokens.first().and_then(|token| crate::files::of(token.line));
         while at < tokens.len() {
+            // The next file of a project starts at the top.
+            let now = crate::files::of(tokens[at].line);
+            if now != file {
+                (file, open, header, start, parens) = (now, vec![0], None, at, 0);
+            }
             let here = *open.last().expect("the file");
             names.at.push(here);
             let before = at.checked_sub(1).and_then(|before| tokens.get(before));
@@ -213,6 +247,24 @@ impl Names {
                 TokenKind::Symbol("]") if symbol(tokens.get(start), "#") => start = at + 1,
                 TokenKind::Symbol("(") => parens += 1,
                 TokenKind::Symbol(")") => parens -= 1,
+                // An `import` in a block of code: its names count in that block, also in the blocks that were in it before.
+                TokenKind::Name(name) if name == "import" && at == start && !names.scopes[here].items && word(tokens.get(at + 1)).is_some() => {
+                    names.level(here);
+                    let path = names.scopes[here].path.clone();
+                    let end = (at..tokens.len()).find(|end| symbol(tokens.get(*end), ";")).unwrap_or(tokens.len());
+                    let mut read = at + 1;
+                    names.import(tokens, &mut read, end, Vec::new(), &path);
+                    while names.at.len() < end.max(at + 1) {
+                        names.at.push(here);
+                    }
+                    at = end.max(at + 1);
+                    continue;
+                }
+                // A `syn` in a block of code is the same.
+                TokenKind::Name(name) if name == "syn" && at == start && !names.scopes[here].items && word(tokens.get(at + 1)).is_some() => {
+                    names.level(here);
+                    names.syn(tokens, at, names.scopes[here].path.clone());
+                }
                 TokenKind::Name(name) if names.scopes[here].items && parens == 0 && !symbol(before, ".") && !symbol(before, "<") => {
                     let next = word(tokens.get(at + 1));
                     let path = names.scopes[here].path.clone();
@@ -252,11 +304,8 @@ impl Names {
                         (kind @ ("fn" | "const" | "var" | "mut"), Some(next)) if !matches!(next, "fn" | "const" | "native" | "mut") && (kind == "fn" || at == start || matches!(word(before), Some("pub" | "var"))) => {
                             names.others.insert((path, base(next)));
                         }
-                        ("syn", Some(next)) => {
-                            names.types.insert((path.clone(), next.to_string()));
-                            names.others.insert((path.clone(), next.to_string()));
-                            // `game.sort syn s;`: the name of a path.
-                            names.imports.push(Import { scope: path, path: (start..at).filter_map(|at| word(tokens.get(at))).filter(|word| *word != "pub").map(str::to_string).collect(), name: Some(next.to_string()) });
+                        ("syn", Some(_)) if at == start || word(before) == Some("pub") => {
+                            names.syn(tokens, at, path);
                         }
                         ("import", _) if at == start || at == start + 1 => {
                             let end = (at..tokens.len()).find(|end| symbol(tokens.get(*end), ";")).unwrap_or(tokens.len());
@@ -278,8 +327,31 @@ impl Names {
         names
     }
 
-    /// `game.{sort syn s, shapes.*}`: one path of an `import`, or a group of them.
+    /// This block of code has names of its own, so it and the blocks in it get a level.
+    fn level(&mut self, here: usize) {
+        let depth = self.scopes[here].path.len();
+        if self.levels.insert(here) {
+            for scope in &mut self.scopes[here..] {
+                scope.path.insert(depth, format!("{BLOCK}{here}"));
+            }
+        }
+    }
+
+    /// `syn Tree = Option<Node>;` at this place.
+    fn syn(&mut self, tokens: &[Token], at: usize, path: Vec<String>) {
+        let Some(next) = word(tokens.get(at + 1)) else { return };
+        self.types.insert((path.clone(), next.to_string()));
+        self.others.insert((path.clone(), next.to_string()));
+        // `syn s = game.sort;`: the name of a path.
+        let end = (at..tokens.len()).find(|end| symbol(tokens.get(*end), ";")).unwrap_or(tokens.len());
+        let equals = (at..end).find(|at| symbol(tokens.get(*at), "=")).unwrap_or(end);
+        self.imports.push(Import { scope: path, path: (equals..end).filter_map(|at| word(tokens.get(at))).map(str::to_string).collect(), name: Some(next.to_string()), file: None, line: tokens[at].line });
+    }
+
+    /// `game.{sort as s, shapes.*}`: one path of an `import`, or a group of them.
     fn import(&mut self, tokens: &[Token], at: &mut usize, end: usize, mut path: Vec<String>, scope: &[String]) {
+        let line = tokens.get(*at).map_or(0, |token| token.line);
+        let file = crate::files::of(line);
         while *at < end {
             if symbol(tokens.get(*at), "{") {
                 *at += 1;
@@ -295,7 +367,7 @@ impl Names {
             }
             if symbol(tokens.get(*at), "*") {
                 *at += 1;
-                self.imports.push(Import { scope: scope.to_vec(), path, name: None });
+                self.imports.push(Import { scope: scope.to_vec(), path, name: None, file, line });
                 return;
             }
             let Some(part) = word(tokens.get(*at)) else { return };
@@ -316,7 +388,7 @@ impl Names {
         }
         // A name of std that keeps its name is the one of std.
         if path.first().is_none_or(|first| first != "std") || name != path.last().cloned() {
-            self.imports.push(Import { scope: scope.to_vec(), path, name });
+            self.imports.push(Import { scope: scope.to_vec(), path, name, file, line });
         }
     }
 
@@ -324,7 +396,8 @@ impl Names {
     fn follow_imports(&mut self) {
         for import in std::mem::take(&mut self.imports) {
             // The path is looked for from the inside out, as the checker does.
-            let targets: Vec<Vec<String>> = (0..=import.scope.len()).rev().map(|depth| import.scope[..depth].iter().chain(&import.path).cloned().collect()).collect();
+            let mut targets: Vec<Vec<String>> = (0..=import.scope.len()).rev().map(|depth| import.scope[..depth].iter().chain(&import.path).cloned().collect()).collect();
+            targets.extend(crate::files::import_path(import.line, &import.path));
             let bring = |table: &HashSet<(Vec<String>, String)>| -> Vec<String> {
                 match &import.name {
                     Some(name) => targets.iter().filter_map(|target| target.split_last()).any(|(last, before)| table.contains(&(before.to_vec(), last.clone()))).then(|| name.clone()).into_iter().collect(),
@@ -332,15 +405,28 @@ impl Names {
                 }
             };
             for name in bring(&self.types) {
-                self.types.insert((import.scope.clone(), name));
+                match import.file {
+                    Some(file) => self.file_types.insert((file, import.scope.clone(), name)),
+                    None => self.types.insert((import.scope.clone(), name)),
+                };
             }
             for name in bring(&self.others) {
-                self.others.insert((import.scope.clone(), name));
+                match import.file {
+                    Some(file) if self.std_types.contains(&name) => drop(self.file_types.insert((file, import.scope.clone(), name))),
+                    // The other files, and std text, do not see it.
+                    Some(_) => {}
+                    None => drop(self.others.insert((import.scope.clone(), name))),
+                }
             }
-            // An alias of something in std (`std.time.Duration syn Vec`) is a name of the program.
+            // An alias of something in std (`syn Vec = std.time.Duration;`) is a name of the program.
             if let Some(name) = import.name.filter(|_| import.path.first().is_some_and(|first| first == "std")) {
-                self.types.insert((import.scope.clone(), name.clone()));
-                self.others.insert((import.scope, name));
+                match import.file {
+                    Some(file) => self.file_types.insert((file, import.scope.clone(), name.clone())),
+                    None => self.types.insert((import.scope.clone(), name.clone())),
+                };
+                if import.file.is_none() {
+                    self.others.insert((import.scope, name));
+                }
             }
         }
     }
@@ -354,18 +440,21 @@ impl Names {
     /// share with the top of the program.
     pub fn mark(&mut self, tokens: &mut [Token], said: &HashSet<String>, functions: &HashSet<String>) -> HashSet<String> {
         self.follow_imports();
-        // A `cat` or a function with the name of a type of std (`cat Vec`) is told apart as a type is. `E` is no such name.
-        let type_like = |name: &str| name.starts_with(|c: char| c.is_ascii_uppercase()) && name.contains(|c: char| c.is_ascii_lowercase());
-        let mut own: HashMap<String, Vec<Vec<String>>> = HashMap::new();
-        for (path, name) in self.types.iter().chain(self.others.iter().filter(|(_, name)| type_like(name))) {
+        let mut own: HashMap<String, Vec<(Option<usize>, Vec<String>)>> = HashMap::new();
+        let everywhere = self.types.iter().chain(self.others.iter().filter(|(_, name)| self.std_types.contains(name))).map(|(path, name)| (None, path, name));
+        for (file, path, name) in everywhere.chain(self.file_types.iter().map(|(file, path, name)| (Some(*file), path, name))) {
             let known = said.contains(name) || crate::ast::Prim::from_name(name).is_some();
+            // A small name in std text is a function, a method or a variable. A function steps aside for the program below.
             if known && name.starts_with(|c: char| c.is_ascii_uppercase()) {
-                own.entry(name.clone()).or_default().push(path.clone());
+                own.entry(name.clone()).or_default().push((file, path.clone()));
             }
         }
         for at in 0..tokens.len() {
             let scope = &self.scopes[self.at.get(at).copied().unwrap_or(0)];
-            let means = |name: &str| own.get(name.trim_end_matches('!')).is_some_and(|paths| paths.iter().any(|path| scope.path.starts_with(path)));
+            let here = crate::files::of(tokens[at].line);
+            // A library does not see what the program has at its top.
+            let library = crate::files::in_library(tokens[at].line);
+            let means = |name: &str| own.get(name.trim_end_matches('!')).is_some_and(|paths| paths.iter().any(|(file, path)| scope.path.starts_with(path) && if file.is_none() { !library || !path.is_empty() } else { *file == here }));
             if let TokenKind::FText(parts) | TokenKind::AFText(parts) = &mut tokens[at].kind {
                 mark_parts(parts, &means);
                 continue;
@@ -384,8 +473,8 @@ impl Names {
             let name = format!("{OWN}{name}");
             tokens[at].kind = TokenKind::Name(name);
         }
-        let top: HashSet<String> = own.into_iter().filter(|(_, paths)| paths.iter().any(Vec::is_empty)).map(|(name, _)| name).collect();
-        let functions: HashSet<String> = functions.iter().filter(|name| self.others.contains(&(Vec::new(), name.to_string()))).cloned().collect();
+        let top: HashSet<String> = own.into_iter().filter(|(_, paths)| paths.iter().any(|(_, path)| path.is_empty())).map(|(name, _)| name).collect();
+        let functions: HashSet<String> = functions.iter().filter(|name| [&self.types, &self.others].iter().any(|names| names.contains(&(Vec::new(), name.to_string())))).cloned().collect();
         *MARKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((top, functions.clone()));
         functions
     }

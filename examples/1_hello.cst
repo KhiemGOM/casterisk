@@ -1,0 +1,14 @@
+// The basics: `var` stays, `mut` changes, and text can hold values.
+fn greet(name: &str, times: i32 = 1) {
+    for i in 0..times { print(f"{i + 1}. Hello, {name}!"); }
+}
+
+fn main() {
+    greet("world");
+    greet("again", times: 2);
+
+    mut scores = Vec[30, 10, 20];
+    scores.sort();
+    print(&scores);                 // [10, 20, 30]
+    print(scores.first());          // Some(10)
+}

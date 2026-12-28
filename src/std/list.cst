@@ -104,6 +104,7 @@ class Pool<T> impl Default {
     }
     cat fn iter {
         pub const fn &(&self) -> impl $Iter<&T> => .slots.iter.&().map.some(fn(s) => s.item.get.&());
+        pub const fn &mut(&mut self) -> impl $Iter<&mut T> => .slots.iter.&mut().map.some(fn(s) => s.item.get.&mut());
         pub const fn iter(self) -> Vec<T> {
             mut me = self;
             mut out: Vec<T> = Vec[];
@@ -190,6 +191,9 @@ class List<T> impl Default {
             .link(at, tail, None);
             return .spot_at(at);
         }
+        pub const fn all(&mut self, items: impl $Iter<T>) {
+            for x in items { .push(x); }
+        }
         pub const fn first(&mut self, item: T) -> Spot<T> {
             var at = .alloc(item);
             var head = .head;
@@ -272,8 +276,25 @@ class List<T> impl Default {
         }
         return out;
     }
+    // Every item, with the right to change it, in order. They are borrowed node by node first, and then put in the order of the list.
+    const fn refs_mut(&mut self) -> Vec<&mut T> {
+        mut order: Vec<usize> = Vec[];
+        mut cur = self.head;
+        while var Some(at) = cur {
+            order.push(at);
+            trust { cur = self.nodes[at].next; }
+        }
+        mut lent: Vec<Option<&mut T>> = Vec[];
+        for node in &mut self.nodes { lent.push(node.item.get.&mut()); }
+        mut out: Vec<&mut T> = Vec[];
+        for at in order {
+            trust { if var Some(x) = lent[at].take() { out.push(x); } }
+        }
+        return out;
+    }
     cat fn iter {
         pub const fn &(&self) -> impl $Iter<&T> => .refs().iter();
+        pub const fn &mut(&mut self) -> impl $Iter<&mut T> => .refs_mut().iter();
         pub const fn iter(self) -> Vec<T> {
             mut me = self;
             mut out: Vec<T> = Vec[];
