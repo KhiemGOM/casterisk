@@ -1,12 +1,24 @@
-<img src="assets/logo.svg" alt="The C* logo" width="140">
+<div align="center">
+
+<img src="assets/logo.svg" alt="The C* logo" width="160">
 
 # Casterisk (C*)
 
-A hobby programming language: Rust's ownership, with classes, inheritance and no surprise panics.
+**Rust with class.**
 
-`cstar` turns C* into safe Rust and lets `rustc` build it. The generated code starts with `#![forbid(unsafe_code)]`, and Rust's borrow checker checks your program.
+Rust's ownership, with classes, inheritance and no surprise panics.
 
-```
+[![License: MIT](https://img.shields.io/badge/license-MIT-B7410E)](LICENSE)
+[![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-B7410E?logo=rust)](https://rustup.rs)
+[![Generated code: no unsafe](https://img.shields.io/badge/generated_code-no_unsafe-2E7D32)](#how-it-works)
+[![Wiki](https://img.shields.io/badge/docs-wiki-1F6FEB)](https://github.com/KhiemGOM/casterisk/wiki)
+[![Status: hobby project](https://img.shields.io/badge/status-hobby_project-6E7781)](#state)
+
+[Install](#install) · [Features](#features) · [Examples](#examples) · [Wiki](https://github.com/KhiemGOM/casterisk/wiki) · [State](#state)
+
+</div>
+
+```rust
 open class Animal {
     pub name: str;
     open fn sound(&self) -> str => "...";
@@ -28,26 +40,111 @@ Rex says woof
 Blob says ...
 ```
 
-## What is different from Rust
+## Install
 
-**You can see what panics.** A function that can panic has a `!` in its name, and so does every call. Leave it out and the program does not compile. `trust` turns the mark off where you know better.
+You need [Rust](https://rustup.rs) 1.88 or newer.
 
 ```
+cargo install --git https://github.com/KhiemGOM/casterisk
+```
+
+This takes a few minutes and gives you the command `cstar`. Put this in `hello.cst`:
+
+```rust
+fn main() {
+    var name = "world";
+    print(f"Hello, {name}!");
+}
+```
+
+```
+cstar run hello.cst      run it
+cstar rust hello.cst     show the Rust that comes out
+```
+
+The first run takes a few seconds, later ones about one.
+
+## Features
+
+### Classes and inheritance
+
+`open class`, `inher`, `over` and `super`, with the same borrow rules as everything else.
+
+<img src="assets/classes.png" alt="The same program in Rust, 17 lines, and in C*, 11 lines" width="760">
+
+### You can see what panics
+
+A function that can panic has a `!` in its name, and so does every call. Leave it out and the program does not compile. `trust` turns the mark off where you know better.
+
+```rust
 fn third!(numbers: &[i32]) -> i32 => numbers[2];                // can panic, and says so
 fn third_safe(numbers: &[i32]) -> Option<i32> => numbers.get(2);
 ```
 
-**Classes and inheritance.** `open class`, `inher`, `over` and `super`, with the same borrow rules as everything else.
+### Errors without the extra code
 
-**Overloads and default arguments.** Two functions can share a name. The compiler never picks between two that fit equally well: that is an error.
+Join the errors with `|`, and pass one on with `^`.
 
-**One idea, one name.** Variants live under the name they belong to: `sort`, `sort.by_key`, `sort.by`. No `sort_unstable_by_key`.
+<img src="assets/errors.png" alt="A function with two kinds of errors: 21 lines in Rust, 7 in C*" width="760">
 
-**Less to write.** `f"{name}: {score}"` for text, `=>` for short functions, `Grid[0; 3; 4]` for a grid, no lifetimes like `'a`.
+### Default and named arguments
 
-## Try it
+```rust
+fn connect(host: &str, port: u16 = 80, retries: u32 = 3) {
+    print(host, port, retries);
+}
 
-You need [Rust](https://rustup.rs) 1.88 or newer.
+fn main() {
+    connect("a.com");
+    connect("a.com", retries: 5);
+}
+```
+
+### Properties
+
+A field can check its value each time it changes.
+
+```rust
+class Player {
+    pub cat hp: i32 {
+        fn get => default;
+        fn set(value) => hp = max(value, 0);
+    }
+}
+
+fn main() {
+    mut p = Player(100);
+    p.hp -= 130;
+    print(p.hp);        // 0
+}
+```
+
+### And more
+
+- **The compiler never guesses.** Two functions can share a name. If two of them fit a call equally well, that is an error.
+- **One idea, one name.** Variants live under the name they belong to: `sort`, `sort.by_key`, `sort.by`. No `sort_unstable_by_key`.
+- **Less to write.** `=>` for short functions, `Grid[0; 3; 4]` for a grid, no lifetimes like `'a`.
+
+The [wiki](https://github.com/KhiemGOM/casterisk/wiki) describes the whole language and the standard library, one page for each thing.
+
+## Examples
+
+They are in the folder [`examples`](examples).
+
+| Example | Shows |
+|---|---|
+| [`1_hello.cst`](examples/1_hello.cst) | variables, default arguments, lists |
+| [`2_panics.cst`](examples/2_panics.cst) | `!`, `Option` and `^` |
+| [`3_pets.cst`](examples/3_pets.cst) | classes, inheritance, going down to a child |
+| [`4_islands.cst`](examples/4_islands.cst) | a small puzzle with a `Grid` |
+| [`5_errors.cst`](examples/5_errors.cst) | errors as values, `A \| B` |
+| [`6_variants.cst`](examples/6_variants.cst) | `sort` and its variants |
+
+## How it works
+
+`cstar` turns C* into safe Rust and lets `rustc` build it. The generated code starts with `#![forbid(unsafe_code)]`, and Rust's borrow checker checks your program. A small runtime library that comes with `cstar` does use `unsafe`.
+
+To build it from a copy of this repository:
 
 ```
 git clone https://github.com/KhiemGOM/casterisk
@@ -55,25 +152,6 @@ cd casterisk
 cargo build --release
 target/release/cstar run examples/1_hello.cst
 ```
-
-The build takes a few minutes. The first run takes a few seconds, later ones about one. To see the Rust that comes out:
-
-```
-target/release/cstar rust examples/1_hello.cst
-```
-
-| Example | Shows |
-|---|---|
-| `1_hello.cst` | variables, default arguments, lists |
-| `2_panics.cst` | `!`, `Option` and `^` |
-| `3_pets.cst` | classes, inheritance, going down to a child |
-| `4_islands.cst` | a small puzzle with a `Grid` |
-| `5_errors.cst` | errors as values, `A \| B` |
-| `6_variants.cst` | `sort` and its variants |
-
-## Reference
-
-The [wiki](https://github.com/KhiemGOM/casterisk/wiki) describes the whole language and the standard library, one page for each thing.
 
 ## State
 
