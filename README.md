@@ -1,3 +1,5 @@
+<img src="assets/logo.svg" alt="The C* logo" width="140">
+
 # Casterisk (C*)
 
 A hobby programming language: Rust's ownership, with classes, inheritance and no surprise panics.
