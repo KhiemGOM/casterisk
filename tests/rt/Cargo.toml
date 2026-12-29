@@ -6,7 +6,7 @@ edition = "2024"
 [workspace]
 
 [lib]
-path = "src/lib.rs"
+path = "../../rt/src/lib.rs"
 
 [profile.release]
 debug = false

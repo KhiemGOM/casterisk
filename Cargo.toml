@@ -3,6 +3,14 @@ name = "casterisk"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+rust-version = "1.88"
+description = "The compiler of Casterisk (C*), a hobby language: Rust with class. It turns C* into safe Rust and runs rustc."
+repository = "https://github.com/KhiemGOM/casterisk"
+documentation = "https://github.com/KhiemGOM/casterisk/wiki"
+readme = "README.md"
+keywords = ["language", "compiler", "transpiler", "casterisk"]
+categories = ["compilers", "command-line-utilities"]
+exclude = ["/tests", "/assets", "/.github", "/.cargo", "/.gitattributes", "/.gitignore"]
 
 [[bin]]
 name = "cstar"

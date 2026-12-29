@@ -1,0 +1,6 @@
+// Place 9 does not exist. The panic names line 5.
+fn main!() {
+    var numbers = [10, 20, 30];
+    var at = numbers.len() + 6;
+    print(numbers[at]);
+}

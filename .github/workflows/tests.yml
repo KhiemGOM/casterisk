@@ -1,0 +1,53 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  examples:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, rust: stable }
+          - { os: windows-latest, rust: stable }
+          - { os: macos-latest, rust: stable }
+          # The oldest Rust that the README promises.
+          - { os: ubuntu-latest, rust: "1.88" }
+    name: examples (${{ matrix.os }}, Rust ${{ matrix.rust }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install ${{ matrix.rust }} --profile minimal --no-self-update
+      - run: cargo build --release --locked
+      - run: python3 tests/examples.py target/release/cstar${{ runner.os == 'Windows' && '.exe' || '' }}
+        shell: bash
+
+  # What crates.io would get: it has to build from its own files alone.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo package --locked
+
+  # Every test program, and the tests of the runtime. It is slow, so it runs only when somebody asks for it.
+  suite:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo build --release --locked
+      - run: cargo test --manifest-path tests/rt/Cargo.toml
+      - run: python3 tests/run_tests.py target/release/cstar
+        if: always()

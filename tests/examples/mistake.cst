@@ -1,0 +1,6 @@
+// A number is not a text. The error names line 4.
+fn main() {
+    var name = "Ann";
+    var age: i32 = name;
+    print(age);
+}
