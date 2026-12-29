@@ -248,6 +248,8 @@ cat Vec {
 [T] {
     pub const native fn sort.by(&mut self, before: fn!(&T, &T) -> bool, stable?: bool = true);
     pub const native fn sort.by_key<K impl Comparable>(&mut self, key: fn!(&T) -> K, desc?: bool = false, stable?: bool = true);
+    pub const native fn sort.nth.by(&mut self, k: usize, before: fn!(&T, &T) -> bool) -> Option<&T>;
+    pub const native fn sort.nth.by_key<K impl Comparable>(&mut self, k: usize, key: fn!(&T) -> K, desc?: bool = false) -> Option<&T>;
 }
 [T impl Clone] {
     pub const native fn sort.by~(&self, before: fn!(&T, &T) -> bool, stable?: bool = true) -> Vec<T>;

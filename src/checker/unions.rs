@@ -579,6 +579,7 @@ impl Checker {
             ExprKind::Dot(inner, name) => self.peek_field(inner, name),
             // What a `Box` holds (step A).
             ExprKind::Unbox(inner) => match self.types.parts(self.peel(self.peek_type(inner)?).0) {
+                Some((Head::Union(_), _)) => Some(expr.ty),
                 Some((Head::Box, parts)) => self.item_of_field(inner, parts[0]),
                 _ => None,
             },

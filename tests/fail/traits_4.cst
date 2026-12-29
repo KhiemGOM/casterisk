@@ -155,4 +155,45 @@ fn deep11() -> Result<i32, Deep11 | NotANumber> => Err(Deep11.Near);
 fn left_out11() -> i32 => match deep11() { var Ok(n) => n, var Err(e: Deep11) => 0 };    //~ not-covered
 fn not_in11() -> Result<u8, Deep11 | NotANumber> => Ok(cast<u8>(300 + deep11().unwrap.or(1))^);    //~ type-mismatch
 
+// case: union_lacks_the_trait
+// What each case holds must have the trait itself (section 7).
+trait Speaks12 { fn speak(&self) -> str; }
+trait Same12 { fn same(&self, other: &Self) -> bool; }
+class Cat12 impl Speaks12, Same12 { fn speak(&self) -> str => "meow"; fn same(&self, other: &Self) -> bool => true; }
+class Rock12 { }
+union Empty12 { Cat(Cat12), Nobody }
+union Pair12 { Cat(Cat12), Two(Cat12, Cat12) }
+union Rocky12 { Cat(Cat12), Rock(Rock12) }
+union Cats12 { Black(Cat12), White(Cat12) }
+fn loud12<T impl Speaks12>(it: &T) -> str => it.speak();
+fn alike12<T impl Same12>(it: &T) -> bool => it.same(it);
+fn a12(it: &Empty12) -> str => loud12(it);    //~ missing-trait
+fn b12(it: &Pair12) -> str => loud12(it);    //~ missing-trait
+fn c12(it: &Rocky12) -> str => it.speak();    //~ no-method
+fn d12(it: &Cats12) -> bool => alike12(it);    //~ missing-trait
+fn e12(it: &Rocky12) -> &any Speaks12 => it;    //~ type-mismatch
+fn f12(it: &Option<Cat12>) -> str => loud12(it);    //~ missing-trait
+
+// case: union_is_no_child
+open class Animal13 { pub fn eat(&self) { } }
+class Cow13 inher Animal13 { }
+class Car13 { }
+union Mixed13 { Cow(Cow13), Car(Car13) }
+union Cows13 { One(Cow13), Other(Cow13) }
+fn a13(it: &Mixed13) { it.eat(); }    //~ no-method
+fn b13(it: &Mixed13) -> &any Animal13 => it;    //~ type-mismatch
+fn c13(it: Cows13) -> Animal13 => it;    //~ type-mismatch
+
+// case: union_child_with_a_borrow
+open class Base14 { pub n: i32; pub fn Base14 => default; pub fn done(self) -> i32 => self.n; }
+class Lends14 inher Base14 { t: &str; pub fn Lends14 => default; }
+class Plain14 inher Base14 { pub fn Plain14 => default; }
+union Some14 { X(Lends14), Y(Plain14) }
+union Plains14 { X(Plain14), Y(Plain14) }
+fn see14(it: &any Base14) -> i32 => it.n;
+fn a14(it: &Some14) -> i32 => see14(it);    //~ not-supported
+fn b14(it: Plains14) -> i32 => it.done();    //~ no-method
+fn c14() { var it = Plains14.X(Plain14(1)); it.n = 4; }    //~ not-mutable
+fn d14(it: &any Plains14) { }    //~ wrong-kind
+
 fn main() { }

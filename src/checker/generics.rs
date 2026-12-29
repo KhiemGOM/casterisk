@@ -540,7 +540,7 @@ impl Checker {
         let ty = self.peel(ty).0;
         // A type with a declaration of its own gave them in its header or in a block.
         if let Some((owner, params, args)) = self.trait_owner(ty) {
-            let Some(all) = self.trait_given.get(&(owner.clone(), trait_name.to_string())).cloned() else { return Vec::new() };
+            let Some(all) = self.trait_given.get(&(owner.clone(), trait_name.to_string())).cloned() else { return self.sets_of_cases(ty, trait_name) };
             let mut found: Vec<(Vec<Ty>, bool)> = Vec::new();
             for given in all {
                 let holds = given.block.is_none_or(|block| self.cond_traits.iter().any(|cond| cond.id == block && cond.class == owner && cond.name == trait_name && self.block_holds(cond, ty, &args)));
@@ -1117,14 +1117,25 @@ impl Checker {
             return all;
         }
         // Its header, and its blocks.
-        let Some((name, _, args)) = self.trait_owner(ty) else { return Vec::new() };
+        let args = self.types.parts(ty).map(|(_, args)| args).unwrap_or_default();
+        self.traits_with(ty, &args)
+    }
+
+    /// The same for a type that is no type argument, with these type arguments.
+    pub(super) fn traits_with(&self, ty: Ty, args: &[Ty]) -> Vec<(String, bool)> {
+        if matches!(self.types.parts(ty), Some((Head::Param(_), _))) {
+            return self.traits_of(ty);
+        }
+        let Some((name, _, _)) = self.trait_owner(ty) else { return self.traits_of_cases(ty, args) };
         let mut all = self.owner_traits.get(&name).cloned().unwrap_or_default();
         // A trait under a condition: the type arguments here fit the bounds of its block.
         for cond in &self.cond_traits {
-            if cond.class == name && !all.iter().any(|(have, _)| *have == cond.name) && self.block_holds(cond, ty, &args) {
+            if cond.class == name && !all.iter().any(|(have, _)| *have == cond.name) && self.block_holds(cond, ty, args) {
                 all.push((cond.name.clone(), cond.marked));
             }
         }
+        // A union has what all its cases have (section 7).
+        all.extend(self.traits_of_cases(ty, args));
         all
     }
 
@@ -1262,11 +1273,24 @@ impl Checker {
         if let Some((Head::Param(id), _)) = self.types.parts(self.peel(ty).0) {
             return self.types.params[id].bound_args.iter().any(|(name, args)| name == trait_name && all(args, &none));
         }
-        let Some((owner, params, args)) = self.trait_owner(ty) else { return false };
-        self.trait_given.get(&(owner.clone(), trait_name.to_string())).is_some_and(|list| list.iter().any(|given| {
+        let Some((_, _, args)) = self.trait_owner(ty) else { return false };
+        self.gives_set_with(ty, &args, trait_name, wanted, map)
+    }
+
+    /// The same for a type with these type arguments.
+    fn gives_set_with(&self, ty: Ty, args: &[Ty], trait_name: &str, wanted: &[Ty], map: &HashMap<usize, Ty>) -> bool {
+        let all = |given: &[Ty], own: &HashMap<usize, Ty>| given.len() == wanted.len() && given.iter().zip(wanted).all(|(have, want)| self.same_filled(*have, own, *want, map));
+        if matches!(self.types.parts(self.peel(ty).0), Some((Head::Param(_), _))) {
+            return self.gives_set(ty, trait_name, wanted, map);
+        }
+        let Some((owner, params, _)) = self.trait_owner(ty) else { return false };
+        let Some(list) = self.trait_given.get(&(owner.clone(), trait_name.to_string())) else {
+            return self.cases_give_set(ty, args, &|ty, args| self.gives_set_with(ty, args, trait_name, wanted, map));
+        };
+        Some(list).is_some_and(|list| list.iter().any(|given| {
             let params = if params.is_empty() { &given.params } else { &params };
             let own = params.iter().copied().zip(args.iter().copied()).collect();
-            all(&given.tys, &own) && given.block.is_none_or(|block| self.cond_traits.iter().any(|cond| cond.id == block && cond.class == owner && cond.name == trait_name && self.block_holds(cond, ty, &args)))
+            all(&given.tys, &own) && given.block.is_none_or(|block| self.cond_traits.iter().any(|cond| cond.id == block && cond.class == owner && cond.name == trait_name && self.block_holds(cond, ty, args)))
         }))
     }
 
@@ -2308,7 +2332,7 @@ impl Checker {
                 let mut probe = target.clone();
                 self.place_ok = true;
                 let found = self.expr(&mut probe, None).ok().map(|ty| self.types.resolved(ty));
-                let Some(found) = found.filter(|ty| matches!(self.types.parts(self.peel(*ty).0), Some((Head::Param(_) | Head::AnyTrait(..), _)))) else {
+                let Some(found) = found.filter(|ty| matches!(self.types.parts(self.peel(*ty).0), Some((Head::Param(_) | Head::AnyTrait(..), _))) || self.case_bounds(self.peel(*ty).0, &path.join(".")).is_some()) else {
                     self.restore(snapshot);
                     return Ok(None);
                 };
@@ -2341,7 +2365,11 @@ impl Checker {
                 let full = self.types.traits[index].name.clone();
                 ParamInfo { name: format!("any {}", full.rsplit('.').next().unwrap_or(&full)), bounds: vec![(full, may_panic)], ..Default::default() }
             }
-            _ => return Ok(None),
+            // A union that has the trait from its cases (section 7).
+            _ => match self.case_bounds(param_ty, &path.join(".")) {
+                Some(info) => info,
+                None => return Ok(None),
+            },
         };
         // `s.sort.by_key(f)` is the variant `sort.by_key` of a catalog the trait asks for (step GB4).
         let written = path.join(".");

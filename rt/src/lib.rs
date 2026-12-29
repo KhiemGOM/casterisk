@@ -1285,6 +1285,56 @@ pub fn merge_sort_by<T>(items: &mut [T], mut first: impl FnMut(&T, &T) -> bool) 
     merge_sort(items, |right, left| first(right, left) && !first(left, right));
 }
 
+/// `sort.nth.by(k, f)` and `sort.nth.by_key(k, f)`: item `k` in its place, with the ones that come first before it. Rust's own
+/// `select_nth_unstable_by` may panic when the order makes no sense. This one only swaps, so it never panics by itself and never
+/// loses an item. When the parts stay big, the rest is sorted, so it never takes longer than a sort does.
+pub fn nth_by<T>(items: &mut [T], k: usize, mut before: impl FnMut(&T, &T) -> bool) {
+    if k >= items.len() {
+        return;
+    }
+    let (mut low, mut high) = (0, items.len());
+    let mut rounds = 2 * (usize::BITS - items.len().leading_zeros());
+    while high - low > 1 {
+        if rounds == 0 {
+            return merge_sort_by(&mut items[low..high], before);
+        }
+        rounds -= 1;
+        // The middle one of three goes to the front.
+        let (middle, last) = (low + (high - low) / 2, high - 1);
+        if before(&items[middle], &items[low]) {
+            items.swap(middle, low);
+        }
+        if before(&items[last], &items[low]) {
+            items.swap(last, low);
+        }
+        if before(&items[last], &items[middle]) {
+            items.swap(last, middle);
+        }
+        items.swap(low, middle);
+        // Three parts: before it, equal to it from `start` to `end`, after it.
+        let (mut start, mut at, mut end) = (low, low + 1, high);
+        while at < end {
+            if before(&items[at], &items[start]) {
+                items.swap(at, start);
+                start += 1;
+                at += 1;
+            } else if before(&items[start], &items[at]) {
+                end -= 1;
+                items.swap(at, end);
+            } else {
+                at += 1;
+            }
+        }
+        if k < start {
+            high = start;
+        } else if k >= end {
+            low = end;
+        } else {
+            return;
+        }
+    }
+}
+
 /// The sort behind `sort.by` and `sort.by_key`. Rust's own `sort_by` may panic when the order makes no sense, and safe code
 /// cannot move items out of a slice, so this part has `unsafe`. The rule for all of it: each item is in one place at any time
 /// when `before` runs, or a guard puts it back when `before` panics.

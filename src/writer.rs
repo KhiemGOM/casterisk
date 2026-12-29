@@ -784,8 +784,70 @@ impl Writer<'_> {
             }
             text.push_str(&format!("impl{generics} {rest}"));
         }
+        for item in &self.types.case_impls {
+            text.push_str(&self.case_impl(item));
+        }
         text.push_str(&self.conversion_impls());
         text
+    }
+
+    /// The Rust pattern of each case of a union that holds one value, with `v` for the value.
+    fn case_patterns(&self, id: usize) -> Vec<String> {
+        (0..self.types.unions[id].cases.len()).map(|case| self.case_text(id, case, vec!["v".to_string()], "_")).collect()
+    }
+
+    /// `impl Tr_Speaks for U_Pet`, where each case has the trait: every method asks the value that is there (spec section 7).
+    fn case_impl(&self, item: &crate::types::CaseImpl) -> String {
+        let def = &self.types.traits[item.trait_at];
+        // The type arguments of the trait get names of their own, because the union may use the same ones.
+        let names: Vec<String> = def.ids.iter().map(|id| format!("Q{}", self.types.params[*id].rust)).collect();
+        let before = self.types.filled.replace(def.ids.iter().copied().zip(names.iter().cloned()).collect());
+        let asked: Vec<String> = def.ids.iter().zip(&names).map(|(id, name)| self.param_decl(*id).replacen(&self.types.params[*id].rust, name, 1)).collect();
+        let (whole, held, own, patterns, open) = match item.of {
+            Some(id) => {
+                let info = &self.types.unions[id];
+                let (held, lives) = self.name_held(usize::MAX - id, info.cases.iter().map(|case| self.types.rust_type(case.fields[0].1)).collect());
+                let params: Vec<String> = info.params.iter().map(|param| self.types.params[*param].rust.clone()).collect();
+                let whole = format!("{}{}", info.rust, angle(&[lives.clone(), params].concat()));
+                let own = lives.into_iter().chain(info.params.iter().map(|param| self.param_decl(*param))).collect::<Vec<_>>();
+                (whole, held, own, self.case_patterns(id), !info.params.is_empty())
+            }
+            None => ("Result<R_T, R_E>".to_string(), vec!["R_T".to_string(), "R_E".to_string()], vec!["R_T".to_string(), "R_E".to_string()], vec!["Ok(v)".to_string(), "Err(v)".to_string()], true),
+        };
+        let each = |on: &str, call: &str| format!("match {on} {{ {} }}", patterns.iter().map(|case| format!("{case} => {call}")).collect::<Vec<_>>().join(", "));
+        let asks = format!("{}{}", def.rust, angle(&names));
+        let mut methods = String::new();
+        for method in &def.methods {
+            let args: String = (0..method.params.len()).map(|at| format!(", __a{at}")).collect();
+            methods.push_str(&format!("    {} {{ {} }}\n", self.trait_method(method, method, true), each("self", &format!("<_ as {asks}>::{}(v{args})", method.rust))));
+        }
+        // Going down finds the value that is there. The union itself can be meant too.
+        for (at, down) in self.types.trait_downs.iter().enumerate().filter(|(_, down)| down.of == item.trait_at) {
+            let (target, kept) = match self.types.parts(down.target) {
+                Some((Head::AnyClass(id), _)) => (format!("dyn K{}", self.types.structs[id].rust), format!("dyn K{} + 's", self.types.structs[id].rust)),
+                _ => (self.types.rust_type(down.target), self.types.rust_type(down.target)),
+            };
+            let is_it = matches!((self.types.parts(down.target), item.of), (Some((Head::Union(wanted), _)), Some(id)) if wanted == id);
+            let answer = |call: &str| if is_it { "Some(self)".to_string() } else { each("self", &format!("v.{call}{at}()")) };
+            methods.push_str(&format!("    fn dt{at}(&self) -> Option<&{}> {{ {} }}\n    fn dtm{at}(&mut self) -> Option<&mut {}> {{ {} }}\n", bracketed(&target), answer("dt"), bracketed(&target), answer("dtm")));
+            if down.boxed {
+                // Only a union whose value goes down is taken apart, so that a later test still finds the union.
+                let body = if is_it { "Ok(self)".to_string() } else { format!("if self.dt{at}().is_none() {{ return Err(self); }} {}", each("*self", &format!("Box::new(v).dti{at}()"))) };
+                methods.push_str(&format!("    fn dti{at}<'s>(self: Box<Self>) -> Result<Box<{kept}>, Box<dyn {asks} + 's>> where Self: 's {{ {body} }}\n"));
+            }
+        }
+        self.types.filled.replace(before);
+        // What a type argument stands for must have the trait. The other types have it.
+        let needs: Vec<String> = if open || !names.is_empty() { held.iter().filter(|ty| !matches!(item.of, Some(id) if ty.contains(&self.types.unions[id].rust))).map(|ty| format!("{ty}: {asks}")).collect() } else { Vec::new() };
+        let needs = if needs.is_empty() { String::new() } else { format!(" where {}", needs.join(", ")) };
+        let mut generics: Vec<String> = own;
+        let mut rest = format!("{asks} for {whole}{needs} {{\n{methods}}}\n");
+        if self.gives_objects(&def.rust) && generics.iter().any(|name| name == ANY_LIFE) {
+            generics.retain(|name| name != ANY_LIFE);
+            rest = rest.replace(ANY_LIFE, "'static");
+        }
+        generics.extend(asked);
+        format!("impl{} {rest}", angle(&generics))
     }
 
     /// The methods that go down from `any` of this trait: in the trait itself they say `None`, and a type that is asked for says
@@ -1587,6 +1649,48 @@ impl Writer<'_> {
                 text.push_str(&format!("impl{head} {rest}"));
             }
         }
+        // A union whose cases all hold a child: every method asks the object that is there (spec section 7).
+        for (union, above) in &self.types.case_parents {
+            let Some((Head::Union(union_id), _)) = self.types.parts(*union) else { continue };
+            let patterns = self.case_patterns(union_id);
+            let each = |on: &str, call: &str| format!("match {on} {{ {} }}", patterns.iter().map(|case| format!("{case} => {call}")).collect::<Vec<_>>().join(", "));
+            for (class, given) in above {
+                let (class, given) = (*class, given.iter().map(|arg| self.types.rust_type(*arg)).collect::<Vec<_>>());
+                let theirs = &self.types.structs[class].rust;
+                let (part, generic) = (self.class_part(class, &given), self.lives_as_args(class));
+                let mut methods = vec![
+                    format!("fn cb_{theirs}(&self) -> &{part} {{ {} }}", each("self", &format!("v.cb_{theirs}()"))),
+                    format!("fn cbm_{theirs}(&mut self) -> &mut {part} {{ {} }}", each("self", &format!("v.cbm_{theirs}()"))),
+                    format!("fn up_{theirs}(&self) -> &dyn K{part} {{ self }}"),
+                    format!("fn upm_{theirs}(&mut self) -> &mut dyn K{part} {{ self }}"),
+                ];
+                for (key, root) in &virtuals {
+                    if **root != class || tree.methods.get(*key).is_none_or(|(owner, _)| *owner != class) {
+                        continue;
+                    }
+                    let Some((name, self_kind, rest, ret)) = header(key, &given) else { continue };
+                    let args: Vec<String> = rest.iter().map(|(param, _)| param.clone()).collect();
+                    methods.push(format!("{} {{ {} }}", sig(&name, &self_kind, &rest, &ret), each("self", &format!("v.o{}({})", fn_name(&name), args.join(", ")))));
+                }
+                for below in (0..self.types.structs.len()).filter(|other| self.below(class, *other)) {
+                    let Some(target) = self.args_below(class, below, &given) else { continue };
+                    let short = &self.types.structs[below].rust;
+                    for way in self.ways_down(class, below) {
+                        let (on, value) = if way.starts_with("di") { ("*self", "Box::new(v)") } else { ("self", "v") };
+                        let body = each(on, &format!("{value}.{way}_{short}()"));
+                        methods.push(match way {
+                            "dn" => format!("fn dn_{short}(&self) -> Option<&{target}> {{ {body} }}"),
+                            "dnm" => format!("fn dnm_{short}(&mut self) -> Option<&mut {target}> {{ {body} }}"),
+                            "dna" => format!("fn dna_{short}(&self) -> Option<&dyn K{target}> {{ {body} }}"),
+                            "dnam" => format!("fn dnam_{short}(&mut self) -> Option<&mut dyn K{target}> {{ {body} }}"),
+                            "din" => format!("{} {{ {body} }}", taken(&format!("din_{short}"), &target, &format!("K{part}"), generic)),
+                            _ => format!("{} {{ {body} }}", taken_any(&format!("dina_{short}"), &format!("K{target}"), &format!("K{part}"), generic)),
+                        });
+                    }
+                }
+                text.push_str(&format!("impl K{part} for {} {{ {} }}\n", self.types.rust_type(*union), methods.join(" ")).replace(ANY_LIFE, "'static"));
+            }
+        }
         text
     }
 
@@ -1749,6 +1853,11 @@ impl Writer<'_> {
             Some((Head::AnyClass(id), _)) => Some(id),
             _ => None,
         }
+    }
+
+    /// Is this a union that is opened to the object in it, as a child of a class (`checker/shared.rs`)?
+    fn opens_cases(&self, inner: &Expr) -> bool {
+        matches!(self.types.parts(self.peel(inner.ty).0), Some((Head::Union(_), _)))
     }
 
     /// How many borrows are in front of a type.
@@ -2322,6 +2431,7 @@ impl Writer<'_> {
             ExprKind::Typed(inner, _, given) if self.has_const_arg(expr.ty) || !given.iter().any(Option::is_some) && matches!(self.types.parts(expr.ty), Some((Head::Struct(_), parts)) if !parts.is_empty()) => format!("{{ let __t: {} = {}; __t }}", self.types.rust_type(expr.ty), self.expr(inner)),
             // `make<i32>()` is `f_make::<i32>()`: the type may stand nowhere else.
             ExprKind::Typed(_, _, _) => self.typed_text(expr),
+            ExprKind::Unbox(inner) if self.opens_cases(inner) => format!("(*(&{}{} as &{}))", "*".repeat(self.ref_depth(inner.ty)), self.expr(inner), bracketed(&self.types.rust_type(expr.ty))),
             ExprKind::Unbox(inner) => format!("({}{})", "*".repeat(self.ref_depth(inner.ty) + 1), self.expr(inner)),
             // `cast<&Boss>(e)`: the test that goes down (step Ab).
             ExprKind::DownCast { value, class, root, how } => {
@@ -2927,6 +3037,7 @@ impl Writer<'_> {
             ExprKind::Index(base, index) => format!("{}[({}) as usize]", self.place_text(base), self.expr(index)),
             ExprKind::Field(inner, index) => format!("{}.{}", self.field_base(inner, true), index % STRUCT_FIELD),
             ExprKind::RangeField(inner, name) => format!("{}.{name}", self.place_text(inner)),
+            ExprKind::Unbox(inner) if self.opens_cases(inner) => format!("(*(&mut {}{} as &mut {}))", "*".repeat(self.ref_depth(inner.ty)), self.place_text(inner), bracketed(&self.types.rust_type(target.ty))),
             ExprKind::Unbox(inner) => format!("({}{})", "*".repeat(self.ref_depth(inner.ty) + 1), self.place_text(inner)),
             ExprKind::Unary(UnOp::Deref, inner) => format!("(*{})", self.expr(inner)),
             _ => self.expr(target),

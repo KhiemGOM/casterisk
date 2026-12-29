@@ -265,6 +265,13 @@ pub struct ImplRust {
     pub by_type: bool,
 }
 
+/// A trait that a union has because what each of its cases holds has it (`checker/shared.rs`). `of` is `None` for `Result`.
+#[derive(Debug, Clone)]
+pub struct CaseImpl {
+    pub of: Option<usize>,
+    pub trait_at: usize,
+}
+
 /// What the type table knows of a `union`: its name, its Rust name and its cases in order.
 #[derive(Debug, Clone)]
 pub struct UnionInfo {
@@ -408,6 +415,9 @@ pub struct Types {
     pub size_binds: Shared<std::collections::HashMap<usize, Ty>>,
     pub traits: Shared<Vec<TraitRust>>,
     pub impls: Vec<ImplRust>,
+    pub case_impls: Vec<CaseImpl>,
+    /// Each union that counts as a child of a class, with the `open` classes that it is below, the nearest first.
+    pub case_parents: Vec<(Ty, Vec<(usize, Vec<Ty>)>)>,
     /// The types that an `As<T>` or `Cast<T>` bound names, and the conversions of classes to them (step GB3).
     pub conv_targets: Vec<Ty>,
     pub conversions: Shared<Vec<ConvRust>>,
@@ -1058,6 +1068,8 @@ impl Types {
             size_binds: self.size_binds.clone(),
             traits: self.traits.clone(),
             impls: self.impls.clone(),
+            case_impls: self.case_impls.clone(),
+            case_parents: self.case_parents.clone(),
             conv_targets: self.conv_targets.clone(),
             conversions: self.conversions.clone(),
             tree: self.tree.clone(),

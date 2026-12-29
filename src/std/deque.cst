@@ -230,6 +230,18 @@ class Deque<T> impl Default {
         v.sort.by_key(key, desc?: desc?, stable?: stable?);
         .put_all(v);
     }
+    pub const fn sort.nth.by(&mut self, k: usize, before: fn!(&T, &T) -> bool) -> Option<&T> {
+        mut v = .take_all();
+        v.sort.nth.by(k, before);
+        .put_all(v);
+        return .get(k);
+    }
+    pub const fn sort.nth.by_key<K impl Comparable>(&mut self, k: usize, key: fn!(&T) -> K, desc?: bool = false) -> Option<&T> {
+        mut v = .take_all();
+        v.sort.nth.by_key(k, key, desc?: desc?);
+        .put_all(v);
+        return .get(k);
+    }
     cat fn remove {
         pub const fn remove(&mut self, i: usize) -> Option<T> {
             if i >= .len() { return None; }
@@ -364,6 +376,8 @@ Deque<T impl Copy> {
     pub const fn $get_capped_copy<N impl Integer>(&self, i: N) -> Option<T> => .get.capped(i).copy();
     pub const fn $first_copy(&self) -> Option<T> => .first().copy();
     pub const fn $last_copy(&self) -> Option<T> => .last().copy();
+    pub const fn $sort_nth_by_copy(&mut self, k: usize, before: fn!(&T, &T) -> bool) -> Option<T> => .sort.nth.by(k, before).copy();
+    pub const fn $sort_nth_by_key_copy<K impl Comparable>(&mut self, k: usize, key: fn!(&T) -> K, desc?: bool = false) -> Option<T> => .sort.nth.by_key(k, key, desc?: desc?).copy();
     pub const fn $copies(&self) -> Vec<T> {
         mut out: Vec<T> = Vec[];
         for x in .refs() { out.push(x.clone()); }

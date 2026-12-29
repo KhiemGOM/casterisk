@@ -789,7 +789,7 @@ impl Checker {
     }
 
     /// The method `attack` or `go.fast` of this class itself. `go` may also be the default of a catalog, `go.go`, and the other way round.
-    fn catalog_method(&self, class: &str, method: &str) -> Option<String> {
+    pub(super) fn catalog_method(&self, class: &str, method: &str) -> Option<String> {
         let full = format!("{class}.{method}");
         let last = method.rsplit('.').next().unwrap_or(method);
         let ways = [Some(full.clone()), Some(format!("{full}.{last}")), full.strip_suffix(&format!(".{last}.{last}")).map(|front| format!("{front}.{last}"))];
@@ -1103,6 +1103,9 @@ impl Checker {
     /// Is `have` the class behind `any` of `want`, or one below it, with the same type arguments? A class below `Box2<i32>` is
     /// no `any Box2<str>`.
     pub(super) fn is_below(&mut self, have: Ty, want: Ty, line: usize) -> bool {
+        if matches!(self.types.parts(want), Some((Head::AnyClass(_), _))) && self.cases_below(have, want, line) {
+            return true;
+        }
         let (Some((Head::AnyClass(parent), wanted)), Some((Head::Struct(child) | Head::AnyClass(child), _))) = (self.types.parts(want), self.types.parts(have)) else { return false };
         if !self.is_ancestor(parent, child) || child == parent && matches!(self.types.parts(have), Some((Head::AnyClass(_), _))) {
             return false;
@@ -1314,7 +1317,7 @@ impl Checker {
             return false;
         }
         let fits = match (self.types.parts(want_parts[0]), self.types.parts(have_parts[0])) {
-            (Some((Head::AnyClass(_), _)), Some((Head::Struct(_) | Head::AnyClass(_), _))) => self.is_below(have_parts[0], want_parts[0], expr.line),
+            (Some((Head::AnyClass(_), _)), Some((Head::Struct(_) | Head::AnyClass(_) | Head::Union(_), _))) => self.is_below(have_parts[0], want_parts[0], expr.line),
             // A `Box<T>` may hold something with a borrow in it, and a `Box<any Tr>` may not.
             (_, Some((Head::Param(_), _))) if !matches!(want_head, Head::Ref | Head::RefMut) => false,
             _ => self.has_for_any(have_parts[0], want_parts[0], expr.line),

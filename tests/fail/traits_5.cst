@@ -367,3 +367,9 @@ fn whole_mean() {
 fn case_vs_lerp_wrong() { whole(); steps(); plain(); whole_mean(); }
 
 fn main() { }
+
+// case: nth_with_a_key_wrong
+class NoOrder15 { n: i32; pub fn NoOrder15 => default; }
+fn nth_a15() { mut v = Vec[1, 2]; print(v.sort.nth.by_key(0, fn(x) => NoOrder15(*x))); }    //~ missing-trait
+fn nth_b15() { mut v = Vec[1, 2]; print(v.sort.nth.by_key(0, fn(x) => *x, stable?: true)); }    //~ unknown-name
+fn nth_c15() { var v = Vec[1, 2]; print(v.sort.nth.by(0, fn(a, b) => a < b)); }    //~ not-mutable

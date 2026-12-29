@@ -24,6 +24,7 @@ mod stdlib;
 mod generics;
 pub(crate) mod classes;
 mod errors;
+mod shared;
 mod ops;
 pub(crate) use ops::op_symbol;
 pub(crate) use ops::still;
@@ -412,6 +413,9 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         open_results: Vec::new(),
         structure_questions: Vec::new(),
         joins_asked: Vec::new(),
+        asking_cases: Default::default(),
+        case_traits: Default::default(),
+        case_children: Vec::new(),
         trait_sigs: HashMap::new(),
         type_params: Vec::new(),
     };
@@ -582,6 +586,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     // What names a type whose declaration has an error only follows from that error.
     checker.errors.retain(|error| !error.message.contains(crate::types::BROKEN));
     checker.results_from_bodies(program);
+    checker.case_impls();
     // Which version a generic function calls for each type (Plan D8).
     if checker.errors.is_empty() {
         checker.text_functions(program);
@@ -848,6 +853,12 @@ struct Checker {
     structure_questions: Vec<(Ty, String, bool, String, usize)>,
     /// The types that stand in a `|`, each with its line (`errors.rs`).
     joins_asked: Vec<(Ty, usize)>,
+    /// The unions whose cases are looked at just now, so that one that holds itself has an end (`checker/shared.rs`).
+    asking_cases: std::cell::RefCell<Vec<(String, Vec<String>)>>,
+    /// The traits that a union was asked for and has from its cases. `None` is `Result`.
+    case_traits: std::cell::RefCell<std::collections::BTreeSet<(Option<usize>, String)>>,
+    /// The unions that were used as a child of a class, with the line.
+    case_children: Vec<(Ty, usize)>,
     trait_sigs: HashMap<String, generics::TraitSig>,
     /// The names of the type arguments that can be seen here: `T` in a generic function, `Self` in a trait.
     type_params: Vec<HashMap<String, Ty>>,
@@ -2921,6 +2932,7 @@ impl Checker {
             ExprKind::Method { target, path, .. } => {
                 while path.len() >= 2 {
                     self.unbox_target(target);
+                    self.open_cases(target, &path[0], false);
                     if self.group_names.contains(&path[0]) {
                         if let Some(id) = self.class_id(target) {
                             crate::parser::join_path(path, |front| self.has_group(id, front));
@@ -3203,6 +3215,12 @@ impl Checker {
             let line = inner.line;
             inner = Box::new(Expr::typed(ExprKind::Unbox(inner), line, parts[0]));
             peeled = self.peel(parts[0]).0;
+        }
+        // `farm.food` on a union that counts as a child of a class (section 7).
+        if let Some(any) = self.parent_of_cases(peeled) {
+            let line = inner.line;
+            inner = Box::new(Expr::typed(ExprKind::Unbox(inner), line, any));
+            peeled = any;
         }
         let mut levels = 0;
         let mut own_id = 0;
@@ -6293,6 +6311,7 @@ impl Checker {
                 self.settle_value(target, true)?;
             }
             self.unbox_target(target);
+            self.open_cases(target, &path.join("."), true);
             if path.len() == 1 && path[0] == "clone" && args.is_empty() && self.any_target(target) {
                 let message = "the real class behind `any` is not known, so it cannot be copied with `clone()` (section 5)";
                 return Err(Error::new(line, "no-method", message));
@@ -6652,7 +6671,8 @@ impl Checker {
                 let ty = self.expr(inner, None)?;
                 match self.types.parts(self.peel(ty).0) {
                     Some((Head::Box, parts)) => Ok(parts[0]),
-                    _ => unreachable!("only a `Box` is opened"),
+                    // A union that counts as a child of a class (`open_cases`).
+                    _ => Ok(expr.ty),
                 }
             }
             ExprKind::AnyUp(_) | ExprKind::Fit(..) => Ok(expr.ty),
@@ -8671,6 +8691,7 @@ impl Checker {
         // `p.x = 3`: a field of a `struct` is a part of it, as `.0` is of a tuple.
         if let ExprKind::Dot(inner, name) = &mut target.kind {
             self.unbox_target(inner);
+            self.open_cases(inner, name, false);
             // `units.get.&mut(i)^.hp = 5`: the type under a `^` is found by checking a copy of it (program 11).
             let mut found = self.peek_type(inner).and_then(|ty| match self.types.parts(self.peel(ty).0) {
                 Some((Head::Struct(id) | Head::AnyClass(id), _)) => Some(id),
@@ -8781,10 +8802,11 @@ impl Checker {
             ExprKind::Unbox(inner) => {
                 let base = self.place(inner, line)?;
                 let (peeled, how) = self.peel(base.ty);
-                let Some((Head::Box, parts)) = self.types.parts(peeled) else { unreachable!("only a `Box` is opened") };
-                target.ty = parts[0];
+                // A union that counts as a child of a class is opened too (`open_cases`).
+                let held = match self.types.parts(peeled) { Some((Head::Box, parts)) => parts[0], _ => target.ty };
+                target.ty = held;
                 let data_mutable = how.unwrap_or(base.data_mutable);
-                Ok(Place { ty: parts[0], data_mutable, own_mutable: data_mutable, name: base.name, shared: base.shared || how == Some(false), pointer: false })
+                Ok(Place { ty: held, data_mutable, own_mutable: data_mutable, name: base.name, shared: base.shared || how == Some(false), pointer: false })
             }
             ExprKind::Unary(UnOp::Deref, inner) => {
                 let base = self.place(inner, line)?;

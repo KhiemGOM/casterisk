@@ -1,5 +1,5 @@
-//! `merge_sort`: a stable sort that never loses an item, whatever the order says.
-use cstar_tree::merge_sort;
+//! `merge_sort`: a stable sort that never loses an item, whatever the order says. `nth_by`: one item in its place, with the same promise.
+use cstar_tree::{merge_sort, nth_by};
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -72,4 +72,45 @@ fn items_without_a_size() {
     let mut items = vec![(); 1000];
     merge_sort(&mut items, |_, _| true);
     assert_eq!(items.len(), 1000);
+}
+
+#[test]
+fn nth_puts_one_item_in_its_place() {
+    for n in SIZES {
+        for most in [1, 2, 10, 1 << 30] {
+            for (shape, items) in [mixed(n, most), { let mut up = mixed(n, most); up.sort(); up }, { let mut down = mixed(n, most); down.sort(); down.reverse(); down }].into_iter().enumerate() {
+                let mut sorted: Vec<u64> = items.iter().map(|item| item.0).collect();
+                sorted.sort();
+                for k in [0, 1, n / 2, n.saturating_sub(1), n] {
+                    let mut mine = items.clone();
+                    let mut calls = 0u64;
+                    nth_by(&mut mine, k, |a, b| { calls += 1; a.0 < b.0 });
+                    if k < n {
+                        assert_eq!(mine[k].0, sorted[k], "{n} {most} {shape} {k}");
+                        assert!(mine[..k].iter().all(|item| item.0 <= sorted[k]) && mine[k..].iter().all(|item| item.0 >= sorted[k]));
+                    }
+                    // Never much more work than a sort.
+                    assert!(calls <= 40 + 8 * n as u64 * (n as u64 + 2).ilog2() as u64, "{n} {most} {shape} {k}: {calls}");
+                    mine.sort();
+                    let mut all = items.clone();
+                    all.sort();
+                    assert_eq!(mine, all);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn nth_with_an_order_without_sense_loses_nothing() {
+    for n in SIZES {
+        for rule in 0..3 {
+            let mut items: Vec<String> = (0..n).map(|i| i.to_string()).collect();
+            let mut turn = 0u32;
+            nth_by(&mut items, n / 3, |_, _| { turn = turn.wrapping_mul(1103515245).wrapping_add(12345); [true, false, turn >> 30 == 1][rule] });
+            let mut numbers: Vec<usize> = items.iter().map(|item| item.parse().unwrap()).collect();
+            numbers.sort();
+            assert_eq!(numbers, (0..n).collect::<Vec<_>>());
+        }
+    }
 }

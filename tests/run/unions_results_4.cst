@@ -479,6 +479,200 @@ fn errors_with_type_arguments_case() {
     print(Half.Left(1), Kept(2));
 }
 
+// case: union_has_what_all_cases_have
+// A union has a trait when what each of its cases holds has it itself (section 7).
+trait Speaks7 { fn speak(&self) -> str; fn age(&mut self) -> i32; fn twice(&self) -> str => f"{self.speak()} {self.speak()}"; }
+class Cat7 impl Speaks7 { pub years: i32; pub fn Cat7 => default; fn speak(&self) -> str => "meow"; fn age(&mut self) -> i32 { self.years += 1; self.years } }
+struct Dog7 impl Speaks7 { years: i32; fn speak(&self) -> str => f"woof {self.years}"; fn age(&mut self) -> i32 { self.years += 7; self.years } }
+union Pet7 { Cat(Cat7), Dog(who: Dog7) }
+union Zoo7 { Pet(Pet7), Star(Cat7) }
+union Quiet7 impl Speaks7 { Cat(Cat7), Dog(Dog7), fn speak(&self) -> str => "shh"; fn age(&mut self) -> i32 => 0; }
+fn loud7<T impl Speaks7>(it: &T) -> str => it.twice();
+fn older7(it: &mut any Speaks7) -> i32 => it.age();
+fn who7(it: &any Speaks7) -> str {
+    if var cat: &Cat7 = it { return f"a cat of {cat.years}"; }
+    if var dog: &Dog7 = it { return f"a dog of {dog.years}"; }
+    "nobody"
+}
+fn union_has_what_all_cases_have_case() {
+    mut pet = Pet7.Cat(Cat7(3));
+    print(pet.speak(), pet.twice(), loud7(&pet), who7(&pet));
+    print(pet.age(), older7(&mut pet));
+    pet = Pet7.Dog(Dog7(1));
+    print(pet.speak(), older7(&mut pet), who7(&pet));
+    var nested = Zoo7.Pet(pet);
+    print(nested.speak(), loud7(&nested), who7(&nested));
+    print(Quiet7.Cat(Cat7(1)).speak(), loud7(&Quiet7.Dog(Dog7(1))));
+    var all: Vec<Box<any Speaks7>> = [Box(Pet7.Cat(Cat7(9))), Box(Dog7(2)), Box(nested)];
+    for one in &all { print(one.speak()); }
+}
+
+// case: union_of_type_arguments_has_traits
+trait Named8 { fn label(&self) -> str; }
+trait Holds8<T> { fn get(&self) -> T; }
+trait Both8 impl Named8 { fn more(&self) -> str => f"<{self.label()}>"; }
+class One8 impl Both8, Holds8<i32> { fn label(&self) -> str => "one"; fn get(&self) -> i32 => 1; }
+class Two8 impl Both8, Holds8<i32> { fn label(&self) -> str => "two"; fn get(&self) -> i32 => 2; }
+union Either8<A, B> { Left(A), Right(B) }
+Vec<T impl Named8> impl Named8 { fn label(&self) -> str => f"list of {self.len()}"; }
+union Tree8 { Leaf(One8), Many(Vec<Tree8>) }
+fn show8<T impl Both8>(it: &T) -> str => it.more();
+fn got8<T impl Holds8<i32>>(it: &T) -> i32 => it.get() + 1;
+fn wrap8<A impl Named8, B impl Named8>(left: bool, a: A, b: B) -> str {
+    var it: Either8<A, B> = if left { Left(a) } else { Right(b) };
+    it.label()
+}
+fn union_of_type_arguments_has_traits_case() {
+    var it: Either8<One8, Two8> = Right(Two8());
+    print(it.label(), show8(&it), got8(&it), it.get(), wrap8(true, One8(), Two8()), wrap8(false, One8(), it));
+    print(Tree8.Many(Vec[Tree8.Leaf(One8())]).label(), Tree8.Leaf(One8()).label());
+    var done: Result<One8, Two8> = Err(Two8());
+    print(done.label());
+}
+
+// case: joined_errors_have_error
+// `A | B` follows the same rule, so it has `Error` itself.
+class Lost9 impl Error { fn message(&self) -> str => "lost"; }
+class Late9 impl Error { by: i32; pub fn Late9 => default; fn message(&self) -> str => f"late by {self.by}"; }
+fn trip9(n: i32) -> Result<i32, Lost9 | Late9 | NotANumber> {
+    if n == 0 { return Err(Lost9()); }
+    if n == 1 { return Err(Late9(5)); }
+    Ok(cast<i32>("x")^)
+}
+fn report9<E impl Error>(e: &E) -> str => f"report: {e.message()}";
+fn joined_errors_have_error_case() {
+    for n in 0..3 {
+        if var Err(e) = trip9(n) {
+            print(e.message(), "/", report9(&e), "/", &e);
+            var kept: Box<any Error> = Box(e);
+            if var late: &Late9 = &kept { print("late", late.by); }
+            print(kept.message());
+        }
+    }
+}
+
+// case: union_prints_its_case
+// Printing does not change: which case it is stays visible.
+union Temp10 { C(f64), F(f64) }
+class Note10 impl Error { fn message(&self) -> str => "note"; }
+union Notes10 { First(Note10), Second(Note10) }
+fn union_prints_its_case_case() { print(Temp10.C(3.5), Notes10.Second(Note10()).message()); }
+
+// case: union_of_children
+// A union whose cases all hold a child of one class counts as a child of it.
+open class Animal11 { pub food: i32; pub fn Animal11 => default; pub open fn noise(&self) -> str => "..."; pub fn eat(&mut self, n: i32) { self.food += n; } }
+class Cow11 inher Animal11 { pub fn Cow11 => default; over fn noise(&self) -> str => "moo"; }
+open class Bird11 inher Animal11 { pub fn Bird11 => default; over fn noise(&self) -> str => "tweet"; }
+class Owl11 inher Bird11 { pub fn Owl11 => default; over fn noise(&self) -> str => "hoo"; }
+union Farm11 { Cow(Cow11), Bird(Bird11), Owl(Owl11) }
+union Wings11 { Bird(Bird11), Owl(Owl11) }
+fn hear11(it: &any Animal11) -> str => f"{it.noise()} {it.food}";
+fn feed11(it: &mut any Animal11) { it.eat(10); }
+fn fly11(it: &any Bird11) -> str => it.noise();
+fn union_of_children_case() {
+    mut one = Farm11.Cow(Cow11(1));
+    print(hear11(&one));
+    feed11(&mut one);
+    print(hear11(&one), one.noise(), one.food);
+    one.eat(1);
+    print(one.food);
+    print(fly11(&Wings11.Owl(Owl11(2))), hear11(&Wings11.Bird(Bird11(3))));
+    var kept: Vec<Box<any Animal11>> = [Box(one), Box(Cow11(5))];
+    for it in &kept { if var cow: &Cow11 = it { print("cow", cow.food); } }
+}
+
+// case: union_from_cases_edges
+trait Loads14 { fn load!(&self) -> i32; fn put(&mut self, n: i32); }
+class Disk14 impl Loads14! { n: i32; pub fn Disk14 => default; fn load!(&self) -> i32 => 10 / self.n; fn put(&mut self, n: i32) { self.n = n; } }
+class Net14 impl Loads14 { n: i32; pub fn Net14 => default; fn load(&self) -> i32 => self.n; fn put(&mut self, n: i32) { self.n = n; } }
+union From14 { Disk(Disk14), Net(Net14) }
+fn read14!(it: &any Loads14!) -> i32 => it.load!();
+class Note14 impl Error { pub text: str; pub fn Note14 => default; fn message(&self) -> str => f"note {self.text}"; }
+class Bare14 impl Error { }
+union Both14 { Note(Note14), Bare(Bare14) }
+union Said14 { Note(Note14), Bare(Bare14) }
+Said14 impl Error { fn message(&self) -> str => "said"; }
+fn joins14(n: i32) -> Result<i32, Both14 | NotANumber> { if n == 0 { return Err(Both14.Bare(Bare14())); } Ok(cast<i32>("z")^) }
+fn box14(b: Box<any Error>) -> str => match b {
+    var note: Box<Note14> => f"boxed {note.text}",
+    var both: Box<Both14> => f"both {both.message()}",
+    else => "other",
+};
+fn make14(n: i32) -> Both14 => if n == 0 { Both14.Note(Note14("made")) } else { Both14.Bare(Bare14()) };
+fn numbers14() -> Result<i32, NotANumber | OutOfRange> { var n = cast<i32>("300")^; Ok(cast<u8>(n)^ as i32) }
+fn union_from_cases_edges_case!() {
+    mut from = From14.Disk(Disk14(2));
+    from.put(5);
+    print(from.load!(), read14!(&from));
+    print(box14(Box(Both14.Note(Note14("a")))), box14(Box(Both14.Bare(Bare14()))), box14(Box(Said14.Bare(Bare14()))));
+    print(make14(0).message(), make14(1).message(), Said14.Note(Note14("b")).message());
+    print(Both14.Note(Note14("shown")));
+    for n in 0..2 { if var Err(e) = joins14(n) { print(e.message()); } }
+    if var Err(e) = numbers14() { print(e.message()); }
+}
+
+// case: union_of_children_members
+open class Shape15 { pub name: str; pub sizes: Vec<i32>; pub fn Shape15 => default; pub open fn area(&self) -> i32 => 0; pub fn grow(&mut self) { var n = self.area(); self.sizes.push(n); } }
+class Square15 inher Shape15 { pub side: i32; pub fn Square15 => default; over fn area(&self) -> i32 => self.side * self.side; }
+class Dot15 inher Shape15 { pub fn Dot15 => default; }
+union Flat15 { Square(Square15), Dot(Dot15) }
+union Drawn15 { Flat(Flat15), Other(Dot15) }
+struct Page15 { it: Drawn15; }
+fn pick15(n: i32) -> Flat15 => if n == 0 { Flat15.Square(Square15("sq", Vec[], 4)) } else { Flat15.Dot(Dot15("dot", Vec[])) };
+fn union_of_children_members_case() {
+    print(pick15(0).area(), pick15(1).area());
+    mut page = Page15 { it: Drawn15.Flat(pick15(0)) };
+    page.it.grow();
+    page.it.sizes.push(7);
+    page.it.name = "new";
+    page.it.name.push('!');
+    print(page.it.name, page.it.sizes, page.it.sizes.len());
+    mut boxed = Box(pick15(1));
+    boxed.name = "in a box";
+    boxed.grow();
+    print(boxed.name, boxed.sizes);
+    var seen = &page.it;
+    print(seen.area(), seen.name);
+    match pick15(0) { var Square(s) => print(s.side), var Dot(_) => {} }
+    var up: Box<any Shape15> = Box(pick15(0));
+    if var sq: Box<Square15> = up { print("square", sq.side); }
+}
+
+// case: union_of_children_has_their_traits
+// The object goes up to the class and on to its trait. A class with a type argument, and a value that holds a borrow, work too.
+trait Says16 { fn s(&self) -> str; }
+open class Up16 impl Says16 { pub n: i32; pub fn Up16 => default; open fn s(&self) -> str => "p"; }
+class Low16 inher Up16 { pub fn Low16 => default; over fn s(&self) -> str => "k"; }
+class Side16 inher Up16 { pub fn Side16 => default; }
+union Any16 { X(Low16), Y(Side16) }
+fn on16(x: &any Says16) -> str => x.s();
+fn up16(x: &any Up16) -> str => on16(x);
+fn bound16<T impl Says16>(x: &T) -> str => x.s();
+open class Of16<T> { pub n: T; pub fn Of16 => default; }
+class Kid16<T> inher Of16<T> { pub fn Kid16 => default; }
+class Num16 inher Of16<i32> { pub fn Num16 => default; }
+union Nums16 { X(Kid16<i32>), Y(Num16) }
+fn num16(x: &any Of16<i32>) -> i32 => x.n;
+class Lent16 impl Error { t: &str; pub fn Lent16 => default; fn message(&self) -> str => f"lent {self.t}"; }
+class Own16 impl Error { }
+fn lends16(t: &str) -> Result<i32, Lent16 | Own16> => Err(Lent16(t));
+i32 impl Says16 { fn s(&self) -> str => f"number {self}"; }
+str impl Says16 { fn s(&self) -> str => f"text {self}"; }
+union Plain16 { N(i32), T(str) }
+fn union_of_children_has_their_traits_case!() {
+    mut one = Any16.X(Low16(1));
+    print(up16(&one), on16(&one), bound16(&one), one.s(), one.n);
+    one.n += 4;
+    var lent = &mut one;
+    lent.n *= 2;
+    print(one.n, num16(&Nums16.X(Kid16(1))), Nums16.Y(Num16(3)).n);
+    var text = "hi".clone();
+    if var Err(e) = lends16(&text) { print(e.message()); }
+    print(Plain16.N(3).s(), Plain16.T("abc").s());
+    var shared: Shared<any Says16> = Shared(Plain16.N(4));
+    print(shared.look!().s());
+}
+
 fn main!() {
     option_sig_methods_case();
     option_or_zip_case!();
@@ -499,4 +693,12 @@ fn main!() {
     errors_of_std_in_a_box_case();
     joined_errors_of_every_kind_case();
     errors_with_type_arguments_case();
+    union_has_what_all_cases_have_case();
+    union_of_type_arguments_has_traits_case();
+    joined_errors_have_error_case();
+    union_prints_its_case_case();
+    union_of_children_case();
+    union_from_cases_edges_case!();
+    union_of_children_members_case();
+    union_of_children_has_their_traits_case!();
 }
