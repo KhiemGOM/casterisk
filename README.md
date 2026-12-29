@@ -8,6 +8,7 @@
 
 Rust's ownership, with classes, inheritance and no surprise panics.
 
+[![Tests](https://github.com/KhiemGOM/casterisk/actions/workflows/tests.yml/badge.svg)](https://github.com/KhiemGOM/casterisk/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-B7410E)](LICENSE)
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-B7410E?logo=rust)](https://rustup.rs)
 [![Generated code: no unsafe](https://img.shields.io/badge/generated_code-no_unsafe-2E7D32)](#how-it-works)
@@ -160,7 +161,7 @@ This is a hobby project, not something to build a product on. The language can s
 - Compiling is slower than Rust, because `rustc` runs after `cstar`.
 - C* programs cannot use Rust crates. The standard library has what they get.
 - Something that is not built yet gives the error `not-supported`.
-- It is developed and tested on Windows. Linux and macOS have not been tried.
+- It is developed on Windows. GitHub runs the examples on Windows, Linux and macOS after each change.
 
 If `rustc` shows an error that is not about borrowing, that is a bug in `cstar`. Please open an issue with the program.
 
