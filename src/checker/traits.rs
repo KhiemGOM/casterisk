@@ -214,6 +214,10 @@ impl Checker {
         for function in &program.functions {
             let at = function.name.match_indices('.').map(|(at, _)| at).find(|at| allowed.contains_key(&function.name[..*at]));
             let Some((owner, methods)) = at.and_then(|at| allowed.get_key_value(&function.name[..at])) else { continue };
+            // `fn as<Way>(@n: i32) -> Way` beside the type has its name in front too, but it stands in no block.
+            if !(1..=function.scope.len()).any(|depth| function.scope[..depth].join(".") == *owner) {
+                continue;
+            }
             // A block of std text for a built-in type holds what it likes.
             if crate::mode::std_line(function.line) {
                 continue;

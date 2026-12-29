@@ -106,14 +106,14 @@ cat c11_marks {
 // case: joined_errors_with_like_names
 // `A_B | C` and `A | B_C`, and classes of two `cat`s with one name, are different errors.
 cat joined_errors_with_like_names {
-    class A_B { fn as<str> => default; }
-    class C { fn as<str> => default; }
-    class A { fn as<str> => default; }
-    class B_C { fn as<str> => default; }
+    class A_B impl Error { fn message(&self) -> str => "A_B()"; }
+    class C impl Error { fn message(&self) -> str => "C()"; }
+    class A impl Error { fn message(&self) -> str => "A()"; }
+    class B_C impl Error { fn message(&self) -> str => "B_C()"; }
     fn first_pair(n: i32) -> Result<i32, A_B | C> { if n == 0 { return Err(C()); } if n == 1 { return Err(A_B()); } return Ok(n); }
     fn second_pair(n: i32) -> Result<i32, A | B_C> { if n == 0 { return Err(B_C()); } if n == 1 { return Err(A()); } return Ok(n); }
-    cat disk { pub class Missing { pub n: i32; pub fn as<str> => default; } }
-    cat net { pub class Missing { pub n: i32; pub fn as<str> => default; } }
+    cat disk { pub class Missing impl Error { pub n: i32; pub fn message(&self) -> str => f"Missing(n: {self.n})"; } }
+    cat net { pub class Missing impl Error { pub n: i32; pub fn message(&self) -> str => f"Missing(n: {self.n})"; } }
     fn both(n: i32) -> Result<i32, disk.Missing | net.Missing> { if n == 0 { return Err(disk.Missing(1)); } if n == 1 { return Err(net.Missing(2)); } return Ok(n); }
     fn from_disk(n: i32) -> Result<i32, disk.Missing | C> { if n == 0 { return Err(disk.Missing(1)); } return Ok(n); }
     fn from_net(n: i32) -> Result<i32, net.Missing | C> { if n == 1 { return Err(net.Missing(2)); } return Ok(n); }

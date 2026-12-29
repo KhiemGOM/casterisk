@@ -222,7 +222,7 @@ fn make() -> Cursor {    //~ needs-from
 fn case_db_no_source() { }
 
 // case: ec_join_not_class
-fn f2() -> Result<i32, i32 | str> {    //~ not-supported
+fn f2() -> Result<i32, i32 | str> {    //~ missing-trait
     Ok(1)
 }
 

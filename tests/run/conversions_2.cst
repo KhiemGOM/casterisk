@@ -212,6 +212,8 @@ cat conversions_outside_a_class {
         print(cast<E>(1).map(name), cast<E>(7).none?());
         print(read("5"), read(f"6"), read(7), read("x"));
         print(size(&f"5"), size("555"), size(&12));
+        // `class_name` gives the `enum` a block of its own, and the conversions beside it stand in none.
+        print((true as E).class_name());
     }
 }
 

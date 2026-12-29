@@ -1,22 +1,34 @@
 //! Error classes (slice 4, step E): errors joined with `|`, as in `Result<Config, IoError | ParseError>` (spec section 8).
 //!
-//! A joined type is a union with one case for each error class (`UnionInfo::joined`). A value of one of the
-//! classes is put in its case by itself where the error goes: `Err(Missing(..))`, and `^` through `From` in the Rust.
+//! A joined type is a union with one case for each error (`UnionInfo::joined`): a class, a `struct`, a union, an `enum` or a type of
+//! std, whatever has the trait `JOINS`. A value of one of them is put in its case by itself where the error goes:
+//! `Err(Missing(..))`, and `^` through `From` in the Rust.
 
 use super::*;
 use crate::types::{CaseInfo, UnionInfo};
 
+/// What `|` joins: the types with this trait of std (section 8).
+const JOINS: &str = "Error";
+
 impl Checker {
-    /// `A | B`: the union of these classes, the same one wherever the same classes are joined.
+    /// `A | B`: the union of these errors, the same one wherever the same errors are joined.
     pub(super) fn joined_union(&mut self, alts: &[TypeName], line: usize) -> Result<Ty> {
         let mut classes: Vec<(String, Ty)> = Vec::new();
         for alt in alts {
             let ty = self.resolve_type(alt)?;
-            if !matches!(self.types.parts(ty), Some((Head::Struct(id), _)) if self.types.structs[id].class) {
-                return Err(Error::not_supported(alt.line, "joining types that are not classes of errors with `|` is"));
+            if self.peel(ty).1.is_some() {
+                return Err(Error::not_supported(alt.line, "a borrow of an error in a `|` is"));
             }
+            if self.names_a_param(ty) {
+                return Err(Error::not_supported(alt.line, "a type argument inside errors joined with `|`, as in `T | Missing` or `Wrong<T> | Missing`, is"));
+            }
+            // The traits of a type come after the types themselves, so `joins_answers` looks at this one later.
+            self.joins_asked.push((ty, alt.line));
             if !classes.iter().any(|(_, other)| self.types.describe(*other) == self.types.describe(ty)) {
-                classes.push((crate::own::plain(alt.name.rsplit('.').next().unwrap_or(&alt.name)).to_string(), ty));
+                // The name of the type itself, so that a `syn` of it gives the same union.
+                let full = self.types.type_text(ty);
+                let short = full.split('<').next().unwrap_or(&full);
+                classes.push((crate::own::plain(short.rsplit('.').next().unwrap_or(short)).to_string(), ty));
             }
         }
         if classes.len() < 2 {
@@ -39,6 +51,19 @@ impl Checker {
         let cases = classes.iter().enumerate().map(|(at, (name, ty))| CaseInfo { name: name.clone(), fields: vec![(None, *ty)], value: at as i128 }).collect();
         self.types.unions.push(UnionInfo { name: names.join(" | "), rust, cases, is_enum: false, params: Vec::new(), good: None, joined: true });
         Ok(self.types.con(Head::Union(self.types.unions.len() - 1), Vec::new()))
+    }
+
+    /// Each type in a `|` has the trait that `|` asks for. Asked when every type has its traits, and once for each line.
+    pub(super) fn joins_answers(&mut self) {
+        let mut told: Vec<(String, usize)> = Vec::new();
+        for (ty, line) in std::mem::take(&mut self.joins_asked) {
+            let shown = self.types.describe(ty);
+            if matches!(self.types.parts(ty), Some((Head::Broken, _))) || told.contains(&(shown.clone(), line)) || self.traits_of(ty).iter().any(|(name, _)| name == JOINS) {
+                continue;
+            }
+            self.errors.push(Error::new(line, "missing-trait", format!("{shown} does not have `{JOINS}`, and `|` joins only errors; for other types write a `union` with a case for each")));
+            told.push((shown, line));
+        }
     }
 
     /// The joined union and the case of it that holds this class, if `union_ty` is one.

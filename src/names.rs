@@ -15,8 +15,11 @@ pub fn word(name: &str) -> String {
             out.push_str("__u");
         } else if let Some((_, sign)) = SIGNS.iter().find(|(sign, _)| *sign == letter) {
             out.push_str(sign);
-        } else {
+        } else if letter.is_alphanumeric() || matches!(letter, '_' | crate::own::OWN | crate::own::STD) {
             out.push(letter);
+        } else {
+            // `Wrong<i32>` as the name of a case of joined errors.
+            out.push_str(&format!("__x{:x}_", letter as u32));
         }
     }
     out

@@ -408,4 +408,11 @@ fn case_many_poisoned_name() {
     print(y.len());
 }
 
+// case: lost_parent_and_class_name
+// Every class has `class_name`. A class that lost its parent gets one error, about the parent.
+class Shut8 { }
+class Kid8 inher Shut8 { }    //~ closed-class
+open class Round8 inher Round8 { }    //~ cycle
+fn case_lost_parent_and_class_name() { print(Shut8().class_name()); }
+
 fn main() { }

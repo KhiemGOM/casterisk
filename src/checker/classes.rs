@@ -68,18 +68,15 @@ impl Checker {
                 }
                 // The traits are not read yet here, so their names come from the program.
                 None if crate::files::levels(&decl.scope, parent).any(|full| program.traits.iter().any(|item| item.name == full)) => {
-                    self.lost_parents.insert(id);
                     let short = decl.name.rsplit('.').next().unwrap_or(&decl.name);
                     let message = format!("`{parent}` is a trait, not a class, so it cannot be a parent; write `class {short} impl {parent}`");
                     self.errors.push(Error::new(*line, "wrong-kind", message));
                 }
                 None if self.union_named(parent).is_some() => {
-                    self.lost_parents.insert(id);
                     let message = format!("`{parent}` is not a class, so it cannot be a parent; a trait is taken with `impl`");
                     self.errors.push(Error::new(*line, "wrong-kind", message));
                 }
                 None => {
-                    self.lost_parents.insert(id);
                     let message = format!("there is no class called `{parent}`");
                     self.errors.push(Error::new(*line, "unknown-name", message));
                 }
@@ -615,7 +612,7 @@ impl Checker {
                 let short = shown_name(&short);
                 match above {
                     // The parent has a mistake that was told already.
-                    None if function.over && self.lost_parents.contains(&id) => {}
+                    None if function.over && self.struct_decls[id].parent.is_some() && self.parents[id].is_none() => {}
                     None if function.over && COMPARING.contains(&function.name.rsplit('.').next().unwrap_or_default()) && !self.over_known(&function.key) => {
                         let message = format!("`over fn {short}` replaces nothing: it takes another `{}`, and the one of a parent takes another parent; leave out the `over`", self.types.structs[id].name);
                         self.errors.push(error("nothing-to-override", message));

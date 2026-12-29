@@ -388,6 +388,8 @@ pub struct Types {
     pub slow: Vec<(usize, usize)>,
     /// Where the program uses a variable that has no `clone`: the line and the name, for the message about a moved value.
     pub no_clone: std::collections::HashSet<(usize, String)>,
+    /// Those of `no_clone` that go into another object somewhere in their function.
+    pub put_away: std::collections::HashSet<(usize, String)>,
     slots: Vec<Slot>,
     cons: Vec<Con>,
     /// Each variable that was filled or joined, and what it was before, so that a trial can be undone.
@@ -1045,6 +1047,7 @@ impl Types {
             warnings: self.warnings.clone(),
             slow: self.slow.clone(),
             no_clone: self.no_clone.clone(),
+            put_away: self.put_away.clone(),
             structs: self.structs.clone(),
             unions: self.unions.clone(),
             params: self.params.clone(),

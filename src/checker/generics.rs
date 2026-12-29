@@ -1635,7 +1635,7 @@ impl Checker {
         }
     }
 
-    fn names_a_param(&self, ty: Ty) -> bool {
+    pub(super) fn names_a_param(&self, ty: Ty) -> bool {
         self.types.parts(ty).is_some_and(|(head, parts)| matches!(head, Head::Param(_)) || parts.iter().any(|part| self.names_a_param(*part)))
     }
 

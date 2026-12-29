@@ -415,6 +415,70 @@ fn errors_of_std_in_a_box_case() {
     if var Err(e) = sum_of("200 100") { if var o: &OutOfRange = &e { print("too big", o); } }
 }
 
+// case: joined_errors_of_every_kind
+// Whatever has `Error` can be joined with `|` (section 8): a class, a `struct`, a union, an `enum` and an error of the library.
+class LostKey impl Error { fn message(&self) -> str => "lost key"; }
+struct AtRow impl Error { row: i32; fn message(&self) -> str => f"row {self.row}"; }
+union Trouble3 impl Error { High(i32), Empty, fn message(&self) -> str => match self { High(var n) => f"high {n}", Empty => "empty" }; }
+enum Mood impl Error { Sad, Angry }
+fn mood(n: i32) -> Result<i32, Mood> { if n == 0 { return Err(Mood.Angry); } Ok(n) }
+fn some_kinds(n: i32) -> Result<i32, Trouble3 | Mood | NotANumber> {
+    if n == 1 { return Err(Trouble3.High(9)); }
+    if n == 2 { return Err(Trouble3.Empty); }
+    var word = if n == 3 { "x" } else { "5" };
+    Ok(mood(n)^ + cast<i32>(word)^)
+}
+// The smaller joined error goes up into the bigger one, where its parts have another order.
+fn all_kinds(n: i32) -> Result<i32, NotANumber | LostKey | AtRow | Mood | OutOfRange | Trouble3> {
+    if n == 4 { return Err(LostKey()); }
+    if n == 5 { return Err(AtRow(7)); }
+    if n == 6 { return Ok(cast<u8>(n * 50)^ as i32); }
+    Ok(some_kinds(n)^)
+}
+fn kind_name(n: i32) -> str => match all_kinds(n) {
+    var Ok(sum) => f"sum {sum}",
+    var Err(e: Mood) => f"mood {e.message()}",
+    var Err(e: Trouble3) => match e { High(var by) => f"by {by}", Empty => "nothing" },
+    var Err(e: AtRow) => f"at {e.row}",
+    var Err(e: LostKey | NotANumber) => f"one of two: {e}",
+    var Err(e: OutOfRange) => e.message(),
+};
+fn any_kind(n: i32) -> Result<i32, Box<any Error>> => Ok(all_kinds(n)^);
+syn Trouble4 = Trouble3;
+fn same_twice(n: i32) -> Result<i32, Mood | Trouble4 | Trouble3 | NotANumber> => Ok(some_kinds(n)^);
+fn joined_errors_of_every_kind_case() {
+    for n in 0..8 { print(kind_name(n), "/", all_kinds(n), "/", any_kind(n)); }
+    print(same_twice(1), same_twice(7));
+    if var Err(NotANumber(_)) = all_kinds(3) { print("the case by its name"); }
+    if var Err(Trouble3(High(n))) = all_kinds(1) { print("inside the case", n); }
+    var lent = all_kinds(5);
+    if var Err(e: &AtRow) = &lent { print("lent", e.row); }
+}
+
+// case: errors_with_type_arguments
+// An error can have type arguments, and two versions of one error can be joined.
+class Refused<T> impl Error { pub what: T; pub fn Refused => default; }
+class Told<T impl As<str>> impl Error { pub what: T; pub fn Told => default; fn message(&self) -> str => f"told {self.what}"; }
+union Half<T> impl Error { Left(T), Neither }
+struct Kept<T> impl Error { what: T; }
+fn refuse<T>(what: T) -> Result<i32, Refused<T>> => Err(Refused(what));
+fn refused(n: i32) -> Result<i32, Refused<i32> | Refused<str> | Told<str>> {
+    if n == 0 { return Ok(refuse(4)^); }
+    if n == 1 { return Ok(refuse("four")^); }
+    Err(Told("you"))
+}
+fn errors_with_type_arguments_case() {
+    for n in 0..3 {
+        match refused(n) {
+            var Ok(_) => {},
+            var Err(e: Refused<i32>) => print(f"number {e.what} {e}"),
+            var Err(e: Refused<str>) => print(f"text {e.what} {e}"),
+            var Err(e: Told<str>) => print(&e),
+        }
+    }
+    print(Half.Left(1), Kept(2));
+}
+
 fn main!() {
     option_sig_methods_case();
     option_or_zip_case!();
@@ -433,4 +497,6 @@ fn main!() {
     union_that_keeps_a_function_case();
     every_kind_of_error_case();
     errors_of_std_in_a_box_case();
+    joined_errors_of_every_kind_case();
+    errors_with_type_arguments_case();
 }

@@ -85,13 +85,26 @@ def one_library(w):
     w.project([from_git("number", w.commit("number", NUMBER))])
     w.prints("1\n")
 
+def path_without_git(links):
+    """The path with no `git` on it. On Linux `git` stands beside `cc`, which `rustc` needs, so there the others get a link."""
+    parts = []
+    for part in CLEAN.get("PATH", CLEAN.get("Path", "")).split(os.pathsep):
+        if not any((pathlib.Path(part) / name).exists() for name in ("git", "git.exe")):
+            parts.append(part)
+        elif sys.platform != "win32":
+            folder = links / str(len(parts))
+            folder.mkdir(parents=True)
+            for program in pathlib.Path(part).iterdir():
+                if program.name != "git":
+                    (folder / program.name).symlink_to(program)
+            parts.append(str(folder))
+    return os.pathsep.join(parts)
+
 def second_run_needs_no_git(w):
     w.project([from_git("number", w.commit("number", NUMBER))])
     w.prints("1\n")
     wipe(w.folder / "repos")
-    # Only what `rustc` needs is left on the path.
-    path = os.pathsep.join(part for part in CLEAN.get("PATH", CLEAN.get("Path", "")).split(os.pathsep) if not any((pathlib.Path(part) / name).exists() for name in ("git", "git.exe")))
-    w.prints("1\n", PATH=path)
+    w.prints("1\n", PATH=path_without_git(w.folder / "programs"))
 
 def old_commit(w):
     old = w.commit("number", NUMBER)

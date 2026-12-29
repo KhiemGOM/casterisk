@@ -31,7 +31,7 @@ Utf8Error impl ClassName { fn class_name(&self) -> str => "Utf8Error"; }
 
 // `class BadAge impl Error { }` (spec section 8): what a function gives back when it cannot do its work. The message is the name of
 // the type until the type writes its own, and an error is shown with its message until it writes `as<str>`.
-// also named: Error
+// also named: Error, message, |OutOfRange, |NotANumber, |Utf8Error
 trait Error impl ClassName, As<str> {
     fn message(&self) -> str => self.class_name();
     fn as<str>(&self) -> str => self.message();
@@ -41,7 +41,7 @@ NotANumber impl Error { }
 Utf8Error impl Error { fn message(&self) -> str => f"Utf8Error({self.valid_up_to()})"; }
 
 // The text of a union with no trait, so a program sees the same with and without `Error`.
-// also named: Error
+// also named: Error, message, |IoError
 // with: IoError
 IoError impl Error {
     fn message(&self) -> str => match self {
@@ -53,7 +53,7 @@ IoError impl Error {
     };
 }
 
-// also named: Error
+// also named: Error, message, |ReadError
 // with: ReadError
 ReadError impl Error {
     fn message(&self) -> str => match self { Ended => "Ended", WrongValue(var text) => f"WrongValue({$text_quoted(text)})" };

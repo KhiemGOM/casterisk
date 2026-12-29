@@ -82,3 +82,19 @@ Ok(6) Err(NotANumber) Err(OutOfRange)
 NotANumber NotANumber
 no number
 too big OutOfRange
+mood Mood / Err(Mood) / Err(Mood)
+by 9 / Err(high 9) / Err(high 9)
+nothing / Err(empty) / Err(empty)
+one of two: NotANumber / Err(NotANumber) / Err(NotANumber)
+one of two: lost key / Err(lost key) / Err(lost key)
+at 7 / Err(row 7) / Err(row 7)
+OutOfRange / Err(OutOfRange) / Err(OutOfRange)
+sum 12 / Ok(12) / Ok(12)
+Err(high 9) Ok(12)
+the case by its name
+inside the case 9
+lent 7
+number 4 Refused
+text four Refused
+told you
+Half Kept

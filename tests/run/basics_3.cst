@@ -136,9 +136,9 @@ fn var_tuple_arm_case() {
 
 // case: join_widen
 // `^` hands an error up into a joined error that has more cases (section 8): `A | B` goes into `A | B | C`.
-class A { fn message(&self) -> str => "a"; }
-class B { fn message(&self) -> str => "b"; }
-class C { fn message(&self) -> str => "c"; }
+class A impl Error { fn message(&self) -> str => "a"; }
+class B impl Error { fn message(&self) -> str => "b"; }
+class C impl Error { fn message(&self) -> str => "c"; }
 
 fn one(n: i32) -> Result<i32, A | B> {
     if n > 5 { return Err(A()); }

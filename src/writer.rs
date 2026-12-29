@@ -17,6 +17,8 @@ pub struct RustCode {
     pub warnings: Vec<crate::error::Error>,
     /// `Types::no_clone`.
     pub no_clone: std::collections::HashSet<(usize, String)>,
+    /// `Types::put_away`.
+    pub put_away: std::collections::HashSet<(usize, String)>,
     /// The generic functions, by name and line, that this text calls although only copies of them are written.
     pub lost: Vec<(String, usize)>,
 }
@@ -186,6 +188,7 @@ fn write_with(program: &Program, types: &Types, tests: bool, stops: std::collect
         gen_self: std::cell::RefCell::new(None),
         lends_any: std::cell::RefCell::default(),
         any_uses: std::cell::RefCell::new(std::collections::BTreeSet::new()),
+        down_uses: std::cell::RefCell::new(std::collections::BTreeSet::new()),
         guards: std::cell::RefCell::new(std::collections::HashMap::new()),
         named: std::cell::RefCell::new(std::collections::HashMap::new()),
     };
@@ -224,6 +227,7 @@ fn write_with(program: &Program, types: &Types, tests: bool, stops: std::collect
     let mut code = split_markers(&raw);
     code.warnings = types.warnings.clone();
     code.no_clone = types.no_clone.clone();
+    code.put_away = types.put_away.clone();
     for (key, shown, line) in &types.late {
         let name = fn_name(key);
         let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
@@ -440,7 +444,7 @@ fn split_markers(raw: &str) -> RustCode {
             }
         }
     }
-    RustCode { text: crate::own::rust(text), lines, warnings: Vec::new(), no_clone: Default::default(), lost: Vec::new() }
+    RustCode { text: crate::own::rust(text), lines, warnings: Vec::new(), no_clone: Default::default(), put_away: Default::default(), lost: Vec::new() }
 }
 
 fn marker(line: usize) -> String {
@@ -560,6 +564,9 @@ struct Writer<'a> {
     /// Where an object behind `any` is used as one with a trait: the `any` type, the Rust trait, and whether the borrow of it stands
     /// for a type argument, by `&` or by `&mut`. Known when the functions are written, and the Rust traits are written after them.
     any_uses: std::cell::RefCell<std::collections::BTreeSet<(AnyOf, String, Option<bool>)>>,
+    /// The ways down that the program uses: the class it starts from, the class it goes to, and the method (`dn`, `din`, ..).
+    /// Only these are written. All of them would be the children times the children.
+    down_uses: std::cell::RefCell<std::collections::BTreeSet<(usize, usize, &'static str)>>,
     /// `var x = s.look();`: the guard is kept in its own `let` first, and the call writes this instead (B2).
     guards: std::cell::RefCell<std::collections::HashMap<*const Arg, String>>,
     /// The positions that already ran, with the Rust names that hold them (`finish_call`).
@@ -1484,13 +1491,15 @@ impl Writer<'_> {
             for below in (0..self.types.structs.len()).filter(|other| self.below(id, *other)) {
                 let Some(target) = self.args_below(id, below, &own) else { continue };
                 let theirs = &self.types.structs[below].rust;
-                methods.push(format!("fn dn_{theirs}(&self) -> Option<&{target}> {{ None }}"));
-                methods.push(format!("fn dnm_{theirs}(&mut self) -> Option<&mut {target}> {{ None }}"));
-                methods.push(format!("{};", taken(&format!("din_{theirs}"), &target, &format!("K{part}"), generic)));
-                if tree.open.get(below).copied().unwrap_or(false) {
-                    methods.push(format!("fn dna_{theirs}(&self) -> Option<&dyn K{target}> {{ None }}"));
-                    methods.push(format!("fn dnam_{theirs}(&mut self) -> Option<&mut dyn K{target}> {{ None }}"));
-                    methods.push(format!("{};", taken_any(&format!("dina_{theirs}"), &format!("K{target}"), &format!("K{part}"), generic)));
+                for way in self.ways_down(id, below) {
+                    methods.push(match way {
+                        "dn" => format!("fn dn_{theirs}(&self) -> Option<&{target}> {{ None }}"),
+                        "dnm" => format!("fn dnm_{theirs}(&mut self) -> Option<&mut {target}> {{ None }}"),
+                        "din" => format!("{};", taken(&format!("din_{theirs}"), &target, &format!("K{part}"), generic)),
+                        "dna" => format!("fn dna_{theirs}(&self) -> Option<&dyn K{target}> {{ None }}"),
+                        "dnam" => format!("fn dnam_{theirs}(&mut self) -> Option<&mut dyn K{target}> {{ None }}"),
+                        _ => format!("{};", taken_any(&format!("dina_{theirs}"), &format!("K{target}"), &format!("K{part}"), generic)),
+                    });
                 }
             }
             // A class below may keep objects behind `any` that this one does not know: they hold no borrow then.
@@ -1553,20 +1562,19 @@ impl Writer<'_> {
                 for below in (0..self.types.structs.len()).filter(|other| self.below(class, *other)) {
                     let Some(target) = self.args_below(class, below, &given) else { continue };
                     let short = &self.types.structs[below].rust;
-                    if below == id {
-                        methods.push(format!("fn dn_{short}(&self) -> Option<&{target}> {{ Some(self) }}"));
-                        methods.push(format!("fn dnm_{short}(&mut self) -> Option<&mut {target}> {{ Some(self) }}"));
-                    }
-                    let answer = if below == id { "Ok" } else { "Err" };
-                    methods.push(format!("{} {{ {answer}(self) }}", taken(&format!("din_{short}"), &target, &format!("K{part}"), generic)));
-                    if tree.open.get(below).copied().unwrap_or(false) {
-                        let is_one = self.below(below, id);
-                        if is_one {
-                            methods.push(format!("fn dna_{short}(&self) -> Option<&dyn K{target}> {{ Some(self) }}"));
-                            methods.push(format!("fn dnam_{short}(&mut self) -> Option<&mut dyn K{target}> {{ Some(self) }}"));
+                    // The trait says `None` for a borrow, so only a box needs an answer from every class.
+                    let (same, is_one) = (below == id, self.below(below, id));
+                    let answer = |good: bool| if good { "Ok" } else { "Err" };
+                    for way in self.ways_down(class, below) {
+                        match way {
+                            "dn" if same => methods.push(format!("fn dn_{short}(&self) -> Option<&{target}> {{ Some(self) }}")),
+                            "dnm" if same => methods.push(format!("fn dnm_{short}(&mut self) -> Option<&mut {target}> {{ Some(self) }}")),
+                            "din" => methods.push(format!("{} {{ {}(self) }}", taken(&format!("din_{short}"), &target, &format!("K{part}"), generic), answer(same))),
+                            "dna" if is_one => methods.push(format!("fn dna_{short}(&self) -> Option<&dyn K{target}> {{ Some(self) }}")),
+                            "dnam" if is_one => methods.push(format!("fn dnam_{short}(&mut self) -> Option<&mut dyn K{target}> {{ Some(self) }}")),
+                            "dina" => methods.push(format!("{} {{ {}(self) }}", taken_any(&format!("dina_{short}"), &format!("K{target}"), &format!("K{part}"), generic), answer(is_one))),
+                            _ => {}
                         }
-                        let answer = if is_one { "Ok" } else { "Err" };
-                        methods.push(format!("{} {{ {answer}(self) }}", taken_any(&format!("dina_{short}"), &format!("K{target}"), &format!("K{part}"), generic)));
                     }
                 }
                 let (mut head, mut rest) = (head.clone(), format!("K{part} for {whole} {{ {} }}\n", methods.join(" ")));
@@ -1580,6 +1588,20 @@ impl Writer<'_> {
             }
         }
         text
+    }
+
+    /// The ways down from one class to another that the program uses.
+    fn ways_down(&self, from: usize, to: usize) -> Vec<&'static str> {
+        self.down_uses.borrow().range((from, to, "")..).take_while(|(root, class, _)| (*root, *class) == (from, to)).map(|(_, _, way)| *way).collect()
+    }
+
+    /// The name of the method that goes down, which is written because it is used here.
+    fn way_down(&self, root: usize, class: usize, way: &'static str) -> String {
+        if root == crate::types::TRAIT_ROOT {
+            return format!("{}{class}", trait_way(way));
+        }
+        self.down_uses.borrow_mut().insert((root, class, way));
+        format!("{way}_{}", self.types.structs[class].rust)
     }
 
     /// Is `id` the class `above` or a class below it?
@@ -1717,10 +1739,8 @@ impl Writer<'_> {
             DownHow::BoxAny => "dina",
             DownHow::Joined => unreachable!("a joined error has a `From`"),
         };
-        if root == crate::types::TRAIT_ROOT {
-            return format!("{}::{}{class}({arg})", self.types.traits[self.types.trait_downs[class].of].rust, trait_way(method));
-        }
-        format!("K{}::{method}_{}({arg})", self.types.structs[root].rust, self.types.structs[class].rust)
+        let from = if root == crate::types::TRAIT_ROOT { self.types.traits[self.types.trait_downs[class].of].rust.clone() } else { format!("K{}", self.types.structs[root].rust) };
+        format!("{from}::{}({arg})", self.way_down(root, class, method))
     }
 
     /// The class behind `any`, when this type is one, maybe behind borrows (step A).
@@ -1987,6 +2007,16 @@ impl Writer<'_> {
         }
     }
 
+    /// What stands after `else`. A pattern with a test of its own is written as a `match`, and that needs a block there.
+    fn after_else(&self, otherwise: &Expr) -> String {
+        match &otherwise.kind {
+            ExprKind::IfVar { pat, .. } if self.guarded(pat) => format!("{{ {} }}", self.unwrapped(otherwise)),
+            ExprKind::If { .. } | ExprKind::IfVar { .. } => self.unwrapped(otherwise),
+            ExprKind::Block(block) => self.block(block),
+            _ => self.expr(otherwise),
+        }
+    }
+
     /// The forms that have a body, written without brackets around them.
     fn unwrapped(&self, expr: &Expr) -> String {
         match &expr.kind {
@@ -1994,11 +2024,7 @@ impl Writer<'_> {
                 let mut text = format!("if {} {}", self.condition(cond), self.block(then));
                 if let Some(otherwise) = otherwise {
                     text.push_str(" else ");
-                    text.push_str(&match &otherwise.kind {
-                        ExprKind::If { .. } | ExprKind::IfVar { .. } => self.unwrapped(otherwise),
-                        ExprKind::Block(block) => self.block(block),
-                        _ => self.expr(otherwise),
-                    });
+                    text.push_str(&self.after_else(otherwise));
                 }
                 text
             }
@@ -2034,11 +2060,7 @@ impl Writer<'_> {
                 let mut text = format!("if let {pattern} = {} {}", self.match_value(value, &[pat]), self.block(then));
                 if let Some(otherwise) = otherwise {
                     text.push_str(" else ");
-                    text.push_str(&match &otherwise.kind {
-                        ExprKind::If { .. } | ExprKind::IfVar { .. } => self.unwrapped(otherwise),
-                        ExprKind::Block(block) => self.block(block),
-                        _ => self.expr(otherwise),
-                    });
+                    text.push_str(&self.after_else(otherwise));
                 }
                 text
             }
@@ -3245,6 +3267,8 @@ impl Writer<'_> {
                 .collect();
             format!("<{}>", parts.join(", "))
         };
+        // A written `as<str>` asks for the bounds of its block, and nothing about what the fields hold.
+        let text_head = if ops.show_written.is_some() { self.bounded_head(id, &lifetimes, &ops.show_generics) } else { shown.clone() };
         let front = front + &self.written_compares(id, &ops, &compares, &lifetimes, &back);
         // The order of `cmp`: its own `<`, or that of each field in turn.
         let front = if ops.ord_written.is_some() {
@@ -3293,7 +3317,7 @@ impl Writer<'_> {
             None => front,
         };
         format!(
-            "#[derive({})]\nstruct {}{}({});\nimpl{shown} CShow for {}{back} {{\n    fn show(&self, out: &mut String, _top: bool) {{\n{show}    }}\n}}\n",
+            "#[derive({})]\nstruct {}{}({});\nimpl{text_head} CShow for {}{back} {{\n    fn show(&self, out: &mut String, _top: bool) {{\n{show}    }}\n}}\n",
             derives.join(", "),
             info.rust,
             self.struct_decl(&info.params, &lifetimes, bounded),
@@ -5279,8 +5303,7 @@ impl Writer<'_> {
     /// The test for the class of this value, the `let` that goes down to it, and the same `let` for a guard, which can only look.
     fn goes_down(&self, pat: &Pattern, value: &str) -> (String, String, String) {
         let PatKind::Down { name, mutable, class, how, root, .. } = &pat.kind else { unreachable!("the caller looked at it") };
-        let from_trait = *root == crate::types::TRAIT_ROOT;
-        let named = |way: &str| if from_trait { format!("{}{class}", trait_way(way)) } else { format!("{way}_{}", self.types.structs[*class].rust) };
+        let named = |way: &'static str| self.way_down(*root, *class, way);
         let (look, take) = match how {
             DownHow::Ref => ("dn", "dn"),
             DownHow::RefMut => ("dn", "dnm"),

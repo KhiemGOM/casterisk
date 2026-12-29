@@ -251,13 +251,22 @@ fn run(file: &str, code: &RustCode, tests: bool) -> i32 {
             if tests {
                 print!("{}", test_lines(&String::from_utf8_lossy(&output.stdout), code));
             }
-            output.status.code().unwrap_or(1)
+            exit_code(output.status)
         }
         Err(error) => {
             eprintln!("cannot start the program: {error}");
             2
         }
     }
+}
+
+/// The exit code of the program. On Unix a program that stops itself has a signal and no code. It is 128 and the signal then, as in a shell.
+fn exit_code(status: std::process::ExitStatus) -> i32 {
+    #[cfg(unix)]
+    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
+        return 128 + signal;
+    }
+    status.code().unwrap_or(1)
 }
 
 /// In the report of `cstar test`, a failed test shows the Rust line between `\u{1}` and `\u{2}`.
@@ -330,8 +339,13 @@ fn build(file: &str, code: &RustCode, source: &Path, program: &Path, overflow_ch
     let message = no_number.unwrap_or(first.as_str());
     // `rustc` does the borrow checking, so a moved value is a mistake in the C* program.
     if let Some(mut text) = moved_message(&message) {
-        if named(message).is_some_and(|name| code.no_clone.contains(&(*line, name))) {
-            text = text.replace("use `.clone()` there to copy it", "it has no `clone`, so use it only once, or get a new one");
+        if let Some(at) = named(message).map(|name| (*line, name)).filter(|at| code.no_clone.contains(at)) {
+            let help = if code.put_away.contains(&at) {
+                "an object is in one place only; when several places need it, put it in a `Pool` and store a `Spot`, or use `Shared` and `Weak`"
+            } else {
+                "it has no `clone`, so use it only once, or get a new one"
+            };
+            text = text.replace("use `.clone()` there to copy it", help);
         }
         eprintln!("{place}: error[moved]: {text}");
         return Err(1);

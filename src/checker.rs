@@ -302,7 +302,6 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         native_headers: Vec::new(),
         conversions_done: 0,
         bad_defaults: HashSet::new(),
-        lost_parents: HashSet::new(),
         trait_defaults: Vec::new(),
         default_scopes: HashMap::new(),
         lazy_owned: false,
@@ -412,6 +411,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         shared_bodies: Vec::new(),
         open_results: Vec::new(),
         structure_questions: Vec::new(),
+        joins_asked: Vec::new(),
         trait_sigs: HashMap::new(),
         type_params: Vec::new(),
     };
@@ -541,6 +541,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
     checker.types.asked.settled.set(true);
     checker.trait_defaults_check();
     checker.check_parts(program);
+    checker.joins_answers();
     checker.asked_conversions();
     checker.scope.clear();
     checker.const_runs_check(program);
@@ -845,6 +846,8 @@ struct Checker {
     open_results: Vec<(crate::results::Place, DeclId)>,
     /// What a structure asks of a type argument: the type, the trait, its `!`, the structure and the line.
     structure_questions: Vec<(Ty, String, bool, String, usize)>,
+    /// The types that stand in a `|`, each with its line (`errors.rs`).
+    joins_asked: Vec<(Ty, usize)>,
     trait_sigs: HashMap<String, generics::TraitSig>,
     /// The names of the type arguments that can be seen here: `T` in a generic function, `Self` in a trait.
     type_params: Vec<HashMap<String, Ty>>,
@@ -910,8 +913,6 @@ struct Checker {
     conversions_done: usize,
     /// The methods of traits with a default that has an error: a call that needs it makes no new one.
     bad_defaults: HashSet<(String, String)>,
-    /// The classes whose parent was no class: that was told, so `over fn` in them is not.
-    lost_parents: HashSet<usize>,
     /// A method that a type writes for a trait whose method has defaults: the declaration, the trait, and its method.
     trait_defaults: Vec<(DeclId, String, Function)>,
     /// Where to read a default (function, place) that was taken from a trait or a parent.
@@ -960,6 +961,11 @@ const ASCII: Ty = Ty::Prim(Prim::Ascii);
 /// The names that a message lists, or that there are none.
 fn said_names<S: AsRef<str>>(names: &[S]) -> String {
     if names.is_empty() { "no arguments".to_string() } else { names.iter().map(AsRef::as_ref).collect::<Vec<_>>().join(", ") }
+}
+
+/// A class that means to point at another object of its kind holds it instead, as in C# or Java. So the message names both ways out.
+fn endless_message(name: &str) -> String {
+    format!("`{name}` holds a `{name}` inside itself, so it would never end in size; if it owns the other one, put a `Box` or a `Vec` around it; if it only points at it, store a `Spot` into a `Pool`, or a `Weak`")
 }
 
 impl Checker {
@@ -2761,7 +2767,7 @@ impl Checker {
             let Some(&id) = self.union_ids.get(&decl.name) else { continue };
             let args: Vec<Ty> = self.types.unions[id].params.clone().into_iter().map(|param| self.types.con(Head::Param(param), Vec::new())).collect();
             if self.types.union_fields_ro(id, &args).iter().any(|field| self.types.contains_by_value(*field, usize::MAX - id, &mut Vec::new())) {
-                let message = format!("`{}` holds a `{}` inside itself, so it would never end in size; put a `Box` or a `Vec` around it", decl.name, decl.name);
+                let message = endless_message(&decl.name);
                 self.errors.push(Error::new(decl.line, "recursive-type", message));
                 self.poisoned_items.insert(decl.name.clone());
                 for case in &mut self.types.unions[id].cases {
@@ -2770,16 +2776,18 @@ impl Checker {
             }
         }
         // A type that holds its own kind by value has no end in size: `class Node { next: Option<Node>; }`. Rust says the same
-        // (E0072); `Vec<Node>` and `Option<Box<Node>>` are fine. The fields of such a struct are dropped so that nothing
+        // (E0072); `Vec<Node>` and `Option<Box<Node>>` are fine. The types of the fields are dropped so that nothing
         // later goes round the cycle.
         for decl in self.struct_decls.clone() {
             let Some(&id) = self.struct_ids.get(&decl.name) else { continue };
             let fields: Vec<Ty> = self.types.structs[id].fields.iter().map(|(_, ty)| *ty).collect();
             if fields.iter().any(|field| self.types.contains_by_value(*field, id, &mut Vec::new())) {
-                let message = format!("`{}` holds a `{}` inside itself, so it would never end in size; put a `Box` or a `Vec` around it", decl.name, decl.name);
+                let message = endless_message(&decl.name);
                 self.errors.push(Error::new(decl.line, "recursive-type", message));
                 self.poisoned_items.insert(decl.name.clone());
-                self.types.structs[id].fields = Vec::new();
+                // The names stay, so that nobody hears that the class has no such field.
+                let broken = self.types.con(Head::Broken, Vec::new());
+                self.types.structs[id].fields.iter_mut().for_each(|(_, ty)| *ty = broken);
             }
         }
     }
@@ -5045,6 +5053,7 @@ impl Checker {
             self.unify(sig.ret, body, line, &what)?;
         }
         self.finish_checks()?;
+        self.note_put_away(function);
         self.panic_kept_in_list(function)?;
         if let Some((line, why)) = self.first_panic.take() {
             // Panicking is how a test says no, so it needs no mark (section 8, "Tests").
@@ -5068,6 +5077,58 @@ impl Checker {
             }
         }
         Ok(())
+    }
+
+    /// Remembers where a function uses its variables without `clone`, and which of them go into another object: a field, an argument of a constructor, or what a method puts
+    /// into its object, as `push` does. When such a variable is used again, the message about the moved value says how several places
+    /// can know one object.
+    fn note_put_away(&mut self, function: &Function) {
+        if self.types.no_clone.is_empty() || crate::mode::std_line(function.line) {
+            return;
+        }
+        fn names(value: &Expr, found: &mut HashSet<String>) {
+            match &value.kind {
+                ExprKind::Name(name) => drop(found.insert(name.clone())),
+                ExprKind::Some(inner) | ExprKind::Ok(inner) | ExprKind::AnyUp(inner) | ExprKind::Upcast(inner, _) => names(inner, found),
+                ExprKind::Tuple(items) | ExprKind::ArrayLit(items) | ExprKind::VecLit(items) | ExprKind::CaseLit { args: items, .. } => items.iter().for_each(|item| names(item, found)),
+                _ => {}
+            }
+        }
+        let mut found = HashSet::new();
+        function.body.walk(&mut |expr| {
+            match &expr.kind {
+                ExprKind::Assign { op: None, target, value } if !matches!(target.kind, ExprKind::Name(_)) => names(value, &mut found),
+                ExprKind::StructLit { fields, .. } => fields.iter().for_each(|field| names(&field.value, &mut found)),
+                // A method of a list or a text: what it takes by its value stays in there.
+                ExprKind::Method { args, .. } => args.iter().for_each(|arg| names(&arg.value, &mut found)),
+                ExprKind::Call { name, args, .. } => {
+                    let name = name.strip_prefix("glob.").unwrap_or(name);
+                    let changes = self.fns.get(name).and_then(|sig| sig.params.first()).is_some_and(|first| matches!(self.types.parts(*first), Some((Head::RefMut, _))));
+                    let mut words = name.split('#').next().unwrap_or(name).rsplit('.');
+                    let constructs = matches!((words.next(), words.next()), (Some(last), Some(class)) if last == class);
+                    if changes || constructs {
+                        args.iter().skip(usize::from(changes)).for_each(|arg| names(&arg.value, &mut found));
+                    }
+                }
+                _ => {}
+            }
+            true
+        });
+        // `root.kids.push(kid)` uses `root` too, so every line with such a name counts, and not only where it is given away.
+        let mut places: Vec<(usize, String)> = Vec::new();
+        function.body.walk(&mut |expr| {
+            if let ExprKind::Name(name) = &expr.kind {
+                places.push((expr.line, name.clone()));
+            }
+            true
+        });
+        let without: HashSet<String> = places.iter().filter(|place| self.types.no_clone.contains(place)).map(|(_, name)| name.clone()).collect();
+        for place in places.into_iter().filter(|(_, name)| without.contains(name)) {
+            if found.contains(&place.1) {
+                self.types.put_away.insert(place.clone());
+            }
+            self.types.no_clone.insert(place);
+        }
     }
 
     /// A lazy list that runs a `fn!` of this function cannot be given back: the panic would come out in a function without a mark

@@ -168,6 +168,22 @@ impl<T: CShow + ?Sized> CShow for Box<T> {
 /// `Shared` and `Weak`: several names for one object, checked while running.
 pub struct CShared<T: ?Sized>(pub std::rc::Rc<std::cell::RefCell<T>>);
 pub struct CWeak<T: ?Sized>(pub std::rc::Weak<std::cell::RefCell<T>>);
+impl<T: ?Sized> CShared<T> {
+    #[inline] #[track_caller]
+    pub fn c_look(&self) -> std::cell::Ref<'_, T> {
+        match self.0.try_borrow() {
+            Ok(object) => object,
+            Err(_) => panic!("this object is being edited, maybe through another name, so nobody can look at it now; what `edit!()` gives lasts to the end of its block, so end that first, or use `look()`, which gives `None`"),
+        }
+    }
+    #[inline] #[track_caller]
+    pub fn c_edit(&self) -> std::cell::RefMut<'_, T> {
+        match self.0.try_borrow_mut() {
+            Ok(object) => object,
+            Err(_) => panic!("this object is already in use, maybe through another name, so it cannot be edited now; what `look!()` or `edit!()` gives lasts to the end of its block, so end that first, or use `edit()`, which gives `None`"),
+        }
+    }
+}
 /// `Hasher`. A written `hash` runs inside the hasher of Rust too, which may be any type. Then the bytes are kept, and handed on.
 #[derive(Clone)]
 pub enum CHasher { Own(std::collections::hash_map::DefaultHasher), Kept(CKept) }

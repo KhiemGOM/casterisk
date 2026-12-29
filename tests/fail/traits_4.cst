@@ -135,4 +135,24 @@ fn lent9(e: &any Fault9) { if var x: &Lent9 = e { } }    //~ not-supported
 fn of9(e: &any Fault9) { if var x: &Of9<i32> = e { } }    //~ not-supported
 fn covered9(e: &any Fault9) -> i32 => match e { var x: &Fits9 => 1 };    //~ not-covered
 
+// case: joined_without_error
+// What stands in a `|` needs `Error` (section 8), and it is asked in the same way for every type.
+class Has10 impl Error { }
+class Bare10 { }
+enum Way10 { Up, Down }
+fn plain_class10() -> Result<i32, Has10 | Bare10> => Ok(1);    //~ missing-trait
+fn plain_enum10() -> Result<i32, Way10 | Has10> => Ok(1);    //~ missing-trait
+fn text10() -> Result<i32, Has10 | str> => Ok(1);    //~ missing-trait
+fn boxed10() -> Result<i32, Has10 | Box<any Error>> => Ok(1);    //~ missing-trait
+fn list10() { var all: Vec<Has10 | i32> = Vec[]; }    //~ missing-trait
+fn lent10(e: &Has10) -> Result<i32, NotANumber | &Has10> => Ok(1);    //~ not-supported
+fn any10<E impl Error>(e: E) -> Result<i32, E | Has10> => Ok(1);    //~ not-supported
+fn alone10() -> Result<i32, Has10 | Has10> => Ok(1);    //~ wrong-kind
+
+// case: joined_kind_not_covered
+union Deep11 impl Error { Far(i32), Near }
+fn deep11() -> Result<i32, Deep11 | NotANumber> => Err(Deep11.Near);
+fn left_out11() -> i32 => match deep11() { var Ok(n) => n, var Err(e: Deep11) => 0 };    //~ not-covered
+fn not_in11() -> Result<u8, Deep11 | NotANumber> => Ok(cast<u8>(300 + deep11().unwrap.or(1))^);    //~ type-mismatch
+
 fn main() { }

@@ -262,6 +262,27 @@ fn a_function_in_a_variable_for_a_thread_case() {
     print(thread.spawn(f).join());
 }
 
+// case: errors_joined_from_the_library
+// `|` joins errors of the library in a program that never writes the name of their trait (section 8). Each one has its text there too.
+fn number_in(path: &str) -> Result<i32, IoError | NotANumber> {
+    var text = file.read(path)^;
+    Ok(cast<i32>(text.trim())^)
+}
+fn number_text(path: &str) -> str => match number_in(path) {
+    var Ok(n) => f"{n}",
+    var Err(e: IoError) => if e.message().starts?("NotFound") { "no file" } else { "other" },
+    var Err(e: NotANumber) => e.message(),
+};
+fn errors_joined_from_the_library_case!() {
+    var path = path.join(env.temp_folder(), "cstar_joined_errors.txt");
+    file.write!(&path, "12\n");
+    print(number_text(&path));
+    file.write!(&path, "twelve");
+    print(number_text(&path), number_in(&path));
+    file.remove!(&path);
+    print(number_text(&path));
+}
+
 fn main!() {
     files_case!();
     reader_text_case!();
@@ -272,4 +293,5 @@ fn main!() {
     never_back_case!();
     a_function_that_goes_on_to_a_thread_case();
     a_function_in_a_variable_for_a_thread_case();
+    errors_joined_from_the_library_case!();
 }

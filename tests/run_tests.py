@@ -20,7 +20,7 @@ what `cstar run` writes on both outputs, in the order in which it comes, and the
 stopped itself, which has another number on each system).
 A test in tests/release is a run test for a release build: `cstar run --release FILE`.
 tests/project holds projects of several files. They have a runner of their own, `tests/project/run.py`, which runs here too.
-`tests/project/git_libs.py` tests the libraries from git, and runs here too.
+`tests/project/git_libs.py` tests the libraries from git, and runs here too. So does `tests/size.py`, for the size of the Rust.
 --goals also runs tests/goals, the real programs that each slice works towards, and the game in docs/game.
 --core-only runs the compiler with its flag `--core-only` (every std name is unknown), runs tests/core_only too, and
 sorts every failure of the other tests: STD when the program names a std word (the failure comes from std, so it
@@ -59,7 +59,7 @@ def check_ends(test):
             release = ["--release"] if name.endswith("--release") else []
             done = subprocess.run([*compiler, "run", *release, str(copy)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
             shown = done.stdout.decode("utf-8", "replace").replace("\r\n", "\n").replace(str(copy), test.name)
-            code = "stopped" if done.returncode in (0xC0000409, -6) else done.returncode
+            code = "stopped" if done.returncode in (0xC0000409, 134) else done.returncode
             got += f"//==== {name}\n{shown}exit {code}\n"
     if got == want:
         return None
@@ -140,9 +140,9 @@ for test in tests:
 print(f"{len(tests) - len(failed) - len(std_failed) - len(wrong)} of {len(tests)} passed")
 projects_failed = 0
 if not core_only:
-    # Projects, and libraries from git.
-    for runner in ("run.py", "git_libs.py"):
-        done = subprocess.run([sys.executable, str(here / "project" / runner), compiler[0]], capture_output=True, text=True, encoding="utf-8")
+    # Projects, libraries from git, and how much Rust a class tree gives.
+    for runner in ("project/run.py", "project/git_libs.py", "size.py"):
+        done = subprocess.run([sys.executable, str(here / runner), compiler[0]], capture_output=True, text=True, encoding="utf-8")
         print(done.stdout + done.stderr, end="")
         projects_failed |= done.returncode
 if core_only:

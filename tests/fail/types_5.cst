@@ -131,9 +131,9 @@ class Bag2 {
 fn case_iter_impl_wrong_type() { }
 
 // case: join_narrow
-class A3 { fn message(&self) -> str => "a"; }
-class B3 { fn message(&self) -> str => "b"; }
-class C3 { fn message(&self) -> str => "c"; }
+class A3 impl Error { fn message(&self) -> str => "a"; }
+class B3 impl Error { fn message(&self) -> str => "b"; }
+class C3 impl Error { fn message(&self) -> str => "c"; }
 
 fn big(n: i32) -> Result<i32, A3 | B3 | C3> {
     if n > 5 { return Err(A3()); }
@@ -148,10 +148,10 @@ fn small(n: i32) -> Result<i32, A3 | B3> {
 fn case_join_narrow() { }
 
 // case: join_other_classes
-class A2 { fn message(&self) -> str => "a"; }
-class B2 { fn message(&self) -> str => "b"; }
-class C2 { fn message(&self) -> str => "c"; }
-class D { fn message(&self) -> str => "d"; }
+class A2 impl Error { fn message(&self) -> str => "a"; }
+class B2 impl Error { fn message(&self) -> str => "b"; }
+class C2 impl Error { fn message(&self) -> str => "c"; }
+class D impl Error { fn message(&self) -> str => "d"; }
 
 fn first(n: i32) -> Result<i32, A2 | D> {
     if n > 5 { return Err(A2()); }

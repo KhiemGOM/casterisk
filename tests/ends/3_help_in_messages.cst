@@ -80,3 +80,73 @@ fn main() { }
 trait N { fn n(&self) -> i32; }
 fn f<T impl N>(x: T) -> Box<any N> => Box(x);
 fn main() { }
+//==== objects_that_hold_each_other
+class Node { pub name: str; pub parent: Node; pub kids: Vec<Node>; pub fn Node => default; }
+fn main() { mut kids: Vec<Node> = Vec[]; for kid in kids.iter.&mut() { print(kid.name, kid.parent.name); } }
+//==== a_union_that_holds_itself
+union Tree { Leaf(i32), Both(Tree, Tree) }
+fn main() { print(1); }
+//==== one_object_in_two_places
+class Node { pub name: str; pub parent: Option<Box<Node>>; pub kids: Vec<Box<Node>>; pub fn Node(name: str) => Node { name, parent: None, kids: Vec[] }; }
+fn main() {
+    mut root = Box(Node("root")); mut kid = Box(Node("kid"));
+    kid.parent = Some(root);
+    root.kids.push(kid);
+}
+//==== one_object_in_two_lists
+class Item { pub n: i32; pub fn Item => default; }
+class Bag { pub all: Vec<Item>; pub fn Bag => default; pub fn add(&mut self, item: Item) { .all.push(item); } }
+fn main() {
+    var sword = Item(1); mut mine = Bag(Vec[]); mut yours = Bag(Vec[]);
+    mine.add(sword);
+    yours.add(sword);
+}
+//==== one_object_given_twice
+class Door { pub n: i32; pub fn Door => default; }
+fn close(door: Door) { print(door.n); }
+fn main() {
+    var door = Door(1);
+    close(door);
+    close(door);
+}
+//==== shared_object_edited_twice
+class P { pub hp: i32; pub fn P => default; }
+fn main!() {
+    var a = Shared(P(1)); var b = a.share();
+    if var Some(x) = a.edit() { x.hp += 1; }
+    print(b.look!().hp);
+    mut x = a.edit!();
+    x.hp += 1;
+    b.edit!().hp += 1;
+}
+//==== shared_object_looked_at_while_edited
+class P { pub hp: i32; pub fn P => default; }
+fn main!() {
+    var a = Shared(P(1)); var b = a.share();
+    mut x = a.edit!();
+    print(b.look().none?());
+    print(b.look!().hp + x.hp);
+}
+//==== shared_object_edited_while_looked_at
+class P { pub hp: i32; pub fn P => default; }
+fn main!() {
+    var a = Shared(P(1));
+    var x = a.look!();
+    print(x.hp, a.look!().hp);
+    a.edit!().hp += x.hp;
+}
+//==== one_object_twice_in_a_list
+class Item { pub n: i32; pub fn Item => default; }
+fn main() {
+    var sword = Item(1); mut all: Vec<Item> = Vec[];
+    all.push(sword);
+    all.push(sword);
+}
+//==== a_field_of_a_moved_object
+class Door { pub n: i32; pub fn Door => default; }
+fn close(door: Door) { print(door.n); }
+fn main() {
+    var door = Door(1);
+    close(door);
+    print(door.n);
+}

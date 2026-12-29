@@ -50,3 +50,6 @@ true
 (Ok("a!"), Ok("a!"))
 2 4
 Ok(4)
+12
+NotANumber Err(NotANumber)
+no file

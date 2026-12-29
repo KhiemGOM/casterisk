@@ -131,7 +131,7 @@ fn case_read_bad_type() {
 }
 
 // case: result_error_union
-fn check(n: i32) -> Result<i32, str | i32> {    //~ not-supported
+fn check(n: i32) -> Result<i32, str | i32> {    //~ missing-trait
     Ok(n)
 }
 

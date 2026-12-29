@@ -59,3 +59,36 @@ exit 1
 //==== any_value_in_a_box_of_any
 3_help_in_messages.cst:81: error[type-mismatch]: the result of `f`: expected `Box<any N>`, found `Box<T>` (`T` may hold a borrow, and this box may not; take a Box<any N> as the argument)
 exit 1
+//==== objects_that_hold_each_other
+3_help_in_messages.cst:84: error[recursive-type]: `Node` holds a `Node` inside itself, so it would never end in size; if it owns the other one, put a `Box` or a `Vec` around it; if it only points at it, store a `Spot` into a `Pool`, or a `Weak`
+exit 1
+//==== a_union_that_holds_itself
+3_help_in_messages.cst:87: error[recursive-type]: `Tree` holds a `Tree` inside itself, so it would never end in size; if it owns the other one, put a `Box` or a `Vec` around it; if it only points at it, store a `Spot` into a `Pool`, or a `Weak`
+exit 1
+//==== one_object_in_two_places
+3_help_in_messages.cst:94: error[moved]: `root` is used here, but its value was moved earlier; an object is in one place only; when several places need it, put it in a `Pool` and store a `Spot`, or use `Shared` and `Weak`
+exit 1
+//==== one_object_in_two_lists
+3_help_in_messages.cst:102: error[moved]: `sword` is used here, but its value was moved earlier; an object is in one place only; when several places need it, put it in a `Pool` and store a `Spot`, or use `Shared` and `Weak`
+exit 1
+//==== one_object_given_twice
+3_help_in_messages.cst:110: error[moved]: `door` is used here, but its value was moved earlier; it has no `clone`, so use it only once, or get a new one
+exit 1
+//==== shared_object_edited_twice
+2
+3_help_in_messages.cst:120: panic: this object is already in use, maybe through another name, so it cannot be edited now; what `look!()` or `edit!()` gives lasts to the end of its block, so end that first, or use `edit()`, which gives `None`
+exit 101
+//==== shared_object_looked_at_while_edited
+true
+3_help_in_messages.cst:128: panic: this object is being edited, maybe through another name, so nobody can look at it now; what `edit!()` gives lasts to the end of its block, so end that first, or use `look()`, which gives `None`
+exit 101
+//==== shared_object_edited_while_looked_at
+1 1
+3_help_in_messages.cst:136: panic: this object is already in use, maybe through another name, so it cannot be edited now; what `look!()` or `edit!()` gives lasts to the end of its block, so end that first, or use `edit()`, which gives `None`
+exit 101
+//==== one_object_twice_in_a_list
+3_help_in_messages.cst:143: error[moved]: `sword` is used here, but its value was moved earlier; an object is in one place only; when several places need it, put it in a `Pool` and store a `Spot`, or use `Shared` and `Weak`
+exit 1
+//==== a_field_of_a_moved_object
+3_help_in_messages.cst:151: error[moved]: `door` is used here, but its value was moved earlier; it has no `clone`, so use it only once, or get a new one
+exit 1

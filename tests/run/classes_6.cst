@@ -527,6 +527,63 @@ fn catalog_that_a_trait_asks_for_case() {
     print(tidied(&Shelf()), tidied(&5));
 }
 
+// case: every_way_down_once
+// Each class here is reached in one way only, so nothing else in the file helps a way that was forgotten.
+open class Beast10 { pub name: str; open fn kind(&self) -> str => "beast"; }
+open class Cat10 inher Beast10 { over fn kind(&self) -> str => "cat"; }
+class Lion10 inher Cat10 { pub mane: i32; over fn kind(&self) -> str => "lion"; }
+class Lynx10 inher Cat10 { pub ears: i32; }
+class Puma10 inher Cat10 { pub leaps: i32; }
+open class Bird10 inher Beast10 { pub wings: i32; over fn kind(&self) -> str => "bird"; }
+class Crow10 inher Bird10 { }
+open class Fish10 inher Beast10 { pub fins: i32; }
+class Carp10 inher Fish10 { }
+class Ant10 inher Beast10 { pub legs: i32; }
+class Bee10 inher Beast10 { pub stripes: i32; }
+class Cow10 inher Beast10 { pub milk: i32; }
+class Never10 inher Beast10 { }
+fn boxed10(one: Box<any Beast10>) -> str => match one {
+    var ant: Box<Ant10> => f"box ant {ant.legs}",
+    var bird: Box<any Bird10> => f"box any {bird.kind()} {bird.wings}",
+    var rest => f"still {rest.name}",
+};
+fn lent10(one: &any Beast10) -> str => match one {
+    var bee: &Bee10 if bee.stripes > 2 => f"striped {bee.stripes}",
+    var fish: &any Fish10 => f"fins {fish.fins}",
+    _ => "other",
+};
+fn changed10(one: &mut any Beast10) {
+    if var cow: &mut Cow10 = one { cow.milk += 1; }
+}
+// From the class in the middle, and in a function with a type argument.
+fn cats10<T impl As<str>>(all: Vec<Box<any Cat10>>, word: T) -> Vec<str> {
+    mut out = Vec<str>[];
+    for one in all {
+        if var Some(lynx) = one.cast<&Lynx10>() { out.push(f"{word} lynx {lynx.ears}"); }
+        else if var lion: Box<Lion10> = one { out.push(f"{word} lion {lion.mane}"); }
+        else { out.push(f"{word} no"); }
+    }
+    out
+}
+// A root with a type argument, and one that holds a borrow.
+open class Bag10<T> { pub; item: T; fn Bag10 => default; open fn size(&self) -> i32 => 1; }
+class Sack10<T> inher Bag10<T> { pub; more: i32; fn Sack10 => default; }
+open class View10 { pub text: &str; open fn n(&self) -> i32 => 0; }
+class Wide10 inher View10 { pub by: i32; }
+fn sack10<T>(one: Box<any Bag10<T>>) -> i32 { if var s: Box<Sack10<T>> = one { return s.more; } 0 }
+fn wide10(one: Box<any View10>) -> str { if var w: Box<Wide10> = one { return f"{w.text}{w.by}"; } "narrow" }
+fn every_way_down_once_case() {
+    print(boxed10(Box(Ant10("a", 6))), boxed10(Box(Crow10("c", 2))), boxed10(Box(Never10("n"))));
+    print(lent10(&Bee10("b", 5)), lent10(&Bee10("b", 1)), lent10(&Carp10("d", 7)));
+    mut cow = Cow10("m", 3);
+    changed10(&mut cow);
+    print(cow.milk);
+    print(cats10(Vec[Box(Lynx10("x", 2)), Box(Lion10("l", 9)), Box(Puma10("p", 4))], "a"));
+    print(sack10(Box(Sack10("s", 8))), sack10(Box(Bag10(1))));
+    var text = "long";
+    print(wide10(Box(Wide10(&text, 3))), wide10(Box(View10(&text))));
+}
+
 fn main!() {
     constructor_catalog_case();
     fields_with_words_case();
@@ -559,4 +616,6 @@ fn main!() {
     drop_with_an_arrow_case();
     ignored_value_goes_at_once_case();
     catalog_that_a_trait_asks_for_case();
+    every_way_down_once_case();
 }
+

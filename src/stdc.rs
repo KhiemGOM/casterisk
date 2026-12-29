@@ -118,6 +118,13 @@ impl Words {
                         self.alone.insert(name.to_string());
                     }
                 }
+                // `IoError | NotANumber`: the words `|IoError` and `|NotANumber`, for what a joined error asks for.
+                TokenKind::Symbol("|") => {
+                    let name = |token: &Token| if let TokenKind::Name(name) = &token.kind { Some(bare(name).to_string()) } else { None };
+                    // The last name of `std.files.IoError`.
+                    let path = tokens[at + 1..].iter().take_while(|token| matches!(token.kind, TokenKind::Name(_) | TokenKind::Symbol("."))).filter_map(name).last();
+                    self.all.extend(before.and_then(|_| name(&tokens[at - 1])).into_iter().chain(path).map(|name| format!("|{name}")));
+                }
                 TokenKind::Symbol(symbol) if after_fn => {
                     self.operators.insert(symbol);
                 }
