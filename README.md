@@ -69,6 +69,10 @@ target/release/cstar rust examples/1_hello.cst
 | `5_errors.cst` | errors as values, `A \| B` |
 | `6_variants.cst` | `sort` and its variants |
 
+## Reference
+
+The [wiki](https://github.com/KhiemGOM/casterisk/wiki) describes the whole language and the standard library, one page for each thing.
+
 ## State
 
 This is a hobby project, not something to build a product on. The language can still change.
@@ -77,7 +81,6 @@ This is a hobby project, not something to build a product on. The language can s
 - C* programs cannot use Rust crates. The standard library has what they get.
 - Something that is not built yet gives the error `not-supported`.
 - It is developed and tested on Windows. Linux and macOS have not been tried.
-- There is no full reference here yet.
 
 If `rustc` shows an error that is not about borrowing, that is a bug in `cstar`. Please open an issue with the program.
 
