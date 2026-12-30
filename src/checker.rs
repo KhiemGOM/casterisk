@@ -6563,7 +6563,7 @@ impl Checker {
                 Err(Self::part_not_borrowed(line))
             }
             // `(1..)` never ends: a lazy list of whole numbers (step D3). It is only for looping, so it cannot be kept.
-            ExprKind::OpenRange { from: Some(from), to: None, inclusive: false } if iter_ok => {
+            ExprKind::OpenRange { from: Some(from), to: None, .. } if iter_ok => {
                 let ty = self.expr(from, None)?;
                 if self.kind(ty) != K::Int {
                     let message = format!("a range is made of whole numbers, but this is {}", self.types.describe(ty));
@@ -10065,6 +10065,23 @@ impl Checker {
         ty
     }
 
+    /// A checked number of a pattern as a plain number: a limit is written out (spec issue 48), and `5u8` has its type by now.
+    fn plain_literal(value: &mut Expr) {
+        match &value.kind {
+            ExprKind::Limit { prim, name } => {
+                if let Value::Int(number) = limit_value(*prim, name) {
+                    value.kind = ExprKind::Int(number);
+                }
+            }
+            ExprKind::Suffixed(inner, _) => {
+                if let Some(number) = crate::matching::whole(inner) {
+                    value.kind = ExprKind::Int(number);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Is there a pattern for a `Vec` or a class in this one? Rust cannot look into those in one step, so they are checked with a guard.
     /// The pattern itself does not count at the top of `a | b`.
     fn has_slot(&self, pat: &Pattern, top: bool) -> bool {
@@ -10771,30 +10788,41 @@ impl Checker {
             PatKind::Lit(value) => {
                 let expected = self.compared(expected);
                 let ty = self.expr(value, Some(expected))?;
-                // A limit is written out as its number, so it works like any other literal (spec issue 48).
-                if let ExprKind::Limit { prim, name } = &value.kind {
-                    if let Value::Int(number) = limit_value(*prim, name) {
-                        value.kind = ExprKind::Int(number);
-                    }
-                }
+                Self::plain_literal(value);
                 if !matches!(self.kind(ty), K::Int | K::Char | K::Achar | K::Bool | K::Ordering) {
                     let wanted = (**value).clone();
                     return self.equal_pattern(pat, wanted, expected);
                 }
                 self.unify(expected, ty, line, "this pattern")?;
             }
-            PatKind::Range { from, to, inclusive } => {
+            PatKind::Range { from, to, inclusive, after } => {
                 let low = self.expr(from, None)?;
                 let high = self.expr(to, None)?;
+                Self::plain_literal(from);
+                Self::plain_literal(to);
                 if !matches!(self.kind(low), K::Int | K::Char) {
                     return Err(Error::new(line, "type-mismatch", "a range pattern is made of whole numbers or letters"));
                 }
                 self.unify(low, high, line, "both ends of the range")?;
+                let empty = || Error::new(line, "bad-pattern", "this range holds nothing, so the pattern can never match");
                 let expected = self.compared(expected);
                 self.unify(expected, low, line, "this pattern")?;
+                // `0<..10` is `1..10`: both ends are written out, so everything after this knows only ranges that have their start.
+                if *after {
+                    *after = false;
+                    let first = crate::matching::whole(from);
+                    match (&mut from.kind, first) {
+                        (ExprKind::Char(c), _) => match (*c..=char::MAX).nth(1) {
+                            Some(next) => *c = next,
+                            None => return Err(empty()),
+                        },
+                        (kind, Some(first)) => *kind = ExprKind::Int(first + 1),
+                        _ => return Err(Error::not_supported(line, "this start of a range pattern is")),
+                    }
+                }
                 if let (Some(first), Some(last)) = (crate::matching::whole(from), crate::matching::whole(to)) {
                     if first > last || first == last && !*inclusive {
-                        return Err(Error::new(line, "bad-pattern", "this range holds nothing, so the pattern can never match"));
+                        return Err(empty());
                     }
                 }
             }
@@ -11223,8 +11251,8 @@ fn full_range(value: &Expr) -> bool {
             _ => None,
         }
     }
-    let ExprKind::Range { from, to, inclusive } = &value.kind else { return false };
-    matches!((written(from), written(to)), (Some(low), Some(high)) if if *inclusive { low <= high } else { low < high })
+    let ExprKind::Range { from, to, inclusive, after } = &value.kind else { return false };
+    matches!((written(from), written(to)), (Some(low), Some(high)) if low + i128::from(*after) <= high - i128::from(!*inclusive))
 }
 
 /// How the type of this literal is said, for a call that fits more than one version.

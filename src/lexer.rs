@@ -34,9 +34,9 @@ pub struct Token {
     pub line: usize,
 }
 
-/// Longest first, so `..=` is never read as `..` and `=`.
+/// Longest first, so `..=` is never read as `..` and `=`. `<...` is no range, so `<` and `...` stay two signs (`Lexer::token`).
 const SYMBOLS: &[&str] = &[
-    "...", "..=", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "->", "=>", "..",
+    "...", "<..=", "<..", "..=", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "->", "=>", "..",
     "(", ")", "{", "}", "[", "]", ";", ",", ":", ".", "=", "<", ">", "+", "-", "*", "/", "%", "&",
     "|", "!", "#", "^", "@",
 ];
@@ -164,7 +164,7 @@ impl<'a> Lexer<'a> {
             return Ok(TokenKind::Name(format!("{first}{name}")));
         }
         for &symbol in SYMBOLS {
-            if self.rest.starts_with(symbol) {
+            if self.rest.starts_with(symbol) && !(symbol == "<.." && self.rest.starts_with("<...")) {
                 self.take(symbol.len());
                 return Ok(TokenKind::Symbol(symbol));
             }

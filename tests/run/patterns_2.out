@@ -218,3 +218,6 @@ page 7 spoiled TornPage spoiled WetPage gone LostPage LostPage
 not torn WetPage
 None Some(3) None Some(4) Ok(1) Err("x") true
 3 none 2 no 7
+none few few other some some other less less other
+zero more more first near near far
+zero few some some many many three less more more

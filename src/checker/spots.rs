@@ -268,7 +268,8 @@ impl Checker {
     }
 
     /// `bag.range(a..b)` on a class that wrote `cat fn range`: a range written in place is turned into the call of a catalog,
-    /// `bag.range.between(a, b)`, `range.between_incl`, `range.from`, `range.to`, `range.to_incl` or `range.all`.
+    /// `bag.range.between(a, b)`, `range.between_incl`, `range.from`, `range.to`, `range.to_incl` or `range.all`. With a range that
+    /// leaves out its start they are `range.after_to(a, b)`, `range.after_to_incl` and `range.after`.
     pub(super) fn desugar_range(&mut self, expr: &mut Expr) -> Result<()> {
         let ExprKind::Method { target, path, args, .. } = &mut expr.kind else { return Ok(()) };
         // `range(a..b)`, and `range.&mut(a..b)` of a `SortedMap` (written `range_mut`).
@@ -284,11 +285,18 @@ impl Checker {
             chain = Expr::new(ExprKind::Dot(Box::new(chain), field.clone()), at_line);
         }
         let (name, values): (&str, Vec<Expr>) = match &args[0].value.kind {
-            ExprKind::Range { from, to, inclusive } => (if *inclusive { "between_incl" } else { "between" }, vec![(**from).clone(), (**to).clone()]),
-            ExprKind::OpenRange { from: Some(from), to: None, .. } => ("from", vec![(**from).clone()]),
-            ExprKind::OpenRange { from: None, to: Some(to), inclusive } => (if *inclusive { "to_incl" } else { "to" }, vec![(**to).clone()]),
+            ExprKind::Range { from, to, inclusive, after } => {
+                let name = match (after, inclusive) {
+                    (false, false) => "between",
+                    (false, true) => "between_incl",
+                    (true, false) => "after_to",
+                    (true, true) => "after_to_incl",
+                };
+                (name, vec![(**from).clone(), (**to).clone()])
+            }
+            ExprKind::OpenRange { from: Some(from), to: None, after, .. } => (if *after { "after" } else { "from" }, vec![(**from).clone()]),
+            ExprKind::OpenRange { from: None, to: Some(to), inclusive, .. } => (if *inclusive { "to_incl" } else { "to" }, vec![(**to).clone()]),
             ExprKind::OpenRange { from: None, to: None, .. } => ("all", Vec::new()),
-            ExprKind::OpenRange { from: Some(from), to: Some(to), inclusive } => (if *inclusive { "between_incl" } else { "between" }, vec![(**from).clone(), (**to).clone()]),
             _ => return Ok(()),
         };
         // The class wrote `cat fn range` with this member.

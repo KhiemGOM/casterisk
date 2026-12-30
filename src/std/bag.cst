@@ -96,21 +96,33 @@ class SortedBag<T impl Comparable> impl Has<T> {
             return SortedBag { tree: tail, total: n };
         }
     }
-    const fn span(&self, lo: Option<&T>, hi: Option<&T>, incl: bool) -> Vec<&T> {
+    const fn span(&self, lo: Option<&T>, hi: Option<&T>, incl: bool, after: bool) -> Vec<&T> {
         mut out: Vec<&T> = Vec[];
-        for p in self.tree.between(lo, hi, incl) {
+        for p in self.tree.between(lo, hi, incl, after) {
             out.push(p.0);
             for x in &p.1.more { out.push(x); }
         }
         return out;
     }
-    const fn refs(&self) -> Vec<&T> => .span(None, None, false);
+    const fn refs(&self) -> Vec<&T> => .span(None, None, false, false);
     cat fn range {
-        pub const fn between(&self, a: &T, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), Some(b), false));
-        pub const fn between_incl(&self, a: &T, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), Some(b), true));
-        pub const fn from(&self, a: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), None, false));
-        pub const fn to(&self, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(None, Some(b), false));
-        pub const fn to_incl(&self, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(None, Some(b), true));
+        // A range in a variable.
+        pub const fn range<R impl Span<T>>(&self, r: R) -> impl $Iter<&T> {
+            mut out: Vec<&T> = Vec[];
+            for p in self.tree.walk_in(r) {
+                out.push(p.0);
+                for x in &p.1.more { out.push(x); }
+            }
+            return vec_into_iter(out);
+        }
+        pub const fn between(&self, a: &T, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), Some(b), false, false));
+        pub const fn between_incl(&self, a: &T, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), Some(b), true, false));
+        pub const fn from(&self, a: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), None, false, false));
+        pub const fn after(&self, a: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), None, false, true));
+        pub const fn after_to(&self, a: &T, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), Some(b), false, true));
+        pub const fn after_to_incl(&self, a: &T, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(Some(a), Some(b), true, true));
+        pub const fn to(&self, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(None, Some(b), false, false));
+        pub const fn to_incl(&self, b: &T) -> impl $Iter<&T> => vec_into_iter(.span(None, Some(b), true, false));
         pub const fn all(&self) -> impl $Iter<&T> => vec_into_iter(.refs());
     }
     cat fn iter {

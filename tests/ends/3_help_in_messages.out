@@ -92,3 +92,33 @@ exit 1
 //==== a_field_of_a_moved_object
 3_help_in_messages.cst:151: error[moved]: `door` is used here, but its value was moved earlier; it has no `clone`, so use it only once, or get a new one
 exit 1
+//==== range_after_with_two_signs
+3_help_in_messages.cst:155: error[syntax]: no `<` stands behind the dots: `..` leaves out the end already, and `..=` takes it in; write `a<..b`
+exit 1
+//==== range_with_the_sign_at_its_end
+3_help_in_messages.cst:157: error[syntax]: no `<` stands behind the dots: `..` leaves out the end already, and `..=` takes it in; write `a..b`
+exit 1
+//==== range_with_the_wrong_sign
+3_help_in_messages.cst:159: error[syntax]: a range that leaves out its start has one sign with no space in it: write `a<..b`
+exit 1
+//==== range_with_a_space_in_its_sign
+3_help_in_messages.cst:161: error[syntax]: a range that leaves out its start has one sign with no space in it: write `a<..b`
+exit 1
+//==== range_after_with_equal
+3_help_in_messages.cst:163: error[syntax]: there is no sign `<=..`: a range starts with its first number, so write `a..b`
+exit 1
+//==== range_after_without_an_end
+3_help_in_messages.cst:165: error[syntax]: `<..=` needs an end
+exit 1
+//==== range_after_without_a_start
+3_help_in_messages.cst:167: error[syntax]: `<..` leaves out its start, so a start stands in front of it; a range with no start is `..b`
+exit 1
+//==== range_after_in_a_condition
+3_help_in_messages.cst:169: error[syntax]: no `<` stands behind the dots: `..` leaves out the end already, and `..=` takes it in; write `a<..b`
+exit 1
+//==== range_after_in_a_pattern
+3_help_in_messages.cst:171: error[syntax]: no `<` stands behind the dots: `..` leaves out the end already, and `..=` takes it in; write `a<..b`
+exit 1
+//==== range_pattern_with_the_sign_at_its_end
+3_help_in_messages.cst:173: error[syntax]: no `<` stands behind the dots: `..` leaves out the end already, and `..=` takes it in; write `a..b`
+exit 1

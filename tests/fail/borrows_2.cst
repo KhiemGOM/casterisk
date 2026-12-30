@@ -262,7 +262,7 @@ fn case_rm_wrong_key() {
 // case: rm_not_a_range
 fn case_rm_not_a_range() {
     mut m: SortedMap<i32, i32> = SortedMap();
-    for (_, v) in m.range.&mut(3) { *v += 1; }    //~ type-mismatch
+    for (_, v) in m.range.&mut(3) { *v += 1; }    //~ missing-trait
 }
 
 // case: rm_marked

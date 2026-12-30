@@ -260,10 +260,8 @@ include!("numbers.rs");
 /// `x!` on an `Option` or a `Result`: the good value, or a panic at the C* line.
 /// The part of a list that a range names, when it is inside the list (library.md section 2).
 #[inline] pub fn cbounds(range: impl CEnds<usize>, len: usize) -> Option<(usize, usize)> {
-    let (low, high, inclusive) = range.c_ends();
-    let start = low.unwrap_or(0);
-    let end = match high { Some(b) if inclusive => b.checked_add(1)?, Some(b) => b, None => len };
-    if start <= end && end <= len { Some((start, end)) } else { None }
+    let part = cspan(range, len);
+    if part.start <= part.end && part.end <= len { Some((part.start, part.end)) } else { None }
 }
 #[inline] pub fn cswap<T>(items: &mut [T], a: usize, b: usize) -> Result<(), COutOfRange> {
     if a < items.len() && b < items.len() { items.swap(a, b); Ok(()) } else { Err(COutOfRange) }
@@ -380,28 +378,37 @@ pub fn cgraphemes(text: &str) -> std::vec::IntoIter<&str> {
     s.truncate(at);
     Ok(())
 }
-#[inline] pub fn cstr_bounds(s: &str, low: Option<CStrPos>, high: Option<CStrPos>, inclusive: bool) -> Result<(usize, usize), COutOfRange> {
-    let start = match low { Some(pos) => cpos_at(s, pos).ok_or(COutOfRange)?, None => 0 };
-    let mut end = match high { Some(pos) => cpos_at(s, pos).ok_or(COutOfRange)?, None => s.len() };
-    if inclusive { end += s[end..].chars().next().ok_or(COutOfRange)?.len_utf8(); }
+#[inline] pub fn cstr_bounds(s: &str, range: impl CEnds<CStrPos>) -> Result<(usize, usize), COutOfRange> {
+    use std::ops::Bound;
+    let (low, high) = range.c_ends();
+    let at = |pos: CStrPos| cpos_at(s, pos).ok_or(COutOfRange);
+    // The place behind the letter at `pos`.
+    let behind = |pos: CStrPos| { let at = at(pos)?; Ok(at + s[at..].chars().next().ok_or(COutOfRange)?.len_utf8()) };
+    let end = match high { Bound::Included(pos) => behind(pos)?, Bound::Excluded(pos) => at(pos)?, Bound::Unbounded => s.len() };
+    let start = match low {
+        Bound::Included(pos) => at(pos)?,
+        // Nothing stands between a place and itself.
+        Bound::Excluded(pos) if matches!(high, Bound::Excluded(end) if end == pos) => at(pos)?,
+        Bound::Excluded(pos) => behind(pos)?,
+        Bound::Unbounded => 0,
+    };
     if start > end { return Err(COutOfRange); }
     Ok((start, end))
 }
 /// `&text[a..b]`, where the ends are positions in the text.
 #[track_caller]
 #[inline] pub fn cstr_part(s: &str, r: impl CEnds<CStrPos>) -> &str {
-    let (low, high, inclusive) = r.c_ends();
-    match cstr_bounds(s, low, high, inclusive) {
+    match cstr_bounds(s, r) {
         Ok((start, end)) => &s[start..end],
         Err(_) => panic!("this part is not in the text: a position is of another text, or the end stands before the start"),
     }
 }
-#[inline] pub fn cstr_drain(s: &mut String, low: Option<CStrPos>, high: Option<CStrPos>, inclusive: bool) -> Result<String, COutOfRange> {
-    let (start, end) = cstr_bounds(s, low, high, inclusive)?;
+#[inline] pub fn cstr_drain(s: &mut String, range: impl CEnds<CStrPos>) -> Result<String, COutOfRange> {
+    let (start, end) = cstr_bounds(s, range)?;
     Ok(s.drain(start..end).collect())
 }
-#[inline] pub fn cstr_splice(s: &mut String, low: Option<CStrPos>, high: Option<CStrPos>, inclusive: bool, new: &str) -> Result<(), COutOfRange> {
-    let (start, end) = cstr_bounds(s, low, high, inclusive)?;
+#[inline] pub fn cstr_splice(s: &mut String, range: impl CEnds<CStrPos>, new: &str) -> Result<(), COutOfRange> {
+    let (start, end) = cstr_bounds(s, range)?;
     s.replace_range(start..end, new);
     Ok(())
 }
@@ -630,21 +637,32 @@ impl<T: CShow> CShow for std::collections::BTreeSet<T> {
         out.push('}');
     }
 }
-// `Range<T>` (spec issue 95): `a..b` or `a..=b` kept as a value. It runs as a lazy list of its numbers.
+// `Range<T>` (spec issue 95): `a..b` or `a..=b` kept as a value. It runs as a lazy list of its numbers. `after`: `a<..b`, where the
+// start is out.
 #[derive(Clone, Copy)]
-pub struct CRange<T> { pub start: T, pub end: T, pub inclusive: bool }
+pub struct CRange<T> { pub start: T, pub end: T, pub inclusive: bool, pub after: bool }
 macro_rules! crange_impl {
     ($($t:ty),*) => {$(
         impl CRange<$t> {
-            #[inline] pub fn c_iter(self) -> impl DoubleEndedIterator<Item = $t> + Clone {
-                (self.start..self.end).chain((self.inclusive && self.start <= self.end).then_some(self.end))
+            /// The same numbers, as a range that has its start. It may be empty.
+            #[inline] fn from_start(self) -> Self {
+                if !self.after { return self; }
+                match self.start.c_next() {
+                    Some(start) if self.start < self.end => CRange { start, after: false, ..self },
+                    _ => CRange { inclusive: false, after: false, ..self },
+                }
             }
-            #[inline] pub fn places(self) -> CAt<impl FnMut(i128) -> $t> { cat_range(self.start as i128, self.end as i128 + self.inclusive as i128, |i| i as $t) }
+            #[inline] pub fn c_iter(self) -> impl DoubleEndedIterator<Item = $t> + Clone {
+                let this = self.from_start();
+                (this.start..this.end).chain((this.inclusive && this.start <= this.end).then_some(this.end))
+            }
+            #[inline] pub fn places(self) -> CAt<impl FnMut(i128) -> $t> { let this = self.from_start(); cat_range(this.start as i128, this.end as i128 + this.inclusive as i128, |i| i as $t) }
         }
         /// A range that is kept in a `mut` place: what is taken moves its ends.
         impl Iterator for CRange<$t> {
             type Item = $t;
             #[inline] fn next(&mut self) -> Option<$t> {
+                *self = self.from_start();
                 let mut open = self.start..self.end;
                 let item = open.next();
                 self.start = open.start;
@@ -652,6 +670,7 @@ macro_rules! crange_impl {
                 item
             }
             #[inline] fn nth(&mut self, n: usize) -> Option<$t> {
+                *self = self.from_start();
                 let mut open = self.start..self.end;
                 let before = open.size_hint().0;
                 let item = open.nth(n);
@@ -665,6 +684,7 @@ macro_rules! crange_impl {
         }
         impl DoubleEndedIterator for CRange<$t> {
             #[inline] fn next_back(&mut self) -> Option<$t> {
+                *self = self.from_start();
                 if self.inclusive && self.start <= self.end { self.inclusive = false; return Some(self.end); }
                 let mut open = self.start..self.end;
                 let item = open.next_back();
@@ -678,43 +698,72 @@ crange_impl!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
 impl<T: CShow> CShow for CRange<T> {
     #[inline] fn show(&self, out: &mut String, _top: bool) {
         self.start.show(out, false);
+        if self.after { out.push('<'); }
         out.push_str(if self.inclusive { "..=" } else { ".." });
         self.end.show(out, false);
     }
 }
 // `RangeFrom<T>`, `RangeTo<T>` and `RangeFull` (spec issue 95), and a kept range as a part of a list.
 #[derive(Clone, Copy)]
-pub struct CRangeFrom<T> { pub start: T, pub over: bool }
+pub struct CRangeFrom<T> { pub start: T, pub over: bool, pub after: bool }
 #[derive(Clone, Copy)]
 pub struct CRangeTo<T> { pub end: T, pub inclusive: bool }
 #[derive(Clone, Copy)]
 pub struct CRangeFull;
 /// The numbers from this one up. They end at the biggest number of the type, as there is no next one.
 #[inline] pub fn cup<T: CTop>(start: T) -> std::ops::RangeInclusive<T> { start..=T::TOP }
-pub trait CTop: Sized { const TOP: Self; }
-impl CTop for char { const TOP: char = char::MAX; }
+/// `c_next`: the next one up, and `None` for the biggest.
+pub trait CTop: Sized { const TOP: Self; fn c_next(self) -> Option<Self>; }
+impl CTop for char { const TOP: char = char::MAX; #[inline] fn c_next(self) -> Option<char> { (self..=char::MAX).nth(1) } }
+/// `a<..b`, `a<..=b` and `a<..`: Rust has no sign for a range that leaves out its start.
+#[inline] pub fn cafter<T: CTop + Copy + PartialOrd>(start: T, end: T) -> std::ops::Range<T> {
+    match start.c_next() { Some(next) if start < end => next..end, _ => end..end }
+}
+#[inline] pub fn cafter_to<T: CTop + Copy>(start: T, end: T) -> std::ops::RangeInclusive<T> where std::ops::RangeInclusive<T>: Iterator {
+    match start.c_next() {
+        Some(next) => next..=end,
+        // Nothing comes after the biggest one: a range of one item that is taken already.
+        None => { let mut used = start..=start; used.next(); used }
+    }
+}
+#[inline] pub fn cafter_up<T: CTop + Copy>(start: T) -> std::ops::RangeInclusive<T> where std::ops::RangeInclusive<T>: Iterator { cafter_to(start, T::TOP) }
+/// The same as places in a list. `v[2<..2]` is empty, as `v[2..2]` is. A place that is too big stays too big.
+#[inline] pub fn cafter_part(start: usize, end: usize, inclusive: bool) -> std::ops::Range<usize> {
+    let from = if start == end && !inclusive { start } else { start.saturating_add(1) };
+    from..(if inclusive { end.saturating_add(1) } else { end })
+}
+#[inline] pub fn cafter_rest(start: usize) -> std::ops::RangeFrom<usize> { start.saturating_add(1).. }
 macro_rules! crange_from_impl {
     ($($t:ty),*) => {$(
-        impl CTop for $t { const TOP: $t = <$t>::MAX; }
+        impl CTop for $t { const TOP: $t = <$t>::MAX; #[inline] fn c_next(self) -> Option<$t> { self.checked_add(1) } }
         impl CRangeFrom<$t> {
-            #[inline] pub fn c_iter(self) -> impl Iterator<Item = $t> + Clone { cup(self.start).take(if self.over { 0 } else { usize::MAX }) }
+            /// The same numbers, as a range that has its start. It may be over.
+            #[inline] fn from_start(self) -> Self {
+                if !self.after { return self; }
+                match self.start.c_next() {
+                    Some(start) => CRangeFrom { start, after: false, ..self },
+                    None => CRangeFrom { over: true, after: false, ..self },
+                }
+            }
+            #[inline] pub fn c_iter(self) -> impl Iterator<Item = $t> + Clone { let this = self.from_start(); cup(this.start).take(if this.over { 0 } else { usize::MAX }) }
         }
         impl Iterator for CRangeFrom<$t> {
             type Item = $t;
             #[inline] fn next(&mut self) -> Option<$t> { self.nth(0) }
             #[inline] fn nth(&mut self, n: usize) -> Option<$t> {
+                *self = self.from_start();
                 if self.over { return None; }
                 let item = cup(self.start).nth(n);
                 match item.and_then(|at| at.checked_add(1)) { Some(at) => self.start = at, None => self.over = true }
                 item
             }
-            #[inline] fn size_hint(&self) -> (usize, Option<usize>) { cup(self.start).size_hint() }
+            #[inline] fn size_hint(&self) -> (usize, Option<usize>) { self.c_iter().size_hint() }
         }
     )*}
 }
 crange_from_impl!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
 impl<T: CShow> CShow for CRangeFrom<T> {
-    #[inline] fn show(&self, out: &mut String, _top: bool) { self.start.show(out, false); out.push_str(".."); }
+    #[inline] fn show(&self, out: &mut String, _top: bool) { self.start.show(out, false); out.push_str(if self.after { "<.." } else { ".." }); }
 }
 impl<T: CShow> CShow for CRangeTo<T> {
     #[inline] fn show(&self, out: &mut String, _top: bool) { out.push_str(if self.inclusive { "..=" } else { ".." }); self.end.show(out, false); }
@@ -722,31 +771,32 @@ impl<T: CShow> CShow for CRangeTo<T> {
 impl CShow for CRangeFull {
     #[inline] fn show(&self, out: &mut String, _top: bool) { out.push_str(".."); }
 }
-/// `Span<T>`: the two ends of a range, and whether the last one is part of it.
-pub trait CEnds<T> { fn c_ends(self) -> (Option<T>, Option<T>, bool); }
-impl<T> CEnds<T> for CRange<T> { fn c_ends(self) -> (Option<T>, Option<T>, bool) { (Some(self.start), Some(self.end), self.inclusive) } }
-impl<T> CEnds<T> for CRangeFrom<T> { fn c_ends(self) -> (Option<T>, Option<T>, bool) { (Some(self.start), None, false) } }
-impl<T> CEnds<T> for CRangeTo<T> { fn c_ends(self) -> (Option<T>, Option<T>, bool) { (None, Some(self.end), self.inclusive) } }
-impl<T> CEnds<T> for CRangeFull { fn c_ends(self) -> (Option<T>, Option<T>, bool) { (None, None, false) } }
-pub trait CSpan { fn c_span(self, len: usize) -> std::ops::Range<usize>; }
-impl CSpan for CRange<usize> {
-    #[inline] fn c_span(self, _len: usize) -> std::ops::Range<usize> { self.start..(if self.inclusive { self.end.saturating_add(1) } else { self.end }) }
-}
-impl CSpan for CRangeFrom<usize> {
-    #[inline] fn c_span(self, len: usize) -> std::ops::Range<usize> { self.start..len }
-}
-impl CSpan for CRangeTo<usize> {
-    #[inline] fn c_span(self, _len: usize) -> std::ops::Range<usize> { 0..(if self.inclusive { self.end.saturating_add(1) } else { self.end }) }
-}
-impl CSpan for CRangeFull {
-    #[inline] fn c_span(self, len: usize) -> std::ops::Range<usize> { 0..len }
+/// `Span<T>`: the two ends of a range, each in it, out of it, or not there.
+pub trait CEnds<T> { fn c_ends(self) -> (std::ops::Bound<T>, std::ops::Bound<T>); }
+#[inline] fn clow_end<T>(start: T, after: bool) -> std::ops::Bound<T> { if after { std::ops::Bound::Excluded(start) } else { std::ops::Bound::Included(start) } }
+#[inline] fn chigh_end<T>(end: T, inclusive: bool) -> std::ops::Bound<T> { if inclusive { std::ops::Bound::Included(end) } else { std::ops::Bound::Excluded(end) } }
+impl<T> CEnds<T> for CRange<T> { #[inline] fn c_ends(self) -> (std::ops::Bound<T>, std::ops::Bound<T>) { (clow_end(self.start, self.after), chigh_end(self.end, self.inclusive)) } }
+impl<T> CEnds<T> for CRangeFrom<T> { #[inline] fn c_ends(self) -> (std::ops::Bound<T>, std::ops::Bound<T>) { (clow_end(self.start, self.after), std::ops::Bound::Unbounded) } }
+impl<T> CEnds<T> for CRangeTo<T> { #[inline] fn c_ends(self) -> (std::ops::Bound<T>, std::ops::Bound<T>) { (std::ops::Bound::Unbounded, chigh_end(self.end, self.inclusive)) } }
+impl<T> CEnds<T> for CRangeFull { #[inline] fn c_ends(self) -> (std::ops::Bound<T>, std::ops::Bound<T>) { (std::ops::Bound::Unbounded, std::ops::Bound::Unbounded) } }
+/// The places that a range names in a list with `len` items. They may be outside it.
+#[inline] pub fn cspan(range: impl CEnds<usize>, len: usize) -> std::ops::Range<usize> {
+    use std::ops::Bound;
+    let (low, high) = range.c_ends();
+    let (end, inclusive) = match high { Bound::Included(end) => (end, true), Bound::Excluded(end) => (end, false), Bound::Unbounded => (len, false) };
+    let after = |start| if matches!(high, Bound::Unbounded) { cafter_rest(start).start..len } else { cafter_part(start, end, inclusive) };
+    match low {
+        Bound::Excluded(start) => after(start),
+        Bound::Included(start) => start..(if inclusive { end.saturating_add(1) } else { end }),
+        Bound::Unbounded => 0..(if inclusive { end.saturating_add(1) } else { end }),
+    }
 }
 /// `&arr[r]` for a range that is kept: the list is worked out once.
 #[track_caller]
-#[inline] pub fn cpart<T>(items: &[T], r: impl CSpan) -> &[T] { &items[r.c_span(items.len())] }
+#[inline] pub fn cpart<T>(items: &[T], r: impl CEnds<usize>) -> &[T] { &items[cspan(r, items.len())] }
 /// `&mut arr[r]` for a range that is kept: the length is read before the list is borrowed to change it.
 #[track_caller]
-#[inline] pub fn cpart_mut<T>(items: &mut [T], r: impl CSpan) -> &mut [T] { let len = items.len(); &mut items[r.c_span(len)] }
+#[inline] pub fn cpart_mut<T>(items: &mut [T], r: impl CEnds<usize>) -> &mut [T] { let len = items.len(); &mut items[cspan(r, len)] }
 /// `&ascii`: text of one byte per letter. A letter is a `char`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CARef<'a>(pub &'a [u8]);

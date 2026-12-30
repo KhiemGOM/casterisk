@@ -68,3 +68,8 @@ cstar_t382.txt
 true
 false
 true
+{2, 3, 6, 7}
+true None None None None None Some(255)
+true true
+true Some(2) None
+1

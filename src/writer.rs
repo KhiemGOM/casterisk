@@ -2232,14 +2232,12 @@ impl Writer<'_> {
                 format!("'l{id}: while {} {}", self.condition(cond), self.block(body))
             }
             ExprKind::Loop { id, body } => format!("'l{id}: loop {}", self.block(body)),
-            ExprKind::For { id, name, mutable, from, to, inclusive, body, .. } => {
+            ExprKind::For { id, name, mutable, from, to, inclusive, after, body, .. } => {
                 format!(
-                    "'l{id}: for {}{} in ({})..{}({}) {}",
+                    "'l{id}: for {}{} in {} {}",
                     if *mutable { "mut " } else { "" },
                     var_name(name),
-                    self.expr(from),
-                    if *inclusive { "=" } else { "" },
-                    self.expr(to),
+                    self.rust_range(from, to, *inclusive, *after),
                     self.block(body)
                 )
             }
@@ -2503,8 +2501,8 @@ impl Writer<'_> {
             ExprKind::NotANumber => "CNotANumber".to_string(),
             ExprKind::Unit => "()".to_string(),
             ExprKind::Order(name) => format!("std::cmp::Ordering::{name}"),
-            ExprKind::Range { from, to, inclusive } if matches!(self.types.parts(expr.ty), Some((Head::Range, _))) => {
-                format!("CRange {{ start: {}, end: {}, inclusive: {inclusive} }}", self.expr(from), self.expr(to))
+            ExprKind::Range { from, to, inclusive, after } if matches!(self.types.parts(expr.ty), Some((Head::Range, _))) => {
+                format!("CRange {{ start: {}, end: {}, inclusive: {inclusive}, after: {after} }}", self.expr(from), self.expr(to))
             }
             ExprKind::RangeIter(inner) if matches!(self.types.parts(self.peel(inner.ty).0), Some((Head::DynIter, _))) => self.expr(inner),
             // `&mut r`: the range itself is walked, so what is not taken stays in it.
@@ -2512,15 +2510,13 @@ impl Writer<'_> {
             ExprKind::RangeIter(inner) => format!("({}).c_iter()", self.expr(inner)),
             ExprKind::KeepIter(inner) => format!("Box::new({})", self.expr(inner)),
             ExprKind::RangeField(inner, name) => format!("({}).{name}", self.expr(inner)),
-            ExprKind::Range { from, to, inclusive } => {
-                format!("(({}){}({}))", self.expr(from), if *inclusive { "..=" } else { ".." }, self.expr(to))
+            ExprKind::Range { from, to, inclusive, after } => format!("({})", self.rust_range(from, to, *inclusive, *after)),
+            ExprKind::OpenRange { from: Some(from), to: None, after, .. } if matches!(self.types.parts(expr.ty), Some((Head::RangeFrom, _))) => {
+                format!("CRangeFrom {{ start: {}, over: false, after: {after} }}", self.expr(from))
             }
-            ExprKind::OpenRange { from: Some(from), to: None, .. } if matches!(self.types.parts(expr.ty), Some((Head::RangeFrom, _))) => {
-                format!("CRangeFrom {{ start: {}, over: false }}", self.expr(from))
-            }
-            ExprKind::OpenRange { from: None, to: Some(to), inclusive } => format!("CRangeTo {{ end: {}, inclusive: {inclusive} }}", self.expr(to)),
+            ExprKind::OpenRange { from: None, to: Some(to), inclusive, .. } => format!("CRangeTo {{ end: {}, inclusive: {inclusive} }}", self.expr(to)),
             ExprKind::OpenRange { from: None, to: None, .. } => "CRangeFull".to_string(),
-            ExprKind::OpenRange { from: Some(from), to: None, .. } => format!("cup({})", self.expr(from)),
+            ExprKind::OpenRange { from: Some(from), to: None, after, .. } => format!("{}({})", if *after { "cafter_up" } else { "cup" }, self.expr(from)),
             ExprKind::OpenRange { .. } => unreachable!("an open range is only a part of a list"),
             // `1.cast<Direction>()`: the case with that number, or `None` (section 7).
             ExprKind::CheckedCast { value, marked, .. }
@@ -4705,9 +4701,10 @@ impl Writer<'_> {
     /// The items of `target` by position (`CAt`), for what `Types::by_position` allows.
     fn position_text(&self, target: &Expr) -> String {
         match (&target.kind, self.types.parts(self.peel(target.ty).0)) {
-            (ExprKind::Range { from, to, inclusive }, Some((_, parts))) => {
-                let (from, to, more) = (self.expr(from), self.expr(to), if *inclusive { " + 1" } else { "" });
-                format!("cat_range(({from}) as i128, ({to}) as i128{more}, |__m| __m as {})", self.types.rust_type(parts[0]))
+            (ExprKind::Range { from, to, inclusive, after }, Some((_, parts))) => {
+                let more = |more: bool| if more { " + 1" } else { "" };
+                let (from, to, later, more) = (self.expr(from), self.expr(to), more(*after), more(*inclusive));
+                format!("cat_range(({from}) as i128{later}, ({to}) as i128{more}, |__m| __m as {})", self.types.rust_type(parts[0]))
             }
             (ExprKind::RangeIter(range), _) => format!("({}).places()", self.expr(range)),
             (ExprKind::Name(_), Some((Head::Iter, _))) => format!("({}).places()", self.expr(target)),
@@ -5264,14 +5261,25 @@ impl Writer<'_> {
         }
     }
 
+    /// The Rust range that a loop goes over. Rust has no sign for a range that leaves out its start, so there a helper steps over it.
+    fn rust_range(&self, from: &Expr, to: &Expr, inclusive: bool, after: bool) -> String {
+        match (after, inclusive) {
+            (false, _) => format!("({})..{}({})", self.expr(from), if inclusive { "=" } else { "" }, self.expr(to)),
+            (true, false) => format!("cafter({}, {})", self.expr(from), self.expr(to)),
+            (true, true) => format!("cafter_to({}, {})", self.expr(from), self.expr(to)),
+        }
+    }
+
     /// The range of a part of a list, in `usize`.
     fn slice_range(&self, range: &Expr) -> String {
         let end = |end: &Option<&Box<Expr>>| end.map_or_else(String::new, |end| format!("(({}) as usize)", self.expr(end)));
         match &range.kind {
-            ExprKind::Range { from, to, inclusive } => {
+            ExprKind::Range { from, to, inclusive, after: true } => format!("cafter_part({}, {}, {inclusive})", end(&Some(from)), end(&Some(to))),
+            ExprKind::OpenRange { from: Some(from), after: true, .. } => format!("cafter_rest({})", end(&Some(from))),
+            ExprKind::Range { from, to, inclusive, .. } => {
                 format!("{}{}{}", end(&Some(from)), if *inclusive { "..=" } else { ".." }, end(&Some(to)))
             }
-            ExprKind::OpenRange { from, to, inclusive } => {
+            ExprKind::OpenRange { from, to, inclusive, .. } => {
                 format!("{}{}{}", end(&from.as_ref()), if *inclusive { "..=" } else { ".." }, end(&to.as_ref()))
             }
             _ => unreachable!("a range"),
@@ -5310,7 +5318,7 @@ impl Writer<'_> {
             PatKind::Else => "_".to_string(),
             PatKind::Bind { name, mutable, .. } => format!("{}{}", if *mutable { "mut " } else { "" }, var_name(name)),
             PatKind::Lit(value) => self.pattern_literal(value),
-            PatKind::Range { from, to, inclusive } => {
+            PatKind::Range { from, to, inclusive, .. } => {
                 format!("{}{}{}", self.pattern_literal(from), if *inclusive { "..=" } else { ".." }, self.pattern_literal(to))
             }
             PatKind::Same(_) => unreachable!("the checker made a test or a fixed value of it"),

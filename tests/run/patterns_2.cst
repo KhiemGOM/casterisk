@@ -680,6 +680,20 @@ fn the_name_of_option_case() {
     print(shown_option(Some(3)), shown_option(None), shown_both(Ok(Some(2))), shown_both(Err("a")), own_option.number());
 }
 
+// case: range_pattern_after
+// `0<..10 =>` leaves out 0, and the check that every value has a line knows it.
+fn how_many(n: i32) -> str => match n { 0<..10 => "few", 10<..=20 => "some", 0 => "none", -5<..=-1 => "less", else => "other" };
+fn all_bytes(b: u8) -> str => match b { 0 => "zero", 0<..=255 => "more", else => "never" };
+// A number with its type.
+fn typed(b: u8) -> str => match b { 0u8 => "zero", 5u8..=9 => "some", 9u8<..=255 => "many", else => "few" };
+fn typed_less(n: i8) -> str => match n { -3i8 => "three", -9i8<..-3i8 => "less", else => "more" };
+fn letter(c: char) -> str => match c { 'a' => "first", 'a'<..'d' => "near", 'd'..='z' => "far", else => "none" };
+fn range_pattern_after_case() {
+    print([0, 1, 9, 10, 11, 20, 21, -1, -4, -5].map(fn(n) => how_many(*n)).join(" "));
+    print(all_bytes(0), all_bytes(1), all_bytes(255), letter('a'), letter('b'), letter('c'), letter('d'));
+    print(typed(0), typed(3), typed(5), typed(9), typed(10), typed(255), typed_less(-3), typed_less(-8), typed_less(-2), typed_less(-9));
+}
+
 fn main!() {
     var_before_a_list();
     patterns_in_a_row.run();
@@ -706,4 +720,5 @@ fn main!() {
     copied_name_is_a_borrow_case();
     joined_error_as_one_name_case();
     the_name_of_option_case();
+    range_pattern_after_case();
 }

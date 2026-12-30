@@ -334,6 +334,8 @@ fn case_wrong_mark() {
 fn a(items: &mut Vec<i32>) -> i32 { mut t = 0; for i in 0..items.len() { items.split.off(1); t += items[i]; } t }    //~ can-panic
 fn b(items: &mut Vec<i32>) -> i32 { mut t = 0; for i in 0..items.len() { items.remove.where(fn(x) => *x > 1); t += items[i]; } t }    //~ can-panic
 fn c(items: &mut Vec<i32>) -> i32 { mut t = 0; for i in 0..items.len() { items.remove.range(0..1); t += items[i]; } t }    //~ can-panic
+fn after_part(v: &Vec<i32>) { print(&v[2<..5]); }    //~ can-panic
+fn after_too_far(v: &Vec<i32>) -> i32 { mut t = 0; for i in 0<..=v.len() { t += v[i]; } t }    //~ can-panic
 fn d(items: &mut Vec<i32>) -> i32 { mut t = 0; for i in 0..items.len() { items.push(1); t += items[i]; } t }    //~ can-panic
 class Words {
     all: Vec<&str>;

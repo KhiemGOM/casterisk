@@ -698,6 +698,24 @@ fn declared_names(tokens: &[Token]) -> Declared {
     found
 }
 
+/// How a range is written between its two ends: is the end in it (`..=`), and is the start out of it (`<..`)?
+#[derive(Clone, Copy)]
+struct RangeSign {
+    inclusive: bool,
+    after: bool,
+}
+
+impl RangeSign {
+    fn text(self) -> &'static str {
+        match (self.after, self.inclusive) {
+            (false, false) => "..",
+            (false, true) => "..=",
+            (true, false) => "<..",
+            (true, true) => "<..=",
+        }
+    }
+}
+
 /// Tokens as a person writes them: `Map<str, T>`.
 fn written(tokens: &[Token]) -> String {
     let mut text = String::new();
@@ -4187,29 +4205,24 @@ impl Parser {
 
     fn expr_inside(&mut self) -> Result<Expr> {
         // `..3` and `..=3`: a range without a start.
-        if self.at("..") || self.at("..=") {
-            let line = self.line();
-            let inclusive = self.advance().kind == TokenKind::Symbol("..=");
+        let line = self.line();
+        if let Some(RangeSign { inclusive, after }) = self.range_sign(false)? {
             // `..` alone is every position (`RangeFull`).
             if !inclusive && (self.at(")") || self.at(",") || self.at(";") || self.at("]") || self.at("}")) {
-                return Ok(Expr::new(ExprKind::OpenRange { from: None, to: None, inclusive: false }, line));
+                return Ok(Expr::new(ExprKind::OpenRange { from: None, to: None, inclusive: false, after }, line));
             }
             let to = self.binary(1)?;
-            return Ok(Expr::new(ExprKind::OpenRange { from: None, to: Some(Box::new(to)), inclusive }, line));
+            return Ok(Expr::new(ExprKind::OpenRange { from: None, to: Some(Box::new(to)), inclusive, after }, line));
         }
         let target = self.binary(1)?;
         // `a..b` as a value. `for i in a..b` reads its own range.
-        if self.at("..") || self.at("..=") {
-            let inclusive = self.advance().kind == TokenKind::Symbol("..=");
+        if let Some(sign) = self.range_sign(true)? {
             let line = target.line;
             if self.at(")") || self.at(",") || self.at(";") || self.at("]") {
-                if inclusive {
-                    return Err(Error::syntax(line, "`..=` needs an end"));
-                }
-                return Ok(Expr::new(ExprKind::OpenRange { from: Some(Box::new(target)), to: None, inclusive }, line));
+                return Self::without_end(target, sign, line);
             }
             let to = self.binary(1)?;
-            return Ok(Expr::new(ExprKind::Range { from: Box::new(target), to: Box::new(to), inclusive }, line));
+            return Ok(Expr::new(ExprKind::Range { from: Box::new(target), to: Box::new(to), inclusive: sign.inclusive, after: sign.after }, line));
         }
         let op = match &self.current().kind {
             TokenKind::Symbol("=") => None,
@@ -4224,6 +4237,49 @@ impl Parser {
         let value = self.expr()?;
         let kind = ExprKind::Assign { op, target: Box::new(target), value: Box::new(value) };
         Ok(Expr::new(kind, line))
+    }
+
+    /// The sign of a range, when one stands here: `..`, `..=`, `<..` or `<..=`. Every range is read with it, so a wrong sign
+    /// gets the same message everywhere. `start`: is there a start in front of it?
+    fn range_sign(&mut self, start: bool) -> Result<Option<RangeSign>> {
+        self.no_wrong_range_sign()?;
+        let (inclusive, after) = match self.current().kind {
+            TokenKind::Symbol("..") => (false, false),
+            TokenKind::Symbol("..=") => (true, false),
+            TokenKind::Symbol("<..") => (false, true),
+            TokenKind::Symbol("<..=") => (true, true),
+            _ => return Ok(None),
+        };
+        let line = self.advance().line;
+        let sign = RangeSign { inclusive, after };
+        if after && !start {
+            return Err(Error::syntax(line, format!("`{}` leaves out its start, so a start stands in front of it; a range with no start is `..b`", sign.text())));
+        }
+        if self.at("<") || self.at("<=") {
+            let right = RangeSign { inclusive: inclusive || self.at("<="), after };
+            return Err(Error::syntax(line, format!("no `<` stands behind the dots: `..` leaves out the end already, and `..=` takes it in; write `a{}b`", right.text())));
+        }
+        Ok(Some(sign))
+    }
+
+    /// `a >.. b`, `a <=.. b` and `a < ..b`: a sign of a range that does not exist.
+    fn no_wrong_range_sign(&self) -> Result<()> {
+        let TokenKind::Symbol(first @ ("<" | "<=" | ">" | ">=")) = self.current().kind else { return Ok(()) };
+        let TokenKind::Symbol(dots @ (".." | "..=")) = *self.peek_kind(1) else { return Ok(()) };
+        let inclusive = dots.ends_with('=');
+        let message = match first {
+            "<=" => format!("there is no sign `<={dots}`: a range starts with its first number, so write `a{}b`", RangeSign { inclusive, after: false }.text()),
+            _ => format!("a range that leaves out its start has one sign with no space in it: write `a{}b`", RangeSign { inclusive, after: true }.text()),
+        };
+        Err(Error::syntax(self.line(), message))
+    }
+
+    /// `a..` and `a<..`: a range with no end.
+    fn without_end(from: Expr, sign: RangeSign, line: usize) -> Result<Expr> {
+        if sign.inclusive {
+            return Err(Error::syntax(line, format!("`{}` needs an end", sign.text())));
+        }
+        Ok(Expr::new(ExprKind::OpenRange { from: Some(Box::new(from)), to: None, inclusive: false, after: sign.after }, line))
     }
 
     /// The operator at the current token, with its level. Higher binds tighter.
@@ -4248,26 +4304,24 @@ impl Parser {
     }
 
     /// `item in a`, with the `in` already read. A range on the right is a comparison: `x in a..b` is
-    /// `a <= x < b`. Anything else is `a.has?(item)`; the checker fills in the rest (step Oba).
+    /// `a <= x < b`, and `x in a<..b` is `a < x < b`. Anything else is `a.has?(item)`; the checker fills in the rest (step Oba).
     fn in_operator(&mut self, item: Expr, line: usize) -> Result<Expr> {
         let compare = |op: BinOp, left: Expr, right: Expr| Expr::new(ExprKind::Binary(op, Box::new(left), Box::new(right)), line);
         let open_end = |parser: &Self| parser.at(")") || parser.at(",") || parser.at(";") || parser.at("]") || parser.at("{") || parser.at("}") || parser.at("&&") || parser.at("||");
-        if self.at("..") || self.at("..=") {
-            let inclusive = self.advance().kind == TokenKind::Symbol("..=");
+        if let Some(RangeSign { inclusive, .. }) = self.range_sign(false)? {
             let to = self.binary(4)?;
             return Ok(compare(if inclusive { BinOp::Le } else { BinOp::Lt }, item, to));
         }
         let right = self.binary(4)?;
-        if self.at("..") || self.at("..=") {
-            let inclusive = self.advance().kind == TokenKind::Symbol("..=");
+        if let Some(sign @ RangeSign { inclusive, after }) = self.range_sign(true)? {
             if open_end(self) {
                 if inclusive {
-                    return Err(Error::syntax(line, "`..=` needs an end"));
+                    return Err(Error::syntax(line, format!("`{}` needs an end", sign.text())));
                 }
-                return Ok(compare(BinOp::Ge, item, right));
+                return Ok(compare(if after { BinOp::Gt } else { BinOp::Ge }, item, right));
             }
             let to = self.binary(4)?;
-            let ops = vec![BinOp::Le, if inclusive { BinOp::Le } else { BinOp::Lt }];
+            let ops = vec![if after { BinOp::Lt } else { BinOp::Le }, if inclusive { BinOp::Le } else { BinOp::Lt }];
             return Ok(Expr::new(ExprKind::Chain { ops, items: vec![right, item, to] }, line));
         }
         let args = vec![Arg { name: None, value: item }];
@@ -4302,6 +4356,7 @@ impl Parser {
                 let message = "a pattern is no value: it stands in the condition of an `if`, a `while` or a match line, without brackets around it";
                 return Err(Error::new(self.line(), "wrong-place", message));
             }
+            self.no_wrong_range_sign()?;
             let line = self.advance().line;
             let right = self.binary(level + 1)?;
             // `0 <= r < rows`: comparisons in a row form one chain (section 2).
@@ -5425,15 +5480,13 @@ impl Parser {
         self.no_struct_lit = saved;
         let mut from = from?;
         // `for n in 1.. { }`: a loop over the numbers from 1 up.
-        if self.at("..") && matches!(self.peek_kind(1), TokenKind::Symbol("{")) {
-            self.advance();
-            from = Expr::new(ExprKind::OpenRange { from: Some(Box::new(from)), to: None, inclusive: false }, line);
+        let mut sign = self.range_sign(true)?;
+        if self.at("{") {
+            if let Some(sign) = sign.take() {
+                from = Self::without_end(from, sign, line)?;
+            }
         }
-        let inclusive = if self.accept("..=") {
-            true
-        } else if self.accept("..") {
-            false
-        } else {
+        let Some(RangeSign { inclusive, after }) = sign else {
             self.bind(&pat);
             let (id, body) = self.loop_body()?;
             // A pattern that can fail skips the items that do not fit: `for $item in items { if var Some(x) = $item { .. } }`.
@@ -5460,7 +5513,7 @@ impl Parser {
         self.bound.push(name.clone());
         let (id, body) = self.loop_body()?;
         let kind = ExprKind::For {
-            id, name, mutable, from: Box::new(from), to: Box::new(to), inclusive, body,
+            id, name, mutable, from: Box::new(from), to: Box::new(to), inclusive, after, body,
             var_ty: Ty::Prim(Prim::Void),
         };
         Ok(Expr::new(kind, line))
@@ -5654,15 +5707,11 @@ impl Parser {
             || self.at_word("false");
         if literal_start {
             let from = self.pattern_literal()?;
-            let inclusive = if self.accept("..=") {
-                true
-            } else if self.accept("..") {
-                false
-            } else {
+            let Some(RangeSign { inclusive, after }) = self.range_sign(true)? else {
                 return Ok(make(PatKind::Lit(Box::new(from))));
             };
             let to = self.pattern_literal()?;
-            return Ok(make(PatKind::Range { from: Box::new(from), to: Box::new(to), inclusive }));
+            return Ok(make(PatKind::Range { from: Box::new(from), to: Box::new(to), inclusive, after }));
         }
         if let TokenKind::Name(name) = self.current().kind.clone() {
             // `glob.LIMIT` and `glob.Kind.P`: the full path, past every nearer name.

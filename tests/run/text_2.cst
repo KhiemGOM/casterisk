@@ -236,6 +236,18 @@ fn ascii_behind_a_borrow_case!() {
     print(look.len(), g_kind(&*look));
 }
 
+// case: part_of_a_text_after_a_position
+// `t[a<..b]` starts one letter after `a`, however many bytes that letter has.
+fn part_of_a_text_after_a_position_case!() {
+    mut t = "héllo";
+    var a = t.find("é").unwrap!();
+    var b = t.find("o").unwrap!();
+    var r = a<..b;
+    print(&t[a<..b], &t[a<..=b], &t[a<..], &t[r], &t[b<..], f"[{&t[a<..a]}]");
+    print(t.replace.range(a<..b, "y").ok?(), &t);
+    print(t.remove.range(a<..), &t);
+}
+
 fn main!() {
     push_of_an_fstring!();
     from_letters_to_a_text();
@@ -249,4 +261,5 @@ fn main!() {
     part_of_a_text_by_position_case();
     change_an_ascii_text_case();
     ascii_behind_a_borrow_case!();
+    part_of_a_text_after_a_position_case!();
 }

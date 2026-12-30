@@ -487,6 +487,32 @@ fn nth_with_a_key_case!() {
     print(200u8.next_power_of_two(), 100u8.next_power_of_two(), 0u8.next_power_of_two());
 }
 
+// case: part_that_leaves_out_its_start
+// `v[a<..b]` starts one place after `a`.
+fn after_the_start(v: &Vec<i32>) -> i32 { mut t = 0; for i in 0<..v.len() { t += v[i]; } return t; }
+
+fn part_that_leaves_out_its_start_case!() {
+    var v = Vec[0, 1, 2, 3, 4, 5];
+    print(&v[2<..5], &v[2<..=5], &v[3<..], after_the_start(&v));
+    // No place after the start fits.
+    print(&v[2<..2], &v[2<..=2], &v[1<..2], &v[5<..], &v[6<..6]);
+    print(v.get(2<..5), v.get(2<..2), v.get(6<..), v.get(usize.MAX<..), v.get(2<..=6), v.get(5<..2));
+    var r = 2<..5;
+    var up = 3<..;
+    print(&v[r], &v[up], v.get(r), v.pick(0<..3).collect());
+    mut w = v.clone();
+    for x in &mut w[0<..=2] { *x = 9; }
+    print(&w);
+    for x in &mut w[r] { *x = 8; }
+    print(&w);
+    print(w.remove.range(0<..3)); print(&w);
+    print(w.replace.range(0<..=1, &[7, 7])); print(&w);
+    print(w.replace.range(1<..2, &[6])); print(&w);
+    print(w.remove.range(9<..)); print(&w);
+    var a = a"hello";
+    print(&a[0<..3], a.get(3<..), &a[r]);
+}
+
 fn main!() {
     list_positions_case!();
     sort_decimals_case();
@@ -504,4 +530,5 @@ fn main!() {
     borrowed_list_in_an_array_case();
     types_in_front_of_a_list_case!();
     nth_with_a_key_case!();
+    part_that_leaves_out_its_start_case!();
 }

@@ -262,3 +262,47 @@ fn main!() {
     print(words[1] < words[0] < words[7]);
     print(words[0] < words[1] < words[7]);    //~ panic
 }
+
+//==== part_after_a_position_the_wrong_way
+fn main!() {
+    var v = Vec[1, 2, 3, 4, 5, 6];
+    print(&v[5<..2]);    //~ panic
+}
+
+//==== part_after_the_end
+fn main!() {
+    var v = Vec[1, 2, 3];
+    print(&v[2<..]);
+    print(&v[3<..]);    //~ panic
+}
+
+//==== part_after_a_negative_place
+fn main!() {
+    var v = Vec[1, 2, 3];
+    var i = -1;
+    print(&v[i<..2]);    //~ panic
+}
+
+//==== kept_part_after_the_end
+fn main!() {
+    var v = Vec[1, 2, 3];
+    var r = 1<..=3;
+    print(&v[r]);    //~ panic
+}
+
+//==== part_of_a_text_after_its_end
+fn main!() {
+    var t = "ab";
+    var end = t.find("b").unwrap!();
+    print(&t[end<..]);
+    var short = "";
+    print(&short[end<..]);    //~ panic
+}
+
+//==== random_after_nothing
+import std.random.*;
+fn main!() {
+    mut rng = Rng(1);
+    var r = 5<..6;
+    print(rng.int!(r));    //~ panic
+}

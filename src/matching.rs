@@ -97,7 +97,8 @@ fn convert(pat: &Pattern, types: &Types) -> Sp {
         // The real class is checked at run time (step Ab).
         PatKind::Down { .. } => Sp::Any,
         PatKind::Lit(value) => Sp::Ctor(literal(value), Vec::new()),
-        PatKind::Range { from, to, inclusive } => {
+        // The checker made a range that leaves out its start into one that has it.
+        PatKind::Range { from, to, inclusive, .. } => {
             let (low, high) = (point(from), point(to));
             Sp::Ctor(Ctor::Range(low, if *inclusive { high } else { high - 1 }), Vec::new())
         }

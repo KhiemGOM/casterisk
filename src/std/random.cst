@@ -8,6 +8,8 @@ native fn rng_entropy() -> u64;
 native fn $range_reach<N impl Integer>(range: Range<N>) -> Option<u64>;
 
 native fn $range_at<N impl Integer>(range: Range<N>, far: u64) -> N;
+// The start of a range may be left out, and then the next number stands for it.
+native fn $float_after(range: Range<f64>, x: f64) -> f64;
 
 pub cat std.random {
     // A made-up value, for tests.
@@ -94,7 +96,7 @@ pub class Rng impl Draw {
         return Some($range_at(range, .urange(reach)));
     }
     // The end is not included.
-    pub fn float(&mut self, range: Range<f64>) -> f64 => .float_in(range.start, range.end);
+    pub fn float(&mut self, range: Range<f64>) -> f64 => $float_after(range, .float_in(range.start, range.end));
     // A borrow of one item, `None` when there is none.
     pub fn pick<T>(&mut self, items: &[T]) -> Option<&T> from items {
         var Some(at) = .pick_index(items.len()) else { return None; };
@@ -245,7 +247,7 @@ pub class Rng64 impl Draw {
         return Some($range_at(range, .urange(reach)));
     }
     // The end is not included.
-    pub fn float(&mut self, range: Range<f64>) -> f64 => .float_in(range.start, range.end);
+    pub fn float(&mut self, range: Range<f64>) -> f64 => $float_after(range, .float_in(range.start, range.end));
     // A borrow of one item, `None` when there is none.
     pub fn pick<T>(&mut self, items: &[T]) -> Option<&T> from items {
         var Some(at) = .pick_index(items.len()) else { return None; };

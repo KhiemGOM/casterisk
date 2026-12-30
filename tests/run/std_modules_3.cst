@@ -325,6 +325,23 @@ fn file_bytes_modified_case!() {
     print(file.read.bytes(&name).err?());
 }
 
+// case: random_after
+// `rng.int(a<..b)` never gives `a`, and neither does `rng.float(a<..b)`.
+fn random_after_case!() {
+    mut rng = Rng(7);
+    mut seen: SortedSet<i32> = SortedSet();
+    for _ in 0..200 { seen.insert(rng.int!(1<..=3)); seen.insert(rng.int!(5<..8)); }
+    print(&seen);
+    var r = 1<..=3;
+    print((0..100).all?(mut fn!(_) => rng.int!(r) in 2..=3), rng.int(5<..5), rng.int(5<..=5), rng.int(5<..6), rng.int(9<..2), rng.int(255u8<..=255), rng.int(254u8<..=255));
+    print((0..200).all?(mut fn(_) => rng.float(1.0<..=1.0000000000000002) > 1.0), rng.float(0.0<..1.0) in 0.0<..1.0);
+    mut wide = Rng64(7);
+    print((0..200).all?(mut fn(_) => wide.float(1.0<..=1.0000000000000002) > 1.0), wide.int(1<..=2), wide.int(1<..2));
+}
+
+// Both ends are written out and it is not empty, so no `!`.
+fn roll_after(rng: &mut Rng) -> i32 => rng.int!(0<..=1);
+
 fn main!() {
     shared_case!();
     scoped_threads_case!();
@@ -337,4 +354,5 @@ fn main!() {
     file_in_class_case!();
     trig_more_case();
     file_bytes_modified_case!();
+    random_after_case!(); mut one = Rng(1); print(roll_after(&mut one));
 }

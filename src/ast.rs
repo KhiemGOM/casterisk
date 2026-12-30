@@ -629,7 +629,7 @@ pub enum PatKind {
     Bind { name: String, mutable: bool, ty: Option<Box<TypeName>> },
     /// A number, letter or `bool` that must be equal.
     Lit(Box<Expr>),
-    Range { from: Box<Expr>, to: Box<Expr>, inclusive: bool },
+    Range { from: Box<Expr>, to: Box<Expr>, inclusive: bool, after: bool },
     /// A plain name in a `match` arm: the value must equal what it holds. The checker makes an `Equal` or a `Lit` of it.
     Same(String),
     /// The value gets this name, as this kind of borrow, and the test must be true (`checker/same.rs`).
@@ -971,9 +971,9 @@ pub enum ExprKind {
     /// `r.start` and `r.end` of a kept `Range<T>`.
     RangeField(Box<Expr>, String),
     /// `(a..b)` or `(a..=b)` used as a value: a lazy list of whole numbers.
-    Range { from: Box<Expr>, to: Box<Expr>, inclusive: bool },
+    Range { from: Box<Expr>, to: Box<Expr>, inclusive: bool, after: bool },
     /// `1..`, `..3` or `..=3`: a range with an end left out, for slices (section 9).
-    OpenRange { from: Option<Box<Expr>>, to: Option<Box<Expr>>, inclusive: bool },
+    OpenRange { from: Option<Box<Expr>>, to: Option<Box<Expr>>, inclusive: bool, after: bool },
     /// `Stack<str>(3)`: a call with the type it must have written on it (step Dc). `make<i32>()` and `x.read<i32>()`: a call
     /// with the type arguments of the function; the checker puts them in the list, `None` for one that was not written.
     Typed(Box<Expr>, TypeName, Vec<Option<Ty>>),
@@ -1026,7 +1026,7 @@ pub enum ExprKind {
     Block(Block),
     While { id: usize, cond: Box<Expr>, body: Block },
     Loop { id: usize, body: Block },
-    For { id: usize, name: String, mutable: bool, from: Box<Expr>, to: Box<Expr>, inclusive: bool, body: Block, var_ty: Ty },
+    For { id: usize, name: String, mutable: bool, from: Box<Expr>, to: Box<Expr>, inclusive: bool, after: bool, body: Block, var_ty: Ty },
     Break { target: usize },
     Continue { target: usize },
     Return(Option<Box<Expr>>),

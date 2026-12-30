@@ -75,12 +75,15 @@ class SortedSet<T> impl Has<T> {
         pub const fn off(&mut self, x: &T) -> SortedSet<T> { return SortedSet { tree: self.tree.split_off(x) }; }
     }
     cat fn range {
-        // A range written in place becomes one of the calls below (`desugar_range`); this one is for anything else, so a value that
-        // is no range gets the error of a wrong argument type.
-        pub const fn range(&self, r: Range<T>) -> impl $Iter<&T> => self.tree.walk().map(fn(p) => p.0);
-        pub const fn between(&self, a: &T, b: &T) -> impl $Iter<&T> => self.tree.walk_between(a, b, false).map(fn(p) => p.0);
-        pub const fn between_incl(&self, a: &T, b: &T) -> impl $Iter<&T> => self.tree.walk_between(a, b, true).map(fn(p) => p.0);
-        pub const fn from(&self, a: &T) -> impl $Iter<&T> => self.tree.walk_from(a).map(fn(p) => p.0);
+        // A range written in place becomes one of the calls below (`desugar_range`), so its ends may be of any type. This one is for
+        // a range in a variable.
+        pub const fn range<R impl Span<T>>(&self, r: R) -> impl $Iter<&T> => self.tree.walk_in(r).map(fn(p) => p.0);
+        pub const fn between(&self, a: &T, b: &T) -> impl $Iter<&T> => self.tree.walk_between(a, b, false, false).map(fn(p) => p.0);
+        pub const fn between_incl(&self, a: &T, b: &T) -> impl $Iter<&T> => self.tree.walk_between(a, b, true, false).map(fn(p) => p.0);
+        pub const fn from(&self, a: &T) -> impl $Iter<&T> => self.tree.walk_from(a, false).map(fn(p) => p.0);
+        pub const fn after(&self, a: &T) -> impl $Iter<&T> => self.tree.walk_from(a, true).map(fn(p) => p.0);
+        pub const fn after_to(&self, a: &T, b: &T) -> impl $Iter<&T> => self.tree.walk_between(a, b, false, true).map(fn(p) => p.0);
+        pub const fn after_to_incl(&self, a: &T, b: &T) -> impl $Iter<&T> => self.tree.walk_between(a, b, true, true).map(fn(p) => p.0);
         pub const fn to(&self, b: &T) -> impl $Iter<&T> => self.tree.walk_to(b, false).map(fn(p) => p.0);
         pub const fn to_incl(&self, b: &T) -> impl $Iter<&T> => self.tree.walk_to(b, true).map(fn(p) => p.0);
         pub const fn all(&self) -> impl $Iter<&T> => self.tree.walk().map(fn(p) => p.0);
@@ -308,21 +311,27 @@ class SortedMap<K, V> impl Has<K> {
         pub const fn off(&mut self, x: &K) -> SortedMap<K, V> { return SortedMap { tree: self.tree.split_off(x) }; }
     }
     cat fn range {
-        pub const fn range(&self, r: Range<K>) -> impl $Iter<(&K, &V)> => self.tree.walk();
-        pub const fn &mut(&mut self, r: Range<K>) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.entries_mut());
-        pub const fn between(&self, a: &K, b: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_between(a, b, false);
-        pub const fn between_incl(&self, a: &K, b: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_between(a, b, true);
-        pub const fn from(&self, a: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_from(a);
+        pub const fn range<R impl Span<K>>(&self, r: R) -> impl $Iter<(&K, &V)> => self.tree.walk_in(r);
+        pub const fn &mut<R impl Span<K>>(&mut self, r: R) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.walk_in_mut(r));
+        pub const fn between(&self, a: &K, b: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_between(a, b, false, false);
+        pub const fn between_incl(&self, a: &K, b: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_between(a, b, true, false);
+        pub const fn from(&self, a: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_from(a, false);
+        pub const fn after(&self, a: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_from(a, true);
+        pub const fn after_to(&self, a: &K, b: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_between(a, b, false, true);
+        pub const fn after_to_incl(&self, a: &K, b: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_between(a, b, true, true);
         pub const fn to(&self, b: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_to(b, false);
         pub const fn to_incl(&self, b: &K) -> impl $Iter<(&K, &V)> => self.tree.walk_to(b, true);
         pub const fn all(&self) -> impl $Iter<(&K, &V)> => self.tree.walk();
     }
     cat fn range_mut {
-        pub const fn between(&mut self, a: &K, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(Some(a), Some(b), false));
-        pub const fn between_incl(&mut self, a: &K, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(Some(a), Some(b), true));
-        pub const fn from(&mut self, a: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(Some(a), None, false));
-        pub const fn to(&mut self, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(None, Some(b), false));
-        pub const fn to_incl(&mut self, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(None, Some(b), true));
+        pub const fn between(&mut self, a: &K, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(Some(a), Some(b), false, false));
+        pub const fn between_incl(&mut self, a: &K, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(Some(a), Some(b), true, false));
+        pub const fn from(&mut self, a: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(Some(a), None, false, false));
+        pub const fn after(&mut self, a: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(Some(a), None, false, true));
+        pub const fn after_to(&mut self, a: &K, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(Some(a), Some(b), false, true));
+        pub const fn after_to_incl(&mut self, a: &K, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(Some(a), Some(b), true, true));
+        pub const fn to(&mut self, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(None, Some(b), false, false));
+        pub const fn to_incl(&mut self, b: &K) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.between_mut(None, Some(b), true, false));
         pub const fn all(&mut self) -> impl $Iter<(&K, &mut V)> => vec_into_iter(self.tree.entries_mut());
     }
 }

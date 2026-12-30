@@ -105,6 +105,7 @@ fn case_lb_look_wrong() {
 // case: lib_rng_int_mark
 // A range made at run time can be empty, so int! can panic.
 fn roll(r: &mut Rng, n: i32) -> i32 => r.int!(1..=n);    //~ can-panic
+fn roll_after(r: &mut Rng) -> i32 => r.int!(1<..2);    //~ can-panic
 fn case_lib_rng_int_mark() {}
 
 // case: lib_rng64_no_seed

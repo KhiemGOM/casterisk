@@ -639,13 +639,13 @@ impl Run<'_> {
                     return Ok(flow);
                 }
             },
-            ExprKind::For { id, name, from, to, inclusive, body, var_ty, .. } => {
+            ExprKind::For { id, name, from, to, inclusive, after, body, var_ty, .. } => {
                 let (low, high) = (self.expr(from, scopes)?, self.expr(to, scopes)?);
                 let (low, high) = (self.settle(low, *var_ty, from)?, self.settle(high, *var_ty, to)?);
                 let (low, high, prim) = self.same_type(low, high, expr.line)?;
                 let (Value::Int(low), Value::Int(high)) = (low, high) else { return Err(self.not_const(expr.line, scopes)) };
                 let end = if *inclusive { high + 1 } else { high };
-                let mut at = low;
+                let mut at = if *after { low + 1 } else { low };
                 while at < end {
                     self.tick(expr.line)?;
                     scopes.push(HashMap::from([(name.clone(), Known { value: Value::Int(at), prim, lent: false })]));

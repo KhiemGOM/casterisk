@@ -474,6 +474,13 @@ fn bare_case_deep_in_a_constant_case() {
     print(CD_A == Some(CdWay.Down), match CD_B[0] { Hit(var n) => n, Stop => 0 }, CD_C.0 == CdWay.Up);
 }
 
+// case: range_after_in_a_constant
+const fn add_after(n: i32) -> i32 { mut t = 0; for i in 1<..=n { t += i; } for i in 5<..5 { t += i * 100; } for i in 8<..10 { t += i * 1000; } return t; }
+const ADDED_AFTER: i32 = add_after(3);
+const NO_BYTES: i32 = count_bytes(255);
+const fn count_bytes(from: u8) -> i32 { mut n = 0; for _ in from<..=255 { n += 1; } return n; }
+fn range_after_in_a_constant_case() { print(ADDED_AFTER, add_after(3), NO_BYTES, count_bytes(250)); }
+
 fn main() {
     const_fn_beside_a_helper_constant_case();
     print("== const_kinds");
@@ -504,4 +511,5 @@ fn main() {
     method_on_a_field_of_a_constant_case();
     constant_is_a_bare_case_case();
     bare_case_deep_in_a_constant_case();
+    range_after_in_a_constant_case();
 }

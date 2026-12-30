@@ -676,6 +676,31 @@ fn change_inside_a_map_item_case!() {
     print(old, &maybe["a"]);
 }
 
+// case: sorted_range_after_a_key
+// `range(a<..b)` leaves out the key `a`, and a range may stand in a variable.
+fn sorted_range_after_a_key_case!() {
+    mut m = SortedMap[1: "a", 5: "b", 9: "c"];
+    print(m.range(1<..9).map(fn(p) => *p.0).collect(), m.range(1<..=9).map(fn(p) => *p.0).collect(), m.range(1<..).map(fn(p) => *p.0).collect(), m.range(2<..).count());
+    print(m.range(5<..5).count(), m.range(5<..=5).count(), m.range(1<..5).count(), m.range(9<..2).count(), m.range(9<..).count());
+    for (_, v) in m.range.&mut(1<..=5) { v.push('!'); }
+    for (_, v) in m.range.&mut(5<..) { v.push('?'); }
+    print(&m);
+    var names = SortedMap["Ann": 1, "Bob": 2, "Cara": 3, "Dan": 4];
+    print(names.range("Bob"<..).map(fn(p) => *p.1).collect(), names.range("Bob"<.."Dan").map(fn(p) => *p.1).collect());
+    var s = SortedSet[1, 5, 9];
+    print(s.range(1<..9).count(), s.range(1<..=9).count(), s.range(5<..).count());
+    mut bag: SortedBag<i32> = SortedBag();
+    for x in [1, 1, 2, 2, 3] { bag.insert(x); }
+    print(bag.range(1<..3).collect(), bag.range(1<..=3).collect(), bag.range(2<..).collect());
+    // The range in a variable, of every kind.
+    var (after, both, last, up, to, all) = (1<..9, 1..9, 5..=9, 5.., ..5, ..);
+    print(m.range(after).count(), m.range(both).count(), m.range(last).count(), m.range(up).count(), m.range(to).count(), m.range(all).count());
+    print(s.range(after).collect(), s.range(both).collect(), s.range(5<..=9).collect(), s.range(to).collect());
+    print(bag.range(after).collect(), bag.range(..=1).collect(), bag.range(to).count(), bag.range(all).count());
+    for (_, v) in m.range.&mut(after) { v.push('.'); }
+    print(&m);
+}
+
 fn main!() {
     own_hash_in_set_and_map();
     own_hash_inside_other_keys();
@@ -711,4 +736,5 @@ fn main!() {
     spread_of_pairs_case();
     loop_over_what_a_call_gives_case();
     change_inside_a_map_item_case!();
+    sorted_range_after_a_key_case!();
 }

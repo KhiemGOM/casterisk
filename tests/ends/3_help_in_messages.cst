@@ -150,3 +150,24 @@ fn main() {
     close(door);
     print(door.n);
 }
+
+//==== range_after_with_two_signs
+fn main() { for i in 0<..<5 { print(i); } }
+//==== range_with_the_sign_at_its_end
+fn main() { for i in 0..<5 { print(i); } }
+//==== range_with_the_wrong_sign
+fn main() { for i in 0>..5 { print(i); } }
+//==== range_with_a_space_in_its_sign
+fn main() { var r = 0 < ..5; }
+//==== range_after_with_equal
+fn main() { var r = 0<=..5; }
+//==== range_after_without_an_end
+fn main() { var r = 0<..=; }
+//==== range_after_without_a_start
+fn main() { var r = (<..5); }
+//==== range_after_in_a_condition
+fn main() { var r = 3 in 0<..<5; }
+//==== range_after_in_a_pattern
+fn main() { match 3 { 0<..<5 => print(1), else => print(2) } }
+//==== range_pattern_with_the_sign_at_its_end
+fn main() { match 3 { 0..<5 => print(1), else => print(2) } }

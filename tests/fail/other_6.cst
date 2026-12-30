@@ -554,3 +554,14 @@ fn far62<Far62>(x: Far62) {
 fn num62<Num62>(x: Num62) {
     match 7 { Num62 => print(1), else => print(2) }    //~ not-a-value
 }
+
+// case: range_after_mistakes
+fn case_range_after_mistakes(v: &Vec<i32>, n: i32) {
+    for x in 0.0<..1.0 { print(x); }    //~ type-mismatch
+    for x in 0.0<.. { print(x); }    //~ type-mismatch
+    var d = 0.0<..1.0;    //~ type-mismatch
+    for x in 1u8<..5i32 { print(x); }    //~ type-mismatch
+    match n { 5<..6 => print(1), else => print(2) }    //~ bad-pattern
+    match n { 5<..=5 => print(1), else => print(2) }    //~ bad-pattern
+    match n { 0<..=10 => print(1), 3..5 => print(2), else => print(3) }    //~ unreachable-arm
+}
