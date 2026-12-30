@@ -1,0 +1,8 @@
+// The trait stands with the types that have it. The classes are in other files, so there is no warning.
+import farm.Cow;
+import zoo.Cat;
+trait Loud { fn shout(&self) -> str; }
+// The same `cat`, so it sees the private field, as all code there does.
+Dog impl Loud { open fn shout(&self) -> str => f"{.name}!"; }
+Cow impl Loud { fn shout(&self) -> str => f"moo {.kilos}"; }
+Cat impl Loud { fn shout(&self) -> str => f"{.who()}?"; }

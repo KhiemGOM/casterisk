@@ -156,3 +156,18 @@ fn main() {
 #[must_use("look")]
 fn first!(v: &Vec<i32>) -> i32 => v[0];
 fn main!() { if true { first!(&Vec[1]) } else { 2 }; }
+//==== a_trait_outside_the_header
+trait Loud { fn shout(&self) -> str => "a"; }
+trait Eats<T> { fn eat(&self, x: &T) -> i32 => 1; }
+class Dog { pub fn Dog => default; }
+Dog impl Loud { }
+Dog impl Eats<i32> { }
+#[allow("trait-outside-header", "a tool wrote it")]
+Dog impl Eats<str> { }
+cat zoo { pub class Box2<T> { pub t: T; pub fn Box2 => default; } Box2<T> impl Loud { } }
+class Pack<T> { t: T; pub fn Pack => default; }
+Pack<T impl Copy> impl Loud { }
+struct Point { x: i32; }
+Point impl Loud { }
+i32 impl Loud { }
+fn main() { print(Dog().shout(), zoo.Box2(1).shout(), Pack(1).shout(), Point { x: 1 }.shout(), 5.shout()); }

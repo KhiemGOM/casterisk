@@ -1,0 +1,1 @@
+main.cst:4: warning[trait-outside-header]: `Fish` is a class of this file, so put `impl Loud` and its methods in the header and the body of `Fish`

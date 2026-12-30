@@ -1,7 +1,7 @@
 """Run the tests of projects.   python tests/project/run.py path/to/cstar [NAME...]
 
 Each folder here is one project, and `cstar run FOLDER` runs it (docs/libraries_plan.md).
-  - out.txt in the folder: the program must print this and exit 0.
+  - out.txt in the folder: the program must print this and exit 0. With err.txt beside it, the warnings must be that text.
   - else a comment `//~ CODE` (`#~ CODE` in cstar.toml) marks a line that must have that error, and there must be no other error.
     `//~ CODE: text` also wants this text in the message. `//~ panic` marks the line of a panic, with exit 101.
 A file is shown by its path from the project folder, with `/`: `parts/b.cst:3: error[CODE]: message`.
@@ -33,7 +33,11 @@ def check(folder):
         want = out.read_text(encoding="utf-8")
         if done.returncode != 0:
             return f"exit {done.returncode}: {done.stderr.strip()[:300]}"
-        return None if done.stdout == want else f"wanted {want!r}, got {done.stdout!r}"
+        if done.stdout != want:
+            return f"wanted {want!r}, got {done.stdout!r}"
+        err = folder / "err.txt"
+        said = err.read_text(encoding="utf-8") if err.exists() else done.stderr
+        return None if done.stderr == said else f"wanted {said!r} on stderr, got {done.stderr!r}"
     wanted = [place + ("panic:" if code == "panic" else f"error[{code}]:") for place, code, _ in marks(folder)]
     if not wanted:
         return "this test has no out.txt and no mark"

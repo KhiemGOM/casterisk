@@ -373,3 +373,45 @@ class NoOrder15 { n: i32; pub fn NoOrder15 => default; }
 fn nth_a15() { mut v = Vec[1, 2]; print(v.sort.nth.by_key(0, fn(x) => NoOrder15(*x))); }    //~ missing-trait
 fn nth_b15() { mut v = Vec[1, 2]; print(v.sort.nth.by_key(0, fn(x) => *x, stable?: true)); }    //~ unknown-name
 fn nth_c15() { var v = Vec[1, 2]; print(v.sort.nth.by(0, fn(a, b) => a < b)); }    //~ not-mutable
+
+// case: a_trait_outside_the_header_wrong
+trait Loud15 { fn shout(&self) -> str; }
+trait Quiet15 { fn hush(&self) -> str => "sh"; }
+class TwiceA15 impl Loud15 { fn shout(&self) -> str => "1"; }
+TwiceA15 impl Loud15 { }    //~ overlap
+class TwiceB15 { }
+TwiceB15 impl Quiet15 { }
+TwiceB15 impl Quiet15 { }    //~ overlap
+class TwiceC15 impl Loud15 { fn shout(&self) -> str => "1"; }
+TwiceC15 impl Quiet15 { fn hush(&self) -> str => "a"; }
+class TwoBodies15 { fn shout(&self) -> str => "1"; }
+TwoBodies15 impl Loud15 { fn shout(&self) -> str => "2"; }    //~ overlap
+class Missing15 { }
+Missing15 impl Loud15 { }    //~ missing-method
+class Extra15 { }
+Extra15 impl Loud15 { fn shout(&self) -> str => "1"; fn other(&self) -> i32 => 1; }    //~ wrong-kind
+class Gen15<T> { pub t: T; }
+Gen15 impl Loud15 { fn shout(&self) -> str => "1"; }    //~ wrong-argument-count
+class Marked15 { }
+Marked15 impl Loud15! { fn shout(&self) -> str => "1"; }    //~ wrong-mark
+class Closed15 { }
+Closed15 impl Copy { }
+Closed15 impl Copy { }    //~ overlap
+class Held15 { v: Vec<i32>; }
+Held15 impl Copy { }    //~ missing-trait
+struct Bare15 { n: i32; }
+Bare15 impl Quiet15 { }
+Bare15 impl Quiet15 { }    //~ overlap
+cat home15 { pub class Shy { secret: i32; pub fn Shy => default; } }
+import home15.Shy;
+Shy impl Loud15 { fn shout(&self) -> str => f"{.secret}"; }    //~ not-visible
+trait BodyA15 { fn hi(&self) -> str => "a"; }
+trait BodyB15 { fn hi(&self) -> str => "b"; }
+class Choose15 impl BodyA15 { }
+Choose15 impl BodyB15 { }    //~ choose-one
+import std.random.Rng;
+Rng impl Error { fn message(&self) -> str => "x"; }    //~ not-owned
+struct NoClass15 { n: i32; }
+NoClass15 impl Loud15 { open fn shout(&self) -> str => "a"; }    //~ wrong-kind
+class Real15 { }
+Real15 impl As<f64> { }    //~ missing-method

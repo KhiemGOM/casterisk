@@ -30,7 +30,7 @@ exit 0
 7_labels.cst:63: warning[unused-result]: this gives a `Result`, and nobody looks at it, so an error would be lost; use it, or write `name#(...)` to throw it away
 exit 0
 //==== allow_an_unknown_warning
-7_labels.cst:66: error[unknown-name]: there is no warning called `unused-reslut`; there are `unused-result`, `deprecated`, `unused-allow`, `label-without-effect`
+7_labels.cst:66: error[unknown-name]: there is no warning called `unused-reslut`; there are `unused-result`, `deprecated`, `unused-allow`, `label-without-effect`, `trait-outside-header`
 exit 1
 //==== allow_an_error
 7_labels.cst:69: error[unknown-name]: there is no warning called `type-mismatch`; an error cannot be hidden
@@ -87,4 +87,10 @@ exit 0
 exit 1
 //==== must_use_through_a_block_with_a_mark
 7_labels.cst:158: warning[unused-result]: nobody looks at the result: look; use it, or write `name!#(...)` to throw it away
+exit 0
+//==== a_trait_outside_the_header
+7_labels.cst:163: warning[trait-outside-header]: `Dog` is a class of this file, so put `impl Loud` and its methods in the header and the body of `Dog`
+7_labels.cst:164: warning[trait-outside-header]: `Dog` is a class of this file, so put `impl Eats<i32>` and its methods in the header and the body of `Dog`
+7_labels.cst:167: warning[trait-outside-header]: `Box2` is a class of this file, so put `impl Loud` and its methods in the header and the body of `Box2`
+a a a a a
 exit 0

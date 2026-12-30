@@ -1,0 +1,4 @@
+name = "trait_in_another_file"
+
+[dependencies]
+zoo = { path = "zoo" }

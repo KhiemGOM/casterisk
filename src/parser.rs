@@ -2190,7 +2190,7 @@ impl Parser {
                 self.impl_functions(program, &format!("{prefix}{name}."), names, line)?;
                 continue;
             }
-            if !self.at_word("fn") {
+            if !self.at_word("fn") && !((self.at_word("open") || self.at_word("over")) && self.fn_after(1)) {
                 return Err(Error::new(self.line(), "wrong-kind", "an `impl` of a type that exists holds only the methods of its trait"));
             }
             self.impl_function(program, prefix, names, labels)?;
@@ -2200,7 +2200,12 @@ impl Parser {
 
     /// One method of such a block, with the labels above it.
     fn impl_function(&mut self, program: &mut Program, prefix: &str, names: &mut Vec<String>, labels: Option<usize>) -> Result<()> {
+        let (open, over) = (self.at_word("open"), self.at_word("over"));
+        if open || over {
+            self.advance();
+        }
         let mut function = self.function()?;
+        (function.open, function.over) = (open, over);
         self.labels_end(labels.unwrap_or(self.labels.len()), true, std::slice::from_mut(&mut function));
         // `fn eat.fast(..)` is one method with a dot in its name, as in the trait.
         let name = function.name.replace(DOT, ".");

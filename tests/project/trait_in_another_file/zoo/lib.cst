@@ -1,0 +1,3 @@
+cat zoo;
+
+pub class Cat { name: str; pub fn Cat => default; pub fn who(&self) -> &str => &.name; }

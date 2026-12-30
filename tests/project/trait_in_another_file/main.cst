@@ -1,0 +1,8 @@
+// A trait outside the header of its class: silent in another file, and a warning in the same file (err.txt).
+class Puppy inher Dog { pub fn Puppy(name: str) => Puppy { Dog(name)... }; }
+class Fish { pub fn Fish => default; }
+Fish impl Loud { fn shout(&self) -> str => "blub"; }
+fn hear(x: &any Loud) -> str => x.shout();
+fn main() {
+    print(hear(&Dog("Rex")), hear(&Puppy("Bo")), hear(&farm.Cow(500)), hear(&zoo.Cat("Tom")), hear(&Fish()));
+}

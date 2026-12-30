@@ -1,0 +1,4 @@
+open class Dog { name: str; pub fn Dog => default; }
+cat farm {
+    pub class Cow { pub kilos: i32; pub fn Cow => default; }
+}

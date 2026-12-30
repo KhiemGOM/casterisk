@@ -72,7 +72,8 @@ fn made(program: &Program, twin: &Function) -> Result<Vec<Function>, Error> {
     if let Some(decl) = program.structs.iter().find(|decl| decl.name == class && decl.class) {
         let clones = |name: &str| name == "Copy" || name == "Clone";
         let written = program.functions.iter().any(|other| other.name == format!("{class}.clone"));
-        if !written && !decl.native && !decl.traits.iter().any(|(name, _)| clones(name)) {
+        let in_block = || program.impls.iter().any(|block| clones(&block.trait_name) && crate::files::levels(&block.scope, &block.ty).any(|full| full == class));
+        if !written && !decl.native && !decl.traits.iter().any(|(name, _)| clones(name)) && !in_block() {
             return Err(fail(format!("`{short}` cannot be cloned, and `{name}` works on a copy (`fn clone => default;` gives it one)")));
         }
     }

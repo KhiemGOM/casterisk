@@ -301,6 +301,7 @@ pub fn check(program: &mut Program, tests: bool) -> (Types, Vec<Error>) {
         sizes: program.sizes.clone(),
         trait_given: HashMap::new(),
         native_headers: Vec::new(),
+        outside: HashMap::new(),
         conversions_done: 0,
         bad_defaults: HashSet::new(),
         trait_defaults: Vec::new(),
@@ -918,6 +919,8 @@ struct Checker {
     sizes: HashMap<String, Expr>,
     /// What a class gave to a trait with type arguments in its header, as written, with the scope of the class.
     trait_given: HashMap<(String, String), Vec<Given>>,
+    /// The traits that a class gets from blocks outside its header, by the name of the class.
+    outside: HashMap<String, Vec<traits::Wanted>>,
     /// `class Deg impl As<f64>`: owner, key of the trait (`src/native.rs`), the type written, scope, line, and the text.
     native_headers: Vec<(String, &'static str, TypeName, Vec<String>, usize, String, Option<Vec<usize>>)>,
     /// How many of `types.conv_targets` the declarations named; the rest came from calls (`asked_conversions`).

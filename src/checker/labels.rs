@@ -9,7 +9,7 @@
 use super::*;
 
 /// Every warning of the compiler: the names that `allow` takes.
-const WARNINGS: &[&str] = &["unused-result", "deprecated", "unused-allow", "label-without-effect"];
+const WARNINGS: &[&str] = &["unused-result", "deprecated", "unused-allow", "label-without-effect", "trait-outside-header"];
 
 /// A checked label: which one it is, its values in the order of the declaration, and its place in `Program::labels`.
 struct Found {

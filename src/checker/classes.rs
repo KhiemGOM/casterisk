@@ -315,7 +315,7 @@ impl Checker {
         for id in order {
             let class = self.types.structs[id].name.clone();
             let mut names: Vec<String> = Vec::new();
-            for function in program.functions.iter().filter(|function| function.scope.join(".") == class) {
+            for function in program.functions.iter().filter(|function| self.block_type(&function.scope) == class) {
                 let method = function.params.first().is_some_and(|param| param.name == "self") && self.fns.contains_key(&function.key);
                 if method && !names.contains(&function.name) {
                     names.push(function.name.clone());
@@ -1790,6 +1790,14 @@ pub(super) fn auto_traits(program: &mut Program) {
             false
         })
         .collect();
+    // The types that wrote the trait in a block.
+    let written: Vec<(String, Vec<String>, String)> = program.cond_impls.iter().flat_map(|block| block.traits.iter().map(|(name, _)| (crate::own::plain(&block.class).to_string(), block.scope.clone(), name.clone())))
+        .chain(program.impls.iter().map(|block| (crate::own::plain(&block.ty).to_string(), block.scope.clone(), block.trait_name.clone())))
+        .collect();
+    let in_block = |full: &str, scope: &[String], trait_name: &str| {
+        let short = crate::own::plain(full.rsplit('.').next().unwrap_or(full));
+        written.iter().any(|(name, around, taken)| name == short && around == scope && taken == trait_name)
+    };
     let mut added = Vec::new();
     for (at, decl) in program.structs.iter_mut().enumerate() {
         if decl.native || !decl.class || under_generic[at] {
@@ -1797,7 +1805,7 @@ pub(super) fn auto_traits(program: &mut Program) {
         }
         let short = decl.name.rsplit('.').next().unwrap_or(&decl.name).to_string();
         for (trait_name, functions) in &autos {
-            if !decl.traits.iter().any(|(taken, _)| taken == trait_name) {
+            if !decl.traits.iter().any(|(taken, _)| taken == trait_name) && !in_block(&decl.name, &decl.scope, trait_name) {
                 decl.traits.push((trait_name.clone(), false));
             }
             for function in functions {
@@ -1828,9 +1836,7 @@ pub(super) fn auto_traits(program: &mut Program) {
     for (full, scope, generics, line) in others {
         let short = full.rsplit('.').next().unwrap_or(&full).to_string();
         for (trait_name, functions) in &autos {
-            let written = program.cond_impls.iter().any(|block| crate::own::plain(&block.class) == crate::own::plain(&short) && block.scope == scope && block.traits.iter().any(|(taken, _)| taken == trait_name))
-                || program.impls.iter().any(|block| crate::own::plain(&block.ty) == crate::own::plain(&short) && block.scope == scope && block.trait_name == *trait_name);
-            if written {
+            if in_block(&full, &scope, trait_name) {
                 continue;
             }
             let mut names = Vec::new();

@@ -16,7 +16,7 @@ impl Checker {
         let mut keep = Vec::new();
         let own_equal: HashSet<Vec<String>> = program.functions.iter().filter(|function| !function.default_body && function.name.ends_with(".op_eq")).map(|function| function.scope.clone()).collect();
         for mut function in std::mem::take(&mut program.functions) {
-            let class = function.scope.join(".");
+            let class = self.block_type(&function.scope);
             let found = self.struct_ids.get(&class).copied().filter(|id| self.types.structs[*id].class);
             let (Some(id), true) = (found, function.default_body) else {
                 keep.push(function);
@@ -1157,7 +1157,7 @@ impl Checker {
         let wanted = arg;
         let arg = crate::parser::trait_arg_text(arg);
         let short = full.rsplit('.').next().unwrap_or(full).to_string();
-        let found = program.functions.iter().find(|function| function.scope.join(".") == full && function.name.rsplit('.').next() == Some("next"));
+        let found = program.functions.iter().find(|function| self.block_type(&function.scope) == full && function.name.rsplit('.').next() == Some("next"));
         let Some(function) = found else {
             let message = format!("`{short}` has `impl Iterator<{arg}>`, but does not write `fn next(&mut self) -> Option<{arg}>`");
             return Err(Error::new(line, "missing-method", message));
@@ -1188,7 +1188,7 @@ impl Checker {
     /// `class Guard impl Drop`: the class writes `fn drop(&mut self)`, without `!`, and is not `Copy` (step Da).
     pub(super) fn class_drop(&mut self, program: &Program, full: &str, line: usize) -> Result<()> {
         let short = full.rsplit('.').next().unwrap_or(full).to_string();
-        let found = program.functions.iter().find(|function| function.scope.join(".") == full && function.name.rsplit('.').next() == Some("drop"));
+        let found = program.functions.iter().find(|function| self.block_type(&function.scope) == full && function.name.rsplit('.').next() == Some("drop"));
         let Some(function) = found else {
             let message = format!("`{short}` has `impl Drop`, but does not write `fn drop(&mut self)`");
             return Err(Error::new(line, "missing-method", message));
@@ -1248,7 +1248,7 @@ impl Checker {
     /// After the functions are declared: the fixed shape of each written operator (section 5, "Operators").
     pub(super) fn operator_checks(&mut self, program: &Program) {
         for function in &program.functions {
-            let class = function.scope.join(".");
+            let class = self.block_type(&function.scope);
             let short = function.name.rsplit('.').next().unwrap_or_default().to_string();
             let Some(&id) = self.struct_ids.get(&class) else {
                 // `fn cast<Date>(@n: i32)` beside the class (`conversion_names`).

@@ -764,6 +764,113 @@ fn list_of_a_type_argument_case!() {
     print(k.twin().t);
 }
 
+// case: a_trait_outside_the_header
+// The block may stand above the class. It means the same as the trait in the header.
+Dog17 impl Loud17 { fn shout(&self) -> str => f"{.name}!"; }
+trait Loud17 { fn shout(&self) -> str; fn twice(&self) -> str => f"{.shout()} {.shout()}"; }
+trait Low17 { fn low(&self) -> str; }
+trait Both17 impl Loud17, Low17 { fn both(&self) -> str => f"{.shout()} {.low()}"; }
+trait Eats17<T> { fn eat(&mut self, food: &T) -> i32; }
+trait Risky17 { fn risk!(&self, n: i32) -> i32; }
+open class Animal17 { pub name: str; pub fn Animal17 => default; pub fn low(&self) -> str => f"({.name})"; }
+class Dog17 inher Animal17 { eaten: i32 = 0; pub fn Dog17(name: str) => default; }
+Dog17 impl Low17 { }
+Dog17 impl Eats17<i32> { fn eat(&mut self, food: &i32) -> i32 { .eaten += *food; .eaten } }
+Dog17 impl Eats17<str> { fn eat(&mut self, food: &str) -> i32 { .eaten += 1; .eaten } }
+Dog17 impl Risky17! { fn risk!(&self, n: i32) -> i32 => 10 / n; }
+// The class wrote the method already.
+class Cat17 { pub fn Cat17 => default; pub fn shout(&self) -> str => "meow"; fn low(&self) -> str => "purr"; }
+Cat17 impl Both17 { }
+fn bound17<T impl Loud17>(x: &T) -> str => x.twice();
+fn any17(x: &any Loud17) -> str => match x { var d: &Dog17 => f"dog {d.name}", else => x.shout() };
+fn impl17(x: &impl Loud17) -> str => x.shout();
+fn feed17<T impl Eats17<i32> impl Eats17<str>>(x: &mut T) -> i32 => x.eat(&5) + x.eat(&"a");
+union Pet17 { Dog(Dog17), Cat(Cat17) }
+fn a_trait_outside_the_header_case!() {
+    mut dog = Dog17("Rex");
+    print(dog.shout(), dog.twice(), dog.low(), bound17(&dog), any17(&dog), impl17(&dog));
+    print(feed17(&mut dog), dog.risk!(5));
+    print(Cat17().both(), any17(&Cat17()), Pet17.Dog(Dog17("Bo")).shout(), any17(&Pet17.Cat(Cat17())));
+    var all: Vec<Box<any Loud17>> = Vec[Box(Dog17("a")), Box(Cat17())];
+    for one in &all { print(one.twice()); }
+}
+
+// case: a_trait_outside_the_header_and_children
+trait Sound18 { fn sound(&self) -> str; fn loud(&self) -> str => f"{.sound()}!"; }
+open class Base18 { pub n: i32; pub fn Base18 => default; }
+Base18 impl Sound18 { open fn sound(&self) -> str => f"base {.n}"; }
+open class Mid18 inher Base18 { pub fn Mid18 => default; }
+class Leaf18 inher Mid18 { pub fn Leaf18 => default; over fn sound(&self) -> str => f"leaf {.n}"; }
+fn hear18(x: &any Sound18) -> str => x.loud();
+fn hear_base18(x: &any Base18) -> str => hear18(x);
+fn hear_bound18<T impl Sound18>(x: &T) -> str => x.loud();
+open class Stack18<T> { pub items: Vec<T>; pub fn Stack18 => default; }
+Stack18<T> impl Sound18 { fn sound(&self) -> str => f"{.items.len()} items"; }
+class Ints18 inher Stack18<i32> { pub fn Ints18 => default; }
+fn a_trait_outside_the_header_and_children_case() {
+    print(hear18(&Mid18(1)), hear18(&Leaf18(2)), hear_base18(&Leaf18(3)), hear_bound18(&Mid18(4)), hear_bound18(&Leaf18(5)));
+    print(hear18(&Stack18(Vec["a"])), hear18(&Ints18(Vec[1, 2])), hear_bound18(&Ints18(Vec[])), Ints18(Vec[7]).loud());
+}
+
+// case: traits_of_rust_outside_the_header
+class Gate19 { n: i32; pub fn Gate19 => default; }
+Gate19 impl Drop { fn drop(&mut self) => print("closed", .n); }
+class Spot19 { x: i32; pub fn Spot19 => default; }
+Spot19 impl Copy { }
+Spot19 impl Equatable { fn == => default; }
+Spot19 impl As<str> { fn as<str>(&self) -> str => f"<{.x}>"; }
+Spot19 impl As<f64> { fn as<f64>(&self) -> f64 => .x as f64; }
+class Down19 { n: i32; pub fn Down19 => default; }
+Down19 impl Iterator<i32> { fn next(&mut self) -> Option<i32> { if .n == 0 { return None; } .n -= 1; Some(.n) } }
+class Bad19 { why: str; pub fn Bad19 => default; }
+Bad19 impl Error { fn message(&self) -> str => f"bad: {.why}"; }
+class Copied19 { v: Vec<i32>; pub fn Copied19 => default; }
+Copied19 impl Clone { fn clone => default; }
+fn fails19() -> Result<i32, Box<any Error>> => Err(Box(Bad19("no")));
+fn traits_of_rust_outside_the_header_case() {
+    { var gate = Gate19(1); print("open"); }
+    var a = Spot19(3);
+    var b = a;
+    print(a, a == b, a as f64);
+    for n in Down19(3) { print(n); }
+    if var Err(e) = fails19() { print(e.message()); }
+    print(Copied19(Vec[1, 2]).clone().v);
+}
+
+// case: a_trait_outside_the_header_in_a_cat
+trait Tell20 { fn tell(&self) -> str; }
+cat zoo20 {
+    pub class Cat { name: str; pub age: i32; pub fn Cat => default; }
+    Cat impl Tell20 { fn tell(&self) -> str => f"cat {.name}"; }
+    pub class Owl { name: str; pub age: i32; pub fn Owl => default; pub fn who(&self) -> str => .name.clone(); }
+}
+cat town20 {
+    import zoo20.Owl;
+    trait Here { fn here(&self) -> str; }
+    Owl impl Here { fn here(&self) -> str => f"{.who()} is {.age}"; }
+    pub fn all() -> str => Owl("Hoo", 4).here();
+}
+fn a_trait_outside_the_header_in_a_cat_case() {
+    print(zoo20.Cat("Tom", 2).tell(), town20.all());
+}
+
+// case: a_generic_trait_outside_the_header
+trait Holds21<T> { fn held(&self) -> &T; }
+trait Size21 { fn size(&self) -> usize; }
+class Hold21<T> { pub t: T; pub fn Hold21 => default; }
+Hold21<T> impl Holds21<T> { fn held(&self) -> &T => &.t; }
+Hold21<T impl As<str>> impl Low17 { fn low(&self) -> str => f"<{.t}>"; }
+class Grid21<const N: usize> { pub a: [i32; N]; pub fn Grid21 => default; }
+Grid21<const N: usize> impl Size21 { fn size(&self) -> usize => N; }
+class Sorted21 { n: i32; pub fn Sorted21 => default; pub fn count(&self) -> i32 => .n; fn grow(&mut self) { .n += 1; } pub fn grow~ => default; }
+Sorted21 impl Copy { }
+Sorted21 impl Comparable { fn == => default; fn < => default; }
+Sorted21 impl Key { fn hash => default; }
+fn a_generic_trait_outside_the_header_case() {
+    print(Hold21("x").held(), Hold21(4).low(), Grid21([1, 2]).size());
+    print(Sorted21(4).grow~().count(), Sorted21(1) < Sorted21(2), Map[Sorted21(1): 2].len());
+}
+
 fn main!() {
     new_copy_twin_case!();
     traits_of_a_parent_case();
@@ -792,4 +899,9 @@ fn main!() {
     a_result_that_promises_more_twice_case();
     a_more_specific_version_in_the_method_of_a_generic_parent_case();
     list_of_a_type_argument_case!();
+    a_trait_outside_the_header_case!();
+    a_trait_outside_the_header_and_children_case();
+    traits_of_rust_outside_the_header_case();
+    a_trait_outside_the_header_in_a_cat_case();
+    a_generic_trait_outside_the_header_case();
 }

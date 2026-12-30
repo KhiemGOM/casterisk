@@ -106,21 +106,6 @@ i32 impl Drawable3 {
 
 fn case_t_impl_extra_method() { }
 
-// case: t_impl_own_class
-trait Drawable4 {
-    fn draw(&self) -> str;
-}
-
-class Circle3 {
-    r: f64;
-}
-
-Circle3 impl Drawable4 {    //~ wrong-kind
-    fn draw(&self) -> str => f"c";
-}
-
-fn case_t_impl_own_class() { }
-
 // case: t_not_a_trait
 class Circle4 {
     r: f64;
