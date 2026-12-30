@@ -479,7 +479,14 @@ const fn add_after(n: i32) -> i32 { mut t = 0; for i in 1<..=n { t += i; } for i
 const ADDED_AFTER: i32 = add_after(3);
 const NO_BYTES: i32 = count_bytes(255);
 const fn count_bytes(from: u8) -> i32 { mut n = 0; for _ in from<..=255 { n += 1; } return n; }
-fn range_after_in_a_constant_case() { print(ADDED_AFTER, add_after(3), NO_BYTES, count_bytes(250)); }
+const HAS: bool = (1..5).has?(3);
+const END_IN: bool = (1<..=5).inclusive.end?();
+const fn both_in?(low: i32, high: i32) -> bool {
+    var r = low..=high;
+    r.has?(low) && r.inclusive.start?()
+}
+const BOTH: bool = both_in?(2, 4);
+fn range_after_in_a_constant_case() { print(ADDED_AFTER, add_after(3), NO_BYTES, count_bytes(250), HAS, END_IN, BOTH); }
 
 fn main() {
     const_fn_beside_a_helper_constant_case();

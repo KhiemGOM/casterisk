@@ -127,6 +127,10 @@ cat range_after {
         var to_incl: RangeTo<i32> = ..=5;
         print(c.inclusive.start?(), c.inclusive.end?(), up.inclusive.start?(), from.inclusive.start?());
         print(both.inclusive.start?(), both.inclusive.end?(), to.inclusive.end?(), to_incl.inclusive.end?());
+        // Written in place, a range has the same methods as in a variable.
+        print((1<..5).inclusive.start?(), (1..=5).inclusive.end?(), (3..).inclusive.start?(), (3<..).inclusive.start?(), (..=5).inclusive.end?());
+        var two = 2u8;
+        print((1..5).has?(two), (1<..2).has?(two), (2<..).has?(two), (1..=5).start, (1..=5).end, (1..5).sum());
         mut moved = 1<..5;
         print(moved.next(), moved.inclusive.start?() == moved.has?(moved.start), moved.collect());
         print(none, none.has?(5), none.count(), none.rev().count(), none.find.binary.first(fn(x) => x > 0));

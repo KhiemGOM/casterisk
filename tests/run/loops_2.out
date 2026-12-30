@@ -56,6 +56,8 @@ yes
 253<.. false true [254, 255]
 false true false true
 true true false true
+false true true false true
+true false false 1 5 10
 Some(2) true [3, 4]
 5<..5 false 0 0 None
 4

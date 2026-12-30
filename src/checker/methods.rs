@@ -165,7 +165,14 @@ impl Checker {
         }
         let (receiver, receiver_ty) = {
             self.place_ok = true;
-            self.iter_ok = true;
+            // `(1..5).inclusive.end?()`: a range written in place has the methods of its type, as one in a variable has.
+            // For every other method it is a lazy list of its numbers.
+            let block = match target.kind {
+                ExprKind::Range { .. } => Some("$Range"),
+                ExprKind::OpenRange { from: Some(_), to: None, .. } => Some("$RangeFrom"),
+                _ => None,
+            };
+            self.iter_ok = !block.is_some_and(|block| self.versions.contains_key(&format!("{block}.{full}")));
             // `"a,b".split(",")`: a text written in the program is borrowed, so its parts can be kept.
             let expected = match target.kind {
                 ExprKind::Str(_) => Some(REF_STR),
