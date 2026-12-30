@@ -199,8 +199,8 @@ fn range_type_case() {
     print(total2(a), total2(b), total2(7..7), total2(5..=3));
     print(&a.collect(), &b.map(fn(x) => x * 2).collect());
     var w = Window(2..5);
-    print(w.span.start, w.span.end, w.span.inclusive?());
-    print(total2(middle(0, 5)), b.inclusive?());
+    print(w.span.start, w.span.end, w.span.inclusive.end?());
+    print(total2(middle(0, 5)), b.inclusive.end?());
     var c = (0..5);
     print(c.sum());
 }
@@ -223,7 +223,7 @@ fn range_open_case!() {
     var c: RangeTo<usize> = ..=3;
     var d: RangeFull = ..;
     var e: Range<usize> = 1..3;
-    print(a.start, b.end, c.end, b.inclusive?(), c.inclusive?());
+    print(a.start, b.end, c.end, b.inclusive.end?(), c.inclusive.end?());
     print(&xs[a], &xs[b], &xs[c], &xs[d], &xs[e]);
     middle2!(&xs, 3..=4);
     mut n = 0;

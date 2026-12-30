@@ -114,7 +114,7 @@ impl Checker {
                 *target = Expr::new(ExprKind::RangeIter(Box::new(inner)), line);
             }
             if let Some((head @ (Head::Range | Head::RangeFrom | Head::RangeTo | Head::RangeFull), _)) = self.types.parts(self.peel(ty).0) {
-                // `r.inclusive?()` is a line of its own block.
+                // `r.inclusive.end?()` is a line of its own block.
                 if !self.has_built_in(ty, &full) {
                     if matches!(head, Head::RangeTo | Head::RangeFull) {
                         let message = format!("a range with no start has no method `{full}`; it has no numbers to give");

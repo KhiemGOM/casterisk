@@ -113,14 +113,18 @@ $FixedMap<K, V> {
 }
 // Ranges that are kept. `r.start` and `r.end` are its parts.
 $Range<T> {
-    pub native fn inclusive?(&self) -> bool;
+    pub native fn inclusive.start?(&self) -> bool;
+    pub native fn inclusive.end?(&self) -> bool;
     pub native fn has?(&self, item: T) -> bool;
 }
 $RangeTo<T> {
-    pub native fn inclusive?(&self) -> bool;
+    pub native fn inclusive.end?(&self) -> bool;
     pub native fn has?(&self, item: T) -> bool;
 }
-$RangeFrom<T> { pub native fn has?(&self, item: T) -> bool; }
+$RangeFrom<T> {
+    pub native fn inclusive.start?(&self) -> bool;
+    pub native fn has?(&self, item: T) -> bool;
+}
 // What `cmp` gives, a place in a text, and the error of `cast<str>(bytes)`.
 $Ordering {
     pub const native fn reverse(self) -> Ordering;

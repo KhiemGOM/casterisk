@@ -174,7 +174,7 @@ fn last_method_lines_in_std_case!() {
     // An order, and a range that is kept.
     print(1.cmp(2).reverse(), Equal.then(other: Less), Equal.then.with(fn() => Greater), Less.then(Greater));
     var r = 1..=4;
-    print(r.inclusive?(), r.sum());
+    print(r.inclusive.end?(), r.sum());
     if var Some(at) = "añb".find("b") { print(at.byte(), at.letter(text: "añb")); }
 }
 

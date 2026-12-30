@@ -115,12 +115,20 @@ cat range_after {
     }
     fn kept() {
         var r = 1<..5;
-        print(r, r.start, r.end, r.inclusive?(), r.has?(1), r.has?(2), r.has?(5));
+        print(r, r.start, r.end, r.inclusive.start?(), r.inclusive.end?(), r.has?(1), r.has?(2), r.has?(5));
         var c: Range<i32> = 1<..=5;
         print(c, c.has?(1), c.has?(5), c.collect(), total(c), total(1<..4), c.step(2).collect(), c.rev().collect());
         var up = 253u8<..;
         print(up, up.has?(253), up.has?(254), up.collect());
         var none = 5<..5;
+        var from = 3..;
+        var both = 1..=5;
+        var to: RangeTo<i32> = ..5;
+        var to_incl: RangeTo<i32> = ..=5;
+        print(c.inclusive.start?(), c.inclusive.end?(), up.inclusive.start?(), from.inclusive.start?());
+        print(both.inclusive.start?(), both.inclusive.end?(), to.inclusive.end?(), to_incl.inclusive.end?());
+        mut moved = 1<..5;
+        print(moved.next(), moved.inclusive.start?() == moved.has?(moved.start), moved.collect());
         print(none, none.has?(5), none.count(), none.rev().count(), none.find.binary.first(fn(x) => x > 0));
         for i in c { if i > 3 { print(i); } }
         // What is taken moves the start.

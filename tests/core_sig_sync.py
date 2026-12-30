@@ -155,7 +155,7 @@ for line in blocks.splitlines():
         # `Option.copy<Option<&T>>`: these rows name the whole type.
         if owner in ("Option", "Result"):
             shape = f"<{owner}{shape}>"
-        # `$Range<T> { pub native fn inclusive?(&self) -> bool; }` on one line.
+        # `$Range<T> { pub native fn has?(&self, item: T) -> bool; }` on one line.
         block_declared |= {f"{owner}.{name}" for name in re.findall(r"native fn ([\w.?]+)", line)}
         continue
     m = re.match(r"\s*pub (?:const )?native fn ([\w.?]+?(?:&mut|&|~)?)!?[<(]", line)
